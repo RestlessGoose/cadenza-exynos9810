@@ -1089,24 +1089,20 @@ start:
 	switch (hba->clk_gating.state) {
 	case __CLKS_ON:
 		rc = -EAGAIN;
-		if (async)
+		if (async) {
 			hba->clk_gating.active_reqs--;
+			break;
+		}
+		/* fall through */
 	case CLKS_ON:
 		/*
-		*Wait for the ungate work to complete if in progress.
-		* Though the clocks may be in ON state, the link could
-		* still be in hibner8 state if hibern8 is allowed
-		* during clock gating.
-		* Make sure we exit hibern8 state also in addition to
-		* clocks being ON.
-		*/
-		if (!async && ufshcd_can_hibern8_during_gating(hba) &&
-				ufshcd_is_link_hibern8(hba)) {
-			spin_unlock_irqrestore(hba->host->host_lock, flags);
-			flush_work(&hba->clk_gating.ungate_work);
-			spin_lock_irqsave(hba->host->host_lock, flags);
-			goto start;
-		}
+		 * The clocks can be on before ungate work has finished
+		 * bringing the link out of hibern8.
+		 */
+		if (ufshcd_can_hibern8_during_gating(hba) &&
+		    (ufshcd_is_link_hibern8(hba) ||
+		     hba->uic_link_state == UIC_LINK_TRANS_ACTIVE_STATE))
+			goto wait_for_ungate;
 		break;
 	case REQ_CLKS_OFF:
 		if (cancel_delayed_work(&hba->clk_gating.gate_work)) {
@@ -1127,6 +1123,7 @@ start:
 		 * work to be done or not.
 		 */
 	case REQ_CLKS_ON:
+wait_for_ungate:
 		if (async) {
 			rc = -EAGAIN;
 			hba->clk_gating.active_reqs--;
