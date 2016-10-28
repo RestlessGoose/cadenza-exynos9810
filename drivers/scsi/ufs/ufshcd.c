@@ -583,12 +583,12 @@ static inline int ufshcd_enable_irq(struct ufs_hba *hba)
 	int ret = 0;
 
 	if (!hba->is_irq_enabled) {
-		ret = request_irq(hba->irq, ufshcd_intr, IRQF_SHARED, UFSHCD,
-				hba);
+		ret = devm_request_irq(hba->dev, hba->irq, ufshcd_intr,
+				       IRQF_SHARED, UFSHCD, hba);
 		if (ret)
 			dev_err(hba->dev, "%s: request_irq failed, ret=%d\n",
 				__func__, ret);
-		hba->is_irq_enabled = true;
+		hba->is_irq_enabled = !ret;
 	}
 
 	return ret;
@@ -597,7 +597,7 @@ static inline int ufshcd_enable_irq(struct ufs_hba *hba)
 static inline void ufshcd_disable_irq(struct ufs_hba *hba)
 {
 	if (hba->is_irq_enabled) {
-		free_irq(hba->irq, hba);
+		devm_free_irq(hba->dev, hba->irq, hba);
 		hba->is_irq_enabled = false;
 	}
 }
@@ -8339,7 +8339,7 @@ ufshcd_init_latency_hist(struct ufs_hba *hba)
 static void
 ufshcd_exit_latency_hist(struct ufs_hba *hba)
 {
-	device_create_file(hba->dev, &dev_attr_latency_hist);
+	device_remove_file(hba->dev, &dev_attr_latency_hist);
 }
 
 /**
@@ -8354,7 +8354,7 @@ void ufshcd_remove(struct ufs_hba *hba)
 	ufshcd_disable_intr(hba, hba->intr_mask);
 	ufshcd_hba_stop(hba, true);
 
-	scsi_host_put(hba->host);
+	ufshcd_disable_irq(hba);
 
 	ufshcd_exit_clk_gating(hba);
 	ufshcd_exit_latency_hist(hba);
@@ -8363,6 +8363,7 @@ void ufshcd_remove(struct ufs_hba *hba)
 		devfreq_remove_device(hba->devfreq);
 #endif
 	ufshcd_hba_exit(hba);
+	scsi_host_put(hba->host);
 }
 EXPORT_SYMBOL_GPL(ufshcd_remove);
 
@@ -9009,11 +9010,10 @@ out_remove_scsi_host:
 	scsi_remove_host(hba->host);
 #endif
 exit_gating:
+	ufshcd_disable_irq(hba);
 	ufshcd_exit_clk_gating(hba);
 	ufshcd_exit_latency_hist(hba);
 out_disable:
-	hba->is_irq_enabled = false;
-	scsi_host_put(host);
 	ufshcd_hba_exit(hba);
 out_error:
 	return err;
