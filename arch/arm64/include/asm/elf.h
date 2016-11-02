@@ -140,6 +140,7 @@ typedef struct user_fpsimd_state elf_fpregset_t;
 #define ELF_PLAT_INIT(_r, load_addr)	(_r)->regs[0] = 0
 
 #define SET_PERSONALITY(ex) do { \
+	clear_bit(TIF_32BIT, &current->mm->context.flags); \
 	clear_thread_flag(TIF_32BIT); \
 	sched_ems_exec(false); \
 } while (0);
@@ -189,6 +190,7 @@ typedef compat_elf_greg_t		compat_elf_gregset_t[COMPAT_ELF_NGREG];
 
 #define compat_start_thread		compat_start_thread
 #define COMPAT_SET_PERSONALITY(ex) do { \
+	set_bit(TIF_32BIT, &current->mm->context.flags); \
 	set_thread_flag(TIF_32BIT); \
 	sched_ems_exec(true); \
 } while (0);
