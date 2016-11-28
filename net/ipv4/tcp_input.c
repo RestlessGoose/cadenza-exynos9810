@@ -5789,16 +5789,17 @@ void tcp_check_space(struct sock *sk)
 		sock_reset_flag(sk, SOCK_QUEUE_SHRUNK);
 		/* pairs with tcp_poll() */
 		smp_mb();
-		if
+		if (
 #ifdef CONFIG_MPTCP
-		(mptcp(tcp_sk(sk)) ||
+		    mptcp(tcp_sk(sk)) ||
 #endif
-		  (sk->sk_socket &&
-		test_bit(SOCK_NOSPACE, &sk->sk_socket->flags))
-#ifdef CONFIG_MPTCP
-		)
-#endif
+		    (sk->sk_socket &&
+		     test_bit(SOCK_NOSPACE, &sk->sk_socket->flags))) {
 			tcp_new_space(sk);
+			if (sk->sk_socket &&
+			    !test_bit(SOCK_NOSPACE, &sk->sk_socket->flags))
+				tcp_chrono_stop(sk, TCP_CHRONO_SNDBUF_LIMITED);
+		}
 	}
 }
 
