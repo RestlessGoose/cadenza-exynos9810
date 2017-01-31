@@ -2728,7 +2728,7 @@ static void get_dev_cpu_time_user(struct dev_params_struct *data)
 	}
 
 	data->cpu_time_user =
-		(long long)cputime64_to_clock_t(user_time);
+		(long long)nsec_to_clock_t(user_time);
 }
 
 /**
@@ -2756,7 +2756,7 @@ static void get_dev_cpu_time_nice(struct dev_params_struct *data)
 	}
 
 	data->cpu_time_nice =
-		(long long)cputime64_to_clock_t(nice_time);
+		(long long)nsec_to_clock_t(nice_time);
 }
 
 /**
@@ -2784,7 +2784,7 @@ static void get_dev_cpu_time_system(struct dev_params_struct *data)
 	}
 
 	data->cpu_time_system =
-		(long long)cputime64_to_clock_t(system_time);
+		(long long)nsec_to_clock_t(system_time);
 }
 
 /**
@@ -2815,11 +2815,11 @@ static void get_dev_cpu_time_idle(struct dev_params_struct *data)
 		if (idle_time == -1ULL)
 			idle_total += kcpustat_cpu(cpu).cpustat[CPUTIME_IDLE];
 		else
-			idle_total += usecs_to_cputime64(idle_time);
+			idle_total += idle_time * NSEC_PER_USEC;
 	}
 
 	data->cpu_time_idle =
-		(long long)cputime64_to_clock_t(idle_total);
+		(long long)nsec_to_clock_t(idle_total);
 }
 
 /**
@@ -2851,11 +2851,11 @@ static void get_dev_cpu_time_io_wait(struct dev_params_struct *data)
 			iowait_total += kcpustat_cpu(cpu)
 				.cpustat[CPUTIME_IOWAIT];
 		} else
-			iowait_total += usecs_to_cputime64(iowait_time);
+			iowait_total += iowait_time * NSEC_PER_USEC;
 	}
 
 	data->cpu_time_io_Wait =
-		(long long)cputime64_to_clock_t(iowait_total);
+		(long long)nsec_to_clock_t(iowait_total);
 }
 
 /**
@@ -2882,7 +2882,7 @@ static void get_dev_cpu_time_irq(struct dev_params_struct *data)
 		irq_time += kcpustat_cpu(i).cpustat[CPUTIME_IRQ];
 
 	data->cpu_time_irq =
-		(long long)cputime64_to_clock_t(irq_time);
+		(long long)nsec_to_clock_t(irq_time);
 }
 
 /**
@@ -2909,7 +2909,7 @@ static void get_dev_cpu_time_soft_irq(struct dev_params_struct *data)
 		softirq_time += kcpustat_cpu(i).cpustat[CPUTIME_SOFTIRQ];
 
 	data->cpu_time_soft_irq =
-		(long long)cputime64_to_clock_t(softirq_time);
+		(long long)nsec_to_clock_t(softirq_time);
 }
 
 /**
@@ -3599,32 +3599,32 @@ static void get_dev_cpu_params(struct dev_params_struct *dev_params)
 		if (idle_time == -1ULL)
 			idle_total += kcpustat_cpu(cpu).cpustat[CPUTIME_IDLE];
 		else
-			idle_total += usecs_to_cputime64(idle_time);
+			idle_total += idle_time * NSEC_PER_USEC;
 
 		if (iowait_time == -1ULL) {
 			iowait_total +=
 				kcpustat_cpu(cpu).cpustat[CPUTIME_IOWAIT];
 		} else
-			iowait_total += usecs_to_cputime64(iowait_time);
+			iowait_total += iowait_time * NSEC_PER_USEC;
 	}
 
 	memcpy(dev_params->cpu_util, cpuload_history,
 		sizeof(dev_params->cpu_util));
 
 	dev_params->cpu_time_user =
-		(long long)cputime64_to_clock_t(user_time);
+		(long long)nsec_to_clock_t(user_time);
 	dev_params->cpu_time_nice =
-		(long long)cputime64_to_clock_t(nice_time);
+		(long long)nsec_to_clock_t(nice_time);
 	dev_params->cpu_time_system =
-		(long long)cputime64_to_clock_t(system_time);
+		(long long)nsec_to_clock_t(system_time);
 	dev_params->cpu_time_idle =
-		(long long)cputime64_to_clock_t(idle_total);
+		(long long)nsec_to_clock_t(idle_total);
 	dev_params->cpu_time_io_Wait =
-		(long long)cputime64_to_clock_t(iowait_total);
+		(long long)nsec_to_clock_t(iowait_total);
 	dev_params->cpu_time_irq =
-		(long long)cputime64_to_clock_t(irq_time);
+		(long long)nsec_to_clock_t(irq_time);
 	dev_params->cpu_time_soft_irq =
-		(long long)cputime64_to_clock_t(softirq_time);
+		(long long)nsec_to_clock_t(softirq_time);
 
 	get_avenrun(ptr, FIXED_1/200, 0);
 	dev_params->cpu_loadavg_1min = loads[0];

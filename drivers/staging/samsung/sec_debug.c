@@ -349,9 +349,9 @@ early_initcall(sec_debug_init);
 #define arch_irq_stat() 0
 #endif
 #ifdef arch_idle_time
-static cputime64_t get_idle_time(int cpu)
+static u64 get_idle_time(int cpu)
 {
-	cputime64_t idle;
+	u64 idle;
 
 	idle = kcpustat_cpu(cpu).cpustat[CPUTIME_IDLE];
 	if (cpu_online(cpu) && !nr_iowait_cpu(cpu))
@@ -359,9 +359,9 @@ static cputime64_t get_idle_time(int cpu)
 	return idle;
 }
 
-static cputime64_t get_iowait_time(int cpu)
+static u64 get_iowait_time(int cpu)
 {
-	cputime64_t iowait;
+	u64 iowait;
 
 	iowait = kcpustat_cpu(cpu).cpustat[CPUTIME_IOWAIT];
 	if (cpu_online(cpu) && nr_iowait_cpu(cpu))
@@ -380,7 +380,7 @@ static u64 get_idle_time(int cpu)
 		/* !NO_HZ or cpu offline so we can rely on cpustat.idle */
 		idle = kcpustat_cpu(cpu).cpustat[CPUTIME_IDLE];
 	else
-		idle = usecs_to_cputime64(idle_time);
+		idle = idle_time * NSEC_PER_USEC;
 
 	return idle;
 }
@@ -396,7 +396,7 @@ static u64 get_iowait_time(int cpu)
 		/* !NO_HZ or cpu offline so we can rely on cpustat.iowait */
 		iowait = kcpustat_cpu(cpu).cpustat[CPUTIME_IOWAIT];
 	else
-		iowait = usecs_to_cputime64(iowait_time);
+		iowait = iowait_time * NSEC_PER_USEC;
 
 	return iowait;
 }
@@ -446,16 +446,16 @@ static void sec_debug_dump_cpu_stat(void)
 
 	pr_info("\n");
 	pr_info("cpu   user:%llu \tnice:%llu \tsystem:%llu \tidle:%llu \tiowait:%llu \tirq:%llu \tsoftirq:%llu \t %llu %llu %llu\n",
-		(unsigned long long)cputime64_to_clock_t(user),
-		(unsigned long long)cputime64_to_clock_t(nice),
-		(unsigned long long)cputime64_to_clock_t(system),
-		(unsigned long long)cputime64_to_clock_t(idle),
-		(unsigned long long)cputime64_to_clock_t(iowait),
-		(unsigned long long)cputime64_to_clock_t(irq),
-		(unsigned long long)cputime64_to_clock_t(softirq),
-		(unsigned long long)cputime64_to_clock_t(steal),
-		(unsigned long long)cputime64_to_clock_t(guest),
-		(unsigned long long)cputime64_to_clock_t(guest_nice));
+		(unsigned long long)nsec_to_clock_t(user),
+		(unsigned long long)nsec_to_clock_t(nice),
+		(unsigned long long)nsec_to_clock_t(system),
+		(unsigned long long)nsec_to_clock_t(idle),
+		(unsigned long long)nsec_to_clock_t(iowait),
+		(unsigned long long)nsec_to_clock_t(irq),
+		(unsigned long long)nsec_to_clock_t(softirq),
+		(unsigned long long)nsec_to_clock_t(steal),
+		(unsigned long long)nsec_to_clock_t(guest),
+		(unsigned long long)nsec_to_clock_t(guest_nice));
 	pr_info("-------------------------------------------------------------------------------------------------------------\n");
 
 	for_each_possible_cpu(i) {
@@ -473,16 +473,16 @@ static void sec_debug_dump_cpu_stat(void)
 
 		pr_info("cpu%d  user:%llu \tnice:%llu \tsystem:%llu \tidle:%llu \tiowait:%llu \tirq:%llu \tsoftirq:%llu \t %llu %llu %llu\n",
 			i,
-			(unsigned long long)cputime64_to_clock_t(user),
-			(unsigned long long)cputime64_to_clock_t(nice),
-			(unsigned long long)cputime64_to_clock_t(system),
-			(unsigned long long)cputime64_to_clock_t(idle),
-			(unsigned long long)cputime64_to_clock_t(iowait),
-			(unsigned long long)cputime64_to_clock_t(irq),
-			(unsigned long long)cputime64_to_clock_t(softirq),
-			(unsigned long long)cputime64_to_clock_t(steal),
-			(unsigned long long)cputime64_to_clock_t(guest),
-			(unsigned long long)cputime64_to_clock_t(guest_nice));
+			(unsigned long long)nsec_to_clock_t(user),
+			(unsigned long long)nsec_to_clock_t(nice),
+			(unsigned long long)nsec_to_clock_t(system),
+			(unsigned long long)nsec_to_clock_t(idle),
+			(unsigned long long)nsec_to_clock_t(iowait),
+			(unsigned long long)nsec_to_clock_t(irq),
+			(unsigned long long)nsec_to_clock_t(softirq),
+			(unsigned long long)nsec_to_clock_t(steal),
+			(unsigned long long)nsec_to_clock_t(guest),
+			(unsigned long long)nsec_to_clock_t(guest_nice));
 	}
 	pr_info("-------------------------------------------------------------------------------------------------------------\n");
 	pr_info("\n");
