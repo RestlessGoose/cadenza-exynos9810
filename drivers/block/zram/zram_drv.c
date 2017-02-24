@@ -32,6 +32,7 @@
 #include <linux/idr.h>
 #include <linux/sysfs.h>
 #include <linux/cpuhotplug.h>
+#include <asm/unaligned.h>
 
 #include "zram_drv.h"
 
@@ -77,36 +78,70 @@ static inline struct zram *dev_to_zram(struct device *dev)
 	return (struct zram *)dev_to_disk(dev)->private_data;
 }
 
-/* flag operations require table entry bit_spin_lock() being held */
-static int zram_test_flag(struct zram_meta *meta, u32 index,
+static void zram_slot_lock(struct zram_meta *meta, size_t index)
+{
+	bit_spin_lock(ZRAM_ACCESS, &meta->table[index].flags);
+}
+
+static void zram_slot_unlock(struct zram_meta *meta, size_t index)
+{
+	bit_spin_unlock(ZRAM_ACCESS, &meta->table[index].flags);
+}
+
+/* Slot fields require the slot lock or exclusive ownership of the table. */
+static bool zram_test_flag(struct zram_meta *meta, size_t index,
 			enum zram_pageflags flag)
 {
-	return meta->table[index].value & BIT(flag);
+	return meta->table[index].flags & BIT(flag);
 }
 
-static void zram_set_flag(struct zram_meta *meta, u32 index,
+static void zram_set_flag(struct zram_meta *meta, size_t index,
 			enum zram_pageflags flag)
 {
-	meta->table[index].value |= BIT(flag);
+	meta->table[index].flags |= BIT(flag);
 }
 
-static void zram_clear_flag(struct zram_meta *meta, u32 index,
+static void zram_clear_flag(struct zram_meta *meta, size_t index,
 			enum zram_pageflags flag)
 {
-	meta->table[index].value &= ~BIT(flag);
+	meta->table[index].flags &= ~BIT(flag);
 }
 
-static size_t zram_get_obj_size(struct zram_meta *meta, u32 index)
+static unsigned long zram_get_handle(struct zram_meta *meta, size_t index)
 {
-	return meta->table[index].value & (BIT(ZRAM_FLAG_SHIFT) - 1);
+	if (zram_test_flag(meta, index, ZRAM_SAME))
+		return 0;
+	return meta->table[index].handle;
 }
 
-static void zram_set_obj_size(struct zram_meta *meta,
-					u32 index, size_t size)
+static void zram_set_handle(struct zram_meta *meta, size_t index,
+			    unsigned long handle)
 {
-	unsigned long flags = meta->table[index].value >> ZRAM_FLAG_SHIFT;
+	meta->table[index].handle = handle;
+}
 
-	meta->table[index].value = (flags << ZRAM_FLAG_SHIFT) | size;
+static unsigned long zram_get_element(struct zram_meta *meta, size_t index)
+{
+	return meta->table[index].element;
+}
+
+static void zram_set_element(struct zram_meta *meta, size_t index,
+			     unsigned long element)
+{
+	meta->table[index].element = element;
+}
+
+static size_t zram_get_obj_size(struct zram_meta *meta, size_t index)
+{
+	return meta->table[index].flags & (BIT(ZRAM_FLAG_SHIFT) - 1);
+}
+
+static void zram_set_obj_size(struct zram_meta *meta, size_t index, size_t size)
+{
+	unsigned long flags = meta->table[index].flags;
+
+	meta->table[index].flags = (flags & ~(BIT(ZRAM_FLAG_SHIFT) - 1)) |
+				  size;
 }
 
 static inline bool is_partial_io(struct bio_vec *bvec)
@@ -168,31 +203,56 @@ static inline void update_used_max(struct zram *zram,
 	} while (old_max != cur_max);
 }
 
-static bool page_zero_filled(void *ptr)
+static bool page_same_filled(const void *ptr, unsigned long *element)
 {
+	const unsigned long *page = ptr;
 	unsigned int pos;
-	unsigned long *page;
 
-	page = (unsigned long *)ptr;
-
-	for (pos = 0; pos != PAGE_SIZE / sizeof(*page); pos++) {
-		if (page[pos])
+	for (pos = 0; pos < PAGE_SIZE / sizeof(*page) - 1; pos++) {
+		if (page[pos] != page[pos + 1])
 			return false;
 	}
 
+	*element = page[pos];
 	return true;
 }
 
-static void handle_zero_page(struct bio_vec *bvec)
+static void zram_fill(void *dst, size_t len, unsigned long element,
+		      unsigned int offset)
+{
+	const u8 *pattern = (const u8 *)&element;
+	size_t start = offset % sizeof(element);
+
+	if (!element) {
+		memset(dst, 0, len);
+		return;
+	}
+
+	if (start) {
+		size_t head = min(len, sizeof(element) - start);
+
+		memcpy(dst, pattern + start, head);
+		dst += head;
+		len -= head;
+	}
+
+	while (len >= sizeof(element)) {
+		put_unaligned(element, (unsigned long *)dst);
+		dst += sizeof(element);
+		len -= sizeof(element);
+	}
+	if (len)
+		memcpy(dst, pattern, len);
+}
+
+static void handle_inline_page(struct bio_vec *bvec, unsigned long element,
+			       int offset)
 {
 	struct page *page = bvec->bv_page;
 	void *user_mem;
 
 	user_mem = kmap_atomic(page);
-	if (is_partial_io(bvec))
-		memset(user_mem + bvec->bv_offset, 0, bvec->bv_len);
-	else
-		clear_page(user_mem);
+	zram_fill(user_mem + bvec->bv_offset, bvec->bv_len, element, offset);
 	kunmap_atomic(user_mem);
 
 	flush_dcache_page(page);
@@ -477,6 +537,16 @@ ZRAM_ATTR_RO(notify_free);
 ZRAM_ATTR_RO(zero_pages);
 ZRAM_ATTR_RO(compr_data_size);
 
+static ssize_t same_pages_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	struct zram *zram = dev_to_zram(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "%llu\n",
+			 (u64)atomic64_read(&zram->stats.same_pages));
+}
+static DEVICE_ATTR_RO(same_pages);
+
 static inline bool zram_meta_get(struct zram *zram)
 {
 	if (atomic_inc_not_zero(&zram->refcount))
@@ -497,7 +567,7 @@ static void zram_meta_free(struct zram_meta *meta, u64 disksize)
 
 	/* Free all pages that are still in this zram device */
 	for (index = 0; index < num_pages; index++) {
-		unsigned long handle = meta->table[index].handle;
+		unsigned long handle = zram_get_handle(meta, index);
 
 		if (!handle)
 			continue;
@@ -547,19 +617,22 @@ out_error:
 static void zram_free_page(struct zram *zram, size_t index)
 {
 	struct zram_meta *meta = zram->meta;
-	unsigned long handle = meta->table[index].handle;
+	unsigned long handle;
 
-	if (unlikely(!handle)) {
-		/*
-		 * No memory is allocated for zero filled pages.
-		 * Simply clear zero page flag.
-		 */
-		if (zram_test_flag(meta, index, ZRAM_ZERO)) {
-			zram_clear_flag(meta, index, ZRAM_ZERO);
+	if (zram_test_flag(meta, index, ZRAM_SAME)) {
+		if (zram_get_element(meta, index))
+			atomic64_dec(&zram->stats.pages_stored);
+		else
 			atomic64_dec(&zram->stats.zero_pages);
-		}
+		atomic64_dec(&zram->stats.same_pages);
+		zram_set_element(meta, index, 0);
+		zram_clear_flag(meta, index, ZRAM_SAME);
 		return;
 	}
+
+	handle = zram_get_handle(meta, index);
+	if (!handle)
+		return;
 
 	zs_free(meta->mem_pool, handle);
 
@@ -567,7 +640,7 @@ static void zram_free_page(struct zram *zram, size_t index)
 			&zram->stats.compr_data_size);
 	atomic64_dec(&zram->stats.pages_stored);
 
-	meta->table[index].handle = 0;
+	zram_set_handle(meta, index, 0);
 	zram_set_obj_size(meta, index, 0);
 }
 
@@ -579,16 +652,18 @@ static int zram_decompress_page(struct zram *zram, char *mem, u32 index)
 	unsigned long handle;
 	unsigned int size;
 
-	bit_spin_lock(ZRAM_ACCESS, &meta->table[index].value);
-	handle = meta->table[index].handle;
-	size = zram_get_obj_size(meta, index);
+	zram_slot_lock(meta, index);
+	handle = zram_get_handle(meta, index);
 
-	if (!handle || zram_test_flag(meta, index, ZRAM_ZERO)) {
-		bit_spin_unlock(ZRAM_ACCESS, &meta->table[index].value);
-		memset(mem, 0, PAGE_SIZE);
+	if (!handle) {
+		unsigned long element = zram_get_element(meta, index);
+
+		zram_slot_unlock(meta, index);
+		zram_fill(mem, PAGE_SIZE, element, 0);
 		return 0;
 	}
 
+	size = zram_get_obj_size(meta, index);
 	cmem = zs_map_object(meta->mem_pool, handle, ZS_MM_RO);
 	if (size == PAGE_SIZE) {
 		memcpy(mem, cmem, PAGE_SIZE);
@@ -599,7 +674,7 @@ static int zram_decompress_page(struct zram *zram, char *mem, u32 index)
 		zcomp_stream_put(zram->comp);
 	}
 	zs_unmap_object(meta->mem_pool, handle);
-	bit_spin_unlock(ZRAM_ACCESS, &meta->table[index].value);
+	zram_slot_unlock(meta, index);
 
 	/* Should NEVER happen. Return bio error if it does. */
 	if (unlikely(ret)) {
@@ -619,14 +694,15 @@ static int zram_bvec_read(struct zram *zram, struct bio_vec *bvec,
 	struct zram_meta *meta = zram->meta;
 	page = bvec->bv_page;
 
-	bit_spin_lock(ZRAM_ACCESS, &meta->table[index].value);
-	if (unlikely(!meta->table[index].handle) ||
-			zram_test_flag(meta, index, ZRAM_ZERO)) {
-		bit_spin_unlock(ZRAM_ACCESS, &meta->table[index].value);
-		handle_zero_page(bvec);
+	zram_slot_lock(meta, index);
+	if (!zram_get_handle(meta, index)) {
+		unsigned long element = zram_get_element(meta, index);
+
+		zram_slot_unlock(meta, index);
+		handle_inline_page(bvec, element, offset);
 		return 0;
 	}
-	bit_spin_unlock(ZRAM_ACCESS, &meta->table[index].value);
+	zram_slot_unlock(meta, index);
 
 	if (is_partial_io(bvec))
 		/* Use  a temporary buffer to decompress the page */
@@ -665,7 +741,9 @@ static int zram_bvec_write(struct zram *zram, struct bio_vec *bvec, u32 index,
 {
 	int ret = 0;
 	unsigned int clen;
+	unsigned int alloc_size = 0;
 	unsigned long handle = 0;
+	unsigned long element;
 	struct page *page;
 	unsigned char *user_mem, *cmem, *src, *uncmem = NULL;
 	struct zram_meta *meta = zram->meta;
@@ -699,17 +777,19 @@ compress_again:
 		uncmem = user_mem;
 	}
 
-	if (page_zero_filled(uncmem)) {
+	if (page_same_filled(uncmem, &element)) {
 		if (user_mem)
 			kunmap_atomic(user_mem);
-		/* Free memory associated with this sector now. */
-		bit_spin_lock(ZRAM_ACCESS, &meta->table[index].value);
+		zram_slot_lock(meta, index);
 		zram_free_page(zram, index);
-		zram_set_flag(meta, index, ZRAM_ZERO);
-		bit_spin_unlock(ZRAM_ACCESS, &meta->table[index].value);
-
-		atomic64_inc(&zram->stats.zero_pages);
-		ret = 0;
+		zram_set_element(meta, index, element);
+		zram_set_flag(meta, index, ZRAM_SAME);
+		atomic64_inc(&zram->stats.same_pages);
+		if (element)
+			atomic64_inc(&zram->stats.pages_stored);
+		else
+			atomic64_inc(&zram->stats.zero_pages);
+		zram_slot_unlock(meta, index);
 		goto out;
 	}
 
@@ -731,6 +811,11 @@ compress_again:
 		clen = PAGE_SIZE;
 		if (is_partial_io(bvec))
 			src = uncmem;
+	}
+
+	if (handle && clen > alloc_size) {
+		ret = -EIO;
+		goto out;
 	}
 
 	/*
@@ -758,7 +843,8 @@ compress_again:
 
 		atomic64_inc(&zram->stats.writestall);
 
-		handle = zs_malloc(meta->mem_pool, clen,
+		alloc_size = clen;
+		handle = zs_malloc(meta->mem_pool, alloc_size,
 				GFP_NOIO | __GFP_HIGHMEM |
 				__GFP_MOVABLE);
 		if (handle)
@@ -774,7 +860,6 @@ compress_again:
 	update_used_max(zram, alloced_pages);
 
 	if (zram->limit_pages && alloced_pages > zram->limit_pages) {
-		zs_free(meta->mem_pool, handle);
 		ret = -ENOMEM;
 		goto out;
 	}
@@ -797,19 +882,20 @@ compress_again:
 	 * Free memory associated with this sector
 	 * before overwriting unused sectors.
 	 */
-	bit_spin_lock(ZRAM_ACCESS, &meta->table[index].value);
+	zram_slot_lock(meta, index);
 	zram_free_page(zram, index);
 
-	meta->table[index].handle = handle;
+	zram_set_handle(meta, index, handle);
 	zram_set_obj_size(meta, index, clen);
-	bit_spin_unlock(ZRAM_ACCESS, &meta->table[index].value);
-
-	/* Update stats */
 	atomic64_add(clen, &zram->stats.compr_data_size);
 	atomic64_inc(&zram->stats.pages_stored);
+	zram_slot_unlock(meta, index);
+	handle = 0;
 out:
 	if (zstrm)
 		zcomp_stream_put(zram->comp);
+	if (handle)
+		zs_free(meta->mem_pool, handle);
 	if (is_partial_io(bvec))
 		kfree(uncmem);
 	return ret;
@@ -845,9 +931,9 @@ static void zram_bio_discard(struct zram *zram, u32 index,
 	}
 
 	while (n >= PAGE_SIZE) {
-		bit_spin_lock(ZRAM_ACCESS, &meta->table[index].value);
+		zram_slot_lock(meta, index);
 		zram_free_page(zram, index);
-		bit_spin_unlock(ZRAM_ACCESS, &meta->table[index].value);
+		zram_slot_unlock(meta, index);
 		atomic64_inc(&zram->stats.notify_free);
 		index++;
 		n -= PAGE_SIZE;
@@ -976,9 +1062,9 @@ static void zram_slot_free_notify(struct block_device *bdev,
 	zram = bdev->bd_disk->private_data;
 	meta = zram->meta;
 
-	bit_spin_lock(ZRAM_ACCESS, &meta->table[index].value);
+	zram_slot_lock(meta, index);
 	zram_free_page(zram, index);
-	bit_spin_unlock(ZRAM_ACCESS, &meta->table[index].value);
+	zram_slot_unlock(meta, index);
 	atomic64_inc(&zram->stats.notify_free);
 }
 
@@ -1212,6 +1298,7 @@ static struct attribute *zram_disk_attrs[] = {
 	&dev_attr_io_stat.attr,
 	&dev_attr_mm_stat.attr,
 	&dev_attr_debug_stat.attr,
+	&dev_attr_same_pages.attr,
 	NULL,
 };
 
