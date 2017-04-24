@@ -1,5 +1,6 @@
 # Kernel build output
 /out/
+*.ll
 
 # Cadenza firmware inputs
 /Cadenza/Binary/*
