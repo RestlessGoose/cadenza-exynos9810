@@ -206,14 +206,15 @@ static inline void update_used_max(struct zram *zram,
 static bool page_same_filled(const void *ptr, unsigned long *element)
 {
 	const unsigned long *page = ptr;
+	unsigned long value = page[0];
 	unsigned int pos;
 
-	for (pos = 0; pos < PAGE_SIZE / sizeof(*page) - 1; pos++) {
-		if (page[pos] != page[pos + 1])
+	for (pos = 1; pos < PAGE_SIZE / sizeof(*page); pos++) {
+		if (page[pos] != value)
 			return false;
 	}
 
-	*element = page[pos];
+	*element = value;
 	return true;
 }
 
