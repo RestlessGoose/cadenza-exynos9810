@@ -135,6 +135,7 @@ enum {
 
 #define MPTCP_INFO_FLAG_SAVE_MASTER	0x01
 #endif
+#define TCP_ULP		31	/* Attach a ULP to a TCP connection */
 
 struct tcp_repair_opt {
 	__u32	opt_code;
