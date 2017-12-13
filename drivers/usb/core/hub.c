@@ -5562,7 +5562,6 @@ static int usb_reset_and_verify_device(struct usb_device *udev)
 	/* Device might have changed firmware (DFU or similar) */
 	if (descriptors_changed(udev, &descriptor, bos)) {
 		dev_info(&udev->dev, "device firmware changed\n");
-		udev->descriptor = descriptor;	/* for disconnect() calls */
 		goto re_enumerate;
 	}
 
@@ -5642,6 +5641,8 @@ done:
 	return 0;
 
 re_enumerate:
+	/* Keep disconnect's configuration count tied to the old arrays. */
+	udev->descriptor = descriptor;
 	usb_release_bos_descriptor(udev);
 	udev->bos = bos;
 re_enumerate_no_bos:
