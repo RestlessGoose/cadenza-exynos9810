@@ -8,6 +8,7 @@ endif
 CC = $(srctree)/../../prebuilts/gcc/linux-x86/aarch64/gcc-linaro-6.2.1/bin/aarch64-linux-gnu-gcc
 
 KASAN_SHADOW_OFFSET ?= $(CONFIG_KASAN_SHADOW_OFFSET)
+CFLAGS_KASAN_NOSANITIZE := -fno-builtin
 
 CFLAGS_KASAN_MINIMAL := -fsanitize=kernel-address
 
