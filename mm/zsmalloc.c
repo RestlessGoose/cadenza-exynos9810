@@ -255,6 +255,7 @@ struct zs_pool {
 	const char *name;
 
 	struct size_class **size_class;
+	size_t huge_class_size;
 	struct kmem_cache *handle_cachep;
 	struct kmem_cache *zspage_cachep;
 
@@ -1394,6 +1395,13 @@ unsigned long zs_get_total_pages(struct zs_pool *pool)
 	return atomic_long_read(&pool->pages_allocated);
 }
 EXPORT_SYMBOL_GPL(zs_get_total_pages);
+
+/* Smallest payload that requires a whole physical page. */
+size_t zs_huge_class_size(struct zs_pool *pool)
+{
+	return pool->huge_class_size;
+}
+EXPORT_SYMBOL_GPL(zs_huge_class_size);
 
 /**
  * zs_map_object - get address of allocated object from handle.
@@ -2559,6 +2567,11 @@ struct zs_pool *zs_create_pool(const char *name)
 			size = ZS_MAX_ALLOC_SIZE;
 		pages_per_zspage = get_pages_per_zspage(size);
 		objs_per_zspage = pages_per_zspage * PAGE_SIZE / size;
+
+		/* Convert the largest shared class to a payload boundary. */
+		if (!pool->huge_class_size &&
+		    (pages_per_zspage != 1 || objs_per_zspage != 1))
+			pool->huge_class_size = size - ZS_HANDLE_SIZE + 1;
 
 		/*
 		 * size_class is used for normal zsmalloc operation such

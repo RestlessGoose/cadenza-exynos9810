@@ -601,6 +601,7 @@ static struct zram_meta *zram_meta_alloc(char *pool_name, u64 disksize)
 		pr_err("Error creating memory pool\n");
 		goto out_error;
 	}
+	meta->huge_class_size = zs_huge_class_size(meta->mem_pool);
 
 	return meta;
 
@@ -808,7 +809,7 @@ compress_again:
 	}
 
 	src = zstrm->buffer;
-	if (unlikely(clen > max_zpage_size)) {
+	if (unlikely(clen >= meta->huge_class_size)) {
 		clen = PAGE_SIZE;
 		if (is_partial_io(bvec))
 			src = uncmem;
