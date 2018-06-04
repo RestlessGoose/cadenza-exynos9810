@@ -1204,6 +1204,7 @@ struct f2fs_sb_info {
 
 	/* writeback control */
 	atomic_t wb_sync_req;			/* count # of WB_SYNC threads */
+	atomic_t wb_sync_node;			/* synchronous node writers */
 
 	/* valid inode count */
 	struct percpu_counter total_valid_inode_count;

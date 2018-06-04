@@ -1649,12 +1649,15 @@ out:
 int sync_node_pages(struct f2fs_sb_info *sbi, struct writeback_control *wbc,
 				bool do_balance, enum iostat_type io_type)
 {
+	bool sync = wbc->sync_mode == WB_SYNC_ALL;
 	pgoff_t index, end;
 	struct pagevec pvec;
 	int step = 0;
 	int nwritten = 0;
 	int ret = 0;
 
+	if (sync)
+		atomic_inc(&sbi->wb_sync_node);
 	pagevec_init(&pvec, 0);
 
 next_step:
@@ -1672,6 +1675,12 @@ next_step:
 		for (i = 0; i < nr_pages; i++) {
 			struct page *page = pvec.pages[i];
 			bool submitted = false;
+
+			if (!sync && atomic_read(&sbi->wb_sync_node)) {
+				wbc->pages_skipped += get_pages(sbi, F2FS_DIRTY_NODES);
+				pagevec_release(&pvec);
+				goto submit;
+			}
 
 			/*
 			 * flushing sequence with step:
@@ -1745,8 +1754,11 @@ continue_unlock:
 		goto next_step;
 	}
 
+submit:
 	if (nwritten)
 		f2fs_submit_merged_write(sbi, NODE);
+	if (sync)
+		atomic_dec(&sbi->wb_sync_node);
 
 	if (unlikely(f2fs_cp_error(sbi)))
 		return -EIO;
@@ -1805,26 +1817,30 @@ static int f2fs_write_node_pages(struct address_space *mapping,
 	struct f2fs_sb_info *sbi = F2FS_M_SB(mapping);
 	struct blk_plug plug;
 	long diff;
+	int ret;
 
 	if (unlikely(is_sbi_flag_set(sbi, SBI_POR_DOING)))
+		goto skip_write;
+	if (wbc->sync_mode == WB_SYNC_NONE &&
+			atomic_read(&sbi->wb_sync_node))
 		goto skip_write;
 
 	/* balancing f2fs's metadata in background */
 	f2fs_balance_fs_bg(sbi);
 
 	/* collect a number of dirty node pages and write together */
-	if (get_pages(sbi, F2FS_DIRTY_NODES) < nr_pages_to_skip(sbi, NODE))
+	if (wbc->sync_mode == WB_SYNC_NONE &&
+	    get_pages(sbi, F2FS_DIRTY_NODES) < nr_pages_to_skip(sbi, NODE))
 		goto skip_write;
 
 	trace_f2fs_writepages(mapping->host, wbc, NODE);
 
 	diff = nr_pages_to_write(sbi, NODE, wbc);
-	wbc->sync_mode = WB_SYNC_NONE;
 	blk_start_plug(&plug);
-	sync_node_pages(sbi, wbc, true, FS_NODE_IO);
+	ret = sync_node_pages(sbi, wbc, true, FS_NODE_IO);
 	blk_finish_plug(&plug);
 	wbc->nr_to_write = max((long)0, wbc->nr_to_write - diff);
-	return 0;
+	return ret < 0 ? ret : 0;
 
 skip_write:
 	wbc->pages_skipped += get_pages(sbi, F2FS_DIRTY_NODES);
