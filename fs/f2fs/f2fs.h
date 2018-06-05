@@ -202,6 +202,8 @@ enum {
 	META_SIT,
 	META_SSA,
 	META_POR,
+	DATA_GENERIC,
+	META_GENERIC,
 };
 
 /* for the list of ino */
@@ -1836,9 +1838,33 @@ static inline void __set_cp_next_pack(struct f2fs_sb_info *sbi)
 	sbi->cur_cp_pack = (sbi->cur_cp_pack == 1) ? 2 : 1;
 }
 
-static inline bool is_valid_blkaddr(block_t blkaddr)
+bool f2fs_is_valid_blkaddr(struct f2fs_sb_info *sbi, block_t blkaddr,
+				int type);
+void f2fs_msg(struct super_block *sb, const char *level, const char *fmt, ...);
+
+static inline void verify_blkaddr(struct f2fs_sb_info *sbi, block_t blkaddr,
+				  int type)
+{
+	if (!f2fs_is_valid_blkaddr(sbi, blkaddr, type)) {
+		f2fs_msg(sbi->sb, KERN_ERR, "Invalid block address %u (type %d)",
+			 blkaddr, type);
+		f2fs_bug_on(sbi, 1);
+	}
+}
+
+static inline bool __is_valid_data_blkaddr(block_t blkaddr)
 {
 	return blkaddr != NEW_ADDR && blkaddr != NULL_ADDR;
+}
+
+static inline bool is_valid_data_blkaddr(struct f2fs_sb_info *sbi,
+					 block_t blkaddr)
+{
+	if (!__is_valid_data_blkaddr(blkaddr))
+		return false;
+
+	verify_blkaddr(sbi, blkaddr, DATA_GENERIC);
+	return true;
 }
 
 static inline block_t __start_sum_addr(struct f2fs_sb_info *sbi)
@@ -2856,7 +2882,7 @@ void f2fs_stop_checkpoint(struct f2fs_sb_info *sbi, bool end_io);
 struct page *grab_meta_page(struct f2fs_sb_info *sbi, pgoff_t index);
 struct page *get_meta_page(struct f2fs_sb_info *sbi, pgoff_t index);
 struct page *get_tmp_page(struct f2fs_sb_info *sbi, pgoff_t index);
-bool is_valid_meta_blkaddr(struct f2fs_sb_info *sbi, block_t blkaddr, int type);
+bool f2fs_is_valid_blkaddr(struct f2fs_sb_info *sbi, block_t blkaddr, int type);
 int ra_meta_pages(struct f2fs_sb_info *sbi, block_t start, int nrpages,
 			int type, bool sync);
 void ra_meta_pages_cond(struct f2fs_sb_info *sbi, pgoff_t index);

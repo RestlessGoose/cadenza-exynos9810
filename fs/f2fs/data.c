@@ -483,7 +483,7 @@ next:
 		spin_unlock(&io->io_lock);
 	}
 
-	if (is_valid_blkaddr(fio->old_blkaddr))
+	if (__is_valid_data_blkaddr(fio->old_blkaddr))
 		verify_block_addr(fio, fio->old_blkaddr);
 	verify_block_addr(fio, fio->new_blkaddr);
 
@@ -1043,7 +1043,7 @@ next_dnode:
 next_block:
 	blkaddr = datablock_addr(dn.inode, dn.node_page, dn.ofs_in_node);
 
-	if (!is_valid_blkaddr(blkaddr)) {
+	if (!is_valid_data_blkaddr(sbi, blkaddr)) {
 		if (create) {
 			if (unlikely(f2fs_cp_error(sbi))) {
 				err = -EIO;
@@ -1680,7 +1680,7 @@ static inline bool need_inplace_update(struct f2fs_io_info *fio)
 
 static inline bool valid_ipu_blkaddr(struct f2fs_io_info *fio)
 {
-	if (!is_valid_blkaddr(fio->old_blkaddr))
+	if (!is_valid_data_blkaddr(fio->sbi, fio->old_blkaddr))
 		return false;
 	return true;
 }
