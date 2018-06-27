@@ -2300,6 +2300,7 @@ int sanity_check_ckpt(struct f2fs_sb_info *sbi)
 	unsigned int main_segs, blocks_per_seg;
 	unsigned int sit_segs, nat_segs;
 	unsigned int sit_bitmap_size, nat_bitmap_size;
+	u64 user_block_count;
 	int i;
 
 	total = le32_to_cpu(raw_super->segment_count);
@@ -2326,6 +2327,14 @@ int sanity_check_ckpt(struct f2fs_sb_info *sbi)
 
 	main_segs = le32_to_cpu(raw_super->segment_count_main);
 	blocks_per_seg = sbi->blocks_per_seg;
+
+	user_block_count = le64_to_cpu(ckpt->user_block_count);
+	if (!user_block_count ||
+	    user_block_count >= (u64)main_segs * blocks_per_seg) {
+		f2fs_msg(sbi->sb, KERN_ERR, "Wrong user_block_count: %llu",
+			 (unsigned long long)user_block_count);
+		return 1;
+	}
 
 	for (i = 0; i < NR_CURSEG_NODE_TYPE; i++) {
 		if (le32_to_cpu(ckpt->cur_node_segno[i]) >= main_segs ||
