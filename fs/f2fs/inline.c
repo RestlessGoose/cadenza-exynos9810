@@ -126,6 +126,20 @@ int f2fs_read_inline_data(struct inode *inode, struct page *page)
 	return 0;
 }
 
+static bool valid_inline_blkaddr(struct dnode_of_data *dn)
+{
+	struct f2fs_sb_info *sbi = F2FS_I_SB(dn->inode);
+
+	if (dn->data_blkaddr == NEW_ADDR)
+		return true;
+
+	set_sbi_flag(sbi, SBI_NEED_FSCK);
+	f2fs_msg(sbi->sb, KERN_WARNING,
+		 "Invalid inline inode %lx block address: 0x%x",
+		 dn->inode->i_ino, dn->data_blkaddr);
+	return false;
+}
+
 int f2fs_convert_inline_page(struct dnode_of_data *dn, struct page *page)
 {
 	struct f2fs_io_info fio = {
@@ -146,6 +160,10 @@ int f2fs_convert_inline_page(struct dnode_of_data *dn, struct page *page)
 	err = f2fs_reserve_block(dn, 0);
 	if (err)
 		return err;
+	if (unlikely(!valid_inline_blkaddr(dn))) {
+		f2fs_put_dnode(dn);
+		return -EINVAL;
+	}
 
 	f2fs_bug_on(F2FS_P_SB(page), PageWriteback(page));
 
@@ -384,6 +402,11 @@ static int f2fs_move_inline_dirents(struct inode *dir, struct page *ipage,
 	err = f2fs_reserve_block(&dn, 0);
 	if (err)
 		goto out;
+	if (unlikely(!valid_inline_blkaddr(&dn))) {
+		f2fs_put_dnode(&dn);
+		err = -EINVAL;
+		goto out;
+	}
 
 	f2fs_wait_on_page_writeback(page, DATA, true);
 	zero_user_segment(page, MAX_INLINE_DATA(dir), PAGE_SIZE);
