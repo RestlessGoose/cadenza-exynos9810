@@ -175,6 +175,7 @@ static int uart_port_startup(struct tty_struct *tty, struct uart_state *state,
 		int init_hw)
 {
 	struct uart_port *uport = uart_port_check(state);
+	unsigned long flags;
 	void *addr;
 	int retval = 0;
 
@@ -196,8 +197,10 @@ static int uart_port_startup(struct tty_struct *tty, struct uart_state *state,
 		if (!addr)
 			return -ENOMEM;
 
-		state->xmit.buf = (unsigned char *) addr;
+		spin_lock_irqsave(&uport->lock, flags);
+		state->xmit.buf = addr;
 		uart_circ_clear(&state->xmit);
+		spin_unlock_irqrestore(&uport->lock, flags);
 	}
 
 	retval = uport->ops->startup(uport);
@@ -257,6 +260,8 @@ static void uart_shutdown(struct tty_struct *tty, struct uart_state *state)
 {
 	struct uart_port *uport = uart_port_check(state);
 	struct tty_port *port = &state->port;
+	unsigned long flags = 0;
+	void *xmit_buf;
 
 	/*
 	 * Set the TTY IO error marker
@@ -289,10 +294,12 @@ static void uart_shutdown(struct tty_struct *tty, struct uart_state *state)
 	/*
 	 * Free the transmit buffer page.
 	 */
-	if (state->xmit.buf) {
-		free_pages_exact((void *)state->xmit.buf, PAGE_SIZE * 4);
-		state->xmit.buf = NULL;
-	}
+	uport = uart_port_lock(state, flags);
+	xmit_buf = state->xmit.buf;
+	state->xmit.buf = NULL;
+	uart_port_unlock(uport, flags);
+	if (xmit_buf)
+		free_pages_exact(xmit_buf, PAGE_SIZE * 4);
 }
 
 /**
@@ -532,11 +539,8 @@ static int uart_put_char(struct tty_struct *tty, unsigned char c)
 	int ret = 0;
 
 	circ = &state->xmit;
-	if (!circ->buf)
-		return 0;
-
 	port = uart_port_lock(state, flags);
-	if (port && uart_circ_chars_free(circ) != 0) {
+	if (port && circ->buf && uart_circ_chars_free(circ) != 0) {
 		circ->buf[circ->head] = c;
 		circ->head = (circ->head + 1) & (UART_XMIT_SIZE - 1);
 		ret = 1;
@@ -569,10 +573,9 @@ static int uart_write(struct tty_struct *tty,
 	}
 
 	circ = &state->xmit;
-	if (!circ->buf)
-		return 0;
-
 	port = uart_port_lock(state, flags);
+	if (!circ->buf)
+		goto unlock;
 	while (port) {
 		c = CIRC_SPACE_TO_END(circ->head, circ->tail, UART_XMIT_SIZE);
 		if (count < c)
@@ -587,6 +590,7 @@ static int uart_write(struct tty_struct *tty,
 	}
 
 	__uart_start(tty);
+unlock:
 	uart_port_unlock(port, flags);
 	return ret;
 }
