@@ -1674,8 +1674,8 @@ static inline void f2fs_i_blocks_write(struct inode *, block_t, bool, bool);
 static inline int inc_valid_block_count(struct f2fs_sb_info *sbi,
 				 struct inode *inode, blkcnt_t *count)
 {
-	blkcnt_t diff = 0, release = 0;
-	block_t avail_user_block_count;
+	blkcnt_t release;
+	u64 used, available;
 	u64 reserved;
 	int ret;
 
@@ -1686,8 +1686,8 @@ static inline int inc_valid_block_count(struct f2fs_sb_info *sbi,
 #ifdef CONFIG_F2FS_FAULT_INJECTION
 	if (time_to_inject(sbi, FAULT_BLOCK)) {
 		f2fs_show_injection_info(FAULT_BLOCK);
-		release = *count;
-		goto enospc;
+		dquot_release_reservation_block(inode, *count);
+		return -ENOSPC;
 	}
 #endif
 	/*
@@ -1697,38 +1697,28 @@ static inline int inc_valid_block_count(struct f2fs_sb_info *sbi,
 	percpu_counter_add(&sbi->alloc_valid_block_count, (*count));
 
 	spin_lock(&sbi->stat_lock);
-	sbi->total_valid_block_count += (block_t)(*count);
 	reserved = sbi->current_reserved_blocks;
 
 	if (!__allow_reserved_blocks(sbi, inode, true))
 		reserved += F2FS_OPTION(sbi).root_reserved_blocks;
 	if (unlikely(is_sbi_flag_set(sbi, SBI_CP_DISABLED)))
 		reserved += sbi->unusable_block_count;
-	avail_user_block_count = reserved < sbi->user_block_count ?
-				sbi->user_block_count - reserved : 0;
-	if (unlikely(sbi->total_valid_block_count > avail_user_block_count)) {
-		diff = sbi->total_valid_block_count - avail_user_block_count;
-		if (diff > *count)
-			diff = *count;
-		*count -= diff;
-		release = diff;
-		sbi->total_valid_block_count -= diff;
-		if (!*count) {
-			spin_unlock(&sbi->stat_lock);
-			percpu_counter_sub(&sbi->alloc_valid_block_count, diff);
-			goto enospc;
-		}
-	}
+	used = sbi->total_valid_block_count + reserved;
+	available = used < sbi->user_block_count ? sbi->user_block_count - used : 0;
+	release = *count - min_t(blkcnt_t, *count, available);
+	*count -= release;
+	sbi->total_valid_block_count += *count;
 	spin_unlock(&sbi->stat_lock);
 
-	if (unlikely(release))
+	if (unlikely(release)) {
+		percpu_counter_sub(&sbi->alloc_valid_block_count, release);
 		dquot_release_reservation_block(inode, release);
+	}
+	if (!*count)
+		return -ENOSPC;
+
 	f2fs_i_blocks_write(inode, *count, true, true);
 	return 0;
-
-enospc:
-	dquot_release_reservation_block(inode, release);
-	return -ENOSPC;
 }
 
 static inline void dec_valid_block_count(struct f2fs_sb_info *sbi,
