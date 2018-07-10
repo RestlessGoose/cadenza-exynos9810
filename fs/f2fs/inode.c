@@ -71,14 +71,24 @@ static void __get_inode_rdev(struct inode *inode, struct f2fs_inode *ri)
 	}
 }
 
-static bool __written_first_block(struct f2fs_sb_info *sbi,
-				  struct f2fs_inode *ri)
+static int __written_first_block(struct inode *inode, struct f2fs_inode *ri)
 {
-	block_t addr = le32_to_cpu(ri->i_addr[offset_in_addr(ri)]);
+	unsigned int offset = offset_in_addr(ri);
+	block_t addr;
 
-	if (is_valid_data_blkaddr(sbi, addr))
-		return true;
-	return false;
+	/* Inline and special inodes do not store a data block here. */
+	if ((!S_ISREG(inode->i_mode) && !S_ISDIR(inode->i_mode) &&
+	     !S_ISLNK(inode->i_mode)) || f2fs_has_inline_data(inode) ||
+	    f2fs_has_inline_dentry(inode))
+		return 1;
+	if (offset >= ARRAY_SIZE(ri->i_addr))
+		return -EFAULT;
+	addr = le32_to_cpu(ri->i_addr[offset]);
+	if (!__is_valid_data_blkaddr(addr))
+		return 1;
+	if (!f2fs_is_valid_blkaddr(F2FS_I_SB(inode), addr, DATA_GENERIC))
+		return -EFAULT;
+	return 0;
 }
 
 static void __set_inode_rdev(struct inode *inode, struct f2fs_inode *ri)
@@ -239,6 +249,7 @@ static int do_read_inode(struct inode *inode)
 	struct page *node_page;
 	struct f2fs_inode *ri;
 	projid_t i_projid;
+	int err;
 
 	/* Check if ino is within scope */
 	if (check_nid_range(sbi, inode->i_ino)) {
@@ -317,7 +328,12 @@ static int do_read_inode(struct inode *inode)
 	/* get rdev by using inline_info */
 	__get_inode_rdev(inode, ri);
 
-	if (__written_first_block(sbi, ri))
+	err = __written_first_block(inode, ri);
+	if (err < 0) {
+		f2fs_put_page(node_page, 1);
+		return err;
+	}
+	if (!err)
 		set_inode_flag(inode, FI_FIRST_BLOCK_WRITTEN);
 
 	if (!need_inode_block_update(sbi, inode->i_ino))
