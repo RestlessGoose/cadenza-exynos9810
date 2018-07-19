@@ -945,7 +945,7 @@ static void __remove_discard_cmd(struct f2fs_sb_info *sbi,
 	f2fs_bug_on(sbi, dc->ref);
 
 	if (dc->error)
-		dcc->discard_failed = true;
+		WRITE_ONCE(dcc->discard_failed, true);
 
 	if (dc->error && dc->error != -EOPNOTSUPP)
 		f2fs_msg(sbi->sb, KERN_INFO,
@@ -1510,7 +1510,7 @@ bool f2fs_wait_discard_bios(struct f2fs_sb_info *sbi)
 
 	/* just to make sure there is no pending discard commands */
 	__wait_all_discard_cmd(sbi, NULL);
-	return dropped || dcc->discard_failed;
+	return dropped || READ_ONCE(dcc->discard_failed);
 }
 
 static int issue_discard_thread(void *data)
@@ -1582,7 +1582,7 @@ static int __f2fs_issue_discard_zone(struct f2fs_sb_info *sbi,
 
 	case BLK_ZONE_TYPE_CONVENTIONAL:
 		if (!blk_queue_discard(bdev_get_queue(bdev)))
-			return 0;
+			return -EOPNOTSUPP;
 		return __queue_discard_cmd(sbi, bdev, lblkstart, blklen);
 	case BLK_ZONE_TYPE_SEQWRITE_REQ:
 	case BLK_ZONE_TYPE_SEQWRITE_PREF:
@@ -1610,6 +1610,9 @@ static int __f2fs_issue_discard_zone(struct f2fs_sb_info *sbi,
 static int __issue_discard_async(struct f2fs_sb_info *sbi,
 		struct block_device *bdev, block_t blkstart, block_t blklen)
 {
+	if (is_sbi_flag_set(sbi, SBI_NEED_FSCK) || f2fs_cp_error(sbi))
+		return -EIO;
+
 #ifdef CONFIG_BLK_DEV_ZONED
 	if (f2fs_sb_has_blkzoned(sbi->sb) &&
 				bdev_zoned_model(bdev) != BLK_ZONED_NONE)
@@ -1618,44 +1621,61 @@ static int __issue_discard_async(struct f2fs_sb_info *sbi,
 	return __queue_discard_cmd(sbi, bdev, blkstart, blklen);
 }
 
-static int f2fs_issue_discard(struct f2fs_sb_info *sbi,
-				block_t blkstart, block_t blklen)
+/* A queued discard must exclude both live and checkpoint-owned blocks. */
+static bool discardable_block(struct seg_entry *se, unsigned int offset)
 {
-	sector_t start = blkstart, len = 0;
-	struct block_device *bdev;
-	struct seg_entry *se;
-	unsigned int offset;
-	block_t i;
-	int err = 0;
+	return !f2fs_test_bit(offset, se->cur_valid_map) &&
+	       !f2fs_test_bit(offset, se->ckpt_valid_map);
+}
 
-	bdev = f2fs_target_device(sbi, blkstart, NULL);
+static int issue_discard_extent(struct f2fs_sb_info *sbi,
+		struct block_device *bdev, block_t start, block_t end)
+{
+	block_t blk;
+	int ret;
 
-	for (i = blkstart; i < blkstart + blklen; i++, len++) {
-		if (i != start) {
-			struct block_device *bdev2 =
-				f2fs_target_device(sbi, i, NULL);
+	ret = __issue_discard_async(sbi, bdev, start, end - start);
+	if (ret) {
+		WRITE_ONCE(SM_I(sbi)->dcc_info->discard_failed, true);
+		return ret;
+	}
 
-			if (bdev2 != bdev) {
-				err = __issue_discard_async(sbi, bdev,
-						start, len);
-				if (err)
-					return err;
-				bdev = bdev2;
-				start = i;
-				len = 0;
-			}
-		}
+	for (blk = start; blk < end; blk++) {
+		struct seg_entry *se = get_seg_entry(sbi, GET_SEGNO(sbi, blk));
 
-		se = get_seg_entry(sbi, GET_SEGNO(sbi, i));
-		offset = GET_BLKOFF_FROM_SEG0(sbi, i);
-
-		if (!f2fs_test_and_set_bit(offset, se->discard_map))
+		if (!f2fs_test_and_set_bit(GET_BLKOFF_FROM_SEG0(sbi, blk),
+					  se->discard_map))
 			sbi->discard_blks--;
 	}
 
-	if (len)
-		err = __issue_discard_async(sbi, bdev, start, len);
-	return err;
+	return 0;
+}
+
+static int f2fs_issue_discard(struct f2fs_sb_info *sbi,
+				block_t blkstart, block_t blklen)
+{
+	struct block_device *bdev = NULL;
+	block_t blk, start = blkstart;
+	int ret;
+
+	for (blk = blkstart; blk < blkstart + blklen; blk++) {
+		struct seg_entry *se = get_seg_entry(sbi, GET_SEGNO(sbi, blk));
+		struct block_device *target = NULL;
+
+		if (discardable_block(se, GET_BLKOFF_FROM_SEG0(sbi, blk)))
+			target = f2fs_target_device(sbi, blk, NULL);
+		if (target == bdev)
+			continue;
+		if (bdev) {
+			ret = issue_discard_extent(sbi, bdev, start, blk);
+			if (ret)
+				return ret;
+		}
+		start = blk;
+		bdev = target;
+	}
+
+	return bdev ? issue_discard_extent(sbi, bdev, start, blk) : 0;
 }
 
 static bool add_discard_addrs(struct f2fs_sb_info *sbi, struct cp_control *cpc,
@@ -1752,57 +1772,57 @@ void clear_prefree_segments(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 	struct discard_entry *entry, *this;
 	struct dirty_seglist_info *dirty_i = DIRTY_I(sbi);
 	unsigned long *prefree_map = dirty_i->dirty_segmap[PRE];
-	unsigned int start = 0, end = -1;
-	unsigned int secno, start_segno;
-	bool force = (cpc->reason & CP_DISCARD);
+	unsigned int start, end = 0;
+	bool force = cpc->reason & CP_DISCARD;
+	bool align = test_opt(sbi, LFS) && sbi->segs_per_sec > 1;
 
+	down_write(&SIT_I(sbi)->sentry_lock);
 	set_prefree_as_free_segments(sbi);
 	mutex_lock(&dirty_i->seglist_lock);
 
-	while (1) {
-		int i;
-		start = find_next_bit(prefree_map, MAIN_SEGS(sbi), end + 1);
+	while (end < MAIN_SEGS(sbi)) {
+		unsigned int i;
+
+		start = find_next_bit(prefree_map, MAIN_SEGS(sbi), end);
 		if (start >= MAIN_SEGS(sbi))
 			break;
-		end = find_next_zero_bit(prefree_map, MAIN_SEGS(sbi),
-								start + 1);
+		end = find_next_zero_bit(prefree_map, MAIN_SEGS(sbi), start + 1);
+		if (align) {
+			start = rounddown(start, sbi->segs_per_sec);
+			end = min_t(unsigned int, MAIN_SEGS(sbi),
+				    roundup(end, sbi->segs_per_sec));
+		}
 
 		for (i = start; i < end; i++)
-			clear_bit(i, prefree_map);
-
-		dirty_i->nr_dirty[PRE] -= end - start;
+			if (test_and_clear_bit(i, prefree_map))
+				dirty_i->nr_dirty[PRE]--;
 
 		if (!test_opt(sbi, DISCARD))
 			continue;
 
-		if (force && start >= cpc->trim_start &&
-					(end - 1) <= cpc->trim_end)
-				continue;
+		if (force && start >= cpc->trim_start && end - 1 <= cpc->trim_end)
+			continue;
 
-		if (!test_opt(sbi, LFS) || sbi->segs_per_sec == 1) {
+		if (!align) {
 			f2fs_issue_discard(sbi, START_BLOCK(sbi, start),
 				(end - start) << sbi->log_blocks_per_seg);
 			continue;
 		}
-next:
-		secno = GET_SEC_FROM_SEG(sbi, start);
-		start_segno = GET_SEG_FROM_SEC(sbi, secno);
-		if (!IS_CURSEC(sbi, secno) &&
-			!get_valid_blocks(sbi, start, true))
-			f2fs_issue_discard(sbi, START_BLOCK(sbi, start_segno),
-				sbi->segs_per_sec << sbi->log_blocks_per_seg);
 
-		start = start_segno + sbi->segs_per_sec;
-		if (start < end)
-			goto next;
-		else
-			end = start - 1;
+		for (i = start; i < end; i += sbi->segs_per_sec) {
+			unsigned int secno = GET_SEC_FROM_SEG(sbi, i);
+
+			if (!IS_CURSEC(sbi, secno) && !get_valid_blocks(sbi, i, true))
+				f2fs_issue_discard(sbi, START_BLOCK(sbi, i),
+					min(sbi->segs_per_sec, end - i) <<
+						sbi->log_blocks_per_seg);
+		}
 	}
 	mutex_unlock(&dirty_i->seglist_lock);
 
 	/* send small discards */
 	list_for_each_entry_safe(entry, this, head, list) {
-		unsigned int cur_pos = 0, next_pos, len, total_len = 0;
+		unsigned int cur_pos = 0, next_pos, len;
 		bool is_valid = test_bit_le(0, entry->discard_map);
 
 find_next:
@@ -1817,7 +1837,6 @@ find_next:
 
 			f2fs_issue_discard(sbi, entry->start_blkaddr + cur_pos,
 									len);
-			total_len += len;
 		} else {
 			next_pos = find_next_bit_le(entry->discard_map,
 					sbi->blocks_per_seg, cur_pos);
@@ -1830,10 +1849,11 @@ skip:
 			goto find_next;
 
 		list_del(&entry->list);
-		dcc->nr_discards -= total_len;
 		kmem_cache_free(discard_entry_slab, entry);
 	}
 
+	dcc->nr_discards = 0;
+	up_write(&SIT_I(sbi)->sentry_lock);
 	wake_up_discard_thread(sbi, false);
 }
 
@@ -2571,7 +2591,7 @@ int f2fs_trim_fs(struct f2fs_sb_info *sbi, struct fstrim_range *range)
 	if (start >= MAX_BLKADDR(sbi) || range->len < sbi->blocksize)
 		return -EINVAL;
 
-	if (end <= MAIN_BLKADDR(sbi))
+	if (end < MAIN_BLKADDR(sbi))
 		goto out;
 
 	if (is_sbi_flag_set(sbi, SBI_NEED_FSCK)) {
@@ -2584,6 +2604,11 @@ int f2fs_trim_fs(struct f2fs_sb_info *sbi, struct fstrim_range *range)
 	start_segno = (start <= MAIN_BLKADDR(sbi)) ? 0 : GET_SEGNO(sbi, start);
 	end_segno = (end >= MAX_BLKADDR(sbi)) ? MAIN_SEGS(sbi) - 1 :
 						GET_SEGNO(sbi, end);
+	if (test_opt(sbi, LFS) && sbi->segs_per_sec > 1) {
+		start_segno = rounddown(start_segno, sbi->segs_per_sec);
+		end_segno = min_t(unsigned int, MAIN_SEGS(sbi),
+				roundup(end_segno + 1, sbi->segs_per_sec)) - 1;
+	}
 
 	cpc.reason = CP_DISCARD;
 	cpc.trim_minlen = max_t(__u64, 1, F2FS_BYTES_TO_BLK(range->minlen));
@@ -3048,6 +3073,9 @@ void __f2fs_replace_block(struct f2fs_sb_info *sbi, struct f2fs_summary *sum,
 
 	mutex_lock(&curseg->curseg_mutex);
 	down_write(&sit_i->sentry_lock);
+
+	if (!recover_curseg || recover_newaddr)
+		f2fs_wait_discard_bio(sbi, new_blkaddr);
 
 	old_cursegno = curseg->segno;
 	old_blkoff = curseg->next_blkoff;
