@@ -1402,6 +1402,19 @@ static void default_options(struct f2fs_sb_info *sbi)
 #ifdef CONFIG_QUOTA
 static int f2fs_enable_quotas(struct super_block *sb);
 #endif
+
+static int f2fs_check_rw_quota_config(struct super_block *sb,
+						unsigned long flags)
+{
+	if (IS_ENABLED(CONFIG_QUOTA) || (flags & MS_RDONLY))
+		return 0;
+	if (!f2fs_sb_has_quota_ino(sb) && !f2fs_sb_has_project_quota(sb))
+		return 0;
+
+	f2fs_msg(sb, KERN_ERR, "Write access to this volume requires CONFIG_QUOTA");
+	return -EINVAL;
+}
+
 static int f2fs_remount(struct super_block *sb, int *flags, char *data)
 {
 	struct f2fs_sb_info *sbi = F2FS_SB(sb);
@@ -1414,6 +1427,10 @@ static int f2fs_remount(struct super_block *sb, int *flags, char *data)
 #ifdef CONFIG_QUOTA
 	int i, j;
 #endif
+
+	err = f2fs_check_rw_quota_config(sb, *flags);
+	if (err)
+		return err;
 
 	/*
 	 * Save the old mount options in case we
@@ -2846,6 +2863,10 @@ static int f2fs_recover_mount(struct f2fs_sb_info *sbi, bool retry,
 		return -EROFS;
 
 	if (orphans || (!check_only && retry && !clean)) {
+		err = f2fs_check_rw_quota_config(sb, flags & ~MS_RDONLY);
+		if (err)
+			return err;
+
 		/* Keep recovery's quota inodes and writable scope through CP. */
 		sb->s_flags = (flags & ~MS_RDONLY) | MS_ACTIVE;
 #ifdef CONFIG_QUOTA
@@ -2972,6 +2993,10 @@ try_onemore:
 	}
 
 	err = parse_options(sb, options);
+	if (err)
+		goto free_options;
+
+	err = f2fs_check_rw_quota_config(sb, sb->s_flags);
 	if (err)
 		goto free_options;
 
