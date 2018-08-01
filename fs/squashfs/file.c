@@ -428,18 +428,26 @@ static int squashfs_readpage_fragment(struct page *page)
 	struct squashfs_cache_entry *buffer = squashfs_get_fragment(inode->i_sb,
 		squashfs_i(inode)->fragment_block,
 		squashfs_i(inode)->fragment_size);
+	int bytes = i_size_read(inode) & (msblk->block_size - 1);
+	int offset = squashfs_i(inode)->fragment_offset;
 	int res = buffer->error;
 
-	if (res)
+	if (!res && (offset < 0 || offset > buffer->length ||
+		    bytes > buffer->length - offset))
+		res = -EIO;
+	if (res) {
 		ERROR("Unable to read page, block %llx, size %x\n",
 			squashfs_i(inode)->fragment_block,
 			squashfs_i(inode)->fragment_size);
-	else
-		squashfs_copy_cache(page, buffer, i_size_read(inode) &
-			(msblk->block_size - 1),
-			squashfs_i(inode)->fragment_offset);
+		zero_user_segment(page, 0, PAGE_SIZE);
+		SetPageError(page);
+		unlock_page(page);
+	} else {
+		squashfs_copy_cache(page, buffer, bytes, offset);
+	}
 
 	squashfs_cache_put(buffer);
+	put_page(page);
 	return res;
 }
 
