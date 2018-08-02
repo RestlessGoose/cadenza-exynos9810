@@ -3244,6 +3244,8 @@ try_onemore:
 	mutex_init(&sbi->gc_mutex);
 	mutex_init(&sbi->cp_mutex);
 	init_rwsem(&sbi->node_write);
+	spin_lock_init(&sbi->fsync_node_lock);
+	INIT_LIST_HEAD(&sbi->fsync_node_list);
 	init_rwsem(&sbi->node_change);
 
 	/* disallow all the data/node/meta page writes */

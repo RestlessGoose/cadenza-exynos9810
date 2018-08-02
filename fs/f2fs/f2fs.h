@@ -1124,6 +1124,9 @@ struct f2fs_sb_info {
 
 	/* for bio operations */
 	struct f2fs_bio_info *write_io[NR_PAGE_TYPE];	/* for write bios */
+	spinlock_t fsync_node_lock;
+	struct list_head fsync_node_list;	/* outstanding recovery-chain writes */
+	u64 fsync_node_seq;
 	struct mutex wio_mutex[NR_PAGE_TYPE - 1][NR_TEMP_TYPE];
 						/* bio ordering for NODE/DATA */
 	mempool_t *write_io_dummy;		/* Dummy pages */
@@ -2835,7 +2838,8 @@ pgoff_t get_next_page_offset(struct dnode_of_data *dn, pgoff_t pgofs);
 int get_dnode_of_data(struct dnode_of_data *dn, pgoff_t index, int mode);
 int truncate_inode_blocks(struct inode *inode, pgoff_t from);
 int truncate_xattr_node(struct inode *inode);
-int wait_on_node_pages_writeback(struct f2fs_sb_info *sbi, nid_t ino);
+int wait_on_fsync_node_writeback(struct f2fs_sb_info *sbi);
+void complete_fsync_node_write(struct f2fs_sb_info *sbi, struct page *page);
 int remove_inode_page(struct inode *inode);
 struct page *new_inode_page(struct inode *inode);
 struct page *new_node_page(struct dnode_of_data *dn, unsigned int ofs);

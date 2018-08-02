@@ -28,6 +28,50 @@
 static struct kmem_cache *nat_entry_slab;
 static struct kmem_cache *free_nid_slab;
 static struct kmem_cache *nat_entry_set_slab;
+static struct kmem_cache *fsync_node_entry_slab;
+
+struct fsync_node_entry {
+	struct list_head list;
+	struct page *page;
+	u64 seq;
+};
+
+static void track_fsync_node_write(struct f2fs_sb_info *sbi, struct page *page)
+{
+	struct fsync_node_entry *entry;
+	unsigned long flags;
+
+	entry = f2fs_kmem_cache_alloc(fsync_node_entry_slab, GFP_NOFS);
+	get_page(page);
+	entry->page = page;
+
+	spin_lock_irqsave(&sbi->fsync_node_lock, flags);
+	if (!++sbi->fsync_node_seq)
+		++sbi->fsync_node_seq;
+	entry->seq = sbi->fsync_node_seq;
+	list_add_tail(&entry->list, &sbi->fsync_node_list);
+	spin_unlock_irqrestore(&sbi->fsync_node_lock, flags);
+}
+
+void complete_fsync_node_write(struct f2fs_sb_info *sbi, struct page *page)
+{
+	struct fsync_node_entry *entry;
+	unsigned long flags;
+
+	spin_lock_irqsave(&sbi->fsync_node_lock, flags);
+	list_for_each_entry(entry, &sbi->fsync_node_list, list) {
+		if (entry->page != page)
+			continue;
+
+		list_del(&entry->list);
+		spin_unlock_irqrestore(&sbi->fsync_node_lock, flags);
+		put_page(page);
+		kmem_cache_free(fsync_node_entry_slab, entry);
+		return;
+	}
+	spin_unlock_irqrestore(&sbi->fsync_node_lock, flags);
+	f2fs_bug_on(sbi, 1);
+}
 
 bool available_free_memory(struct f2fs_sb_info *sbi, int type)
 {
@@ -1407,6 +1451,10 @@ static int __write_node_page(struct page *page, bool atomic, bool *submitted,
 	if (atomic && !test_opt(sbi, NOBARRIER))
 		fio.op_flags |= REQ_PREFLUSH | REQ_FUA;
 
+	/* Register before set_page_writeback clears the radix-tree dirty tag. */
+	if (IS_DNODE(page) && is_cold_node(page))
+		track_fsync_node_write(sbi, page);
+
 	set_page_writeback(page);
 	ClearPageError(page);
 	fio.old_blkaddr = ni.blk_addr;
@@ -1706,43 +1754,50 @@ continue_unlock:
 	return ret;
 }
 
-int wait_on_node_pages_writeback(struct f2fs_sb_info *sbi, nid_t ino)
+int wait_on_fsync_node_writeback(struct f2fs_sb_info *sbi)
 {
-	pgoff_t index = 0, end = ULONG_MAX;
-	struct pagevec pvec;
-	int ret2, ret = 0;
+	struct fsync_node_entry *entry;
+	unsigned long flags;
+	u64 cutoff;
 
-	pagevec_init(&pvec, 0);
+	spin_lock_irqsave(&sbi->fsync_node_lock, flags);
+	cutoff = sbi->fsync_node_seq;
+	while (!list_empty(&sbi->fsync_node_list)) {
+		struct page *page;
+		u64 seq;
+		bool pending;
 
-	while (index <= end) {
-		int i, nr_pages;
-		nr_pages = pagevec_lookup_tag(&pvec, NODE_MAPPING(sbi), &index,
-				PAGECACHE_TAG_WRITEBACK,
-				min(end - index, (pgoff_t)PAGEVEC_SIZE-1) + 1);
-		if (nr_pages == 0)
+		entry = list_first_entry(&sbi->fsync_node_list,
+						struct fsync_node_entry, list);
+		if ((s64)(entry->seq - cutoff) > 0)
 			break;
+		page = entry->page;
+		seq = entry->seq;
+		get_page(page);
+		spin_unlock_irqrestore(&sbi->fsync_node_lock, flags);
 
-		for (i = 0; i < nr_pages; i++) {
-			struct page *page = pvec.pages[i];
-
-			/* until radix tree lookup accepts end_index */
-			if (unlikely(page->index > end))
-				continue;
-
-			if (ino && ino_of_node(page) == ino) {
-				f2fs_wait_on_page_writeback(page, NODE, true);
-				if (TestClearPageError(page))
-					ret = -EIO;
-			}
-		}
-		pagevec_release(&pvec);
+		/*
+		 * Serialize with both initial submission and a possible later
+		 * write of this page. Wait only if the selected write is still
+		 * pending after acquiring the page lock.
+		 */
+		lock_page(page);
+		spin_lock_irqsave(&sbi->fsync_node_lock, flags);
+		entry = list_first_entry_or_null(&sbi->fsync_node_list,
+						struct fsync_node_entry, list);
+		pending = entry && entry->seq == seq;
+		spin_unlock_irqrestore(&sbi->fsync_node_lock, flags);
+		if (pending)
+			f2fs_wait_on_page_writeback(page, NODE, true);
+		f2fs_put_page(page, 1);
 		cond_resched();
-	}
 
-	ret2 = filemap_check_errors(NODE_MAPPING(sbi));
-	if (!ret)
-		ret = ret2;
-	return ret;
+		spin_lock_irqsave(&sbi->fsync_node_lock, flags);
+	}
+	spin_unlock_irqrestore(&sbi->fsync_node_lock, flags);
+
+	/* Failed node BIOs set CP_ERROR before their entries are retired. */
+	return f2fs_cp_error(sbi) ? -EIO : 0;
 }
 
 static int f2fs_write_node_pages(struct address_space *mapping,
@@ -2898,8 +2953,15 @@ int __init create_node_manager_caches(void)
 			sizeof(struct nat_entry_set));
 	if (!nat_entry_set_slab)
 		goto destroy_free_nid;
+
+	fsync_node_entry_slab = f2fs_kmem_cache_create("f2fs_fsync_node_entry",
+					sizeof(struct fsync_node_entry));
+	if (!fsync_node_entry_slab)
+		goto destroy_nat_entry_set;
 	return 0;
 
+destroy_nat_entry_set:
+	kmem_cache_destroy(nat_entry_set_slab);
 destroy_free_nid:
 	kmem_cache_destroy(free_nid_slab);
 destroy_nat_entry:
@@ -2910,6 +2972,7 @@ fail:
 
 void destroy_node_manager_caches(void)
 {
+	kmem_cache_destroy(fsync_node_entry_slab);
 	kmem_cache_destroy(nat_entry_set_slab);
 	kmem_cache_destroy(free_nid_slab);
 	kmem_cache_destroy(nat_entry_slab);

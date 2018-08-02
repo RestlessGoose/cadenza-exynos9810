@@ -215,6 +215,7 @@ static int f2fs_do_sync_file(struct file *file, loff_t start, loff_t end,
 	struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
 	nid_t ino = inode->i_ino;
 	int ret = 0;
+	bool wrote_nodes = false;
 	enum cp_reason_type cp_reason = 0;
 	struct writeback_control wbc = {
 		.sync_mode = WB_SYNC_ALL,
@@ -276,6 +277,10 @@ go_write:
 	if (cp_reason) {
 		/* all the dirty node pages should be flushed for POR */
 		ret = f2fs_sync_fs(inode->i_sb, 1);
+		if (!ret && f2fs_cp_error(sbi))
+			ret = -EIO;
+		if (ret)
+			goto out;
 
 		/*
 		 * We've secured consistency through sync_fs. Following pino
@@ -312,18 +317,26 @@ sync_nodes:
 	 * given fsync mark.
 	 */
 	if (!atomic) {
-		ret = wait_on_node_pages_writeback(sbi, ino);
+		ret = wait_on_fsync_node_writeback(sbi);
 		if (ret)
 			goto out;
 	}
 
-	/* once recovery info is written, don't need to tack this */
-	remove_ino_entry(sbi, ino, APPEND_INO);
-	clear_inode_flag(inode, FI_APPEND_WRITE);
+	wrote_nodes = true;
 flush_out:
+	if (f2fs_cp_error(sbi)) {
+		ret = -EIO;
+		goto out;
+	}
 	if (!atomic && F2FS_OPTION(sbi).fsync_mode != FSYNC_MODE_NOBARRIER)
 		ret = f2fs_issue_flush(sbi, inode->i_ino);
+	if (!ret && f2fs_cp_error(sbi))
+		ret = -EIO;
 	if (!ret) {
+		if (wrote_nodes) {
+			remove_ino_entry(sbi, ino, APPEND_INO);
+			clear_inode_flag(inode, FI_APPEND_WRITE);
+		}
 		remove_ino_entry(sbi, ino, UPDATE_INO);
 		clear_inode_flag(inode, FI_UPDATE_WRITE);
 		remove_ino_entry(sbi, ino, FLUSH_INO);

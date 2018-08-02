@@ -175,6 +175,11 @@ static void f2fs_write_end_io(struct bio *bio)
 		f2fs_bug_on(sbi, page->mapping == NODE_MAPPING(sbi) &&
 					page->index != nid_of_node(page));
 
+		/* Publish any error before retiring this sequence. */
+		if (page->mapping == NODE_MAPPING(sbi) &&
+		    IS_DNODE(page) && is_cold_node(page))
+			complete_fsync_node_write(sbi, page);
+
 		dec_page_count(sbi, type);
 		clear_cold_data(page);
 		end_page_writeback(page);
