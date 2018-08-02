@@ -76,36 +76,29 @@ void squashfs_buf_to_actor(void *buf, struct squashfs_page_actor *actor,
 void squashfs_bh_to_actor(struct buffer_head **bh, int nr_buffers,
 	struct squashfs_page_actor *actor, int offset, int length, int blksz)
 {
-	void *kaddr = NULL;
-	int bytes = 0, pgoff = 0, b = 0, p = 0, avail, i;
+	int b, bytes = 0;
 
-	while (bytes < length) {
-		if (actor->page[p]) {
-			kaddr = kmap_atomic(actor->page[p]);
-			while (pgoff < PAGE_SIZE && bytes < length) {
-				avail = min_t(int, blksz - offset,
-						PAGE_SIZE - pgoff);
-				memcpy(kaddr + pgoff, bh[b]->b_data + offset,
-				       avail);
-				pgoff += avail;
-				bytes += avail;
-				offset = (offset + avail) % blksz;
-				if (!offset) {
-					put_bh(bh[b]);
-					++b;
-				}
+	for (b = 0; b < nr_buffers; b++) {
+		int remaining = min(length - bytes, blksz - offset);
+
+		while (remaining > 0) {
+			int pgoff = offset_in_page(bytes);
+			int avail = min(remaining, (int)PAGE_SIZE - pgoff);
+			struct page *page = actor->page[bytes >> PAGE_SHIFT];
+
+			if (page) {
+				void *addr = kmap_atomic(page);
+
+				memcpy(addr + pgoff, bh[b]->b_data + offset, avail);
+				kunmap_atomic(addr);
 			}
-			kunmap_atomic(kaddr);
-			pgoff = 0;
-		} else {
-			for (i = 0; i < PAGE_SIZE / blksz; ++i) {
-				if (bh[b])
-					put_bh(bh[b]);
-				++b;
-			}
-			bytes += PAGE_SIZE;
+			bytes += avail;
+			offset += avail;
+			remaining -= avail;
 		}
-		++p;
+		if (bh[b])
+			put_bh(bh[b]);
+		offset = 0;
 	}
 }
 

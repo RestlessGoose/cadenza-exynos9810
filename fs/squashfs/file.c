@@ -440,6 +440,7 @@ static int squashfs_readpage_fragment(struct page *page)
 			squashfs_i(inode)->fragment_block,
 			squashfs_i(inode)->fragment_size);
 		zero_user_segment(page, 0, PAGE_SIZE);
+		flush_dcache_page(page);
 		SetPageError(page);
 		unlock_page(page);
 	} else {
@@ -475,6 +476,7 @@ static int squashfs_readpage_sparse(struct page *page, int index, int file_end)
 			 msblk->block_size;
 
 	squashfs_copy_cache(page, NULL, bytes, 0);
+	put_page(page);
 	return 0;
 }
 
@@ -533,9 +535,11 @@ static int __squashfs_readpages(struct file *file, struct page *page,
 		} else {
 			res = squashfs_readpages_fragment(page,
 				readahead_pages, mapping);
+			if (res)
+				return 0;
 		}
 		if (res)
-			return 0;
+			return readahead_pages ? 0 : res;
 		page = NULL;
 	} while (readahead_pages && !list_empty(readahead_pages));
 
@@ -553,12 +557,12 @@ static int squashfs_readpage(struct file *file, struct page *page)
 
 	ret = __squashfs_readpages(file, page, NULL, 1, page->mapping);
 	if (ret) {
+		zero_user_segment(page, 0, PAGE_SIZE);
 		flush_dcache_page(page);
 		if (ret < 0)
 			SetPageError(page);
 		else
 			SetPageUptodate(page);
-		zero_user_segment(page, 0, PAGE_SIZE);
 		unlock_page(page);
 		put_page(page);
 	}

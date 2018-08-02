@@ -67,6 +67,7 @@ static int zlib_uncompress(struct squashfs_sb_info *msblk, void *strm,
 	struct squashfs_page_actor *output)
 {
 	void *buf = NULL;
+	unsigned char extra;
 	int zlib_err, zlib_init = 0, k = 0;
 	z_stream *stream = strm;
 
@@ -85,8 +86,12 @@ static int zlib_uncompress(struct squashfs_sb_info *msblk, void *strm,
 
 		if (stream->avail_out == 0) {
 			stream->next_out = squashfs_next_page(output);
-			if (!IS_ERR(stream->next_out))
+			if (IS_ERR(stream->next_out)) {
+				stream->next_out = &extra;
+				stream->avail_out = 1;
+			} else {
 				stream->avail_out = PAGE_SIZE;
+			}
 		}
 
 		if (!stream->next_out) {
@@ -108,6 +113,8 @@ static int zlib_uncompress(struct squashfs_sb_info *msblk, void *strm,
 		}
 
 		zlib_err = zlib_inflate(stream, Z_SYNC_FLUSH);
+		if (stream->next_out == &extra + 1)
+			goto out;
 
 		if (stream->avail_in == 0 && k < b)
 			put_bh(bh[k++]);

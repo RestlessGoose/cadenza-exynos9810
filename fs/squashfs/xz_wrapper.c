@@ -137,6 +137,7 @@ static int squashfs_xz_uncompress(struct squashfs_sb_info *msblk, void *strm,
 	int avail, total = 0, k = 0;
 	struct squashfs_xz *stream = strm;
 	void *buf = NULL;
+	unsigned char extra;
 
 	xz_dec_reset(stream->state);
 	stream->buf.in_pos = 0;
@@ -157,9 +158,11 @@ static int squashfs_xz_uncompress(struct squashfs_sb_info *msblk, void *strm,
 
 		if (stream->buf.out_pos == stream->buf.out_size) {
 			stream->buf.out = squashfs_next_page(output);
-			if (!IS_ERR(stream->buf.out)) {
-				stream->buf.out_pos = 0;
-				total += PAGE_SIZE;
+			total += PAGE_SIZE;
+			stream->buf.out_pos = 0;
+			if (IS_ERR(stream->buf.out)) {
+				stream->buf.out = &extra;
+				stream->buf.out_size = 1;
 			}
 		}
 
@@ -172,6 +175,8 @@ static int squashfs_xz_uncompress(struct squashfs_sb_info *msblk, void *strm,
 			stream->buf.out = buf;
 		}
 		xz_err = xz_dec_run(stream->state, &stream->buf);
+		if (stream->buf.out == &extra && stream->buf.out_pos)
+			goto out;
 
 		if (stream->buf.in_pos == stream->buf.in_size && k < b)
 			put_bh(bh[k++]);

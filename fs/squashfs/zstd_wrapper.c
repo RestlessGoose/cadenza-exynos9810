@@ -72,6 +72,8 @@ static int zstd_uncompress(struct squashfs_sb_info *msblk, void *strm,
 	struct squashfs_page_actor *output)
 {
 	struct workspace *wksp = strm;
+	unsigned char extra;
+	void *buf = NULL;
 	ZSTD_DStream *stream;
 	size_t total_out = 0;
 	size_t zstd_err;
@@ -90,6 +92,8 @@ static int zstd_uncompress(struct squashfs_sb_info *msblk, void *strm,
 	out_buf.dst = squashfs_first_page(output);
 
 	do {
+		size_t in_pos, out_pos;
+
 		if (in_buf.pos == in_buf.size && k < b) {
 			int avail = min(length, msblk->devblksize - offset);
 
@@ -102,26 +106,32 @@ static int zstd_uncompress(struct squashfs_sb_info *msblk, void *strm,
 
 		if (out_buf.pos == out_buf.size) {
 			out_buf.dst = squashfs_next_page(output);
-			if (out_buf.dst == NULL) {
-				/* Shouldn't run out of pages
-				 * before stream is done.
-				 */
-				squashfs_finish_page(output);
-				goto out;
+			if (IS_ERR(out_buf.dst)) {
+				out_buf.dst = &extra;
+				out_buf.size = 1;
 			}
 			out_buf.pos = 0;
-			out_buf.size = PAGE_SIZE;
+		}
+		if (!out_buf.dst) {
+			if (!buf) {
+				buf = kmalloc(PAGE_SIZE, GFP_ATOMIC);
+				if (!buf)
+					goto out;
+			}
+			out_buf.dst = buf;
 		}
 
-		total_out -= out_buf.pos;
+		in_pos = in_buf.pos;
+		out_pos = out_buf.pos;
 		zstd_err = ZSTD_decompressStream(stream, &out_buf, &in_buf);
-		total_out += out_buf.pos; /* add the additional data produced */
+		total_out += out_buf.pos - out_pos;
+		if ((out_buf.dst == &extra && out_buf.pos) ||
+		    (zstd_err && in_buf.pos == in_pos && out_buf.pos == out_pos))
+			goto out;
 
 		if (in_buf.pos == in_buf.size && k < b)
 			put_bh(bh[k++]);
 	} while (zstd_err != 0 && !ZSTD_isError(zstd_err));
-
-	squashfs_finish_page(output);
 
 	if (ZSTD_isError(zstd_err)) {
 		ERROR("zstd decompression error: %d\n",
@@ -132,11 +142,15 @@ static int zstd_uncompress(struct squashfs_sb_info *msblk, void *strm,
 	if (k < b)
 		goto out;
 
+	squashfs_finish_page(output);
+	kfree(buf);
 	return (int)total_out;
 
 out:
 	for (; k < b; k++)
 		put_bh(bh[k]);
+	squashfs_finish_page(output);
+	kfree(buf);
 
 	return -EIO;
 }

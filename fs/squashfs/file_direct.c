@@ -28,13 +28,13 @@ static void release_actor_pages(struct page **page, int pages, int error)
 	for (i = 0; i < pages; i++) {
 		if (!page[i])
 			continue;
-		flush_dcache_page(page[i]);
-		if (!error)
-			SetPageUptodate(page[i]);
-		else {
+		if (error) {
 			SetPageError(page[i]);
 			zero_user_segment(page[i], 0, PAGE_SIZE);
 		}
+		flush_dcache_page(page[i]);
+		if (!error)
+			SetPageUptodate(page[i]);
 		unlock_page(page[i]);
 		put_page(page[i]);
 	}
@@ -58,6 +58,13 @@ static struct squashfs_page_actor *actor_from_page_cache(
 	page = kmalloc_array(actor_pages, sizeof(void *), GFP_KERNEL);
 	if (!page)
 		return NULL;
+
+	actor = squashfs_page_actor_init(page, actor_pages, 0,
+			release_actor_pages);
+	if (!actor) {
+		kfree(page);
+		return NULL;
+	}
 
 	for (i = 0, n = start_index; i < actor_pages; i++, n++) {
 		if (target_page == NULL && rpages && !list_empty(rpages)) {
@@ -91,13 +98,6 @@ static struct squashfs_page_actor *actor_from_page_cache(
 		}
 	}
 
-	actor = squashfs_page_actor_init(page, actor_pages, 0,
-			release_actor_pages);
-	if (!actor) {
-		release_actor_pages(page, actor_pages, -ENOMEM);
-		kfree(page);
-		return NULL;
-	}
 	return actor;
 }
 
@@ -111,8 +111,13 @@ int squashfs_readpages_block(struct page *target_page,
 	struct squashfs_page_actor *actor;
 	struct inode *inode = mapping->host;
 	struct squashfs_sb_info *msblk = inode->i_sb->s_fs_info;
-	int start_index, end_index, file_end, actor_pages, res;
+	loff_t size = i_size_read(inode);
+	int start_index, actor_pages, expected;
 	int mask = (1 << (msblk->block_log - PAGE_SHIFT)) - 1;
+	int block_start = page_index & ~mask;
+	int block_bytes = min_t(loff_t, msblk->block_size,
+				size - ((loff_t)block_start << PAGE_SHIFT));
+	bool compressed = SQUASHFS_COMPRESSED_BLOCK(bsize);
 
 	/*
 	 * If readpage() is called on an uncompressed datablock, we can just
@@ -125,23 +130,16 @@ int squashfs_readpages_block(struct page *target_page,
 	 * pages because we don't know yet if the next block is compressed or
 	 * not.
 	 */
-	if (bsize && !SQUASHFS_COMPRESSED_BLOCK(bsize)) {
-		u64 block_end = block + msblk->block_size;
-
-		block += (page_index & mask) * PAGE_SIZE;
-		actor_pages = (block_end - block) / PAGE_SIZE;
-		if (*nr_pages < actor_pages)
-			actor_pages = *nr_pages;
+	if (!compressed) {
 		start_index = page_index;
-		bsize = min_t(int, bsize, (PAGE_SIZE * actor_pages)
-					  | SQUASHFS_COMPRESSED_BIT_BLOCK);
+		expected = block_bytes - (page_index & mask) * PAGE_SIZE;
+		actor_pages = min_t(unsigned int, *nr_pages,
+				    DIV_ROUND_UP(expected, PAGE_SIZE));
+		expected = min_t(int, expected, actor_pages * PAGE_SIZE);
 	} else {
-		file_end = (i_size_read(inode) - 1) >> PAGE_SHIFT;
-		start_index = page_index & ~mask;
-		end_index = start_index | mask;
-		if (end_index > file_end)
-			end_index = file_end;
-		actor_pages = end_index - start_index + 1;
+		start_index = block_start;
+		expected = block_bytes;
+		actor_pages = DIV_ROUND_UP(expected, PAGE_SIZE);
 	}
 
 	actor = actor_from_page_cache(actor_pages, target_page,
@@ -150,7 +148,16 @@ int squashfs_readpages_block(struct page *target_page,
 	if (!actor)
 		return -ENOMEM;
 
-	res = squashfs_read_data_async(inode->i_sb, block, bsize, NULL,
-				       actor);
-	return res < 0 ? res : 0;
+	if (!compressed) {
+		if (SQUASHFS_COMPRESSED_SIZE_BLOCK(bsize) != block_bytes) {
+			squashfs_page_actor_free(actor, -EIO);
+			return 0;
+		}
+		block += (page_index & mask) * PAGE_SIZE;
+		bsize = expected | SQUASHFS_COMPRESSED_BIT_BLOCK;
+	}
+
+	/* Submission owns the actor, including on immediate failure. */
+	squashfs_read_data_async(inode->i_sb, block, bsize, expected, actor);
+	return 0;
 }

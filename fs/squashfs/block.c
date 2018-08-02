@@ -47,6 +47,7 @@ struct squashfs_read_request {
 	struct super_block *sb;
 	u64 index;
 	int length;
+	int expected;
 	int compressed;
 	int offset;
 	u64 read_end;
@@ -132,6 +133,11 @@ static void squashfs_process_blocks(struct squashfs_read_request *req)
 		req->data_processing = req->compressed ? SQUASHFS_DECOMPRESS
 						       : SQUASHFS_COPY;
 		length = SQUASHFS_COMPRESSED_SIZE(length);
+		if (length > req->output->length ||
+		    length > msblk->bytes_used - req->index - 2) {
+			error = -EIO;
+			goto cleanup;
+		}
 		if (req->index + length + 2 > req->read_end) {
 			for (i = 0; i < nr_buffers; ++i)
 				put_bh(bh[i]);
@@ -142,7 +148,7 @@ static void squashfs_process_blocks(struct squashfs_read_request *req)
 			return;
 		}
 		req->length = length;
-		req->offset = (req->offset + 2) % PAGE_SIZE;
+		req->offset = (req->offset + 2) % msblk->devblksize;
 		if (req->offset < 2) {
 			put_bh(bh[0]);
 			++bh;
@@ -158,10 +164,13 @@ static void squashfs_process_blocks(struct squashfs_read_request *req)
 	} else if (req->data_processing == SQUASHFS_DECOMPRESS) {
 		req->length = squashfs_decompress(msblk, bh, nr_buffers,
 			req->offset, req->length, actor);
-		if (req->length < 0) {
-			error = -EIO;
-			goto cleanup;
-		}
+	}
+
+	/* Both data paths above have consumed the buffer-head references. */
+	if (req->length < 0 || req->length > actor->length ||
+	    (req->expected && req->length != req->expected)) {
+		error = -EIO;
+		goto complete;
 	}
 
 	/* Last page may have trailing bytes not filled */
@@ -171,13 +180,14 @@ static void squashfs_process_blocks(struct squashfs_read_request *req)
 				  PAGE_SIZE);
 
 cleanup:
-	if (req->bytes_uncompressed)
-		*(req->bytes_uncompressed) = req->length;
 	if (error) {
 		for (i = 0; i < nr_buffers; ++i)
 			if (bh[i])
 				put_bh(bh[i]);
 	}
+complete:
+	if (req->bytes_uncompressed)
+		*(req->bytes_uncompressed) = req->length;
 	free_read_request(req, error);
 }
 
@@ -212,14 +222,10 @@ static int bh_is_optional(struct squashfs_read_request *req, int idx)
 	int start_idx, end_idx;
 	struct squashfs_sb_info *msblk = req->sb->s_fs_info;
 
-	start_idx = (idx * msblk->devblksize - req->offset) >> PAGE_SHIFT;
-	end_idx = ((idx + 1) * msblk->devblksize - req->offset + 1) >> PAGE_SHIFT;
-	if (start_idx >= req->output->pages)
-		return 1;
-	if (start_idx < 0)
-		start_idx = end_idx;
-	if (end_idx >= req->output->pages)
-		end_idx = start_idx;
+	start_idx = max(0, idx * msblk->devblksize - req->offset) >> PAGE_SHIFT;
+	end_idx = min(req->length, (idx + 1) * msblk->devblksize -
+		      req->offset) - 1;
+	end_idx >>= PAGE_SHIFT;
 	return !req->output->page[start_idx] && !req->output->page[end_idx];
 }
 
@@ -237,7 +243,8 @@ static int actor_getblks(struct squashfs_read_request *req, u64 block)
 		 * contains NULL pages. There's no need to read the buffers
 		 * associated with these pages.
 		 */
-		if (!req->compressed && bh_is_optional(req, i)) {
+		if (!req->compressed && req->data_processing == SQUASHFS_COPY &&
+		    bh_is_optional(req, i)) {
 			req->bh[i] = NULL;
 			continue;
 		}
@@ -265,7 +272,6 @@ static int squashfs_bio_submit(struct squashfs_read_request *req)
 	u64 read_end = round_up(req->index + req->length, msblk->devblksize);
 	sector_t block = read_start >> msblk->devblksize_log2;
 	sector_t block_end = read_end >> msblk->devblksize_log2;
-	int offset = read_start - round_down(req->index, PAGE_SIZE);
 	int nr_buffers = block_end - block;
 	int blksz = msblk->devblksize;
 	int bio_max_pages = nr_buffers > BIO_MAX_PAGES ? BIO_MAX_PAGES
@@ -279,7 +285,7 @@ static int squashfs_bio_submit(struct squashfs_read_request *req)
 		goto getblk_failed;
 
 	/* Create and submit the BIOs */
-	for (b = 0; b < nr_buffers; ++b, offset += blksz) {
+	for (b = 0; b < nr_buffers; ++b) {
 		bh = req->bh[b];
 		if (!bh || !trylock_buffer(bh))
 			continue;
@@ -287,11 +293,9 @@ static int squashfs_bio_submit(struct squashfs_read_request *req)
 			unlock_buffer(bh);
 			continue;
 		}
-		offset %= PAGE_SIZE;
-
 		/* Append the buffer to the current BIO if it is contiguous */
 		if (bio && bio_req && prev_block + 1 == b) {
-			if (bio_add_page(bio, bh->b_page, blksz, offset)) {
+			if (bio_add_page(bio, bh->b_page, blksz, bh_offset(bh))) {
 				bio_req->nr_buffers += 1;
 				prev_block = b;
 				continue;
@@ -316,7 +320,7 @@ static int squashfs_bio_submit(struct squashfs_read_request *req)
 		bio->bi_private = bio_req;
 		bio->bi_end_io = squashfs_bio_end_io;
 
-		bio_add_page(bio, bh->b_page, blksz, offset);
+		bio_add_page(bio, bh->b_page, blksz, bh_offset(bh));
 		bio_req->nr_buffers += 1;
 		prev_block = b;
 	}
@@ -339,8 +343,10 @@ req_alloc_failed:
 		if (req->bh[nr_buffers])
 			put_bh(req->bh[nr_buffers]);
 	while (--b >= 0)
-		if (req->bh[b])
+		if (req->bh[b]) {
 			wait_on_buffer(req->bh[b]);
+			put_bh(req->bh[b]);
+		}
 getblk_failed:
 	free_read_request(req, -ENOMEM);
 	return -ENOMEM;
@@ -390,6 +396,7 @@ static int read_metadata_block(struct squashfs_read_request *req,
 static int read_data_block(struct squashfs_read_request *req, int length,
 			   u64 *next_index, bool synchronous)
 {
+	struct squashfs_sb_info *msblk = req->sb->s_fs_info;
 	int ret, error = 0, bytes_uncompressed = 0, bytes_read = 0;
 
 	req->compressed = SQUASHFS_COMPRESSED_BLOCK(length);
@@ -398,6 +405,13 @@ static int read_data_block(struct squashfs_read_request *req, int length,
 					       : SQUASHFS_COPY;
 
 	req->synchronous = synchronous;
+	if (!length ||
+	    length > (req->compressed ? msblk->block_size : req->output->length) ||
+	    req->index > msblk->bytes_used ||
+	    length > msblk->bytes_used - req->index) {
+		free_read_request(req, -EIO);
+		return -EIO;
+	}
 	if (synchronous) {
 		req->res = &error;
 		req->bytes_read = &bytes_read;
@@ -428,7 +442,7 @@ static int read_data_block(struct squashfs_read_request *req, int length,
  * algorithms).
  */
 static int __squashfs_read_data(struct super_block *sb, u64 index, int length,
-	u64 *next_index, struct squashfs_page_actor *output, bool sync)
+	u64 *next_index, struct squashfs_page_actor *output, bool sync, int expected)
 {
 	struct squashfs_read_request *req;
 
@@ -442,6 +456,7 @@ static int __squashfs_read_data(struct super_block *sb, u64 index, int length,
 	req->sb = sb;
 	req->index = index;
 	req->output = output;
+	req->expected = expected;
 
 	if (next_index)
 		*next_index = index;
@@ -464,13 +479,12 @@ int squashfs_read_data(struct super_block *sb, u64 index, int length,
 	u64 *next_index, struct squashfs_page_actor *output)
 {
 	return __squashfs_read_data(sb, index, length, next_index, output,
-				    true);
+				    true, 0);
 }
 
 int squashfs_read_data_async(struct super_block *sb, u64 index, int length,
-	u64 *next_index, struct squashfs_page_actor *output)
+	int expected, struct squashfs_page_actor *output)
 {
-
-	return __squashfs_read_data(sb, index, length, next_index, output,
-				    false);
+	return __squashfs_read_data(sb, index, length, NULL, output,
+				    false, expected);
 }
