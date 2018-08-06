@@ -886,6 +886,7 @@ static struct discard_cmd *__create_discard_cmd(struct f2fs_sb_info *sbi,
 	dc = f2fs_kmem_cache_alloc(discard_cmd_slab, GFP_NOFS);
 	INIT_LIST_HEAD(&dc->list);
 	dc->bdev = bdev;
+	dc->dcc = dcc;
 	dc->lstart = lstart;
 	dc->start = start;
 	dc->len = len;
@@ -919,9 +920,6 @@ static struct discard_cmd *__attach_discard_cmd(struct f2fs_sb_info *sbi,
 static void __detach_discard_cmd(struct discard_cmd_control *dcc,
 							struct discard_cmd *dc)
 {
-	if (dc->state == D_DONE)
-		atomic_dec(&dcc->issing_discard);
-
 	list_del(&dc->list);
 	rb_erase(&dc->rb_node, &dcc->root);
 	dcc->undiscard_blks -= dc->len;
@@ -940,10 +938,10 @@ static void __remove_discard_cmd(struct f2fs_sb_info *sbi,
 
 	f2fs_bug_on(sbi, dc->ref);
 
-	if (dc->error == -EOPNOTSUPP)
-		dc->error = 0;
-
 	if (dc->error)
+		dcc->discard_failed = true;
+
+	if (dc->error && dc->error != -EOPNOTSUPP)
 		f2fs_msg(sbi->sb, KERN_INFO,
 			"Issue discard(%u, %u, %u) failed, ret: %d",
 			dc->lstart, dc->start, dc->len, dc->error);
@@ -955,9 +953,10 @@ static void f2fs_submit_discard_endio(struct bio *bio)
 	struct discard_cmd *dc = (struct discard_cmd *)bio->bi_private;
 
 	dc->error = bio->bi_error;
-	dc->state = D_DONE;
-	complete_all(&dc->wait);
 	bio_put(bio);
+	atomic_dec(&dc->dcc->issing_discard);
+	/* Releasing waiters is the last access to the command. */
+	complete_all(&dc->wait);
 }
 
 static void __check_sit_bitmap(struct f2fs_sb_info *sbi,
@@ -1020,44 +1019,90 @@ static void __init_discard_policy(struct f2fs_sb_info *sbi,
 }
 
 
-/* this function is copied from blkdev_issue_discard from block/blk-lib.c */
-static void __submit_discard_cmd(struct f2fs_sb_info *sbi,
-						struct discard_policy *dpolicy,
-						struct discard_cmd *dc)
+static struct discard_cmd *__insert_discard_tree(struct f2fs_sb_info *sbi,
+				struct block_device *bdev, block_t lstart,
+				block_t start, block_t len,
+				struct rb_node **insert_p,
+				struct rb_node *insert_parent);
+
+/* Like the 4.9 block helper, align the next chunk when possible. */
+static block_t discard_chunk_blocks(block_t start, block_t len,
+		unsigned int max_sectors, unsigned int gran_sectors,
+		unsigned int alignment)
+{
+	block_t blocks = min_t(block_t, len,
+			min(max_sectors, UINT_MAX >> 9) >> F2FS_LOG_SECTORS_PER_BLOCK);
+	sector_t end = SECTOR_FROM_BLOCK(start + blocks);
+	unsigned int remainder;
+
+	if (!blocks || blocks == len || !gran_sectors)
+		return blocks;
+
+	remainder = sector_div(end, gran_sectors);
+	alignment %= gran_sectors;
+	remainder = (remainder + (u64)gran_sectors - alignment) % gran_sectors;
+	if (!(remainder & (SECTOR_FROM_BLOCK(1) - 1)) &&
+	    SECTOR_FROM_BLOCK(blocks) > remainder)
+		blocks -= remainder >> F2FS_LOG_SECTORS_PER_BLOCK;
+	return blocks;
+}
+
+/* cmd_lock protects the tree and list. The submitted prefix owns one BIO. */
+static int __submit_discard_cmd(struct f2fs_sb_info *sbi,
+		struct discard_policy *dpolicy, struct discard_cmd *dc)
 {
 	struct discard_cmd_control *dcc = SM_I(sbi)->dcc_info;
-	struct list_head *wait_list = (dpolicy->type == DPOLICY_FSTRIM) ?
-					&(dcc->fstrim_list) : &(dcc->wait_list);
-	struct bio *bio = NULL;
-	int flag = dpolicy->sync ? REQ_SYNC : 0;
+	struct list_head *wait_list = dpolicy->type == DPOLICY_FSTRIM ?
+					&dcc->fstrim_list : &dcc->wait_list;
+	struct block_device *bdev = dc->bdev;
+	struct request_queue *q = bdev_get_queue(bdev);
+	struct bio *bio;
+	block_t len;
+	int alignment;
 
-	if (dc->state != D_PREP)
-		return;
+	if (is_sbi_flag_set(sbi, SBI_NEED_FSCK) || f2fs_cp_error(sbi))
+		return -EIO;
+	if (!q || !blk_queue_discard(q))
+		return -EOPNOTSUPP;
+	if (bdev_logical_block_size(bdev) > F2FS_BLKSIZE)
+		return -EINVAL;
 
-	trace_f2fs_issue_discard(dc->bdev, dc->start, dc->len);
+	alignment = bdev_discard_alignment(bdev);
+	len = discard_chunk_blocks(dc->start, dc->len,
+			READ_ONCE(q->limits.max_discard_sectors),
+			q->limits.discard_granularity >> 9, max(alignment, 0) >> 9);
+	if (!len)
+		return -EOPNOTSUPP;
 
-	dc->error = __blkdev_issue_discard(dc->bdev,
-				SECTOR_FROM_BLOCK(dc->start),
-				SECTOR_FROM_BLOCK(dc->len),
-				GFP_NOFS, 0, &bio);
-	if (!dc->error) {
-		/* should keep before submission to avoid D_DONE right away */
-		dc->state = D_SUBMIT;
-		atomic_inc(&dcc->issued_discard);
-		atomic_inc(&dcc->issing_discard);
-		if (bio) {
-			bio->bi_private = dc;
-			bio->bi_end_io = f2fs_submit_discard_endio;
-			bio->bi_opf |= flag;
-			submit_bio(bio);
-			list_move_tail(&dc->list, wait_list);
-			__check_sit_bitmap(sbi, dc->start, dc->start + dc->len);
+	bio = bio_alloc(GFP_NOFS, 0);
+	if (!bio)
+		return -ENOMEM;
 
-			f2fs_update_iostat(sbi, FS_DISCARD, 1);
-		}
-	} else {
-		__remove_discard_cmd(sbi, dc);
+	if (len < dc->len) {
+		block_t tail = dc->len - len;
+
+		dc->len = len;
+		dcc->undiscard_blks -= tail;
+		__insert_discard_tree(sbi, bdev, dc->lstart + len,
+					dc->start + len, tail, NULL, NULL);
 	}
+
+	trace_f2fs_issue_discard(bdev, dc->start, len);
+	__check_sit_bitmap(sbi, dc->lstart, dc->lstart + len);
+	bio->bi_iter.bi_sector = SECTOR_FROM_BLOCK(dc->start);
+	bio->bi_iter.bi_size = SECTOR_FROM_BLOCK(len) << 9;
+	bio->bi_bdev = bdev;
+	bio->bi_private = dc;
+	bio->bi_end_io = f2fs_submit_discard_endio;
+	bio_set_op_attrs(bio, REQ_OP_DISCARD, dpolicy->sync ? REQ_SYNC : 0);
+
+	dc->state = D_SUBMIT;
+	list_move_tail(&dc->list, wait_list);
+	atomic_inc(&dcc->issued_discard);
+	atomic_inc(&dcc->issing_discard);
+	submit_bio(bio);
+	f2fs_update_iostat(sbi, FS_DISCARD, 1);
+	return 0;
 }
 
 static struct discard_cmd *__insert_discard_tree(struct f2fs_sb_info *sbi,
@@ -1099,7 +1144,7 @@ static void __punch_discard_cmd(struct f2fs_sb_info *sbi,
 	struct discard_info di = dc->di;
 	bool modified = false;
 
-	if (dc->state == D_DONE || dc->len == 1) {
+	if (dc->len == 1) {
 		__remove_discard_cmd(sbi, dc);
 		return;
 	}
@@ -1256,6 +1301,8 @@ static int __issue_discard_cmd(struct f2fs_sb_info *sbi,
 		f2fs_bug_on(sbi, !__check_rb_tree_consistence(sbi, &dcc->root));
 		blk_start_plug(&plug);
 		list_for_each_entry_safe(dc, tmp, pend_list, list) {
+			int err;
+
 			f2fs_bug_on(sbi, dc->state != D_PREP);
 
 			if (dpolicy->io_aware && i < dpolicy->io_aware_gran &&
@@ -1264,8 +1311,14 @@ static int __issue_discard_cmd(struct f2fs_sb_info *sbi,
 				goto skip;
 			}
 
-			__submit_discard_cmd(sbi, dpolicy, dc);
-			issued++;
+			err = __submit_discard_cmd(sbi, dpolicy, dc);
+
+			if (err) {
+				dc->error = err;
+				__remove_discard_cmd(sbi, dc);
+			} else {
+				issued++;
+			}
 skip:
 			if (++iter >= dpolicy->max_requests)
 				break;
@@ -1312,18 +1365,18 @@ void drop_discard_cmd(struct f2fs_sb_info *sbi)
 }
 
 static unsigned int __wait_one_discard_bio(struct f2fs_sb_info *sbi,
-							struct discard_cmd *dc)
+				struct discard_cmd *dc, block_t start, block_t end)
 {
 	struct discard_cmd_control *dcc = SM_I(sbi)->dcc_info;
 	unsigned int len = 0;
 
 	wait_for_completion_io(&dc->wait);
 	mutex_lock(&dcc->cmd_lock);
-	f2fs_bug_on(sbi, dc->state != D_DONE);
+	f2fs_bug_on(sbi, dc->state != D_SUBMIT);
 	dc->ref--;
 	if (!dc->ref) {
 		if (!dc->error)
-			len = dc->len;
+			len = min(end, dc->lstart + dc->len) - max(start, dc->lstart);
 		__remove_discard_cmd(sbi, dc);
 	}
 	mutex_unlock(&dcc->cmd_lock);
@@ -1349,12 +1402,12 @@ next:
 	list_for_each_entry_safe(dc, tmp, wait_list, list) {
 		if (dc->lstart + dc->len <= start || end <= dc->lstart)
 			continue;
-		if (dc->len < dpolicy->granularity)
-			continue;
-		if (dc->state == D_DONE && !dc->ref) {
-			wait_for_completion_io(&dc->wait);
+		if (completion_done(&dc->wait)) {
+			if (dc->ref)
+				continue;
 			if (!dc->error)
-				trimmed += dc->len;
+				trimmed += min(end, dc->lstart + dc->len) -
+					   max(start, dc->lstart);
 			__remove_discard_cmd(sbi, dc);
 		} else {
 			dc->ref++;
@@ -1365,7 +1418,7 @@ next:
 	mutex_unlock(&dcc->cmd_lock);
 
 	if (need_wait) {
-		trimmed += __wait_one_discard_bio(sbi, dc);
+		trimmed += __wait_one_discard_bio(sbi, dc, start, end);
 		goto next;
 	}
 
@@ -1409,7 +1462,7 @@ static void f2fs_wait_discard_bio(struct f2fs_sb_info *sbi, block_t blkaddr)
 	mutex_unlock(&dcc->cmd_lock);
 
 	if (need_wait)
-		__wait_one_discard_bio(sbi, dc);
+		__wait_one_discard_bio(sbi, dc, 0, UINT_MAX);
 }
 
 void stop_discard_thread(struct f2fs_sb_info *sbi)
@@ -2423,65 +2476,61 @@ bool exist_trim_candidates(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 	return has_candidate;
 }
 
-static void __issue_discard_cmd_range(struct f2fs_sb_info *sbi,
-					struct discard_policy *dpolicy,
-					unsigned int start, unsigned int end)
+static unsigned int __issue_discard_cmd_range(struct f2fs_sb_info *sbi,
+				struct discard_policy *dpolicy,
+				block_t start, block_t end)
 {
 	struct discard_cmd_control *dcc = SM_I(sbi)->dcc_info;
-	struct discard_cmd *prev_dc = NULL, *next_dc = NULL;
-	struct rb_node **insert_p = NULL, *insert_parent = NULL;
-	struct discard_cmd *dc;
-	struct blk_plug plug;
-	int issued;
+	unsigned int trimmed = 0;
+	block_t cursor = start;
 
-next:
-	issued = 0;
+	while (cursor < end && !fatal_signal_pending(current)) {
+		struct rb_entry *prev;
+		struct rb_entry *next = NULL;
+		struct rb_node **insert_p, *insert_parent;
+		struct discard_cmd *dc;
+		struct blk_plug plug;
+		unsigned int attempts = 0;
 
-	mutex_lock(&dcc->cmd_lock);
-	f2fs_bug_on(sbi, !__check_rb_tree_consistence(sbi, &dcc->root));
+		mutex_lock(&dcc->cmd_lock);
+		dc = (struct discard_cmd *)__lookup_rb_tree_ret(&dcc->root,
+				NULL, cursor, &prev, &next, &insert_p,
+				&insert_parent, true);
+		if (!dc)
+			dc = (struct discard_cmd *)next;
 
-	dc = (struct discard_cmd *)__lookup_rb_tree_ret(&dcc->root,
-					NULL, start,
-					(struct rb_entry **)&prev_dc,
-					(struct rb_entry **)&next_dc,
-					&insert_p, &insert_parent, true);
-	if (!dc)
-		dc = next_dc;
+		blk_start_plug(&plug);
+		while (dc && dc->lstart < end && !fatal_signal_pending(current)) {
+			struct rb_node *node;
+			int err = 0;
 
-	blk_start_plug(&plug);
+			if (dc->state != D_PREP) {
+				list_move_tail(&dc->list, &dcc->fstrim_list);
+			} else if (dc->len >= dpolicy->granularity) {
+				err = __submit_discard_cmd(sbi, dpolicy, dc);
+				attempts++;
+			}
 
-	while (dc && dc->lstart <= end) {
-		struct rb_node *node;
-
-		if (dc->len < dpolicy->granularity)
-			goto skip;
-
-		if (dc->state != D_PREP) {
-			list_move_tail(&dc->list, &dcc->fstrim_list);
-			goto skip;
+			/* Submitting can insert a pending tail immediately after dc. */
+			cursor = dc->lstart + dc->len;
+			node = rb_next(&dc->rb_node);
+			if (err) {
+				dc->error = err;
+				__remove_discard_cmd(sbi, dc);
+			}
+			if (attempts >= dpolicy->max_requests)
+				break;
+			dc = rb_entry_safe(node, struct discard_cmd, rb_node);
 		}
-
-		__submit_discard_cmd(sbi, dpolicy, dc);
-
-		if (++issued >= dpolicy->max_requests) {
-			start = dc->lstart + dc->len;
-
-			blk_finish_plug(&plug);
-			mutex_unlock(&dcc->cmd_lock);
-			__wait_all_discard_cmd(sbi, NULL);
-			congestion_wait(BLK_RW_ASYNC, HZ/50);
-			goto next;
-		}
-skip:
-		node = rb_next(&dc->rb_node);
-		dc = rb_entry_safe(node, struct discard_cmd, rb_node);
-
-		if (fatal_signal_pending(current))
+		blk_finish_plug(&plug);
+		mutex_unlock(&dcc->cmd_lock);
+		if (attempts < dpolicy->max_requests)
 			break;
+		trimmed += __wait_discard_cmd_range(sbi, dpolicy, start, end);
+		cond_resched();
 	}
 
-	blk_finish_plug(&plug);
-	mutex_unlock(&dcc->cmd_lock);
+	return trimmed;
 }
 
 int f2fs_trim_fs(struct f2fs_sb_info *sbi, struct fstrim_range *range)
@@ -2536,7 +2585,11 @@ int f2fs_trim_fs(struct f2fs_sb_info *sbi, struct fstrim_range *range)
 	end_block = START_BLOCK(sbi, end_segno + 1);
 
 	__init_discard_policy(sbi, &dpolicy, DPOLICY_FSTRIM, cpc.trim_minlen);
-	__issue_discard_cmd_range(sbi, &dpolicy, start_block, end_block);
+	if (test_opt(sbi, DISCARD)) {
+		wake_up_discard_thread(sbi, true);
+		goto out;
+	}
+	trimmed = __issue_discard_cmd_range(sbi, &dpolicy, start_block, end_block);
 
 	/*
 	 * We filed discard candidates, but actually we don't need to wait for
@@ -2544,11 +2597,8 @@ int f2fs_trim_fs(struct f2fs_sb_info *sbi, struct fstrim_range *range)
 	 * discard option. User configuration looks like using runtime discard
 	 * or periodic fstrim instead of it.
 	 */
-	if (!test_opt(sbi, DISCARD)) {
-		trimmed = __wait_discard_cmd_range(sbi, &dpolicy,
-					start_block, end_block);
-		range->len = F2FS_BLK_TO_BYTES(trimmed);
-	}
+	trimmed += __wait_discard_cmd_range(sbi, &dpolicy, start_block, end_block);
+	range->len = F2FS_BLK_TO_BYTES(trimmed);
 out:
 	return err;
 }

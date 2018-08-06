@@ -253,7 +253,6 @@ struct discard_entry {
 enum {
 	D_PREP,
 	D_SUBMIT,
-	D_DONE,
 };
 
 struct discard_info {
@@ -274,9 +273,10 @@ struct discard_cmd {
 
 	};
 	struct list_head list;		/* command list */
-	struct completion wait;		/* compleation */
+	struct completion wait;		/* BIO completion */
+	struct discard_cmd_control *dcc;
 	struct block_device *bdev;	/* bdev */
-	unsigned short ref;		/* reference count */
+	unsigned int ref;		/* waiter references under cmd_lock */
 	unsigned char state;		/* state */
 	int error;			/* bio error */
 };
@@ -314,7 +314,8 @@ struct discard_cmd_control {
 	unsigned int discard_granularity;	/* discard granularity */
 	unsigned int undiscard_blks;		/* # of undiscard blocks */
 	atomic_t issued_discard;		/* # of issued discard */
-	atomic_t issing_discard;		/* # of issing discard */
+	atomic_t issing_discard;		/* BIOs in flight */
+	bool discard_failed;		/* a discard failed this mount */
 	atomic_t discard_cmd_cnt;		/* # of cached cmd count */
 	struct rb_root root;			/* root of discard rb-tree */
 };
