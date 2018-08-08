@@ -66,7 +66,6 @@
 #include <net/net_namespace.h>
 #include <net/icmp.h>
 #include <net/inet_hashtables.h>
-#include <net/sock_reuseport.h>
 #include <net/tcp.h>
 #ifdef CONFIG_MPTCP
 	#include <net/mptcp.h>
