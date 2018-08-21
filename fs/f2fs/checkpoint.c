@@ -1175,14 +1175,14 @@ static void unblock_operations(struct f2fs_sb_info *sbi)
 	f2fs_unlock_all(sbi);
 }
 
-static void wait_on_all_pages_writeback(struct f2fs_sb_info *sbi)
+static void wait_on_pages_writeback(struct f2fs_sb_info *sbi, int type)
 {
 	DEFINE_WAIT(wait);
 
 	for (;;) {
 		prepare_to_wait(&sbi->cp_wait, &wait, TASK_UNINTERRUPTIBLE);
 
-		if (!get_pages(sbi, F2FS_WB_CP_DATA))
+		if (!get_pages(sbi, type))
 			break;
 
 		io_schedule_timeout(5*HZ);
@@ -1225,6 +1225,11 @@ static void update_ckpt_flags(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 
 	if (is_sbi_flag_set(sbi, SBI_NEED_FSCK))
 		__set_ckpt_flags(ckpt, CP_FSCK_FLAG);
+
+	if (cpc->reason == CP_PAUSE)
+		__set_ckpt_flags(ckpt, CP_DISABLED_FLAG);
+	else
+		__clear_ckpt_flags(ckpt, CP_DISABLED_FLAG);
 
 	if (is_sbi_flag_set(sbi, SBI_QUOTA_SKIP_FLUSH) ||
 			is_sbi_flag_set(sbi, SBI_QUOTA_NEED_REPAIR))
@@ -1409,7 +1414,7 @@ static int do_checkpoint(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 	sync_meta_pages(sbi, META, LONG_MAX, FS_CP_META_IO);
 
 	/* wait for previous submitted meta pages writeback */
-	wait_on_all_pages_writeback(sbi);
+	wait_on_pages_writeback(sbi, F2FS_WB_CP_DATA);
 
 	if (unlikely(f2fs_cp_error(sbi)))
 		return -EIO;
@@ -1421,7 +1426,7 @@ static int do_checkpoint(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 
 	/* barrier and flush checkpoint cp pack 2 page if it can */
 	commit_checkpoint(sbi, ckpt, start_blk);
-	wait_on_all_pages_writeback(sbi);
+	wait_on_pages_writeback(sbi, F2FS_WB_CP_DATA);
 
 	release_ino_entry(sbi, false);
 
@@ -1452,9 +1457,19 @@ int write_checkpoint(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 {
 	struct f2fs_checkpoint *ckpt = F2FS_CKPT(sbi);
 	unsigned long long ckpt_ver;
+	block_t unusable = 0;
+	bool pause = cpc->reason == CP_PAUSE;
+	bool resume = cpc->reason == CP_RESUME;
 	int err = 0;
 
 	mutex_lock(&sbi->cp_mutex);
+
+	if (unlikely(f2fs_cp_error(sbi))) {
+		err = -EIO;
+		goto out;
+	}
+	if (is_sbi_flag_set(sbi, SBI_CP_DISABLED) && !resume)
+		goto out;
 
 	if (!is_sbi_flag_set(sbi, SBI_IS_DIRTY) &&
 		!need_flush_quota(sbi) &&
@@ -1463,10 +1478,6 @@ int write_checkpoint(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 		((cpc->reason & CP_FASTBOOT) || (cpc->reason & CP_SYNC) ||
 		((cpc->reason & CP_DISCARD) && !sbi->discard_blks)))
 		goto out;
-	if (unlikely(f2fs_cp_error(sbi))) {
-		err = -EIO;
-		goto out;
-	}
 	if (f2fs_readonly(sbi->sb)) {
 		err = -EROFS;
 		goto out;
@@ -1481,6 +1492,29 @@ int write_checkpoint(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 	trace_f2fs_write_checkpoint(sbi->sb, cpc->reason, "finish block_ops");
 
 	f2fs_flush_merged_writes(sbi);
+
+	if (pause || resume)
+		wait_on_pages_writeback(sbi, F2FS_WB_DATA);
+
+	if (pause) {
+		unusable = f2fs_get_unusable_blocks(sbi);
+		if (unusable > F2FS_OPTION(sbi).unusable_cap ||
+		    has_not_enough_free_secs(sbi, 0, 0) ||
+		    (u64)valid_user_blocks(sbi) + unusable +
+				sbi->current_reserved_blocks >= sbi->user_block_count) {
+			err = -EAGAIN;
+			goto out_unblock;
+		}
+	}
+	if ((pause || resume) &&
+	    (is_sbi_flag_set(sbi, SBI_QUOTA_SKIP_FLUSH) ||
+	     (is_sbi_flag_set(sbi, SBI_QUOTA_NEED_REPAIR) &&
+	      !is_set_ckpt_flags(sbi, CP_QUOTA_NEED_FSCK_FLAG)))) {
+		err = -EAGAIN;
+		goto out_unblock;
+	}
+	if (resume)
+		f2fs_dirty_to_prefree(sbi);
 
 	/* this is the case of multiple fstrims without any changes */
 	if (cpc->reason & CP_DISCARD) {
@@ -1513,10 +1547,26 @@ int write_checkpoint(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 
 	/* unlock all the fs_lock[] in do_checkpoint() */
 	err = do_checkpoint(sbi, cpc);
-	if (err)
+	if (err) {
 		release_discard_addrs(sbi);
-	else
+		/* NAT/SIT caches now describe the uncommitted pack. */
+		if (pause || resume)
+			f2fs_stop_checkpoint(sbi, false);
+	} else {
+		if (pause) {
+			spin_lock(&sbi->stat_lock);
+			sbi->unusable_block_count = unusable;
+			spin_unlock(&sbi->stat_lock);
+			sbi->cp_disable_generation++;
+			set_sbi_flag(sbi, SBI_CP_DISABLED);
+		} else if (resume) {
+			spin_lock(&sbi->stat_lock);
+			sbi->unusable_block_count = 0;
+			clear_sbi_flag(sbi, SBI_CP_DISABLED);
+			spin_unlock(&sbi->stat_lock);
+		}
 		clear_prefree_segments(sbi, cpc);
+	}
 
 	unblock_operations(sbi);
 	stat_inc_cp_count(sbi->stat_info);
@@ -1528,6 +1578,9 @@ int write_checkpoint(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 	/* do checkpoint periodically */
 	f2fs_update_time(sbi, CP_TIME);
 	trace_f2fs_write_checkpoint(sbi->sb, cpc->reason, "finish checkpoint");
+	goto out;
+out_unblock:
+	unblock_operations(sbi);
 out:
 	clear_sbi_flag(sbi, SBI_QUOTA_SKIP_FLUSH);
 	mutex_unlock(&sbi->cp_mutex);

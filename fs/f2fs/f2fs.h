@@ -98,6 +98,7 @@ extern char *fault_name[FAULT_MAX];
 #define F2FS_MOUNT_QUOTA		0x00400000
 #define F2FS_MOUNT_INLINE_XATTR_SIZE	0x00800000
 #define F2FS_MOUNT_RESERVE_ROOT		0x01000000
+#define F2FS_MOUNT_DISABLE_CHECKPOINT	0x02000000
 
 #define F2FS_OPTION(sbi)	((sbi)->mount_opt)
 #define clear_opt(sbi, option)	(F2FS_OPTION(sbi).opt &= ~F2FS_MOUNT_##option)
@@ -116,6 +117,9 @@ typedef u32 nid_t;
 
 struct f2fs_mount_info {
 	unsigned int opt;
+	block_t unusable_cap;
+	int unusable_cap_percent;	/* -1 means a cap in filesystem blocks */
+	bool checkpoint_enable;	/* explicit enable request */
 	int write_io_size_bits;		/* Write IO size bits */
 	block_t root_reserved_blocks;	/* root reserved blocks */
 	kuid_t s_resuid;		/* reserved blocks for uid */
@@ -176,6 +180,8 @@ enum {
 #define	CP_RECOVERY	0x00000008
 #define	CP_DISCARD	0x00000010
 #define CP_TRIMMED	0x00000020
+#define CP_PAUSE	0x00000040
+#define CP_RESUME	0x00000080
 
 #define MAX_DISCARD_BLOCKS(sbi)		BLKS_PER_SEC(sbi)
 #define DEF_MAX_DISCARD_REQUEST		8	/* issue 8 discards per round */
@@ -185,6 +191,7 @@ enum {
 #define DEF_DISCARD_URGENT_UTIL		80	/* do more discard over 80% */
 #define DEF_CP_INTERVAL			60	/* 60 secs */
 #define DEF_IDLE_INTERVAL		5	/* 5 secs */
+#define DEF_DISABLE_INTERVAL		5	/* 5 secs */
 
 struct cp_control {
 	int reason;
@@ -627,6 +634,7 @@ struct f2fs_inode_info {
 		unsigned short i_gc_failures;	/* only for regular file */
 	};
 	unsigned int i_pino;		/* parent inode number */
+	u64 cp_disable_generation;	/* inode allocated after a pause */
 	umode_t i_acl_mode;		/* keep file acl mode temporarily */
 
 	/* Use below internally in f2fs*/
@@ -1059,11 +1067,14 @@ enum {
 	SBI_QUOTA_NEED_FLUSH,			/* dirty journalled dquots */
 	SBI_QUOTA_SKIP_FLUSH,			/* quota flush missed this CP */
 	SBI_QUOTA_NEED_REPAIR,			/* quota accounting requires fsck */
+	SBI_CP_DISABLED,			/* preserve the last checkpoint */
+	SBI_CP_TRANSITION,			/* quiesce DIO and in-place updates */
 };
 
 enum {
 	CP_TIME,
 	REQ_TIME,
+	DISABLE_TIME,
 	MAX_TIME,
 };
 
@@ -1174,6 +1185,11 @@ struct f2fs_sb_info {
 	block_t last_valid_block_count;		/* for recovery */
 	block_t reserved_blocks;		/* configurable reserved blocks */
 	block_t current_reserved_blocks;	/* current reserved blocks */
+
+	/* Additional tracking for no checkpoint mode */
+	block_t unusable_block_count;		/* space unavailable until checkpoint */
+	struct rw_semaphore cp_io_rwsem;	/* DIO/IPU versus checkpoint transition */
+	u64 cp_disable_generation;
 
 	unsigned int nquota_files;		/* # of quota sysfile */
 
@@ -1640,6 +1656,7 @@ static inline int inc_valid_block_count(struct f2fs_sb_info *sbi,
 {
 	blkcnt_t diff = 0, release = 0;
 	block_t avail_user_block_count;
+	u64 reserved;
 	int ret;
 
 	ret = dquot_reserve_block(inode, *count);
@@ -1661,12 +1678,14 @@ static inline int inc_valid_block_count(struct f2fs_sb_info *sbi,
 
 	spin_lock(&sbi->stat_lock);
 	sbi->total_valid_block_count += (block_t)(*count);
-	avail_user_block_count = sbi->user_block_count -
-					sbi->current_reserved_blocks;
+	reserved = sbi->current_reserved_blocks;
 
 	if (!__allow_reserved_blocks(sbi, inode, true))
-		avail_user_block_count -= F2FS_OPTION(sbi).root_reserved_blocks;
-
+		reserved += F2FS_OPTION(sbi).root_reserved_blocks;
+	if (unlikely(is_sbi_flag_set(sbi, SBI_CP_DISABLED)))
+		reserved += sbi->unusable_block_count;
+	avail_user_block_count = reserved < sbi->user_block_count ?
+				sbi->user_block_count - reserved : 0;
 	if (unlikely(sbi->total_valid_block_count > avail_user_block_count)) {
 		diff = sbi->total_valid_block_count - avail_user_block_count;
 		if (diff > *count)
@@ -1881,7 +1900,7 @@ static inline block_t __start_sum_addr(struct f2fs_sb_info *sbi)
 static inline int inc_valid_node_count(struct f2fs_sb_info *sbi,
 					struct inode *inode, bool is_inode)
 {
-	block_t	valid_block_count;
+	u64 valid_block_count;
 	unsigned int valid_node_count;
 	int err;
 
@@ -1903,11 +1922,13 @@ static inline int inc_valid_node_count(struct f2fs_sb_info *sbi,
 
 	spin_lock(&sbi->stat_lock);
 
-	valid_block_count = sbi->total_valid_block_count +
+	valid_block_count = (u64)sbi->total_valid_block_count +
 					sbi->current_reserved_blocks + 1;
 
 	if (!__allow_reserved_blocks(sbi, inode, false))
 		valid_block_count += F2FS_OPTION(sbi).root_reserved_blocks;
+	if (unlikely(is_sbi_flag_set(sbi, SBI_CP_DISABLED)))
+		valid_block_count += sbi->unusable_block_count;
 
 	if (unlikely(valid_block_count > sbi->user_block_count)) {
 		spin_unlock(&sbi->stat_lock);
@@ -2867,6 +2888,10 @@ void release_discard_addrs(struct f2fs_sb_info *sbi);
 int npages_for_summary_flush(struct f2fs_sb_info *sbi, bool for_ra);
 void allocate_new_segments(struct f2fs_sb_info *sbi);
 int f2fs_trim_fs(struct f2fs_sb_info *sbi, struct fstrim_range *range);
+void f2fs_dirty_to_prefree(struct f2fs_sb_info *sbi);
+block_t f2fs_get_unusable_blocks(struct f2fs_sb_info *sbi);
+bool f2fs_is_checkpointed_data(struct f2fs_sb_info *sbi, block_t blkaddr);
+bool f2fs_checkpointed_section(struct f2fs_sb_info *sbi, unsigned int secno);
 bool exist_trim_candidates(struct f2fs_sb_info *sbi, struct cp_control *cpc);
 struct page *get_sum_page(struct f2fs_sb_info *sbi, unsigned int segno);
 void update_meta_page(struct f2fs_sb_info *sbi, void *src, block_t blk_addr);
@@ -3377,9 +3402,22 @@ static inline bool f2fs_may_encrypt(struct inode *inode)
 
 static inline bool f2fs_force_buffered_io(struct inode *inode, int rw)
 {
+	struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
+
+	if (is_sbi_flag_set(sbi, SBI_CP_TRANSITION))
+		return true;
+	/*
+	 * New pinned files (including RAM Plus backing files) cannot contain
+	 * blocks owned by the retained checkpoint. Other DIO falls back to
+	 * buffered I/O so writes can be redirected out of place.
+	 */
+	if (is_sbi_flag_set(sbi, SBI_CP_DISABLED) &&
+	    (!f2fs_is_pinned_file(inode) ||
+	     F2FS_I(inode)->cp_disable_generation != sbi->cp_disable_generation))
+		return true;
+
 	return (f2fs_post_read_required(inode) ||
-			(rw == WRITE && test_opt(F2FS_I_SB(inode), LFS)) ||
-			F2FS_I_SB(inode)->s_ndevs);
+			(rw == WRITE && test_opt(sbi, LFS)) || sbi->s_ndevs);
 }
 
 #endif

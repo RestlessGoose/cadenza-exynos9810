@@ -66,6 +66,10 @@ static int f2fs_vm_page_mkwrite(struct vm_area_struct *vma,
 
 	sb_start_pagefault(inode->i_sb);
 
+	err = f2fs_is_checkpoint_ready(sbi);
+	if (err)
+		goto out;
+
 	f2fs_bug_on(sbi, f2fs_has_inline_data(inode));
 
 	/* block allocation */
@@ -220,6 +224,8 @@ static int f2fs_do_sync_file(struct file *file, loff_t start, loff_t end,
 
 	if (unlikely(f2fs_readonly(inode->i_sb)))
 		return 0;
+	if (is_sbi_flag_set(sbi, SBI_CP_DISABLED))
+		return f2fs_cp_error(sbi) ? -EIO : 0;
 
 	trace_f2fs_sync_file_enter(inode);
 
@@ -1548,6 +1554,12 @@ static long f2fs_fallocate(struct file *file, int mode,
 			FALLOC_FL_INSERT_RANGE))
 		return -EOPNOTSUPP;
 
+	if (!(mode & FALLOC_FL_PUNCH_HOLE)) {
+		ret = f2fs_is_checkpoint_ready(F2FS_I_SB(inode));
+		if (ret)
+			return ret;
+	}
+
 	inode_lock(inode);
 
 	if (mode & FALLOC_FL_PUNCH_HOLE) {
@@ -2128,6 +2140,12 @@ static int f2fs_ioc_write_checkpoint(struct file *filp, unsigned long arg)
 	if (f2fs_readonly(sbi->sb))
 		return -EROFS;
 
+	if (unlikely(is_sbi_flag_set(sbi, SBI_CP_DISABLED))) {
+		f2fs_msg(sbi->sb, KERN_INFO,
+			"Skipping Checkpoint. Checkpoints currently disabled.");
+		return -EINVAL;
+	}
+
 	ret = mnt_want_write_file(filp);
 	if (ret)
 		return ret;
@@ -2438,9 +2456,14 @@ out:
 
 static int f2fs_ioc_move_range(struct file *filp, unsigned long arg)
 {
+	struct f2fs_sb_info *sbi = F2FS_I_SB(file_inode(filp));
 	struct f2fs_move_range range;
 	struct fd dst;
 	int err;
+
+	if (is_sbi_flag_set(sbi, SBI_CP_DISABLED) ||
+	    is_sbi_flag_set(sbi, SBI_CP_TRANSITION))
+		return -EOPNOTSUPP;
 
 	if (!(filp->f_mode & FMODE_READ) ||
 			!(filp->f_mode & FMODE_WRITE))
@@ -2493,6 +2516,9 @@ static int f2fs_ioc_flush_device(struct file *filp, unsigned long arg)
 
 	if (f2fs_readonly(sbi->sb))
 		return -EROFS;
+
+	if (unlikely(is_sbi_flag_set(sbi, SBI_CP_DISABLED)))
+		return -EINVAL;
 
 	if (copy_from_user(&range, (struct f2fs_flush_device __user *)arg,
 							sizeof(range)))

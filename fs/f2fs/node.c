@@ -1106,8 +1106,13 @@ struct page *new_node_page(struct dnode_of_data *dn, unsigned int ofs)
 	if (f2fs_has_xattr_block(ofs))
 		f2fs_i_xnid_write(dn->inode, dn->nid);
 
-	if (ofs == 0)
+	if (ofs == 0) {
+		if (is_sbi_flag_set(sbi, SBI_CP_DISABLED) &&
+		    !is_sbi_flag_set(sbi, SBI_CP_TRANSITION))
+			F2FS_I(dn->inode)->cp_disable_generation =
+				sbi->cp_disable_generation;
 		inc_valid_inode_count(sbi);
+	}
 	return page;
 
 fail:

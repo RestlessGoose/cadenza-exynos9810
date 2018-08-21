@@ -137,6 +137,10 @@ enum {
 	Opt_alloc,
 	Opt_fsync,
 	Opt_test_dummy_encryption,
+	Opt_checkpoint_disable,
+	Opt_checkpoint_disable_blocks,
+	Opt_checkpoint_disable_percent,
+	Opt_checkpoint_enable,
 	Opt_err,
 };
 
@@ -194,6 +198,10 @@ static match_table_t f2fs_tokens = {
 	{Opt_alloc, "alloc_mode=%s"},
 	{Opt_fsync, "fsync_mode=%s"},
 	{Opt_test_dummy_encryption, "test_dummy_encryption"},
+	{Opt_checkpoint_disable, "checkpoint=disable"},
+	{Opt_checkpoint_disable_percent, "checkpoint=disable:%u%%"},
+	{Opt_checkpoint_disable_blocks, "checkpoint=disable:%u"},
+	{Opt_checkpoint_enable, "checkpoint=enable"},
 	{Opt_err, NULL},
 };
 
@@ -769,6 +777,37 @@ static int parse_options(struct super_block *sb, char *options)
 					"Test dummy encryption mount option ignored");
 #endif
 			break;
+		case Opt_checkpoint_disable_blocks:
+		case Opt_checkpoint_disable_percent: {
+			unsigned int cap;
+
+			name = match_strdup(&args[0]);
+			if (!name)
+				return -ENOMEM;
+			arg = kstrtouint(name, 10, &cap);
+			kfree(name);
+			if (arg || (token == Opt_checkpoint_disable_percent &&
+				    cap > 100))
+				return -EINVAL;
+			F2FS_OPTION(sbi).unusable_cap = cap;
+			F2FS_OPTION(sbi).unusable_cap_percent =
+				token == Opt_checkpoint_disable_percent ? (int)cap : -1;
+			set_opt(sbi, DISABLE_CHECKPOINT);
+			F2FS_OPTION(sbi).checkpoint_enable = false;
+			break;
+		}
+		case Opt_checkpoint_disable:
+			set_opt(sbi, DISABLE_CHECKPOINT);
+			F2FS_OPTION(sbi).checkpoint_enable = false;
+			F2FS_OPTION(sbi).unusable_cap = 0;
+			F2FS_OPTION(sbi).unusable_cap_percent = -1;
+			break;
+		case Opt_checkpoint_enable:
+			clear_opt(sbi, DISABLE_CHECKPOINT);
+			F2FS_OPTION(sbi).checkpoint_enable = true;
+			F2FS_OPTION(sbi).unusable_cap = 0;
+			F2FS_OPTION(sbi).unusable_cap_percent = -1;
+			break;
 		default:
 			f2fs_msg(sb, KERN_ERR,
 				"Unrecognized mount option \"%s\" or missing value",
@@ -787,6 +826,9 @@ static int parse_options(struct super_block *sb, char *options)
 				F2FS_IO_SIZE_KB(sbi));
 		return -EINVAL;
 	}
+
+	if (test_opt(sbi, DISABLE_CHECKPOINT) && test_opt(sbi, LFS))
+		return -EINVAL;
 
 	if (test_opt(sbi, INLINE_XATTR_SIZE)) {
 		if (!f2fs_sb_has_extra_attr(sb) ||
@@ -1078,6 +1120,8 @@ int f2fs_sync_fs(struct super_block *sb, int sync)
 
 	if (unlikely(f2fs_cp_error(sbi)))
 		return 0;
+	if (is_sbi_flag_set(sbi, SBI_CP_DISABLED))
+		return 0;
 
 	trace_f2fs_sync_fs(sb, sync);
 
@@ -1108,7 +1152,8 @@ static int f2fs_freeze(struct super_block *sb)
 		return -EIO;
 
 	/* must be clean, since sync_filesystem() was already called */
-	if (is_sbi_flag_set(F2FS_SB(sb), SBI_IS_DIRTY))
+	if (is_sbi_flag_set(F2FS_SB(sb), SBI_IS_DIRTY) &&
+	    !is_sbi_flag_set(F2FS_SB(sb), SBI_CP_DISABLED))
 		return -EINVAL;
 	return 0;
 }
@@ -1175,8 +1220,13 @@ static int f2fs_statfs(struct dentry *dentry, struct kstatfs *buf)
 	buf->f_bsize = sbi->blocksize;
 
 	buf->f_blocks = total_count - start_count;
-	buf->f_bfree = user_block_count - valid_user_blocks(sbi) -
-						sbi->current_reserved_blocks;
+	{
+		u64 used = (u64)valid_user_blocks(sbi) +
+			READ_ONCE(sbi->current_reserved_blocks) +
+			READ_ONCE(sbi->unusable_block_count);
+
+		buf->f_bfree = used < user_block_count ? user_block_count - used : 0;
+	}
 	if (buf->f_bfree > F2FS_OPTION(sbi).root_reserved_blocks)
 		buf->f_bavail = buf->f_bfree -
 				F2FS_OPTION(sbi).root_reserved_blocks;
@@ -1202,7 +1252,14 @@ static int f2fs_statfs(struct dentry *dentry, struct kstatfs *buf)
 #ifdef CONFIG_QUOTA
 	if (is_inode_flag_set(dentry->d_inode, FI_PROJ_INHERIT) &&
 			sb_has_quota_limits_enabled(sb, PRJQUOTA)) {
+		u64 free = buf->f_bfree;
+		u64 avail = buf->f_bavail;
+
 		f2fs_statfs_project(sb, F2FS_I(dentry->d_inode)->i_projid, buf);
+		if (is_sbi_flag_set(sbi, SBI_CP_DISABLED)) {
+			buf->f_bfree = min(buf->f_bfree, free);
+			buf->f_bavail = min(buf->f_bavail, avail);
+		}
 	}
 #endif
 	return 0;
@@ -1352,6 +1409,18 @@ static int f2fs_show_options(struct seq_file *seq, struct dentry *root)
 	else if (F2FS_OPTION(sbi).alloc_mode == ALLOC_MODE_REUSE)
 		seq_printf(seq, ",alloc_mode=%s", "reuse");
 
+	if (is_sbi_flag_set(sbi, SBI_CP_DISABLED)) {
+		int percent = F2FS_OPTION(sbi).unusable_cap_percent;
+
+		if (test_opt(sbi, DISABLE_CHECKPOINT) && percent >= 0)
+			seq_printf(seq, ",checkpoint=disable:%d%%", percent);
+		else if (F2FS_OPTION(sbi).unusable_cap)
+			seq_printf(seq, ",checkpoint=disable:%u",
+					F2FS_OPTION(sbi).unusable_cap);
+		else
+			seq_puts(seq, ",checkpoint=disable");
+	}
+
 	if (F2FS_OPTION(sbi).fsync_mode == FSYNC_MODE_POSIX)
 		seq_printf(seq, ",fsync_mode=%s", "posix");
 	else if (F2FS_OPTION(sbi).fsync_mode == FSYNC_MODE_STRICT)
@@ -1363,6 +1432,10 @@ static int f2fs_show_options(struct seq_file *seq, struct dentry *root)
 
 static void default_options(struct f2fs_sb_info *sbi)
 {
+	clear_opt(sbi, DISABLE_CHECKPOINT);
+	F2FS_OPTION(sbi).checkpoint_enable = false;
+	F2FS_OPTION(sbi).unusable_cap = 0;
+	F2FS_OPTION(sbi).unusable_cap_percent = -1;
 	/* init some FS parameters */
 	F2FS_OPTION(sbi).active_logs = NR_CURSEG_TYPE;
 	F2FS_OPTION(sbi).inline_xattr_size = DEFAULT_INLINE_XATTR_ADDRS;
@@ -1415,6 +1488,98 @@ static int f2fs_check_rw_quota_config(struct super_block *sb,
 	return -EINVAL;
 }
 
+static void f2fs_drain_dio(struct super_block *sb)
+{
+	struct inode *inode, *previous = NULL;
+
+	/* New DIO is excluded by SBI_CP_TRANSITION. */
+	spin_lock(&sb->s_inode_list_lock);
+	list_for_each_entry(inode, &sb->s_inodes, i_sb_list) {
+		spin_lock(&inode->i_lock);
+		if (inode->i_state & (I_FREEING | I_WILL_FREE | I_NEW) ||
+		    !atomic_read(&inode->i_dio_count)) {
+			spin_unlock(&inode->i_lock);
+			continue;
+		}
+		ihold(inode);
+		spin_unlock(&inode->i_lock);
+		spin_unlock(&sb->s_inode_list_lock);
+
+		iput(previous);
+		inode_dio_wait(inode);
+		previous = inode;
+
+		spin_lock(&sb->s_inode_list_lock);
+	}
+	spin_unlock(&sb->s_inode_list_lock);
+	iput(previous);
+}
+
+static int f2fs_set_checkpoint(struct f2fs_sb_info *sbi, bool readonly)
+{
+	struct super_block *sb = sbi->sb;
+	bool disable = test_opt(sbi, DISABLE_CHECKPOINT);
+	int percent = F2FS_OPTION(sbi).unusable_cap_percent;
+	unsigned long flags = sb->s_flags;
+	struct cp_control cpc = { .reason = disable ? CP_PAUSE : CP_RESUME };
+	int err = 0;
+
+	if (readonly) {
+		if (disable)
+			return -EINVAL;
+		if (F2FS_OPTION(sbi).checkpoint_enable &&
+		    is_sbi_flag_set(sbi, SBI_CP_DISABLED))
+			return -EROFS;
+		return 0;
+	}
+	if (disable == is_sbi_flag_set(sbi, SBI_CP_DISABLED))
+		return 0;
+	if (f2fs_cp_error(sbi))
+		return -EIO;
+
+	if (percent >= 0)
+		F2FS_OPTION(sbi).unusable_cap =
+			div_u64((u64)sbi->user_block_count * percent, 100);
+
+	sb->s_flags = (flags & ~MS_RDONLY) | MS_ACTIVE;
+	if (disable && f2fs_get_unusable_blocks(sbi) >
+					F2FS_OPTION(sbi).unusable_cap) {
+		f2fs_update_time(sbi, DISABLE_TIME);
+		do {
+			mutex_lock(&sbi->gc_mutex);
+			err = f2fs_gc(sbi, true, false, NULL_SEGNO);
+			/* f2fs_gc releases gc_mutex on all exits. */
+			if (err == -ENODATA)
+				break;
+			if (err && err != -EAGAIN)
+				goto restore_flags;
+			cond_resched();
+		} while (!f2fs_time_over(sbi, DISABLE_TIME));
+	}
+
+	down_write(&sbi->cp_io_rwsem);
+	set_sbi_flag(sbi, SBI_CP_TRANSITION);
+	up_write(&sbi->cp_io_rwsem);
+	f2fs_drain_dio(sb);
+
+	err = sync_filesystem(sb);
+	if (!err) {
+		mutex_lock(&sbi->gc_mutex);
+		err = write_checkpoint(sbi, &cpc);
+		mutex_unlock(&sbi->gc_mutex);
+	}
+
+	down_write(&sbi->cp_io_rwsem);
+	clear_sbi_flag(sbi, SBI_CP_TRANSITION);
+	up_write(&sbi->cp_io_rwsem);
+restore_flags:
+	sb->s_flags = flags;
+	return err;
+}
+
+static int f2fs_recover_mount(struct f2fs_sb_info *sbi, bool retry,
+							bool *need_fsck);
+
 static int f2fs_remount(struct super_block *sb, int *flags, char *data)
 {
 	struct f2fs_sb_info *sbi = F2FS_SB(sb);
@@ -1423,6 +1588,7 @@ static int f2fs_remount(struct super_block *sb, int *flags, char *data)
 	int err;
 	bool need_restart_gc = false;
 	bool need_stop_gc = false;
+	bool need_stop_flush = false;
 	bool no_extent_cache = !test_opt(sbi, EXTENT_CACHE);
 #ifdef CONFIG_QUOTA
 	int i, j;
@@ -1472,6 +1638,19 @@ static int f2fs_remount(struct super_block *sb, int *flags, char *data)
 	err = parse_options(sb, data);
 	if (err)
 		goto restore_opts;
+	if (*flags & MS_RDONLY) {
+		if (test_opt(sbi, DISABLE_CHECKPOINT) ||
+		    (!(old_sb_flags & MS_RDONLY) &&
+		     is_sbi_flag_set(sbi, SBI_CP_DISABLED))) {
+			err = -EINVAL;
+			goto restore_opts;
+		}
+		if (F2FS_OPTION(sbi).checkpoint_enable &&
+		    is_sbi_flag_set(sbi, SBI_CP_DISABLED)) {
+			err = -EROFS;
+			goto restore_opts;
+		}
+	}
 
 	/*
 	 * Previous and new state of filesystem is RO,
@@ -1533,17 +1712,36 @@ static int f2fs_remount(struct super_block *sb, int *flags, char *data)
 		clear_sbi_flag(sbi, SBI_IS_CLOSE);
 	}
 
-	/*
-	 * We stop issue flush thread if FS is mounted as RO
-	 * or if flush_merge is not passed in mount option.
-	 */
-	if ((*flags & MS_RDONLY) || !test_opt(sbi, FLUSH_MERGE)) {
-		clear_opt(sbi, FLUSH_MERGE);
-		destroy_flush_cmd_control(sbi, false);
-	} else {
+	if (!(*flags & MS_RDONLY) && test_opt(sbi, FLUSH_MERGE)) {
 		err = create_flush_cmd_control(sbi);
 		if (err)
 			goto restore_gc;
+		need_stop_flush = (old_sb_flags & MS_RDONLY) ||
+				!(org_mount_opt.opt & F2FS_MOUNT_FLUSH_MERGE);
+	}
+
+	if ((old_sb_flags & MS_RDONLY) && !(*flags & MS_RDONLY) &&
+	    is_sbi_flag_set(sbi, SBI_CP_DISABLED) &&
+	    is_set_ckpt_flags(sbi, CP_ORPHAN_PRESENT_FLAG)) {
+		bool need_fsck = false;
+
+		sb->s_flags &= ~MS_RDONLY;
+		set_sbi_flag(sbi, SBI_POR_DOING);
+		err = f2fs_recover_mount(sbi, true, &need_fsck);
+		if (err) {
+			clear_sbi_flag(sbi, SBI_POR_DOING);
+			f2fs_stop_checkpoint(sbi, false);
+			goto restore_gc;
+		}
+	}
+
+	err = f2fs_set_checkpoint(sbi, *flags & MS_RDONLY);
+	if (err)
+		goto restore_gc;
+
+	if ((*flags & MS_RDONLY) || !test_opt(sbi, FLUSH_MERGE)) {
+		clear_opt(sbi, FLUSH_MERGE);
+		destroy_flush_cmd_control(sbi, false);
 	}
 skip:
 #ifdef CONFIG_QUOTA
@@ -1558,6 +1756,8 @@ skip:
 	limit_reserve_root(sbi);
 	return 0;
 restore_gc:
+	if (need_stop_flush)
+		destroy_flush_cmd_control(sbi, false);
 	if (need_restart_gc) {
 		if (start_gc_thread(sbi))
 			f2fs_msg(sbi->sb, KERN_WARNING,
@@ -2539,6 +2739,7 @@ static void init_sb_info(struct f2fs_sb_info *sbi)
 
 	sbi->dir_level = DEF_DIR_LEVEL;
 	sbi->interval_time[CP_TIME] = DEF_CP_INTERVAL;
+	sbi->interval_time[DISABLE_TIME] = DEF_DISABLE_INTERVAL;
 	sbi->interval_time[REQ_TIME] = DEF_IDLE_INTERVAL;
 	clear_sbi_flag(sbi, SBI_NEED_FSCK);
 
@@ -2853,16 +3054,22 @@ static int f2fs_recover_mount(struct f2fs_sb_info *sbi, bool retry,
 	bool orphans = is_set_ckpt_flags(sbi, CP_ORPHAN_PRESENT_FLAG);
 	bool clean = is_set_ckpt_flags(sbi, CP_UMOUNT_FLAG);
 	bool check_only = test_opt(sbi, DISABLE_ROLL_FORWARD);
+	bool retained = is_sbi_flag_set(sbi, SBI_CP_DISABLED);
 	bool recovered = orphans;
 #ifdef CONFIG_QUOTA
 	bool temporary_quota = false;
 #endif
 	int err;
 
-	if (bdev_read_only(sb->s_bdev) && (orphans || (!check_only && !clean)))
+	if (retained && readonly) {
+		clear_sbi_flag(sbi, SBI_POR_DOING);
+		return 0;
+	}
+	if (bdev_read_only(sb->s_bdev) &&
+	    (orphans || (!retained && !check_only && !clean)))
 		return -EROFS;
 
-	if (orphans || (!check_only && retry && !clean)) {
+	if (orphans || (!retained && !check_only && retry && !clean)) {
 		err = f2fs_check_rw_quota_config(sb, flags & ~MS_RDONLY);
 		if (err)
 			return err;
@@ -2881,7 +3088,7 @@ static int f2fs_recover_mount(struct f2fs_sb_info *sbi, bool retry,
 	if (*need_fsck)
 		set_sbi_flag(sbi, SBI_NEED_FSCK);
 
-	if (check_only || (retry && !clean)) {
+	if (!retained && (check_only || (retry && !clean))) {
 		err = recover_fsync_data(sbi, check_only, &recovered);
 		if (err < 0) {
 			*need_fsck = true;
@@ -2898,7 +3105,7 @@ static int f2fs_recover_mount(struct f2fs_sb_info *sbi, bool retry,
 
 	err = 0;
 	clear_sbi_flag(sbi, SBI_POR_DOING);
-	if (recovered && !*need_fsck) {
+	if (!retained && recovered && !*need_fsck) {
 		struct cp_control cpc = { .reason = CP_RECOVERY };
 
 		err = write_checkpoint(sbi, &cpc);
@@ -3075,6 +3282,8 @@ try_onemore:
 	}
 
 	init_rwsem(&sbi->cp_rwsem);
+	init_rwsem(&sbi->cp_io_rwsem);
+	sbi->cp_disable_generation = 1;
 	init_waitqueue_head(&sbi->cp_wait);
 	init_sb_info(sbi);
 
@@ -3107,6 +3316,8 @@ try_onemore:
 
 	if (is_set_ckpt_flags(sbi, CP_QUOTA_NEED_FSCK_FLAG))
 		set_sbi_flag(sbi, SBI_QUOTA_NEED_REPAIR);
+	if (is_set_ckpt_flags(sbi, CP_DISABLED_FLAG))
+		set_sbi_flag(sbi, SBI_CP_DISABLED);
 
 	/* Initialize device list */
 	err = f2fs_scan_devices(sbi);
@@ -3143,6 +3354,8 @@ try_onemore:
 			"Failed to initialize F2FS segment manager");
 		goto free_sm;
 	}
+	if (is_sbi_flag_set(sbi, SBI_CP_DISABLED))
+		sbi->unusable_block_count = f2fs_get_unusable_blocks(sbi);
 	err = build_node_manager(sbi);
 	if (err) {
 		f2fs_msg(sb, KERN_ERR,
@@ -3213,6 +3426,10 @@ try_onemore:
 	}
 #endif
 	err = f2fs_recover_mount(sbi, retry, &need_fsck);
+	if (err)
+		goto free_meta;
+
+	err = f2fs_set_checkpoint(sbi, f2fs_readonly(sb));
 	if (err)
 		goto free_meta;
 

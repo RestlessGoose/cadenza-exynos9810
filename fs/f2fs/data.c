@@ -179,8 +179,10 @@ static void f2fs_write_end_io(struct bio *bio)
 		clear_cold_data(page);
 		end_page_writeback(page);
 	}
-	if (!get_pages(sbi, F2FS_WB_CP_DATA) &&
-				wq_has_sleeper(&sbi->cp_wait))
+	if (wq_has_sleeper(&sbi->cp_wait) &&
+	    (!get_pages(sbi, F2FS_WB_CP_DATA) ||
+	     (is_sbi_flag_set(sbi, SBI_CP_TRANSITION) &&
+	      !get_pages(sbi, F2FS_WB_DATA))))
 		wake_up(&sbi->cp_wait);
 
 	bio_put(bio);
@@ -384,7 +386,8 @@ static void __f2fs_submit_merged_write(struct f2fs_sb_info *sbi,
 		io->fio.type = META_FLUSH;
 		io->fio.op = REQ_OP_WRITE;
 		io->fio.op_flags = REQ_META | REQ_PRIO | REQ_SYNC;
-		if (!test_opt(sbi, NOBARRIER))
+		if (!test_opt(sbi, NOBARRIER) ||
+		    is_sbi_flag_set(sbi, SBI_CP_TRANSITION))
 			io->fio.op_flags |= REQ_PREFLUSH | REQ_FUA;
 	}
 	__submit_merged_bio(io);
@@ -496,7 +499,9 @@ next:
 	 * quotaoff clears S_NOQUOTA in the meantime. Segment selection
 	 * has already happened, so this only marks the writeback.
 	 */
-	if (fio->type == DATA && IS_NOQUOTA(fio->page->mapping->host))
+	if (fio->type == DATA &&
+	    (IS_NOQUOTA(fio->page->mapping->host) ||
+	     is_sbi_flag_set(sbi, SBI_CP_TRANSITION)))
 		set_cold_data(fio->page);
 
 	/* set submitted = true as a return value */
@@ -1012,6 +1017,11 @@ int f2fs_map_blocks(struct inode *inode, struct f2fs_map_blocks *map,
 
 	map->m_len = 0;
 	map->m_flags = 0;
+	if (create) {
+		err = f2fs_is_checkpoint_ready(sbi);
+		if (err)
+			return err;
+	}
 
 	/* it only supports block size == page size */
 	pgofs =	(pgoff_t)map->m_lblk;
@@ -1656,6 +1666,10 @@ static inline bool check_inplace_update_policy(struct inode *inode,
 			is_inode_flag_set(inode, FI_NEED_IPU))
 		return true;
 
+	if (unlikely(fio && is_sbi_flag_set(sbi, SBI_CP_DISABLED) &&
+			!f2fs_is_checkpointed_data(sbi, fio->old_blkaddr)))
+		return true;
+
 	return false;
 }
 
@@ -1686,6 +1700,9 @@ bool should_update_outplace(struct inode *inode, struct f2fs_io_info *fio)
 			return true;
 		if (IS_ATOMIC_WRITTEN_PAGE(fio->page))
 			return true;
+		if (unlikely(is_sbi_flag_set(sbi, SBI_CP_DISABLED) &&
+			f2fs_is_checkpointed_data(sbi, fio->old_blkaddr)))
+			return true;
 	}
 	return false;
 }
@@ -1707,7 +1724,7 @@ static inline bool valid_ipu_blkaddr(struct f2fs_io_info *fio)
 	return true;
 }
 
-int do_write_data_page(struct f2fs_io_info *fio)
+static int __do_write_data_page(struct f2fs_io_info *fio, bool allow_ipu)
 {
 	struct page *page = fio->page;
 	struct inode *inode = page->mapping->host;
@@ -1717,11 +1734,11 @@ int do_write_data_page(struct f2fs_io_info *fio)
 	int err = 0;
 
 	set_new_dnode(&dn, inode, NULL, NULL, 0);
-	if (need_inplace_update(fio) &&
+	if (allow_ipu && need_inplace_update(fio) &&
 			f2fs_lookup_extent_cache(inode, page->index, &ei)) {
 		fio->old_blkaddr = ei.blk + page->index - ei.fofs;
 
-		if (valid_ipu_blkaddr(fio)) {
+		if (valid_ipu_blkaddr(fio) && need_inplace_update(fio)) {
 			ipu_force = true;
 			fio->need_lock = LOCK_DONE;
 			goto got_it;
@@ -1754,7 +1771,8 @@ got_it:
 	 * If current allocation needs SSR,
 	 * it had better in-place writes for updated data.
 	 */
-	if (ipu_force || (valid_ipu_blkaddr(fio) && need_inplace_update(fio))) {
+	if (ipu_force || (allow_ipu && valid_ipu_blkaddr(fio) &&
+						need_inplace_update(fio))) {
 		err = encrypt_one_page(fio);
 		if (err)
 			goto out_writepage;
@@ -1796,6 +1814,19 @@ out_writepage:
 out:
 	if (fio->need_lock == LOCK_REQ)
 		f2fs_unlock_op(fio->sbi);
+	return err;
+}
+
+int do_write_data_page(struct f2fs_io_info *fio)
+{
+	struct f2fs_sb_info *sbi = fio->sbi;
+	bool locked = down_read_trylock(&sbi->cp_io_rwsem);
+	int err;
+
+	err = __do_write_data_page(fio, locked &&
+				!is_sbi_flag_set(sbi, SBI_CP_TRANSITION));
+	if (locked)
+		up_read(&sbi->cp_io_rwsem);
 	return err;
 }
 
@@ -2294,6 +2325,10 @@ static int f2fs_write_begin(struct file *file, struct address_space *mapping,
 	}
 	trace_f2fs_write_begin(inode, pos, len, flags);
 
+	err = f2fs_is_checkpoint_ready(sbi);
+	if (err)
+		goto fail;
+
 	if (f2fs_is_atomic_file(inode) &&
 			!available_free_memory(sbi, INMEM_PAGES)) {
 		err = -ENOMEM;
@@ -2432,7 +2467,7 @@ static int check_direct_IO(struct inode *inode, struct iov_iter *iter,
 	return 0;
 }
 
-static ssize_t f2fs_direct_IO(struct kiocb *iocb, struct iov_iter *iter)
+static ssize_t __f2fs_direct_IO(struct kiocb *iocb, struct iov_iter *iter)
 {
 	struct address_space *mapping = iocb->ki_filp->f_mapping;
 	struct inode *inode = mapping->host;
@@ -2512,6 +2547,21 @@ out:
 	trace_f2fs_direct_IO_exit(inode, offset, count, rw, err);
 
 	return err;
+}
+
+static ssize_t f2fs_direct_IO(struct kiocb *iocb, struct iov_iter *iter)
+{
+	struct f2fs_sb_info *sbi = F2FS_I_SB(file_inode(iocb->ki_filp));
+	ssize_t ret;
+
+	if (!down_read_trylock(&sbi->cp_io_rwsem))
+		return iocb->ki_flags & IOCB_NOWAIT ? -EAGAIN : 0;
+	if (iov_iter_rw(iter) == WRITE && f2fs_cp_error(sbi))
+		ret = -EIO;
+	else
+		ret = __f2fs_direct_IO(iocb, iter);
+	up_read(&sbi->cp_io_rwsem);
+	return ret;
 }
 
 void f2fs_invalidate_page(struct page *page, unsigned int offset,

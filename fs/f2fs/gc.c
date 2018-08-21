@@ -234,6 +234,9 @@ static unsigned int check_bg_victims(struct f2fs_sb_info *sbi)
 	for_each_set_bit(secno, dirty_i->victim_secmap, MAIN_SECS(sbi)) {
 		if (sec_usage_check(sbi, secno))
 			continue;
+		if (is_sbi_flag_set(sbi, SBI_CP_DISABLED) &&
+		    f2fs_checkpointed_section(sbi, secno))
+			continue;
 
 		if (no_fggc_candidate(sbi, secno))
 			continue;
@@ -328,6 +331,10 @@ static int get_victim_by_default(struct f2fs_sb_info *sbi,
 	p.min_cost = get_max_cost(sbi, &p);
 
 	if (*result != NULL_SEGNO) {
+		secno = GET_SEC_FROM_SEG(sbi, *result);
+		if (is_sbi_flag_set(sbi, SBI_CP_DISABLED) &&
+		    f2fs_checkpointed_section(sbi, secno))
+			goto out;
 		if (IS_DATASEG(get_seg_entry(sbi, *result)->type) &&
 			get_valid_blocks(sbi, *result, false) &&
 			!sec_usage_check(sbi, GET_SEC_FROM_SEG(sbi, *result)))
@@ -374,6 +381,9 @@ static int get_victim_by_default(struct f2fs_sb_info *sbi,
 		secno = GET_SEC_FROM_SEG(sbi, segno);
 
 		if (sec_usage_check(sbi, secno))
+			goto next;
+		if (p.alloc_mode == LFS && is_sbi_flag_set(sbi, SBI_CP_DISABLED) &&
+		    f2fs_checkpointed_section(sbi, secno))
 			goto next;
 		if (gc_type == BG_GC && test_bit(secno, dirty_i->victim_secmap))
 			goto next;
@@ -1056,7 +1066,7 @@ gc_more:
 		 * threshold, we can make them free by checkpoint. Then, we
 		 * secure free segments which doesn't need fggc any more.
 		 */
-		if (prefree_segments(sbi)) {
+		if (prefree_segments(sbi) && !is_sbi_flag_set(sbi, SBI_CP_DISABLED)) {
 			ret = write_checkpoint(sbi, &cpc);
 			if (ret)
 				goto stop;
@@ -1089,7 +1099,7 @@ gc_more:
 			goto gc_more;
 		}
 
-		if (gc_type == FG_GC)
+		if (gc_type == FG_GC && !is_sbi_flag_set(sbi, SBI_CP_DISABLED))
 			ret = write_checkpoint(sbi, &cpc);
 	}
 stop:
