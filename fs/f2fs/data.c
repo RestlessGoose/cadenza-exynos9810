@@ -2482,7 +2482,10 @@ static ssize_t __f2fs_direct_IO(struct kiocb *iocb, struct iov_iter *iter)
 		down_read(&F2FS_I(inode)->dio_rwsem[rw]);
 	}
 
+	/* The 4.9 block layer accounts queued async DIO beyond submission. */
+	atomic_inc(&sbi->nr_pages[F2FS_DIO]);
 	err = blockdev_direct_IO(iocb, inode, iter, get_data_block_dio);
+	atomic_dec(&sbi->nr_pages[F2FS_DIO]);
 	up_read(&F2FS_I(inode)->dio_rwsem[rw]);
 
 	if (rw == WRITE) {

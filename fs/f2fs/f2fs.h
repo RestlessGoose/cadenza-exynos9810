@@ -925,6 +925,7 @@ enum count_type {
 	F2FS_DIRTY_IMETA,
 	F2FS_WB_CP_DATA,
 	F2FS_WB_DATA,
+	F2FS_DIO,
 	NR_COUNT_TYPE,
 };
 
@@ -1076,6 +1077,8 @@ enum {
 enum {
 	CP_TIME,
 	REQ_TIME,
+	DISCARD_TIME,
+	GC_TIME,
 	DISABLE_TIME,
 	MAX_TIME,
 };
@@ -1315,26 +1318,20 @@ static inline bool time_to_inject(struct f2fs_sb_info *sbi, int type)
 
 static inline void f2fs_update_time(struct f2fs_sb_info *sbi, int type)
 {
-	sbi->last_time[type] = jiffies;
+	unsigned long now = jiffies;
+
+	WRITE_ONCE(sbi->last_time[type], now);
+	if (type == REQ_TIME) {
+		WRITE_ONCE(sbi->last_time[DISCARD_TIME], now);
+		WRITE_ONCE(sbi->last_time[GC_TIME], now);
+	}
 }
 
 static inline bool f2fs_time_over(struct f2fs_sb_info *sbi, int type)
 {
-	unsigned long interval = sbi->interval_time[type] * HZ;
+	unsigned long interval = READ_ONCE(sbi->interval_time[type]) * HZ;
 
-	return time_after(jiffies, sbi->last_time[type] + interval);
-}
-
-static inline bool is_idle(struct f2fs_sb_info *sbi)
-{
-	struct block_device *bdev = sbi->sb->s_bdev;
-	struct request_queue *q = bdev_get_queue(bdev);
-	struct request_list *rl = &q->root_rl;
-
-	if (rl->count[BLK_RW_SYNC] || rl->count[BLK_RW_ASYNC])
-		return 0;
-
-	return f2fs_time_over(sbi, REQ_TIME);
+	return time_after(jiffies, READ_ONCE(sbi->last_time[type]) + interval);
 }
 
 /*
@@ -1776,6 +1773,24 @@ static inline void inode_dec_dirty_pages(struct inode *inode)
 static inline s64 get_pages(struct f2fs_sb_info *sbi, int count_type)
 {
 	return atomic_read(&sbi->nr_pages[count_type]);
+}
+
+static inline bool is_idle(struct f2fs_sb_info *sbi, int type)
+{
+	struct request_queue *q = bdev_get_queue(sbi->sb->s_bdev);
+	struct request_list *rl = &q->root_rl;
+	struct flush_cmd_control *fcc = READ_ONCE(SM_I(sbi)->fcc_info);
+	struct discard_cmd_control *dcc = SM_I(sbi)->dcc_info;
+
+	if (READ_ONCE(rl->count[BLK_RW_SYNC]) ||
+	    READ_ONCE(rl->count[BLK_RW_ASYNC]) ||
+	    get_pages(sbi, F2FS_WB_DATA) || get_pages(sbi, F2FS_WB_CP_DATA) ||
+	    get_pages(sbi, F2FS_DIO) ||
+	    (fcc && atomic_read(&fcc->issing_flush)) ||
+	    (type != DISCARD_TIME && dcc && atomic_read(&dcc->issing_discard)))
+		return false;
+
+	return f2fs_time_over(sbi, type);
 }
 
 static inline int get_dirty_pages(struct inode *inode)

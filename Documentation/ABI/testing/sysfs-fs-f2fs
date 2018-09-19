@@ -113,7 +113,19 @@ What:		/sys/fs/f2fs/<disk>/idle_interval
 Date:		January 2016
 Contact:	"Jaegeuk Kim" <jaegeuk@kernel.org>
 Description:
-		 Controls the idle timing.
+		 Controls the idle timing for metadata balancing.
+
+What:		/sys/fs/f2fs/<disk>/discard_idle_interval
+Date:		September 2018
+Contact:	linux-f2fs-devel@lists.sourceforge.net
+Description:
+		 Idle interval in seconds for background discard. Default: 5.
+
+What:		/sys/fs/f2fs/<disk>/gc_idle_interval
+Date:		September 2018
+Contact:	linux-f2fs-devel@lists.sourceforge.net
+Description:
+		 Idle interval in seconds for background GC. Default: 5.
 
 What:		/sys/fs/f2fs/<disk>/iostat_enable
 Date:		August 2017
