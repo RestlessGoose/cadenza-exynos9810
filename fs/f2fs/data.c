@@ -845,7 +845,6 @@ static int __allocate_data_block(struct dnode_of_data *dn, int seg_type)
 	struct f2fs_sb_info *sbi = F2FS_I_SB(dn->inode);
 	struct f2fs_summary sum;
 	struct node_info ni;
-	pgoff_t fofs;
 	blkcnt_t count = 1;
 	int err;
 
@@ -868,12 +867,7 @@ alloc:
 					&sum, seg_type, NULL, false);
 	set_data_blkaddr(dn);
 
-	/* update i_size */
-	fofs = start_bidx_of_node(ofs_of_node(dn->node_page), dn->inode) +
-							dn->ofs_in_node;
-	if (i_size_read(dn->inode) < ((loff_t)(fofs + 1) << PAGE_SHIFT))
-		f2fs_i_size_write(dn->inode,
-				((loff_t)(fofs + 1) << PAGE_SHIFT));
+	/* Publish extension only after direct I/O has written the blocks. */
 	return 0;
 }
 
@@ -2493,10 +2487,12 @@ static ssize_t __f2fs_direct_IO(struct kiocb *iocb, struct iov_iter *iter)
 		if (whint_mode == WHINT_MODE_OFF)
 			iocb->ki_hint = hint;
 		if (err > 0) {
+			if (offset + err > i_size_read(inode))
+				f2fs_i_size_write(inode, offset + err);
 			f2fs_update_iostat(F2FS_I_SB(inode), APP_DIRECT_IO,
 									err);
 			set_inode_flag(inode, FI_UPDATE_WRITE);
-		} else if (err < 0) {
+		} else if (err < 0 && err != -EIOCBQUEUED) {
 			f2fs_write_failed(mapping, offset + count);
 		}
 	}
