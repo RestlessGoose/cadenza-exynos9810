@@ -1056,6 +1056,9 @@ enum {
 	SBI_POR_DOING,				/* recovery is doing or not */
 	SBI_NEED_SB_WRITE,			/* need to recover superblock */
 	SBI_NEED_CP,				/* need to checkpoint */
+	SBI_QUOTA_NEED_FLUSH,			/* dirty journalled dquots */
+	SBI_QUOTA_SKIP_FLUSH,			/* quota flush missed this CP */
+	SBI_QUOTA_NEED_REPAIR,			/* quota accounting requires fsck */
 };
 
 enum {
@@ -1880,12 +1883,15 @@ static inline int inc_valid_node_count(struct f2fs_sb_info *sbi,
 {
 	block_t	valid_block_count;
 	unsigned int valid_node_count;
-	bool quota = inode && !is_inode;
+	int err;
 
-	if (quota) {
-		int ret = dquot_reserve_block(inode, 1);
-		if (ret)
-			return ret;
+	if (inode) {
+		if (is_inode)
+			err = dquot_alloc_inode(inode);
+		else
+			err = dquot_reserve_block(inode, 1);
+		if (err)
+			return err;
 	}
 
 #ifdef CONFIG_F2FS_FAULT_INJECTION
@@ -1929,8 +1935,12 @@ static inline int inc_valid_node_count(struct f2fs_sb_info *sbi,
 	return 0;
 
 enospc:
-	if (quota)
-		dquot_release_reservation_block(inode, 1);
+	if (inode) {
+		if (is_inode)
+			dquot_free_inode(inode);
+		else
+			dquot_release_reservation_block(inode, 1);
+	}
 	return -ENOSPC;
 }
 
@@ -1951,7 +1961,9 @@ static inline void dec_valid_node_count(struct f2fs_sb_info *sbi,
 
 	spin_unlock(&sbi->stat_lock);
 
-	if (!is_inode)
+	if (is_inode)
+		dquot_free_inode(inode);
+	else
 		f2fs_i_blocks_write(inode, 1, false, true);
 }
 
@@ -2770,6 +2782,10 @@ static inline int f2fs_add_link(struct dentry *dentry, struct inode *inode)
  */
 int f2fs_inode_dirtied(struct inode *inode, bool sync);
 void f2fs_inode_synced(struct inode *inode);
+#ifdef CONFIG_QUOTA
+bool f2fs_journalled_quota(struct f2fs_sb_info *sbi);
+int f2fs_flush_quota(struct super_block *sb);
+#endif
 int f2fs_enable_quota_files(struct f2fs_sb_info *sbi, bool rdonly);
 void f2fs_quota_off_umount(struct super_block *sb);
 int f2fs_commit_super(struct f2fs_sb_info *sbi, bool recover);

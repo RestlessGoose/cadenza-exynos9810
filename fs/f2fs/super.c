@@ -1562,6 +1562,14 @@ restore_opts:
 }
 
 #ifdef CONFIG_QUOTA
+bool f2fs_journalled_quota(struct f2fs_sb_info *sbi)
+{
+	return f2fs_sb_has_quota_ino(sbi->sb) ||
+		F2FS_OPTION(sbi).s_qf_names[USRQUOTA] ||
+		F2FS_OPTION(sbi).s_qf_names[GRPQUOTA] ||
+		F2FS_OPTION(sbi).s_qf_names[PRJQUOTA];
+}
+
 /* Read data from quotafile */
 static ssize_t f2fs_quota_read(struct super_block *sb, int type, char *data,
 			       size_t len, loff_t off)
@@ -1591,6 +1599,7 @@ repeat:
 				congestion_wait(BLK_RW_ASYNC, HZ/50);
 				goto repeat;
 			}
+			set_sbi_flag(F2FS_SB(sb), SBI_QUOTA_NEED_REPAIR);
 			return PTR_ERR(page);
 		}
 
@@ -1602,6 +1611,7 @@ repeat:
 		}
 		if (unlikely(!PageUptodate(page))) {
 			f2fs_put_page(page, 1);
+			set_sbi_flag(F2FS_SB(sb), SBI_QUOTA_NEED_REPAIR);
 			return -EIO;
 		}
 
@@ -1632,6 +1642,14 @@ static ssize_t f2fs_quota_write(struct super_block *sb, int type,
 	int err = 0;
 	int tocopy;
 
+	/* Inline conversion would take cp_rwsem from inside the dquot layer. */
+	if (f2fs_journalled_quota(F2FS_SB(sb)) &&
+			f2fs_has_inline_data(inode) &&
+			off + len > MAX_INLINE_DATA(inode)) {
+		set_sbi_flag(F2FS_SB(sb), SBI_QUOTA_NEED_REPAIR);
+		return -EIO;
+	}
+
 	while (towrite > 0) {
 		tocopy = min_t(unsigned long, sb->s_blocksize - offset,
 								towrite);
@@ -1643,6 +1661,7 @@ retry:
 				congestion_wait(BLK_RW_ASYNC, HZ/50);
 				goto retry;
 			}
+			set_sbi_flag(F2FS_SB(sb), SBI_QUOTA_NEED_REPAIR);
 			break;
 		}
 
@@ -1679,14 +1698,31 @@ static qsize_t *f2fs_get_reserved_space(struct inode *inode)
 
 static int f2fs_quota_on_mount(struct f2fs_sb_info *sbi, int type)
 {
-	return dquot_quota_on_mount(sbi->sb, F2FS_OPTION(sbi).s_qf_names[type],
+	struct super_block *sb = sbi->sb;
+	struct inode *inode;
+	int err;
+
+	err = dquot_quota_on_mount(sb, F2FS_OPTION(sbi).s_qf_names[type],
 					F2FS_OPTION(sbi).s_jquota_fmt, type);
+	if (err)
+		return err;
+
+	inode = sb_dqopt(sb)->files[type];
+	inode_lock(inode);
+	err = f2fs_convert_inline_inode(inode);
+	inode_unlock(inode);
+	if (err)
+		dquot_quota_off(sb, type);
+	return err;
 }
 
 int f2fs_enable_quota_files(struct f2fs_sb_info *sbi, bool rdonly)
 {
 	int enabled = 0;
 	int i, err;
+
+	if (is_sbi_flag_set(sbi, SBI_QUOTA_NEED_REPAIR))
+		return 0;
 
 	if (f2fs_sb_has_quota_ino(sbi->sb) && rdonly) {
 		err = f2fs_enable_quotas(sbi->sb);
@@ -1734,7 +1770,11 @@ static int f2fs_quota_enable(struct super_block *sb, int type, int format_id,
 
 	/* Don't account quota for quota files to avoid recursion */
 	qf_inode->i_flags |= S_NOQUOTA;
-	err = dquot_enable(qf_inode, type, format_id, flags);
+	inode_lock(qf_inode);
+	err = f2fs_convert_inline_inode(qf_inode);
+	inode_unlock(qf_inode);
+	if (!err)
+		err = dquot_enable(qf_inode, type, format_id, flags);
 	iput(qf_inode);
 	return err;
 }
@@ -1748,6 +1788,11 @@ static int f2fs_enable_quotas(struct super_block *sb)
 		test_opt(F2FS_SB(sb), GRPQUOTA),
 		test_opt(F2FS_SB(sb), PRJQUOTA),
 	};
+
+	if (is_sbi_flag_set(F2FS_SB(sb), SBI_QUOTA_NEED_REPAIR)) {
+		f2fs_msg(sb, KERN_ERR, "Quota needs fsck, skip loading quota inodes");
+		return 0;
+	}
 
 	sb_dqopt(sb)->flags |= DQUOT_QUOTA_SYS_FILE;
 	for (type = 0; type < MAXQUOTAS; type++) {
@@ -1801,6 +1846,32 @@ static int f2fs_quota_sync(struct super_block *sb, int type)
 	return 0;
 }
 
+int f2fs_flush_quota(struct super_block *sb)
+{
+	struct quota_info *dqopt = sb_dqopt(sb);
+	int type, err;
+
+	err = dquot_writeback_dquots(sb, -1);
+	if (err)
+		return err;
+
+	/*
+	 * Keep quota files active across submission, even when a concurrent
+	 * quotactl turns quotas off. Their data writeback does not take this
+	 * mutex or run foreground GC.
+	 */
+	mutex_lock(&dqopt->dqonoff_mutex);
+	for (type = 0; type < MAXQUOTAS; type++) {
+		if (!sb_has_quota_active(sb, type))
+			continue;
+		err = filemap_fdatawrite(dqopt->files[type]->i_mapping);
+		if (err)
+			break;
+	}
+	mutex_unlock(&dqopt->dqonoff_mutex);
+	return err;
+}
+
 static int f2fs_quota_on(struct super_block *sb, int type, int format_id,
 							struct path *path)
 {
@@ -1818,6 +1889,14 @@ static int f2fs_quota_on(struct super_block *sb, int type, int format_id,
 	inode = d_inode(path->dentry);
 
 	inode_lock(inode);
+	if (f2fs_journalled_quota(F2FS_SB(sb))) {
+		err = f2fs_convert_inline_inode(inode);
+		if (err) {
+			inode_unlock(inode);
+			dquot_quota_off(sb, type);
+			return err;
+		}
+	}
 	F2FS_I(inode)->i_flags |= FS_NOATIME_FL | FS_IMMUTABLE_FL;
 	inode_set_flags(inode, S_NOATIME | S_IMMUTABLE,
 					S_NOATIME | S_IMMUTABLE);
@@ -1856,7 +1935,27 @@ void f2fs_quota_off_umount(struct super_block *sb)
 	int type;
 
 	for (type = 0; type < MAXQUOTAS; type++)
-		f2fs_quota_off(sb, type);
+		if (f2fs_quota_off(sb, type))
+			set_sbi_flag(F2FS_SB(sb), SBI_QUOTA_NEED_REPAIR);
+}
+
+static int f2fs_dquot_mark_dirty(struct dquot *dquot)
+{
+	struct f2fs_sb_info *sbi = F2FS_SB(dquot->dq_sb);
+	int ret = dquot_mark_dquot_dirty(dquot);
+
+	if (f2fs_journalled_quota(sbi))
+		set_sbi_flag(sbi, SBI_QUOTA_NEED_FLUSH);
+	return ret;
+}
+
+static int f2fs_dquot_write_info(struct super_block *sb, int type)
+{
+	int err = dquot_commit_info(sb, type);
+
+	if (err < 0)
+		set_sbi_flag(F2FS_SB(sb), SBI_QUOTA_NEED_REPAIR);
+	return err;
 }
 
 static int f2fs_get_projid(struct inode *inode, kprojid_t *projid)
@@ -1870,8 +1969,8 @@ static const struct dquot_operations f2fs_quota_operations = {
 	.write_dquot	= dquot_commit,
 	.acquire_dquot	= dquot_acquire,
 	.release_dquot	= dquot_release,
-	.mark_dirty	= dquot_mark_dquot_dirty,
-	.write_info	= dquot_commit_info,
+	.mark_dirty	= f2fs_dquot_mark_dirty,
+	.write_info	= f2fs_dquot_write_info,
 	.alloc_dquot	= dquot_alloc,
 	.destroy_dquot	= dquot_destroy,
 	.get_projid	= f2fs_get_projid,
@@ -2912,6 +3011,9 @@ try_onemore:
 		f2fs_msg(sb, KERN_ERR, "Failed to get valid F2FS checkpoint");
 		goto free_meta_inode;
 	}
+
+	if (is_set_ckpt_flags(sbi, CP_QUOTA_NEED_FSCK_FLAG))
+		set_sbi_flag(sbi, SBI_QUOTA_NEED_REPAIR);
 
 	/* Initialize device list */
 	err = f2fs_scan_devices(sbi);

@@ -48,6 +48,7 @@ static bool __is_cp_guaranteed(struct page *page)
 	if (inode->i_ino == F2FS_META_INO(sbi) ||
 			inode->i_ino ==  F2FS_NODE_INO(sbi) ||
 			S_ISDIR(inode->i_mode) ||
+			IS_NOQUOTA(inode) ||
 			is_cold_data(page))
 		return true;
 	return false;
@@ -1669,7 +1670,7 @@ bool should_update_outplace(struct inode *inode, struct f2fs_io_info *fio)
 
 	if (test_opt(sbi, LFS))
 		return true;
-	if (S_ISDIR(inode->i_mode))
+	if (S_ISDIR(inode->i_mode) || IS_NOQUOTA(inode))
 		return true;
 	if (f2fs_is_atomic_file(inode))
 		return true;
@@ -1908,7 +1909,7 @@ out:
 	}
 
 	unlock_page(page);
-	if (!S_ISDIR(inode->i_mode))
+	if (!S_ISDIR(inode->i_mode) && !IS_NOQUOTA(inode))
 		f2fs_balance_fs(sbi, need_balance_fs);
 
 	if (unlikely(f2fs_cp_error(sbi))) {
@@ -2166,7 +2167,8 @@ static void f2fs_write_failed(struct address_space *mapping, loff_t to)
 	struct inode *inode = mapping->host;
 	loff_t i_size = i_size_read(inode);
 
-	if (to > i_size) {
+	/* Quota I/O can fail while its caller holds the checkpoint op lock. */
+	if (to > i_size && !IS_NOQUOTA(inode)) {
 		down_write(&F2FS_I(inode)->dio_rwsem[WRITE]);
 		down_write(&F2FS_I(inode)->i_mmap_sem);
 		truncate_pagecache(inode, i_size);
@@ -2321,7 +2323,8 @@ repeat:
 	if (err)
 		goto fail;
 
-	if (need_balance && has_not_enough_free_secs(sbi, 0, 0)) {
+	if (need_balance && !IS_NOQUOTA(inode) &&
+			has_not_enough_free_secs(sbi, 0, 0)) {
 		unlock_page(page);
 		f2fs_balance_fs(sbi, true);
 		lock_page(page);

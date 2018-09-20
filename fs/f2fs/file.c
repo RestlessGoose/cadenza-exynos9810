@@ -790,7 +790,18 @@ int f2fs_setattr(struct dentry *dentry, struct iattr *attr)
 		!uid_eq(attr->ia_uid, inode->i_uid)) ||
 		(attr->ia_valid & ATTR_GID &&
 		!gid_eq(attr->ia_gid, inode->i_gid))) {
+		struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
+
+		f2fs_lock_op(sbi);
 		err = dquot_transfer(inode, attr);
+		if (!err) {
+			if (attr->ia_valid & ATTR_UID)
+				inode->i_uid = attr->ia_uid;
+			if (attr->ia_valid & ATTR_GID)
+				inode->i_gid = attr->ia_gid;
+			f2fs_mark_inode_dirty_sync(inode, true);
+		}
+		f2fs_unlock_op(sbi);
 		if (err)
 			return err;
 	}

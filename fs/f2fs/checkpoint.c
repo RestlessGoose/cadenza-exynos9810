@@ -1077,9 +1077,20 @@ static void __prepare_cp_block(struct f2fs_sb_info *sbi)
 	ckpt->next_free_nid = cpu_to_le32(last_nid);
 }
 
-/*
- * Freeze all the FS-operations for checkpoint.
- */
+static bool need_flush_quota(struct f2fs_sb_info *sbi)
+{
+#ifdef CONFIG_QUOTA
+	return f2fs_journalled_quota(sbi) &&
+		!is_sbi_flag_set(sbi, SBI_QUOTA_SKIP_FLUSH) &&
+		!is_sbi_flag_set(sbi, SBI_QUOTA_NEED_REPAIR) &&
+		(is_sbi_flag_set(sbi, SBI_QUOTA_NEED_FLUSH) ||
+		 get_pages(sbi, F2FS_DIRTY_QDATA));
+#else
+	return false;
+#endif
+}
+
+/* Freeze filesystem operations for checkpoint. */
 static int block_operations(struct f2fs_sb_info *sbi)
 {
 	struct writeback_control wbc = {
@@ -1089,11 +1100,31 @@ static int block_operations(struct f2fs_sb_info *sbi)
 	};
 	struct blk_plug plug;
 	int err = 0;
+#ifdef CONFIG_QUOTA
+	unsigned int quota_retries = 0;
+#endif
 
 	blk_start_plug(&plug);
 
-retry_flush_dents:
+retry_flush:
+#ifdef CONFIG_QUOTA
+	/* Quota I/O can allocate blocks. Flush outside the checkpoint freeze. */
+	if (need_flush_quota(sbi)) {
+		if (quota_retries++ == 8) {
+			set_sbi_flag(sbi, SBI_QUOTA_SKIP_FLUSH);
+		} else {
+			clear_sbi_flag(sbi, SBI_QUOTA_NEED_FLUSH);
+			if (f2fs_flush_quota(sbi->sb))
+				set_sbi_flag(sbi, SBI_QUOTA_NEED_REPAIR);
+		}
+	}
+#endif
 	f2fs_lock_all(sbi);
+	if (need_flush_quota(sbi)) {
+		f2fs_unlock_all(sbi);
+		cond_resched();
+		goto retry_flush;
+	}
 	/* write all the dirty dentry pages */
 	if (get_pages(sbi, F2FS_DIRTY_DENTS)) {
 		f2fs_unlock_all(sbi);
@@ -1101,7 +1132,7 @@ retry_flush_dents:
 		if (err)
 			goto out;
 		cond_resched();
-		goto retry_flush_dents;
+		goto retry_flush;
 	}
 
 	/*
@@ -1110,6 +1141,13 @@ retry_flush_dents:
 	 */
 	down_write(&sbi->node_change);
 
+	if (need_flush_quota(sbi)) {
+		up_write(&sbi->node_change);
+		f2fs_unlock_all(sbi);
+		cond_resched();
+		goto retry_flush;
+	}
+
 	if (get_pages(sbi, F2FS_DIRTY_IMETA)) {
 		up_write(&sbi->node_change);
 		f2fs_unlock_all(sbi);
@@ -1117,7 +1155,7 @@ retry_flush_dents:
 		if (err)
 			goto out;
 		cond_resched();
-		goto retry_flush_dents;
+		goto retry_flush;
 	}
 
 retry_flush_nodes:
@@ -1202,6 +1240,12 @@ static void update_ckpt_flags(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 
 	if (is_sbi_flag_set(sbi, SBI_NEED_FSCK))
 		__set_ckpt_flags(ckpt, CP_FSCK_FLAG);
+
+	if (is_sbi_flag_set(sbi, SBI_QUOTA_SKIP_FLUSH) ||
+			is_sbi_flag_set(sbi, SBI_QUOTA_NEED_REPAIR))
+		__set_ckpt_flags(ckpt, CP_QUOTA_NEED_FSCK_FLAG);
+	else
+		__clear_ckpt_flags(ckpt, CP_QUOTA_NEED_FSCK_FLAG);
 
 	/* set this flag to activate crc|cp_ver for recovery */
 	__set_ckpt_flags(ckpt, CP_CRC_RECOVERY_FLAG);
@@ -1428,6 +1472,9 @@ int write_checkpoint(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 	mutex_lock(&sbi->cp_mutex);
 
 	if (!is_sbi_flag_set(sbi, SBI_IS_DIRTY) &&
+		!need_flush_quota(sbi) &&
+		(!is_sbi_flag_set(sbi, SBI_QUOTA_NEED_REPAIR) ||
+		 is_set_ckpt_flags(sbi, CP_QUOTA_NEED_FSCK_FLAG)) &&
 		((cpc->reason & CP_FASTBOOT) || (cpc->reason & CP_SYNC) ||
 		((cpc->reason & CP_DISCARD) && !sbi->discard_blks)))
 		goto out;
@@ -1497,6 +1544,7 @@ int write_checkpoint(struct f2fs_sb_info *sbi, struct cp_control *cpc)
 	f2fs_update_time(sbi, CP_TIME);
 	trace_f2fs_write_checkpoint(sbi->sb, cpc->reason, "finish checkpoint");
 out:
+	clear_sbi_flag(sbi, SBI_QUOTA_SKIP_FLUSH);
 	mutex_unlock(&sbi->cp_mutex);
 	return err;
 }
