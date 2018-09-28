@@ -2344,12 +2344,18 @@ static loff_t max_file_blocks(void)
 	return result;
 }
 
-static int __f2fs_commit_super(struct buffer_head *bh,
-			struct f2fs_super_block *super)
+static int __f2fs_commit_super(struct f2fs_sb_info *sbi,
+			struct buffer_head *bh, const struct f2fs_super_block *super)
 {
+	struct f2fs_super_block *raw_super =
+		(struct f2fs_super_block *)(bh->b_data + F2FS_SUPER_OFFSET);
+
 	lock_buffer(bh);
 	if (super)
-		memcpy(bh->b_data + F2FS_SUPER_OFFSET, super, sizeof(*super));
+		memcpy(raw_super, super, sizeof(*super));
+	if (le32_to_cpu(raw_super->feature) & F2FS_FEATURE_SB_CHKSUM)
+		raw_super->crc = cpu_to_le32(f2fs_crc32(sbi, raw_super,
+					offsetof(struct f2fs_super_block, crc)));
 	set_buffer_dirty(bh);
 	unlock_buffer(bh);
 
@@ -2444,7 +2450,7 @@ static inline bool sanity_check_area_boundary(struct f2fs_sb_info *sbi,
 			set_sbi_flag(sbi, SBI_NEED_SB_WRITE);
 			res = "internally";
 		} else {
-			err = __f2fs_commit_super(bh, NULL);
+			err = __f2fs_commit_super(sbi, bh, NULL);
 			res = err ? "failed" : "done";
 		}
 		f2fs_msg(sb, KERN_INFO,
@@ -2474,6 +2480,17 @@ static int sanity_check_raw_super(struct f2fs_sb_info *sbi,
 			"Magic Mismatch, valid(0x%x) - read(0x%x)",
 			F2FS_SUPER_MAGIC, le32_to_cpu(raw_super->magic));
 		return 1;
+	}
+
+	if (le32_to_cpu(raw_super->feature) & F2FS_FEATURE_SB_CHKSUM) {
+		size_t offset = le32_to_cpu(raw_super->checksum_offset);
+
+		if (offset != offsetof(struct f2fs_super_block, crc) ||
+		    !f2fs_crc_valid(sbi, le32_to_cpu(raw_super->crc),
+				    raw_super, offset)) {
+			f2fs_msg(sb, KERN_INFO, "Invalid superblock checksum");
+			return 1;
+		}
 	}
 
 	/* Currently, support only 4KB page cache size */
@@ -2915,7 +2932,7 @@ int f2fs_commit_super(struct f2fs_sb_info *sbi, bool recover)
 	bh = sb_bread(sbi->sb, sbi->valid_super_block ? 0 : 1);
 	if (!bh)
 		return -EIO;
-	err = __f2fs_commit_super(bh, F2FS_RAW_SUPER(sbi));
+	err = __f2fs_commit_super(sbi, bh, F2FS_RAW_SUPER(sbi));
 	brelse(bh);
 
 	/* if we are in recovery path, skip writing valid superblock */
@@ -2926,7 +2943,7 @@ int f2fs_commit_super(struct f2fs_sb_info *sbi, bool recover)
 	bh = sb_bread(sbi->sb, sbi->valid_super_block);
 	if (!bh)
 		return -EIO;
-	err = __f2fs_commit_super(bh, F2FS_RAW_SUPER(sbi));
+	err = __f2fs_commit_super(sbi, bh, F2FS_RAW_SUPER(sbi));
 	brelse(bh);
 	return err;
 }
