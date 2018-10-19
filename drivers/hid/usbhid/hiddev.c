@@ -534,14 +534,21 @@ static noinline int hiddev_ioctl_usage(struct hiddev *hiddev, unsigned int cmd, 
 		if (cmd == HIDIOCGCOLLECTIONINDEX) {
 			if (uref->usage_index >= field->maxusage)
 				goto inval;
+			uref->usage_index =
+				array_index_nospec(uref->usage_index, field->maxusage);
 		} else if (uref->usage_index >= field->report_count)
 			goto inval;
 
-		else if ((cmd == HIDIOCGUSAGES || cmd == HIDIOCSUSAGES) &&
-			 (uref_multi->num_values > HID_MAX_MULTI_USAGES ||
-			uref->usage_index + uref_multi->num_values >
-			field->report_count))
-			goto inval;
+		if (cmd == HIDIOCGUSAGES || cmd == HIDIOCSUSAGES) {
+			unsigned int count = uref_multi->num_values;
+
+			if (count > HID_MAX_MULTI_USAGES ||
+			    count > field->report_count - uref->usage_index)
+				goto inval;
+			uref->usage_index =
+				array_index_nospec(uref->usage_index,
+					field->report_count - max(count, 1U) + 1);
+		}
 
 		switch (cmd) {
 		case HIDIOCGUSAGE:
