@@ -412,8 +412,6 @@ static int idletimer_tg_checkentry(const struct xt_tgchk_param *par)
 	struct idletimer_tg_info *info = par->targinfo;
 	int ret;
 
-	pr_debug("checkentry targinfo %s\n", info->label);
-
 	if (info->timeout == 0) {
 		pr_debug("timeout value is zero\n");
 		return -EINVAL;
@@ -422,12 +420,14 @@ static int idletimer_tg_checkentry(const struct xt_tgchk_param *par)
 		pr_debug("timeout value is too big\n");
 		return -EINVAL;
 	}
-	if (info->label[0] == '\0' ||
-	    strnlen(info->label,
-		    MAX_IDLETIMER_LABEL_SIZE) == MAX_IDLETIMER_LABEL_SIZE) {
-		pr_debug("label is empty or not nul-terminated\n");
+	ret = xt_check_proc_name(info->label, sizeof(info->label));
+	if (ret < 0)
+		return ret;
+	if (!strcmp(info->label, "power") || !strcmp(info->label, "subsystem") ||
+	    !strcmp(info->label, "uevent"))
 		return -EINVAL;
-	}
+
+	pr_debug("checkentry targinfo %s\n", info->label);
 
 	mutex_lock(&list_mutex);
 
