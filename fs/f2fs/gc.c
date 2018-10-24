@@ -338,17 +338,27 @@ static int get_victim_by_default(struct f2fs_sb_info *sbi,
 	p.min_cost = get_max_cost(sbi, &p);
 
 	if (*result != NULL_SEGNO) {
+		unsigned int segno, end;
+
 		if (*result >= MAIN_SEGS(sbi))
 			goto out;
 		secno = GET_SEC_FROM_SEG(sbi, *result);
+		if (secno >= MAIN_SECS(sbi))
+			goto out;
 		if (is_sbi_flag_set(sbi, SBI_CP_DISABLED) &&
 		    f2fs_checkpointed_section(sbi, secno))
 			goto out;
-		if (IS_DATASEG(get_seg_entry(sbi, *result)->type) &&
-			get_valid_blocks(sbi, *result, false) &&
-			!sec_usage_check(sbi, secno)) {
-			p.min_segno = *result;
-			goto got_it;
+		if (sec_usage_check(sbi, secno))
+			goto out;
+		segno = GET_SEG_FROM_SEC(sbi, secno);
+		end = min_t(unsigned int, segno + sbi->segs_per_sec,
+				MAIN_SEGS(sbi));
+		for (; segno < end; segno++) {
+			if (IS_DATASEG(get_seg_entry(sbi, segno)->type) &&
+			    get_valid_blocks(sbi, segno, false)) {
+				p.min_segno = segno;
+				goto got_it;
+			}
 		}
 		goto out;
 	}
@@ -974,15 +984,15 @@ static int do_garbage_collect(struct f2fs_sb_info *sbi,
 	struct f2fs_summary_block *sum;
 	struct blk_plug plug;
 	unsigned int segno = start_segno;
-	unsigned int end_segno = start_segno + sbi->segs_per_sec;
+	unsigned int end_segno = min_t(unsigned int, MAIN_SEGS(sbi),
+					start_segno + sbi->segs_per_sec);
 	int seg_freed = 0;
-	unsigned char type = IS_DATASEG(get_seg_entry(sbi, segno)->type) ?
-						SUM_TYPE_DATA : SUM_TYPE_NODE;
+	int type = -1;
 
 	/* readahead multi ssa blocks those have contiguous address */
 	if (sbi->segs_per_sec > 1)
 		ra_meta_pages(sbi, GET_SUM_BLOCK(sbi, segno),
-					sbi->segs_per_sec, META_SSA, true);
+					end_segno - segno, META_SSA, true);
 
 	/* reference all summary page */
 	while (segno < end_segno) {
@@ -999,11 +1009,14 @@ static int do_garbage_collect(struct f2fs_sb_info *sbi,
 					GET_SUM_BLOCK(sbi, segno));
 		f2fs_put_page(sum_page, 0);
 
-		if (get_valid_blocks(sbi, segno, false) == 0 ||
-				!PageUptodate(sum_page) ||
-				unlikely(f2fs_cp_error(sbi)))
+		if (get_valid_blocks(sbi, segno, false) == 0)
+			goto freed;
+		if (!PageUptodate(sum_page) || unlikely(f2fs_cp_error(sbi)))
 			goto next;
 
+		if (type < 0)
+			type = IS_DATASEG(get_seg_entry(sbi, segno)->type) ?
+						SUM_TYPE_DATA : SUM_TYPE_NODE;
 		sum = page_address(sum_page);
 		if (type != GET_SUM_TYPE((&sum->footer))) {
 			f2fs_msg(sbi->sb, KERN_ERR, "Inconsistent segment (%u) "
@@ -1028,6 +1041,7 @@ static int do_garbage_collect(struct f2fs_sb_info *sbi,
 
 		stat_inc_seg_count(sbi, type, gc_type);
 
+freed:
 		if (gc_type == FG_GC &&
 				get_valid_blocks(sbi, segno, false) == 0)
 			seg_freed++;
@@ -1035,7 +1049,7 @@ next:
 		f2fs_put_page(sum_page, 0);
 	}
 
-	if (gc_type == FG_GC)
+	if (gc_type == FG_GC && type >= 0)
 		f2fs_submit_merged_write(sbi,
 				(type == SUM_TYPE_NODE) ? NODE : DATA);
 
