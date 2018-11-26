@@ -2103,6 +2103,7 @@ static int f2fs_ioc_gc_range(struct file *filp, unsigned long arg)
 	struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
 	struct f2fs_gc_range range;
 	u64 end;
+	unsigned int segno;
 	int ret;
 
 	if (!capable(CAP_SYS_ADMIN))
@@ -2120,7 +2121,8 @@ static int f2fs_ioc_gc_range(struct file *filp, unsigned long arg)
 		return ret;
 
 	end = range.start + range.len;
-	if (range.start < MAIN_BLKADDR(sbi) || end >= MAX_BLKADDR(sbi)) {
+	if (end < range.start || range.start < MAIN_BLKADDR(sbi) ||
+	    end >= MAX_BLKADDR(sbi)) {
 		ret = -EINVAL;
 		goto out;
 	}
@@ -2134,8 +2136,10 @@ do_more:
 		mutex_lock(&sbi->gc_mutex);
 	}
 
-	ret = f2fs_gc(sbi, range.sync, true, GET_SEGNO(sbi, range.start));
-	range.start += sbi->blocks_per_seg;
+	segno = GET_SEGNO(sbi, range.start);
+	ret = f2fs_gc(sbi, range.sync, true, segno);
+	range.start = MAIN_BLKADDR(sbi) +
+			((u64)(GET_SEC_FROM_SEG(sbi, segno) + 1) * BLKS_PER_SEC(sbi));
 	if (range.start <= end)
 		goto do_more;
 out:

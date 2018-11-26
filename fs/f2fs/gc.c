@@ -233,8 +233,14 @@ static unsigned int check_bg_victims(struct f2fs_sb_info *sbi)
 	 * Those segments guarantee they have small valid blocks.
 	 */
 	for_each_set_bit(secno, dirty_i->victim_secmap, MAIN_SECS(sbi)) {
+		unsigned int segno = GET_SEG_FROM_SEC(sbi, secno);
+
 		if (sec_usage_check(sbi, secno))
 			continue;
+		if (!get_valid_blocks(sbi, segno, true)) {
+			clear_bit(secno, dirty_i->victim_secmap);
+			continue;
+		}
 		if (is_sbi_flag_set(sbi, SBI_CP_DISABLED) &&
 		    f2fs_checkpointed_section(sbi, secno))
 			continue;
@@ -243,7 +249,7 @@ static unsigned int check_bg_victims(struct f2fs_sb_info *sbi)
 			continue;
 
 		clear_bit(secno, dirty_i->victim_secmap);
-		return GET_SEG_FROM_SEC(sbi, secno);
+		return segno;
 	}
 	return NULL_SEGNO;
 }
@@ -332,14 +338,18 @@ static int get_victim_by_default(struct f2fs_sb_info *sbi,
 	p.min_cost = get_max_cost(sbi, &p);
 
 	if (*result != NULL_SEGNO) {
+		if (*result >= MAIN_SEGS(sbi))
+			goto out;
 		secno = GET_SEC_FROM_SEG(sbi, *result);
 		if (is_sbi_flag_set(sbi, SBI_CP_DISABLED) &&
 		    f2fs_checkpointed_section(sbi, secno))
 			goto out;
 		if (IS_DATASEG(get_seg_entry(sbi, *result)->type) &&
 			get_valid_blocks(sbi, *result, false) &&
-			!sec_usage_check(sbi, GET_SEC_FROM_SEG(sbi, *result)))
+			!sec_usage_check(sbi, secno)) {
 			p.min_segno = *result;
+			goto got_it;
+		}
 		goto out;
 	}
 
@@ -620,7 +630,7 @@ static bool is_alive(struct f2fs_sb_info *sbi, struct f2fs_summary *sum,
  * This can be used to move blocks, aka LBAs, directly on disk.
  */
 static void move_data_block(struct inode *inode, block_t bidx,
-					unsigned int segno, int off)
+					unsigned int segno, int off, int gc_type)
 {
 	struct f2fs_io_info fio = {
 		.sbi = F2FS_I_SB(inode),
@@ -651,7 +661,8 @@ static void move_data_block(struct inode *inode, block_t bidx,
 		goto out;
 
 	if (f2fs_is_pinned_file(inode)) {
-		f2fs_pin_file_control(inode, true);
+		if (gc_type == FG_GC)
+			f2fs_pin_file_control(inode, true);
 		goto out;
 	}
 
@@ -923,7 +934,8 @@ next_step:
 			start_bidx = start_bidx_of_node(nofs, inode)
 								+ ofs_in_node;
 			if (f2fs_post_read_required(inode))
-				move_data_block(inode, start_bidx, segno, off);
+				move_data_block(inode, start_bidx, segno, off,
+						gc_type);
 			else
 				move_data_page(inode, start_bidx, gc_type,
 								segno, off);
