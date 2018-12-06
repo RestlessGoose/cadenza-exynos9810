@@ -2300,6 +2300,7 @@ int sanity_check_ckpt(struct f2fs_sb_info *sbi)
 	unsigned int main_segs, blocks_per_seg;
 	unsigned int sit_segs, nat_segs;
 	unsigned int sit_bitmap_size, nat_bitmap_size;
+	unsigned int cp_pack_start_sum;
 	u64 user_block_count;
 	int i;
 
@@ -2354,6 +2355,14 @@ int sanity_check_ckpt(struct f2fs_sb_info *sbi)
 		f2fs_msg(sbi->sb, KERN_ERR,
 			 "Wrong bitmap size: sit: %u, nat: %u",
 			 sit_bitmap_size, nat_bitmap_size);
+		return 1;
+	}
+
+	cp_pack_start_sum = __start_sum_addr(sbi);
+	if (cp_pack_start_sum <= __cp_payload(sbi) ||
+	    cp_pack_start_sum > blocks_per_seg - 1 - NR_CURSEG_TYPE) {
+		f2fs_msg(sbi->sb, KERN_ERR, "Wrong cp_pack_start_sum: %u",
+			 cp_pack_start_sum);
 		return 1;
 	}
 
