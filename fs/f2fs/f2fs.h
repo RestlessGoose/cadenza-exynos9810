@@ -244,6 +244,7 @@ struct discard_entry {
 
 /* default discard granularity of inner discard thread, unit: block count */
 #define DEFAULT_DISCARD_GRANULARITY		16
+#define DEF_UMOUNT_DISCARD_TIMEOUT		5	/* seconds */
 
 /* max discard pend list number */
 #define MAX_PLIST_NUM		512
@@ -298,6 +299,7 @@ struct discard_policy {
 	bool io_aware;			/* issue discard in idle time */
 	bool sync;			/* submit discard with REQ_SYNC flag */
 	unsigned int granularity;	/* discard granularity */
+	unsigned long deadline;		/* end of unmount submission window */
 };
 
 struct discard_cmd_control {

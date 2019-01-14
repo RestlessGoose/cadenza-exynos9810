@@ -3487,6 +3487,7 @@ free_node_inode:
 	truncate_inode_pages_final(NODE_MAPPING(sbi));
 	iput(sbi->node_inode);
 free_nm:
+	stop_discard_thread(sbi);
 	destroy_node_manager(sbi);
 free_sm:
 	destroy_segment_manager(sbi);

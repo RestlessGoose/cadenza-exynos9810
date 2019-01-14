@@ -994,6 +994,7 @@ static void __init_discard_policy(struct f2fs_sb_info *sbi,
 	dpolicy->type = discard_type;
 	dpolicy->sync = true;
 	dpolicy->granularity = granularity;
+	dpolicy->deadline = 0;
 
 	dpolicy->max_requests = DEF_MAX_DISCARD_REQUEST;
 	dpolicy->io_aware_gran = MAX_PLIST_NUM;
@@ -1303,6 +1304,10 @@ static int __issue_discard_cmd(struct f2fs_sb_info *sbi,
 		list_for_each_entry_safe(dc, tmp, pend_list, list) {
 			int err;
 
+			if (dpolicy->type == DPOLICY_UMOUNT &&
+			    time_after_eq(jiffies, dpolicy->deadline))
+				break;
+
 			f2fs_bug_on(sbi, dc->state != D_PREP);
 
 			if (dpolicy->io_aware && i < dpolicy->io_aware_gran &&
@@ -1327,7 +1332,9 @@ skip:
 next:
 		mutex_unlock(&dcc->cmd_lock);
 
-		if (iter >= dpolicy->max_requests)
+		if (iter >= dpolicy->max_requests ||
+		    (dpolicy->type == DPOLICY_UMOUNT &&
+		     time_after_eq(jiffies, dpolicy->deadline)))
 			break;
 	}
 
@@ -1468,13 +1475,14 @@ static void f2fs_wait_discard_bio(struct f2fs_sb_info *sbi, block_t blkaddr)
 void stop_discard_thread(struct f2fs_sb_info *sbi)
 {
 	struct discard_cmd_control *dcc = SM_I(sbi)->dcc_info;
+	struct task_struct *thread;
 
-	if (dcc && dcc->f2fs_issue_discard) {
-		struct task_struct *discard_thread = dcc->f2fs_issue_discard;
+	if (!dcc)
+		return;
 
-		dcc->f2fs_issue_discard = NULL;
-		kthread_stop(discard_thread);
-	}
+	thread = xchg(&dcc->f2fs_issue_discard, NULL);
+	if (thread)
+		kthread_stop(thread);
 }
 
 /* This comes from f2fs_put_super */
@@ -1486,12 +1494,17 @@ bool f2fs_wait_discard_bios(struct f2fs_sb_info *sbi)
 
 	__init_discard_policy(sbi, &dpolicy, DPOLICY_UMOUNT,
 					dcc->discard_granularity);
-	__issue_discard_cmd(sbi, &dpolicy);
+	dpolicy.deadline = jiffies + DEF_UMOUNT_DISCARD_TIMEOUT * HZ;
+	while (!f2fs_readonly(sbi->sb) &&
+	       __issue_discard_cmd(sbi, &dpolicy) > 0) {
+		__wait_all_discard_cmd(sbi, NULL);
+		cond_resched();
+	}
 	dropped = __drop_discard_cmd(sbi);
 
 	/* just to make sure there is no pending discard commands */
 	__wait_all_discard_cmd(sbi, NULL);
-	return dropped;
+	return dropped || dcc->discard_failed;
 }
 
 static int issue_discard_thread(void *data)
@@ -1513,12 +1526,10 @@ static int issue_discard_thread(void *data)
 				kthread_should_stop() || freezing(current) ||
 				dcc->discard_wake,
 				msecs_to_jiffies(wait_ms));
-		if (try_to_freeze())
-			continue;
+		if (kthread_freezable_should_stop(NULL))
+			return 0;
 		if (f2fs_readonly(sbi->sb))
 			continue;
-		if (kthread_should_stop())
-			return 0;
 
 		if (dcc->discard_wake)
 			dcc->discard_wake = 0;
@@ -1526,10 +1537,11 @@ static int issue_discard_thread(void *data)
 		if (sbi->gc_thread && sbi->gc_thread->gc_urgent)
 			__init_discard_policy(sbi, &dpolicy, DPOLICY_FORCE, 1);
 
-		sb_start_intwrite(sbi->sb);
+		if (!__sb_start_write(sbi->sb, SB_FREEZE_FS, false))
+			continue;
 
 		issued = __issue_discard_cmd(sbi, &dpolicy);
-		if (issued) {
+		if (issued > 0) {
 			__wait_all_discard_cmd(sbi, &dpolicy);
 			wait_ms = dpolicy.min_interval;
 		} else {
@@ -1710,6 +1722,7 @@ void release_discard_addrs(struct f2fs_sb_info *sbi)
 		list_del(&entry->list);
 		kmem_cache_free(discard_entry_slab, entry);
 	}
+	SM_I(sbi)->dcc_info->nr_discards = 0;
 }
 
 /*
@@ -1871,6 +1884,10 @@ static void destroy_discard_cmd_control(struct f2fs_sb_info *sbi)
 		return;
 
 	stop_discard_thread(sbi);
+	__drop_discard_cmd(sbi);
+	__wait_all_discard_cmd(sbi, NULL);
+	release_discard_addrs(sbi);
+	f2fs_bug_on(sbi, atomic_read(&dcc->discard_cmd_cnt));
 
 	kfree(dcc);
 	SM_I(sbi)->dcc_info = NULL;
