@@ -42,6 +42,7 @@
 #include <linux/vmalloc.h>
 #include <linux/backing-dev.h>
 #include <linux/bitops.h>
+#include <linux/completion.h>
 #include <linux/ratelimit.h>
 
 #define CREATE_TRACE_POINTS
@@ -1280,6 +1281,7 @@ static int journal_reset(journal_t *journal)
 {
 	journal_superblock_t *sb = journal->j_superblock;
 	unsigned long long first, last;
+	int err;
 
 	first = be32_to_cpu(sb->s_first);
 	last = be32_to_cpu(sb->s_maxlen);
@@ -1324,29 +1326,52 @@ static int journal_reset(journal_t *journal)
 		 * must make sure information about current log tail is on
 		 * disk before that.
 		 */
-		jbd2_journal_update_sb_log_tail(journal,
-						journal->j_tail_sequence,
-						journal->j_tail,
-						WRITE_FUA);
+		err = jbd2_journal_update_sb_log_tail(journal,
+						      journal->j_tail_sequence,
+						      journal->j_tail, WRITE_FUA);
 		mutex_unlock(&journal->j_checkpoint_mutex);
+		if (err)
+			return err;
 	}
 	return jbd2_journal_start_thread(journal);
 }
 
+struct jbd2_sb_write {
+	struct completion done;
+	int error;
+};
+
+static void jbd2_end_superblock_write(struct buffer_head *bh, int uptodate)
+{
+	struct jbd2_sb_write *write = bh->b_private;
+
+	bh->b_private = NULL;
+	write->error = uptodate ? 0 : -EIO;
+	end_buffer_write_sync(bh, uptodate);
+	complete(&write->done);
+}
+
+/*
+ * The caller locks the journal superblock buffer before changing its fields.
+ * This function releases that lock on the unmapped path or via end I/O.
+ */
 static int jbd2_write_superblock(journal_t *journal, int write_flags)
 {
 	struct buffer_head *bh = journal->j_sb_buffer;
 	journal_superblock_t *sb = journal->j_superblock;
+	struct jbd2_sb_write write;
 	int ret;
 
 	/* Buffer got discarded which means block device got invalidated */
-	if (!buffer_mapped(bh))
-		return -EIO;
+	if (!buffer_mapped(bh)) {
+		unlock_buffer(bh);
+		ret = -EIO;
+		goto out;
+	}
 
 	trace_jbd2_write_superblock(journal, write_flags);
 	if (!(journal->j_flags & JBD2_BARRIER))
 		write_flags &= ~(REQ_FUA | REQ_PREFLUSH);
-	lock_buffer(bh);
 	if (buffer_write_io_error(bh)) {
 		/*
 		 * Oh, dear.  A previous attempt to write the journal
@@ -1363,19 +1388,20 @@ static int jbd2_write_superblock(journal_t *journal, int write_flags)
 		set_buffer_uptodate(bh);
 	}
 	jbd2_superblock_csum_set(journal, sb);
+	init_completion(&write.done);
 	get_bh(bh);
-	bh->b_end_io = end_buffer_write_sync;
+	bh->b_private = &write;
+	bh->b_end_io = jbd2_end_superblock_write;
 #ifdef CONFIG_JOURNAL_DATA_TAG
 	if (journal->j_flags & JBD2_JOURNAL_TAG)
 		set_buffer_journal(bh);
 #endif
 	ret = submit_bh(REQ_OP_WRITE, write_flags, bh);
-	wait_on_buffer(bh);
-	if (buffer_write_io_error(bh)) {
-		clear_buffer_write_io_error(bh);
-		set_buffer_uptodate(bh);
-		ret = -EIO;
-	}
+	/* A later writer can clear BH_Write_EIO as soon as end I/O unlocks. */
+	wait_for_completion_io(&write.done);
+	if (!ret)
+		ret = write.error;
+out:
 	if (ret) {
 		printk(KERN_ERR "JBD2: Error %d detected when updating "
 		       "journal superblock for %s.\n", ret,
@@ -1402,10 +1428,12 @@ int jbd2_journal_update_sb_log_tail(journal_t *journal, tid_t tail_tid,
 	journal_superblock_t *sb = journal->j_superblock;
 	int ret;
 
-	if (is_journal_aborted(journal))
-		return -EIO;
-
 	BUG_ON(!mutex_is_locked(&journal->j_checkpoint_mutex));
+	lock_buffer(journal->j_sb_buffer);
+	if (is_journal_aborted(journal)) {
+		unlock_buffer(journal->j_sb_buffer);
+		return -EIO;
+	}
 	jbd_debug(1, "JBD2: updating superblock (start %lu, seq %u)\n",
 		  tail_block, tail_tid);
 
@@ -1434,30 +1462,37 @@ out:
  * Update a journal's dynamic superblock fields to show that journal is empty.
  * Write updated superblock to disk waiting for IO to complete.
  */
-static void jbd2_mark_journal_empty(journal_t *journal, int write_op)
+static int jbd2_mark_journal_empty(journal_t *journal, int write_op)
 {
 	journal_superblock_t *sb = journal->j_superblock;
+	int err;
 
 	BUG_ON(!mutex_is_locked(&journal->j_checkpoint_mutex));
-	read_lock(&journal->j_state_lock);
-	/* Is it already empty? */
+	lock_buffer(journal->j_sb_buffer);
+	/* The pre-load wipe can run with the initial JBD2_ABORT still set. */
+	if ((journal->j_flags & JBD2_LOADED) && is_journal_aborted(journal)) {
+		unlock_buffer(journal->j_sb_buffer);
+		return -EIO;
+	}
 	if (sb->s_start == 0) {
-		read_unlock(&journal->j_state_lock);
-		return;
+		unlock_buffer(journal->j_sb_buffer);
+		return 0;
 	}
 	jbd_debug(1, "JBD2: Marking journal as empty (seq %d)\n",
 		  journal->j_tail_sequence);
 
 	sb->s_sequence = cpu_to_be32(journal->j_tail_sequence);
 	sb->s_start    = cpu_to_be32(0);
-	read_unlock(&journal->j_state_lock);
 
-	jbd2_write_superblock(journal, write_op);
+	err = jbd2_write_superblock(journal, write_op);
+	if (err)
+		return err;
 
-	/* Log is no longer empty */
+	/* The log is empty on disk. */
 	write_lock(&journal->j_state_lock);
 	journal->j_flags |= JBD2_FLUSHED;
 	write_unlock(&journal->j_state_lock);
+	return 0;
 }
 
 
@@ -1472,6 +1507,7 @@ void jbd2_journal_update_sb_errno(journal_t *journal)
 {
 	journal_superblock_t *sb = journal->j_superblock;
 
+	lock_buffer(journal->j_sb_buffer);
 	read_lock(&journal->j_state_lock);
 	jbd_debug(1, "JBD2: updating superblock error (errno %d)\n",
 		  journal->j_errno);
@@ -1748,7 +1784,7 @@ int jbd2_journal_destroy(journal_t *journal)
 				++journal->j_transaction_sequence;
 			write_unlock(&journal->j_state_lock);
 
-			jbd2_mark_journal_empty(journal, WRITE_FLUSH_FUA);
+			err = jbd2_mark_journal_empty(journal, WRITE_FLUSH_FUA);
 			mutex_unlock(&journal->j_checkpoint_mutex);
 		} else
 			err = -EIO;
@@ -1856,6 +1892,7 @@ int jbd2_journal_set_features (journal_t *journal, unsigned long compat,
 #define COMPAT_FEATURE_ON(f) \
 		((compat & (f)) && !(sb->s_feature_compat & cpu_to_be32(f)))
 	journal_superblock_t *sb;
+	struct crypto_shash *driver = NULL;
 
 	if (jbd2_journal_check_used_features(journal, compat, ro, incompat))
 		return 1;
@@ -1879,28 +1916,29 @@ int jbd2_journal_set_features (journal_t *journal, unsigned long compat,
 
 	sb = journal->j_superblock;
 
+	/* Allocate before locking the journal superblock buffer. */
+	if ((incompat & JBD2_FEATURE_INCOMPAT_CSUM_V3) &&
+	    !READ_ONCE(journal->j_chksum_driver)) {
+		driver = crypto_alloc_shash("crc32c", 0, 0);
+		if (IS_ERR(driver)) {
+			pr_err("JBD2: Cannot load crc32c driver.\n");
+			return 0;
+		}
+	}
+
+	lock_buffer(journal->j_sb_buffer);
+	if (driver && !journal->j_chksum_driver) {
+		journal->j_chksum_driver = driver;
+		journal->j_csum_seed = jbd2_chksum(journal, ~0, sb->s_uuid,
+						  sizeof(sb->s_uuid));
+		driver = NULL;
+	}
+
 	/* If enabling v3 checksums, update superblock */
 	if (INCOMPAT_FEATURE_ON(JBD2_FEATURE_INCOMPAT_CSUM_V3)) {
 		sb->s_checksum_type = JBD2_CRC32C_CHKSUM;
 		sb->s_feature_compat &=
 			~cpu_to_be32(JBD2_FEATURE_COMPAT_CHECKSUM);
-
-		/* Load the checksum driver */
-		if (journal->j_chksum_driver == NULL) {
-			journal->j_chksum_driver = crypto_alloc_shash("crc32c",
-								      0, 0);
-			if (IS_ERR(journal->j_chksum_driver)) {
-				printk(KERN_ERR "JBD2: Cannot load crc32c "
-				       "driver.\n");
-				journal->j_chksum_driver = NULL;
-				return 0;
-			}
-
-			/* Precompute checksum seed for all metadata */
-			journal->j_csum_seed = jbd2_chksum(journal, ~0,
-							   sb->s_uuid,
-							   sizeof(sb->s_uuid));
-		}
 	}
 
 	/* If enabling v1 checksums, downgrade superblock */
@@ -1912,6 +1950,9 @@ int jbd2_journal_set_features (journal_t *journal, unsigned long compat,
 	sb->s_feature_compat    |= cpu_to_be32(compat);
 	sb->s_feature_ro_compat |= cpu_to_be32(ro);
 	sb->s_feature_incompat  |= cpu_to_be32(incompat);
+	unlock_buffer(journal->j_sb_buffer);
+	if (driver)
+		crypto_free_shash(driver);
 
 	return 1;
 #undef COMPAT_FEATURE_ON
@@ -1939,9 +1980,11 @@ void jbd2_journal_clear_features(journal_t *journal, unsigned long compat,
 
 	sb = journal->j_superblock;
 
+	lock_buffer(journal->j_sb_buffer);
 	sb->s_feature_compat    &= ~cpu_to_be32(compat);
 	sb->s_feature_ro_compat &= ~cpu_to_be32(ro);
 	sb->s_feature_incompat  &= ~cpu_to_be32(incompat);
+	unlock_buffer(journal->j_sb_buffer);
 }
 EXPORT_SYMBOL(jbd2_journal_clear_features);
 
@@ -1989,17 +2032,16 @@ int jbd2_journal_flush(journal_t *journal)
 	}
 	spin_unlock(&journal->j_list_lock);
 
+	if (err)
+		return err;
 	if (is_journal_aborted(journal))
 		return -EIO;
 
 	mutex_lock(&journal->j_checkpoint_mutex);
-	if (!err) {
-		err = jbd2_cleanup_journal_tail(journal);
-		if (err < 0) {
-			mutex_unlock(&journal->j_checkpoint_mutex);
-			goto out;
-		}
-		err = 0;
+	err = jbd2_cleanup_journal_tail(journal);
+	if (err < 0) {
+		mutex_unlock(&journal->j_checkpoint_mutex);
+		return err;
 	}
 
 	/* Finally, mark the journal as really needing no recovery.
@@ -2007,8 +2049,10 @@ int jbd2_journal_flush(journal_t *journal)
 	 * the magic code for a fully-recovered superblock.  Any future
 	 * commits of data to the journal will restore the current
 	 * s_start value. */
-	jbd2_mark_journal_empty(journal, WRITE_FUA);
+	err = jbd2_mark_journal_empty(journal, WRITE_FUA);
 	mutex_unlock(&journal->j_checkpoint_mutex);
+	if (err)
+		return err;
 	write_lock(&journal->j_state_lock);
 	J_ASSERT(!journal->j_running_transaction);
 	J_ASSERT(!journal->j_committing_transaction);
@@ -2016,8 +2060,7 @@ int jbd2_journal_flush(journal_t *journal)
 	J_ASSERT(journal->j_head == journal->j_tail);
 	J_ASSERT(journal->j_tail_sequence == journal->j_transaction_sequence);
 	write_unlock(&journal->j_state_lock);
-out:
-	return err;
+	return 0;
 }
 
 /**
@@ -2051,10 +2094,14 @@ int jbd2_journal_wipe(journal_t *journal, int write)
 
 	err = jbd2_journal_skip_recovery(journal);
 	if (write) {
+		int write_err;
+
 		/* Lock to make assertions happy... */
 		mutex_lock(&journal->j_checkpoint_mutex);
-		jbd2_mark_journal_empty(journal, WRITE_FUA);
+		write_err = jbd2_mark_journal_empty(journal, WRITE_FUA);
 		mutex_unlock(&journal->j_checkpoint_mutex);
+		if (!err)
+			err = write_err;
 	}
 
  no_recovery:
