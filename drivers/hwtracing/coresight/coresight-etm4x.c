@@ -61,9 +61,9 @@ static void etm4_os_unlock(struct etmv4_drvdata *drvdata)
 
 static bool etm4_arch_supported(u8 arch)
 {
-	switch (arch) {
+	/* Mask out the minor version number. */
+	switch (arch & 0xf0) {
 	case ETM_ARCH_V4:
-	case ETM_ARCH_V4_2:
 		break;
 	default:
 		return false;
