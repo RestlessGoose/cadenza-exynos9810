@@ -285,6 +285,11 @@ static int find_fsync_dnodes(struct f2fs_sb_info *sbi, struct list_head *head,
 		if (!is_fsync_dnode(page))
 			goto next;
 
+		if (IS_INODE(page) && !f2fs_inode_layout_valid(sbi, page)) {
+			err = -EINVAL;
+			break;
+		}
+
 		entry = get_fsync_inode(head, ino_of_node(page));
 		if (!entry) {
 			bool quota_inode = false;

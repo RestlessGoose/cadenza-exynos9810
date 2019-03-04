@@ -17,6 +17,7 @@
 #include "f2fs.h"
 #include "node.h"
 #include "segment.h"
+#include "xattr.h"
 
 #include <trace/events/f2fs.h>
 
@@ -199,10 +200,43 @@ void f2fs_inode_chksum_set(struct f2fs_sb_info *sbi, struct page *page)
 	ri->i_inode_checksum = cpu_to_le32(f2fs_inode_chksum(sbi, page));
 }
 
+bool f2fs_inode_layout_valid(struct f2fs_sb_info *sbi, struct page *page)
+{
+	struct f2fs_inode *ri = F2FS_INODE(page);
+	bool extra = ri->i_inline & F2FS_EXTRA_ATTR;
+	unsigned int extra_size = extra ? le16_to_cpu(ri->i_extra_isize) : 0;
+
+	if ((extra && !f2fs_sb_has_extra_attr(sbi->sb)) ||
+	    extra_size > F2FS_TOTAL_EXTRA_ATTR_SIZE || extra_size % sizeof(__le32))
+		goto invalid;
+	if (f2fs_sb_has_flexible_inline_xattr(sbi->sb)) {
+		unsigned int xattrs = le16_to_cpu(ri->i_inline_xattr_size);
+		unsigned int max_xattrs = DEF_ADDRS_PER_INODE -
+			extra_size / sizeof(__le32) - DEF_INLINE_RESERVED_SIZE;
+
+		if (ri->i_inline & F2FS_INLINE_DENTRY)
+			max_xattrs -= 40 / sizeof(__le32); /* room for "." and ".." */
+		if (!extra || extra_size < sizeof(__le32) || xattrs >= max_xattrs ||
+		    ((ri->i_inline & F2FS_INLINE_XATTR) &&
+		     xattrs < sizeof(struct f2fs_xattr_header) / sizeof(__le32)))
+			goto invalid;
+	}
+	return true;
+
+invalid:
+	set_sbi_flag(sbi, SBI_NEED_FSCK);
+	f2fs_msg(sbi->sb, KERN_WARNING,
+			"Invalid inline layout in inode %u, run fsck", ino_of_node(page));
+	return false;
+}
+
 static bool sanity_check_inode(struct inode *inode, struct page *node_page)
 {
 	struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
 	unsigned long long iblocks;
+
+	if (!f2fs_inode_layout_valid(sbi, node_page))
+		return false;
 
 	iblocks = le64_to_cpu(F2FS_INODE(node_page)->i_blocks);
 	if (!iblocks) {
