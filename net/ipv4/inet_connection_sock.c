@@ -802,7 +802,6 @@ static void inet_child_forget(struct sock *sk, struct request_sock *req,
 		tcp_sk(child)->fastopen_rsk = NULL;
 	}
 	inet_csk_destroy_sock(child);
-	reqsk_put(req);
 }
 
 struct sock *inet_csk_reqsk_queue_add(struct sock *sk,
@@ -813,6 +812,12 @@ struct sock *inet_csk_reqsk_queue_add(struct sock *sk,
 
 	spin_lock(&queue->rskq_lock);
 	if (unlikely(sk->sk_state != TCP_LISTEN)) {
+#ifdef CONFIG_MPTCP
+		/* Disconnect takes the master subflow lock itself. */
+		if (sk->sk_protocol == IPPROTO_TCP && is_meta_sk(child) &&
+		    tcp_sk(child)->mpcb->master_sk)
+			bh_unlock_sock(tcp_sk(child)->mpcb->master_sk);
+#endif
 		inet_child_forget(sk, req, child);
 		child = NULL;
 	} else {
@@ -880,6 +885,7 @@ void inet_csk_listen_stop(struct sock *sk)
 		sock_hold(child);
 
 		inet_child_forget(sk, req, child);
+		reqsk_put(req);
 		bh_unlock_sock(child);
 		local_bh_enable();
 #ifdef CONFIG_MPTCP
