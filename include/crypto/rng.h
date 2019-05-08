@@ -198,12 +198,14 @@ static inline int crypto_rng_seedsize(struct crypto_rng *tfm)
 }
 
 /**
- * crypto_rng_check_entropy() - check rng is DRBG and initialized from hw entropy
+ * crypto_rng_check_entropy() - report if a DRBG seed used the ready CRNG
  *
- * This function returns 0 if stdrng is DRBG familay and initialized by /dev/randon pool
- * Important : only available where CONFIG_CRYPTO_FIPS build
+ * The two RNG devices share the kernel CRNG. The result records readiness
+ * when seeding began and does not report the origin of its entropy.
+ * Available with CONFIG_CRYPTO_FIPS.
  *
- * Return: 0 (/dev/random); -1 (/dev/urandom); < -1 if an error occurred
+ * Return: 0 if seeded from the ready CRNG, -1 otherwise, or a lower errno
+ * for an invalid argument.
  */
 int crypto_rng_check_entropy(struct crypto_rng *rng);
 
