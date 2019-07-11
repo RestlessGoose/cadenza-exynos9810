@@ -394,6 +394,10 @@ SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
 				override_cred->cap_permitted;
 	}
 
+#ifndef CONFIG_RKP_KDP
+	/* The subjective override is task-local until get_cred() shares it. */
+	override_cred->non_rcu = 1;
+#endif
 	old_cred = override_creds(override_cred);
 retry:
 	res = user_path_at(dfd, filename, lookup_flags, &path);
