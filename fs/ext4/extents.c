@@ -306,7 +306,8 @@ ext4_force_split_extent_at(handle_t *handle, struct inode *inode,
 	return ext4_split_extent_at(handle, inode, ppath, lblk, unwritten ?
 			EXT4_EXT_MARK_UNWRIT1|EXT4_EXT_MARK_UNWRIT2 : 0,
 			EXT4_EX_NOCACHE | EXT4_GET_BLOCKS_PRE_IO |
-			(nofail ? EXT4_GET_BLOCKS_METADATA_NOFAIL:0));
+			(nofail ? EXT4_GET_BLOCKS_METADATA_NOFAIL |
+			 EXT4_EX_NOFAIL : 0));
 }
 
 /*
@@ -592,7 +593,7 @@ __read_extent_tree_block(const char *function, unsigned int line,
 
 	bh = sb_getblk_gfp(inode->i_sb, pblk, __GFP_MOVABLE | GFP_NOFS);
 	if (unlikely(!bh))
-		return ERR_PTR(-ENOMEM);
+		return ERR_PTR(flags & EXT4_EX_NOFAIL ? -EIO : -ENOMEM);
 
 	if (!bh_uptodate_or_lock(bh)) {
 		trace_ext4_ext_load_extent(inode, pblk, _RET_IP_);
@@ -936,6 +937,7 @@ ext4_find_extent(struct inode *inode, ext4_lblk_t block,
 	struct buffer_head *bh;
 	struct ext4_ext_path *path = orig_path ? *orig_path : NULL;
 	short int depth, i, ppos = 0;
+	gfp_t gfp = GFP_NOFS;
 	int ret;
 
 	eh = ext_inode_hdr(inode);
@@ -955,9 +957,11 @@ ext4_find_extent(struct inode *inode, ext4_lblk_t block,
 		}
 	}
 	if (!path) {
+		if (flags & EXT4_EX_NOFAIL)
+			gfp |= __GFP_NOFAIL;
 		/* account possible depth increase */
 		path = kzalloc(sizeof(struct ext4_ext_path) * (depth + 2),
-				GFP_NOFS);
+				gfp);
 		if (unlikely(!path)) {
 			ret = -ENOMEM;
 			goto err;
@@ -1099,11 +1103,14 @@ static int ext4_ext_insert_index(handle_t *handle, struct inode *inode,
  * - initializes subtree
  */
 static int ext4_ext_split(handle_t *handle, struct inode *inode,
-			  unsigned int flags,
+			  unsigned int flags, unsigned int gb_flags,
 			  struct ext4_ext_path *path,
 			  struct ext4_extent *newext, int at)
 {
 	struct buffer_head *bh = NULL;
+	struct buffer_head *new_bhs[EXT4_MAX_EXTENT_DEPTH] = {};
+	bool bh_locked = false;
+	gfp_t gfp = GFP_NOFS;
 	int depth = ext_depth(inode);
 	struct ext4_extent_header *neh;
 	struct ext4_extent_idx *fidx;
@@ -1113,6 +1120,10 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 	ext4_fsblk_t *ablocks = NULL; /* array of allocated blocks */
 	int err = 0;
 	size_t ext_size = 0;
+
+	if (WARN_ON_ONCE(depth > EXT4_MAX_EXTENT_DEPTH || at < 0 ||
+			 at >= depth))
+		return -EFSCORRUPTED;
 
 	/* make decision: where to split? */
 	/* FIXME: now decision is simplest: at current extent */
@@ -1147,7 +1158,9 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 	 * We need this to handle errors and free blocks
 	 * upon them.
 	 */
-	ablocks = kzalloc(sizeof(ext4_fsblk_t) * depth, GFP_NOFS);
+	if (gb_flags & EXT4_EX_NOFAIL)
+		gfp |= __GFP_NOFAIL;
+	ablocks = kcalloc(depth, sizeof(*ablocks), gfp);
 	if (!ablocks)
 		return -ENOMEM;
 
@@ -1159,21 +1172,20 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 		if (newblock == 0)
 			goto cleanup;
 		ablocks[a] = newblock;
+		/* Pin every new buffer before shortening any live node. */
+		new_bhs[a] = sb_getblk_gfp(inode->i_sb, newblock,
+					   __GFP_MOVABLE | gfp);
+		if (!new_bhs[a]) {
+			err = gb_flags & EXT4_EX_NOFAIL ? -EIO : -ENOMEM;
+			goto cleanup;
+		}
 	}
 
 	/* initialize new leaf */
 	newblock = ablocks[--a];
-	if (unlikely(newblock == 0)) {
-		EXT4_ERROR_INODE(inode, "newblock == 0!");
-		err = -EFSCORRUPTED;
-		goto cleanup;
-	}
-	bh = sb_getblk_gfp(inode->i_sb, newblock, __GFP_MOVABLE | GFP_NOFS);
-	if (unlikely(!bh)) {
-		err = -ENOMEM;
-		goto cleanup;
-	}
+	bh = new_bhs[a];
 	lock_buffer(bh);
+	bh_locked = true;
 
 	err = ext4_journal_get_create_access(handle, bh);
 	if (err)
@@ -1212,12 +1224,11 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 	ext4_extent_block_csum_set(inode, neh);
 	set_buffer_uptodate(bh);
 	unlock_buffer(bh);
+	bh_locked = false;
 
 	err = ext4_handle_dirty_metadata(handle, inode, bh);
 	if (err)
 		goto cleanup;
-	brelse(bh);
-	bh = NULL;
 
 	/* correct old leaf */
 	if (m) {
@@ -1246,12 +1257,9 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 	while (k--) {
 		oldblock = newblock;
 		newblock = ablocks[--a];
-		bh = sb_getblk(inode->i_sb, newblock);
-		if (unlikely(!bh)) {
-			err = -ENOMEM;
-			goto cleanup;
-		}
+		bh = new_bhs[a];
 		lock_buffer(bh);
+		bh_locked = true;
 
 		err = ext4_journal_get_create_access(handle, bh);
 		if (err)
@@ -1297,12 +1305,11 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 		ext4_extent_block_csum_set(inode, neh);
 		set_buffer_uptodate(bh);
 		unlock_buffer(bh);
+		bh_locked = false;
 
 		err = ext4_handle_dirty_metadata(handle, inode, bh);
 		if (err)
 			goto cleanup;
-		brelse(bh);
-		bh = NULL;
 
 		/* correct old index */
 		if (m) {
@@ -1323,11 +1330,10 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 				    le32_to_cpu(border), newblock);
 
 cleanup:
-	if (bh) {
-		if (buffer_locked(bh))
-			unlock_buffer(bh);
-		brelse(bh);
-	}
+	if (bh_locked)
+		unlock_buffer(bh);
+	for (i = 0; i < depth - at; i++)
+		brelse(new_bhs[i]);
 
 	if (err) {
 		/* free all allocated blocks in error case */
@@ -1375,8 +1381,10 @@ static int ext4_ext_grow_indepth(handle_t *handle, struct inode *inode,
 		return err;
 
 	bh = sb_getblk_gfp(inode->i_sb, newblock, __GFP_MOVABLE | GFP_NOFS);
-	if (unlikely(!bh))
-		return -ENOMEM;
+	if (unlikely(!bh)) {
+		err = -ENOMEM;
+		goto free_block;
+	}
 	lock_buffer(bh);
 
 	err = ext4_journal_get_create_access(handle, bh);
@@ -1427,7 +1435,11 @@ static int ext4_ext_grow_indepth(handle_t *handle, struct inode *inode,
 	ext4_mark_inode_dirty(handle, inode);
 out:
 	brelse(bh);
-
+	if (!err)
+		return 0;
+free_block:
+	ext4_free_blocks(handle, inode, NULL, newblock, 1,
+			 EXT4_FREE_BLOCKS_METADATA | EXT4_FREE_BLOCKS_FORGET);
 	return err;
 }
 
@@ -1461,7 +1473,8 @@ repeat:
 	if (EXT_HAS_FREE_INDEX(curp)) {
 		/* if we found index with free entry, then use that
 		 * entry: create all needed subtree and add new leaf */
-		err = ext4_ext_split(handle, inode, mb_flags, path, newext, i);
+		err = ext4_ext_split(handle, inode, mb_flags, gb_flags,
+				     path, newext, i);
 		if (err)
 			goto out;
 
@@ -2138,7 +2151,7 @@ prepend:
 	if (next != EXT_MAX_BLOCKS) {
 		ext_debug("next leaf block - %u\n", next);
 		BUG_ON(npath != NULL);
-		npath = ext4_find_extent(inode, next, NULL, 0);
+		npath = ext4_find_extent(inode, next, NULL, gb_flags);
 		if (IS_ERR(npath))
 			return PTR_ERR(npath);
 		BUG_ON(npath->p_depth != path->p_depth);
@@ -2940,7 +2953,8 @@ again:
 		ext4_fsblk_t pblk;
 
 		/* find extent for or closest extent to this block */
-		path = ext4_find_extent(inode, end, NULL, EXT4_EX_NOCACHE);
+		path = ext4_find_extent(inode, end, NULL,
+					EXT4_EX_NOCACHE | EXT4_EX_NOFAIL);
 		if (IS_ERR(path)) {
 			ext4_journal_stop(handle);
 			return PTR_ERR(path);
@@ -3022,7 +3036,7 @@ again:
 				le16_to_cpu(path[k].p_hdr->eh_entries)+1;
 	} else {
 		path = kzalloc(sizeof(struct ext4_ext_path) * (depth + 1),
-			       GFP_NOFS);
+			       GFP_NOFS | __GFP_NOFAIL);
 		if (path == NULL) {
 			ext4_journal_stop(handle);
 			return -ENOMEM;
@@ -3077,10 +3091,14 @@ again:
 			/* go to the next level */
 			ext_debug("move to level %d (block %llu)\n",
 				  i + 1, ext4_idx_pblock(path[i].p_idx));
+			if (WARN_ON(i + 1 > depth)) {
+				err = -EFSCORRUPTED;
+				break;
+			}
 			memset(path + i + 1, 0, sizeof(*path));
 			bh = read_extent_tree_block(inode,
 				ext4_idx_pblock(path[i].p_idx), depth - i - 1,
-				EXT4_EX_NOCACHE);
+				EXT4_EX_NOCACHE | EXT4_EX_NOFAIL);
 			if (IS_ERR(bh)) {
 				/* should we reset i_size? */
 				err = PTR_ERR(bh);
@@ -3089,10 +3107,6 @@ again:
 			/* Yield here to deal with large extent trees.
 			 * Should be a no-op if we did IO above. */
 			cond_resched();
-			if (WARN_ON(i + 1 > depth)) {
-				err = -EFSCORRUPTED;
-				break;
-			}
 			path[i + 1].p_bh = bh;
 
 			/* save actual number of indexes since this
@@ -3133,7 +3147,7 @@ again:
 	}
 
 	/* TODO: flexible tree reduction should be here */
-	if (path->p_hdr->eh_entries == 0) {
+	if (!err && path->p_hdr->eh_entries == 0) {
 		/*
 		 * truncate to zero freed all the tree,
 		 * so we need to correct eh_depth
@@ -3444,7 +3458,7 @@ static int ext4_split_extent(handle_t *handle,
 	 * Update path is required because previous ext4_split_extent_at() may
 	 * result in split of original leaf or extent zeroout.
 	 */
-	path = ext4_find_extent(inode, map->m_lblk, ppath, 0);
+	path = ext4_find_extent(inode, map->m_lblk, ppath, flags);
 	if (IS_ERR(path))
 		return PTR_ERR(path);
 	depth = ext_depth(inode);
@@ -4747,7 +4761,13 @@ retry:
 		ext4_std_error(inode->i_sb, err);
 		return;
 	}
-	err = ext4_ext_remove_space(inode, last_block, EXT_MAX_BLOCKS - 1);
+	do {
+		err = ext4_ext_remove_space(inode, last_block, EXT_MAX_BLOCKS - 1);
+		if (err != -ENOMEM)
+			break;
+		cond_resched();
+		congestion_wait(BLK_RW_ASYNC, HZ/50);
+	} while (1);
 	ext4_std_error(inode->i_sb, err);
 }
 
