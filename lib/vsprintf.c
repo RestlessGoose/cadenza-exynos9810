@@ -1561,6 +1561,10 @@ int kptr_restrict __read_mostly = 4;
  *       g gfp flags (GFP_* and __GFP_*) given as pointer to gfp_t
  *       v vma flags (VM_*) given as pointer to unsigned long
  *
+ * - '[ku]s' For a BPF/tracing related format specifier, where [ku]
+ *           selects kernel (k) or user (u) memory to probe and:
+ *              s a string, equivalent to "%s" for direct vsnprintf()
+ *
  * ** Please update also Documentation/printk-formats.txt when making changes **
  *
  * Note: The difference between 'S' and 'F' is that on ia64 and ppc64
@@ -1715,6 +1719,14 @@ char *pointer(const char *fmt, char *buf, char *end, void *ptr,
 
 	case 'G':
 		return flags_string(buf, end, ptr, fmt);
+	case 'u':
+	case 'k':
+		switch (fmt[1]) {
+		case 's':
+			return string(buf, end, ptr, spec);
+		default:
+			return string(buf, end, "(einval)", spec);
+		}
 	}
 	spec.flags |= SMALL;
 	if (spec.field_width == -1) {
