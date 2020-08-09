@@ -1075,6 +1075,7 @@ unblock_reqs:
 int ufshcd_hold(struct ufs_hba *hba, bool async)
 {
 	int rc = 0;
+	bool flush_result;
 	unsigned long flags;
 
 	if (!ufshcd_is_clkgating_allowed(hba))
@@ -1142,9 +1143,15 @@ wait_for_ungate:
 			break;
 
 		spin_unlock_irqrestore(hba->host->host_lock, flags);
-		flush_work(&hba->clk_gating.ungate_work);
-		/* Make sure state is CLKS_ON before returning */
+		flush_result = flush_work(&hba->clk_gating.ungate_work);
 		spin_lock_irqsave(hba->host->host_lock, flags);
+		/* During suspend there may be no worker to exit Hibern8. */
+		if (!flush_result && hba->clk_gating.is_suspended &&
+		    hba->clk_gating.state == CLKS_ON &&
+		    ufshcd_is_link_hibern8(hba)) {
+			rc = 0;
+			break;
+		}
 		goto start;
 	default:
 		dev_err(hba->dev, "%s: clk gating is in invalid state %d\n",
