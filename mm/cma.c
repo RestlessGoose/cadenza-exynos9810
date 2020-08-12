@@ -149,16 +149,19 @@ err:
 
 static int __init cma_init_reserved_areas(void)
 {
-	int i;
+	int i, first_error = 0;
 
 	for (i = 0; i < cma_area_count; i++) {
 		int ret = cma_activate_area(&cma_areas[i]);
 
-		if (ret)
-			return ret;
+		if (ret) {
+			pr_err("failed to activate area %d: %d\n", i, ret);
+			if (!first_error)
+				first_error = ret;
+		}
 	}
 
-	return 0;
+	return first_error;
 }
 core_initcall(cma_init_reserved_areas);
 
