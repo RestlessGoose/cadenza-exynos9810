@@ -7513,7 +7513,7 @@ int tcp_conn_request(struct request_sock_ops *rsk_ops,
 			meta_sk = mptcp_meta_sk(fastopen_sk);
 #endif
 		af_ops->send_synack(fastopen_sk, dst, &fl, req,
-				    &foc, TCP_SYNACK_FASTOPEN);
+				    &foc, TCP_SYNACK_FASTOPEN, skb);
 		/* Add the child socket directly into the accept queue */
 		if (!inet_csk_reqsk_queue_add(sk, req, meta_sk)) {
 			/* Disconnect unlocks and tears down an MPTCP subflow. */
@@ -7541,7 +7541,8 @@ int tcp_conn_request(struct request_sock_ops *rsk_ops,
 		}
 		af_ops->send_synack(sk, dst, &fl, req, &foc,
 				    !want_cookie ? TCP_SYNACK_NORMAL :
-						   TCP_SYNACK_COOKIE);
+						   TCP_SYNACK_COOKIE,
+				    skb);
 		if (want_cookie) {
 			reqsk_free(req);
 			return 0;
