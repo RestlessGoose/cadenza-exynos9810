@@ -1204,21 +1204,22 @@ static int ncm_unwrap_ntb(struct gether *port,
 	__le16		*tmp = (void *) skb->data;
 	unsigned	index, index2;
 	unsigned	dg_len, dg_len2;
-	unsigned	ndp_len;
+	unsigned	ndp_len, ndp_index, block_len;
 	struct sk_buff	*skb2;
-	int		ret = -EINVAL;
 	unsigned	max_size = le32_to_cpu(ntb_parameters.dwNtbOutMaxSize);
+	unsigned	frame_max = le16_to_cpu(ecm_desc.wMaxSegmentSize);
 	const struct ndp_parser_opts *opts = ncm->parser_opts;
 	unsigned	crc_len = ncm->is_crc ? sizeof(uint32_t) : 0;
+	unsigned	dpe_size = 2 * (opts->dgram_item_len * sizeof(*tmp));
 	int		dgram_counter;
+
+	if (skb_headlen(skb) < opts->nth_size)
+		goto err;
 
 	/* dwSignature */
 	if (get_unaligned_le32(tmp) != opts->nth_sign) {
 		INFO(port->func.config->cdev, "Wrong NTH SIGN, skblen %d\n",
 			skb->len);
-		print_hex_dump(KERN_INFO, "HEAD:", DUMP_PREFIX_ADDRESS, 32, 1,
-			       skb->data, 32, false);
-
 		goto err;
 	}
 	tmp += 2;
@@ -1230,21 +1231,24 @@ static int ncm_unwrap_ntb(struct gether *port,
 	tmp++; /* skip wSequence */
 
 	/* (d)wBlockLength */
-	if (get_ncm(&tmp, opts->block_length) > max_size) {
+	block_len = get_ncm(&tmp, opts->block_length);
+	if (block_len > max_size || block_len > skb_headlen(skb) ||
+	    block_len < opts->nth_size + opts->ndp_size) {
 		INFO(port->func.config->cdev, "OUT size exceeded\n");
 		goto err;
 	}
 
-	index = get_ncm(&tmp, opts->fp_index);
+	ndp_index = get_ncm(&tmp, opts->fp_index);
 	/* NCM 3.2 */
-	if (((index % 4) != 0) && (index < opts->nth_size)) {
+	if (ndp_index % 4 || ndp_index < opts->nth_size ||
+	    ndp_index > block_len - opts->ndp_size) {
 		INFO(port->func.config->cdev, "Bad index: %x\n",
-			index);
+			ndp_index);
 		goto err;
 	}
 
 	/* walk through NDP */
-	tmp = ((void *)skb->data) + index;
+	tmp = ((void *)skb->data) + ndp_index;
 	if (get_unaligned_le32(tmp) != ncm->ndp_sign) {
 		INFO(port->func.config->cdev, "Wrong NDP SIGN\n");
 		goto err;
@@ -1258,8 +1262,9 @@ static int ncm_unwrap_ntb(struct gether *port,
 	 * item size is 16/32 bits, opts->dgram_item_len * 2 bytes
 	 * minimal: struct usb_cdc_ncm_ndpX + normal entry + zero entry
 	 */
-	if ((ndp_len < opts->ndp_size + 2 * 2 * (opts->dgram_item_len * 2))
-	    || (ndp_len % opts->ndplen_align != 0)) {
+	if (ndp_len < opts->ndp_size + 2 * dpe_size ||
+	    ndp_len % opts->ndplen_align ||
+	    ndp_len > block_len - ndp_index) {
 		INFO(port->func.config->cdev, "Bad NDP length: %x\n", ndp_len);
 		goto err;
 	}
@@ -1275,7 +1280,12 @@ static int ncm_unwrap_ntb(struct gether *port,
 	do {
 		index = index2;
 		dg_len = dg_len2;
-		if (dg_len < 14 + crc_len) { /* ethernet header + crc */
+		if (index < opts->nth_size || index > block_len ||
+		    dg_len > block_len - index) {
+			INFO(port->func.config->cdev, "Bad index: %x\n", index);
+			goto err;
+		}
+		if (dg_len < ETH_HLEN + crc_len || dg_len > frame_max) {
 			INFO(port->func.config->cdev, "Bad dgram length: %x\n",
 			     dg_len);
 			goto err;
@@ -1297,7 +1307,7 @@ static int ncm_unwrap_ntb(struct gether *port,
 		index2 = get_ncm(&tmp, opts->dgram_item_len);
 		dg_len2 = get_ncm(&tmp, opts->dgram_item_len);
 
-		if (index2 == 0 || dg_len2 == 0) {
+		if (index2 == 0 || dg_len2 == 0 || ndp_len == 2 * dpe_size) {
 			skb2 = skb;
 		} else {
 			skb2 = skb_clone(skb, GFP_ATOMIC);
@@ -1305,21 +1315,18 @@ static int ncm_unwrap_ntb(struct gether *port,
 				goto err;
 		}
 
-		if (!skb_pull(skb2, index)) {
-			ret = -EOVERFLOW;
-			goto err;
-		}
+		skb_pull(skb2, index);
 
 		skb_trim(skb2, dg_len - crc_len);
 		skb_queue_tail(list, skb2);
 
-		ndp_len -= 2 * (opts->dgram_item_len * 2);
+		ndp_len -= dpe_size;
 
 		dgram_counter++;
 
-		if (index2 == 0 || dg_len2 == 0)
+		if (skb2 == skb)
 			break;
-	} while (ndp_len > 2 * (opts->dgram_item_len * 2)); /* zero entry */
+	} while (ndp_len > dpe_size);
 
 	VDBG(port->func.config->cdev,
 	     "Parsed NTB with %d frames\n", dgram_counter);
@@ -1328,7 +1335,7 @@ err:
 	printk(KERN_DEBUG"usb:%s Dropped %d \n", __func__, skb->len);
 	skb_queue_purge(list);
 	dev_kfree_skb_any(skb);
-	return ret;
+	return -EINVAL;
 }
 
 static void ncm_disable(struct usb_function *f)
