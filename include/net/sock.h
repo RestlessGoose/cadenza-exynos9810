@@ -1097,6 +1097,10 @@ struct proto {
 #ifdef CONFIG_MPTCP
 	void			(*clear_sk)(struct sock *sk, int size);
 #endif
+#ifdef CONFIG_BPF_SYSCALL
+	int			(*psock_update_sk_prot)(struct sock *sk,
+						 bool restore);
+#endif
 	/* Keeping track of sockets in use */
 #ifdef CONFIG_PROC_FS
 	unsigned int		inuse_idx;
