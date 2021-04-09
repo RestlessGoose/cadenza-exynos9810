@@ -296,6 +296,7 @@ struct binder_frozen_status_info {
 #define BINDER_GET_FROZEN_INFO \
 	_IOWR('b', 15, struct binder_frozen_status_info)
 #define BINDER_SET_SYSTEM_SERVER_PID		_IOW('b', 14, __u32)
+#define BINDER_ENABLE_ONEWAY_SPAM_DETECTION	_IOW('b', 16, __u32)
 
 /*
  * NOTE: Two special error codes you should check for when calling
@@ -480,6 +481,12 @@ enum binder_driver_return_protocol {
 	BR_FROZEN_REPLY = _IO('r', 18),
 	/* The target of the last transaction is frozen. */
 
+	BR_ONEWAY_SPAM_SUSPECT = _IO('r', 19),
+	/*
+	 * Current process sent too many oneway calls to target, and the last
+	 * asynchronous transaction makes the allocated async buffer size exceed
+	 * detection threshold.  No parameters.
+	 */
 };
 
 enum binder_driver_command_protocol {
