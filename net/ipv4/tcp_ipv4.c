@@ -66,6 +66,7 @@
 #include <net/net_namespace.h>
 #include <net/icmp.h>
 #include <net/inet_hashtables.h>
+#include <net/sock_reuseport.h>
 #include <net/tcp.h>
 #ifdef CONFIG_MPTCP
 	#include <net/mptcp.h>
@@ -1864,18 +1865,20 @@ process:
 			reqsk_put(req);
 			goto csum_error;
 		}
-		if (unlikely(sk->sk_state != TCP_LISTEN
-#ifdef CONFIG_MPTCP
-		&& !is_meta_sk(sk)
-#endif
-		)) {
-			inet_csk_reqsk_queue_drop_and_put(sk, req);
-			goto lookup;
+		if (unlikely(sk->sk_state != TCP_LISTEN && !is_meta_sk(sk))) {
+			nsk = reuseport_migrate_sock(sk, req_to_sk(req), skb);
+			if (!nsk) {
+				inet_csk_reqsk_queue_drop_and_put(sk, req);
+				goto lookup;
+			}
+			sk = nsk;
+			/* migrate_sock() already retained the listener. */
+		} else {
+			/* We own a reference on the listener, increase it again
+			 * as we might lose it too soon.
+			 */
+			sock_hold(sk);
 		}
-		/* We own a reference on the listener, increase it again
-		 * as we might lose it too soon.
-		 */
-		sock_hold(sk);
 		refcounted = true;
 #ifdef CONFIG_MPTCP
 		if (is_meta_sk(sk)) {
