@@ -2432,8 +2432,10 @@ static void dw_mci_tasklet_func(unsigned long priv)
 				goto unlock;
 			}
 
-			/* Data can still arrive after a response CRC error. */
-			if (cmd->data && err == -ETIMEDOUT) {
+			/* Reads can still receive data after a response CRC error. */
+			if (cmd->data && err &&
+			    (err == -ETIMEDOUT ||
+			     host->dir_status != DW_MCI_RECV_STATUS)) {
 				dw_mci_fifo_reset(host->dev, host);
 				send_stop_abort(host, data);
 				dw_mci_stop_dma(host);
