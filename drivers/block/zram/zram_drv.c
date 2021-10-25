@@ -1160,6 +1160,9 @@ static int zram_open(struct block_device *bdev, fmode_t mode)
 	WARN_ON(!mutex_is_locked(&bdev->bd_mutex));
 
 	zram = bdev->bd_disk->private_data;
+	if (!zram)
+		return -ENXIO;
+
 	/* zram was claimed to reset so open request fails */
 	if (zram->claim)
 		ret = -EBUSY;
@@ -1336,15 +1339,21 @@ static int zram_remove(struct zram *zram)
 
 	/* Make sure all the pending I/O are finished */
 	fsync_bdev(bdev);
+
+	/* Drain disk sysfs callbacks and queued I/O before the final reset. */
+	del_gendisk(zram->disk);
+	blk_cleanup_queue(zram->disk->queue);
 	down_write(&zram->init_lock);
 	zram_reset_device(zram);
 	up_write(&zram->init_lock);
+
+	/* A pending opener can still hold a reference to the gendisk. */
+	mutex_lock(&bdev->bd_mutex);
+	zram->disk->private_data = NULL;
+	mutex_unlock(&bdev->bd_mutex);
 	bdput(bdev);
 
 	pr_info("Removed device: %s\n", zram->disk->disk_name);
-
-	blk_cleanup_queue(zram->disk->queue);
-	del_gendisk(zram->disk);
 	put_disk(zram->disk);
 	kfree(zram);
 	return 0;
