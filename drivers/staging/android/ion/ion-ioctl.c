@@ -175,7 +175,6 @@ long ion_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		}
 
 		data.allocation.handle = handle->id;
-
 		cleanup_handle = handle;
 		pass_to_user(handle);
 		break;
