@@ -1072,8 +1072,9 @@ int ext4_xattr_ibody_find(struct inode *inode, struct ext4_xattr_info *i,
 	struct ext4_inode *raw_inode;
 	int error;
 
-	if (EXT4_I(inode)->i_extra_isize == 0)
+	if (!EXT4_INODE_HAS_XATTR_SPACE(inode))
 		return 0;
+
 	raw_inode = ext4_raw_inode(&is->iloc);
 	header = IHDR(inode, raw_inode);
 	is->s.base = is->s.first = IFIRST(header);
@@ -1130,16 +1131,22 @@ static int ext4_xattr_ibody_set(handle_t *handle, struct inode *inode,
 	struct ext4_xattr_search *s = &is->s;
 	int error;
 
-	if (EXT4_I(inode)->i_extra_isize == 0 ||
-			(void *) EXT4_XATTR_NEXT(s->first) >= s->end)
+	if (!EXT4_INODE_HAS_XATTR_SPACE(inode) ||
+	    (void *)EXT4_XATTR_NEXT(s->first) >= s->end)
 		return -ENOSPC;
 
 	if (!strcmp(i->name, "selinux")) {
-		if (!i->value || !strcmp(i->value, "") ||
-				strstr(i->value, "unlabeled")) {
-			SE_LOG("%s : ino(%lu) label set, value : %s.",
-					__func__, inode->i_ino, i->value?i->value:"NuLL");
+		const char *label = i->value;
+		int len = min_t(size_t, i->value_len, INT_MAX);
+
+		if (!label || label == EXT4_ZERO_XATTR_VALUE) {
+			label = "NuLL";
+			len = strlen(label);
 		}
+		if (label != i->value || !len || !label[0] ||
+		    strnstr(label, "unlabeled", len))
+			SE_LOG("%s : ino(%lu) label set, value : %.*s.",
+			       __func__, inode->i_ino, len, label);
 	}
 
 	error = ext4_xattr_set_entry(i, s, inode);
