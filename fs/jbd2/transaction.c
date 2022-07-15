@@ -1373,6 +1373,16 @@ int jbd2_journal_dirty_metadata(handle_t *handle, struct buffer_head *bh)
 	journal = transaction->t_journal;
 	jbd_lock_bh_state(bh);
 
+	/*
+	 * An abort can refile this buffer from the committing transaction
+	 * while it still has frozen data. Recheck under the same lock as
+	 * refile before consuming a credit or moving the buffer.
+	 */
+	if (is_handle_aborted(handle)) {
+		ret = -EROFS;
+		goto out_unlock_bh;
+	}
+
 	if (jh->b_modified == 0) {
 		/*
 		 * This buffer's got modified and becoming part
