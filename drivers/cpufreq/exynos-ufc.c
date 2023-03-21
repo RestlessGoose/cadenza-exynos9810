@@ -19,6 +19,7 @@
 #include <linux/cpufreq.h>
 #include <linux/pm_opp.h>
 #include <linux/exynos_sched_boost.h>
+#include <linux/exynos-ucc.h>
 
 #include <soc/samsung/exynos-cpu_hotplug.h>
 
@@ -102,6 +103,13 @@ static ssize_t show_cpufreq_min_limit(struct kobject *kobj,
 		first_domain()->min_freq >> (scale * SCALE_SIZE));
 }
 
+static struct ucc_req ucc_req =
+{
+	.name = "ufc",
+};
+static int ucc_requested;
+static int ucc_requested_val = 0;
+
 /* Serialize floor updates, including the boosted floor's placement vote. */
 static DEFINE_MUTEX(ufc_min_lock);
 static ssize_t store_cpufreq_min_limit(struct kobject *kobj,
@@ -111,6 +119,7 @@ static ssize_t store_cpufreq_min_limit(struct kobject *kobj,
 	struct list_head *domains = get_domain_list();
 	struct exynos_cpufreq_domain *domain;
 	int input, scale = -1;
+	int ucc_index = 0;
 	unsigned int freq;
 	unsigned int req_limit_freq = 0;
 	bool use_32bit;
@@ -205,12 +214,16 @@ static ssize_t store_cpufreq_min_limit(struct kobject *kobj,
 
 		pm_qos_update_request(&domain->user_min_qos_req, freq);
 
+		ucc_index = domain->ucc_index;
 		set_max = true;
 	}
 
 	/* With no usable policy a positive write did not replace the request. */
-	if (input <= 0 || scale >= 0)
+	if (input <= 0 || scale >= 0) {
 		set_kernel_prefer_perf(KERNEL_PERF_UFC, set_max);
+		ucc_requested_val = ucc_index;
+		ucc_update_request(&ucc_req, ucc_requested_val);
+	}
 	mutex_unlock(&ufc_min_lock);
 	return count;
 }
@@ -519,6 +532,38 @@ static ssize_t store_execution_mode_change(struct kobject *kobj,
 	return count;
 }
 
+static ssize_t show_cstate_control(struct kobject *kobj,
+				struct kobj_attribute *attr, char *buf)
+{
+    return snprintf(buf, 10, "%d\n", ucc_requested);
+}
+
+static ssize_t store_cstate_control(struct kobject *kobj, struct kobj_attribute *attr,
+					const char *buf, size_t count)
+{
+	int input;
+	if (!sscanf(buf, "%8d", &input))
+		return -EINVAL;
+
+	if (input < 0)
+		return -EINVAL;
+
+	input = !!input;
+
+	if (input == ucc_requested)
+		goto out;
+
+	ucc_requested = input;
+
+	if (ucc_requested)
+		ucc_add_request(&ucc_req, ucc_requested_val);
+	else
+		ucc_remove_request(&ucc_req);
+
+out:
+	return count;
+}
+
 static struct kobj_attribute cpufreq_table =
 __ATTR(cpufreq_table, 0444 , show_cpufreq_table, NULL);
 static struct kobj_attribute cpufreq_min_limit =
@@ -533,6 +578,8 @@ __ATTR(cpufreq_max_limit, 0644,
 static struct kobj_attribute execution_mode_change =
 __ATTR(execution_mode_change, 0644,
 		show_execution_mode_change, store_execution_mode_change);
+static struct kobj_attribute cstate_control =
+__ATTR(cstate_control, 0644, show_cstate_control, store_cstate_control);
 
 static __init void init_sysfs(void)
 {
@@ -550,6 +597,8 @@ static __init void init_sysfs(void)
 
 	if (sysfs_create_file(power_kobj, &execution_mode_change.attr))
 		pr_err("failed to create cpufreq_max_limit node\n");
+	if (sysfs_create_file(power_kobj, &cstate_control.attr))
+		pr_err("failed to create cstate_control node\n");
 
 }
 
@@ -561,6 +610,8 @@ static int parse_ufc_ctrl_info(struct exynos_cpufreq_domain *domain,
 	if (!of_property_read_u32(dn, "user-default-qos", &val))
 		domain->user_default_qos = val;
 
+	if (!of_property_read_u32(dn, "ucc-index", &val))
+		domain->ucc_index = val;
 	return 0;
 }
 
