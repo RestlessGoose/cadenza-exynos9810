@@ -5084,11 +5084,29 @@ struct ext4_mount_options {
 	kgid_t s_resgid;
 	unsigned long s_commit_interval;
 	u32 s_min_batch_time, s_max_batch_time;
+	unsigned int s_li_wait_mult;
+	unsigned int s_want_extra_isize;
 #ifdef CONFIG_QUOTA
 	int s_jquota_fmt;
 	char *s_qf_names[EXT4_MAXQUOTAS];
 #endif
 };
+
+#ifdef CONFIG_QUOTA
+/* The legacy all-types call returns only the last resume result. */
+static int ext4_resume_quotas(struct super_block *sb)
+{
+	int type, ret = 0;
+
+	for (type = 0; type < EXT4_MAXQUOTAS; type++) {
+		int err = dquot_resume(sb, type);
+
+		if (!ret)
+			ret = err;
+	}
+	return ret;
+}
+#endif
 
 static int ext4_remount(struct super_block *sb, int *flags, char *data)
 {
@@ -5096,12 +5114,13 @@ static int ext4_remount(struct super_block *sb, int *flags, char *data)
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	unsigned long old_sb_flags;
 	struct ext4_mount_options old_opts;
-	int enable_quota = 0;
 	ext4_group_t g;
 	unsigned int journal_ioprio = DEFAULT_JOURNAL_IOPRIO;
+	bool make_readonly = false;
 	int err = 0;
 #ifdef CONFIG_QUOTA
 	int i, j;
+	bool enable_quota = false, suspend_attempted = false;
 #endif
 	char *orig_data = kstrdup(data, GFP_KERNEL);
 
@@ -5114,6 +5133,8 @@ static int ext4_remount(struct super_block *sb, int *flags, char *data)
 	old_opts.s_commit_interval = sbi->s_commit_interval;
 	old_opts.s_min_batch_time = sbi->s_min_batch_time;
 	old_opts.s_max_batch_time = sbi->s_max_batch_time;
+	old_opts.s_li_wait_mult = sbi->s_li_wait_mult;
+	old_opts.s_want_extra_isize = sbi->s_want_extra_isize;
 #ifdef CONFIG_QUOTA
 	old_opts.s_jquota_fmt = sbi->s_jquota_fmt;
 	for (i = 0; i < EXT4_MAXQUOTAS; i++)
@@ -5181,11 +5202,6 @@ static int ext4_remount(struct super_block *sb, int *flags, char *data)
 
 	es = sbi->s_es;
 
-	if (sbi->s_journal) {
-		ext4_init_journal_params(sb, sbi->s_journal);
-		set_task_ioprio(sbi->s_journal->j_task, journal_ioprio);
-	}
-
 	if (*flags & MS_LAZYTIME)
 		sb->s_flags |= MS_LAZYTIME;
 
@@ -5199,27 +5215,14 @@ static int ext4_remount(struct super_block *sb, int *flags, char *data)
 			err = sync_filesystem(sb);
 			if (err < 0)
 				goto restore_opts;
+#ifdef CONFIG_QUOTA
+			suspend_attempted = true;
+#endif
 			err = dquot_suspend(sb, -1);
 			if (err < 0)
 				goto restore_opts;
 
-			/*
-			 * First of all, the unconditional stuff we have to do
-			 * to disable replay of the journal when we next remount
-			 */
-			sb->s_flags |= MS_RDONLY;
-
-			/*
-			 * OK, test if we are remounting a valid rw partition
-			 * readonly, and if so set the rdonly flag and then
-			 * mark the partition as valid again.
-			 */
-			if (!(es->s_state & cpu_to_le16(EXT4_VALID_FS)) &&
-			    (sbi->s_mount_state & EXT4_VALID_FS))
-				es->s_state = cpu_to_le16(sbi->s_mount_state);
-
-			if (sbi->s_journal)
-				ext4_mark_recovery_complete(sb, es);
+			make_readonly = true;
 		} else {
 			/* Make sure we can mount this feature set readwrite */
 			if (ext4_has_feature_readonly(sb) ||
@@ -5268,16 +5271,77 @@ static int ext4_remount(struct super_block *sb, int *flags, char *data)
 			if (sbi->s_journal)
 				ext4_clear_journal_err(sb, es);
 			sbi->s_mount_state = le16_to_cpu(es->s_state);
-			if (!ext4_setup_super(sb, es, 0))
-				sb->s_flags &= ~MS_RDONLY;
+			if (ext4_setup_super(sb, es, 0)) {
+				err = -EROFS;
+				goto restore_opts;
+			}
+			sb->s_flags &= ~MS_RDONLY;
 			if (ext4_has_feature_mmp(sb))
 				if (ext4_multi_mount_protect(sb,
 						le64_to_cpu(es->s_mmp_block))) {
 					err = -EROFS;
 					goto restore_opts;
 				}
-			enable_quota = 1;
+#ifdef CONFIG_QUOTA
+			enable_quota = true;
+#endif
 		}
+	}
+
+	/* Keep the old zone tree until removal can no longer roll back. */
+	if (test_opt(sb, BLOCK_VALIDITY)) {
+		err = ext4_setup_system_zone(sb);
+		if (err)
+			goto restore_opts;
+	}
+
+#ifdef CONFIG_QUOTA
+	if (enable_quota) {
+		if (sb_any_quota_suspended(sb)) {
+			err = ext4_resume_quotas(sb);
+			if (err) {
+				/*
+				 * A failed legacy resume drops that type's
+				 * suspended state. Prevent a later RW remount
+				 * from silently running with quotas missing.
+				 */
+				dquot_suspend(sb, -1);
+				ext4_abort(sb, "Failed to resume quota: %d", err);
+				goto restore_opts;
+			}
+		} else if (ext4_has_feature_quota(sb)) {
+			err = ext4_enable_quotas(sb);
+			if (err)
+				goto restore_opts;
+		}
+	}
+	/* The saved names remain owned by rollback until this point. */
+	for (i = 0; i < EXT4_MAXQUOTAS; i++)
+		kfree(old_opts.s_qf_names[i]);
+#endif
+
+	if (make_readonly) {
+		/*
+		 * Do not stop MMP or clear the recovery flag until the
+		 * quota rollback path can no longer return to writable.
+		 */
+		sb->s_flags |= MS_RDONLY;
+		if (!(es->s_state & cpu_to_le16(EXT4_VALID_FS)) &&
+		    (sbi->s_mount_state & EXT4_VALID_FS))
+			es->s_state = cpu_to_le16(sbi->s_mount_state);
+
+		if (sbi->s_journal)
+			ext4_mark_recovery_complete(sb, es);
+	}
+
+	if (!test_opt(sb, BLOCK_VALIDITY))
+		ext4_release_system_zone(sb);
+	if (!sbi->s_journal && !(old_sb_flags & MS_RDONLY))
+		ext4_commit_super(sb, 1);
+
+	if (sbi->s_journal) {
+		ext4_init_journal_params(sb, sbi->s_journal);
+		set_task_ioprio(sbi->s_journal->j_task, journal_ioprio);
 	}
 
 	/*
@@ -5292,35 +5356,18 @@ static int ext4_remount(struct super_block *sb, int *flags, char *data)
 		ext4_register_li_request(sb, first_not_zeroed);
 	}
 
-	err = ext4_setup_system_zone(sb);
-	if (err)
-		goto restore_opts;
-
-	if (sbi->s_journal == NULL && !(old_sb_flags & MS_RDONLY))
-		ext4_commit_super(sb, 1);
-
-#ifdef CONFIG_QUOTA
-	/* Release old quota file names */
-	for (i = 0; i < EXT4_MAXQUOTAS; i++)
-		kfree(old_opts.s_qf_names[i]);
-	if (enable_quota) {
-		if (sb_any_quota_suspended(sb))
-			dquot_resume(sb, -1);
-		else if (ext4_has_feature_quota(sb)) {
-			err = ext4_enable_quotas(sb);
-			if (err)
-				goto restore_opts;
-		}
-	}
-#endif
-
 	*flags = (*flags & ~MS_LAZYTIME) | (sb->s_flags & MS_LAZYTIME);
 	ext4_msg(sb, KERN_INFO, "re-mounted. Opts: %s", orig_data);
 	kfree(orig_data);
 	return 0;
 
 restore_opts:
+	if (!(old_opts.s_mount_opt & EXT4_MOUNT_BLOCK_VALIDITY) &&
+	    test_opt(sb, BLOCK_VALIDITY))
+		ext4_release_system_zone(sb);
 	sb->s_flags = old_sb_flags;
+	if (sbi->s_mount_flags & EXT4_MF_FS_ABORTED)
+		sb->s_flags |= MS_RDONLY;
 	sbi->s_mount_opt = old_opts.s_mount_opt;
 	sbi->s_mount_opt2 = old_opts.s_mount_opt2;
 	sbi->s_resuid = old_opts.s_resuid;
@@ -5328,11 +5375,24 @@ restore_opts:
 	sbi->s_commit_interval = old_opts.s_commit_interval;
 	sbi->s_min_batch_time = old_opts.s_min_batch_time;
 	sbi->s_max_batch_time = old_opts.s_max_batch_time;
+	sbi->s_li_wait_mult = old_opts.s_li_wait_mult;
+	sbi->s_want_extra_isize = old_opts.s_want_extra_isize;
 #ifdef CONFIG_QUOTA
 	sbi->s_jquota_fmt = old_opts.s_jquota_fmt;
 	for (i = 0; i < EXT4_MAXQUOTAS; i++) {
 		kfree(sbi->s_qf_names[i]);
 		sbi->s_qf_names[i] = old_opts.s_qf_names[i];
+	}
+	/*
+	 * dquot_suspend() can change quota state even on error. Resume
+	 * after restoring writable flags and the original quota options.
+	 */
+	if (suspend_attempted && !(sb->s_flags & MS_RDONLY) &&
+	    sb_any_quota_suspended(sb)) {
+		int resume_err = ext4_resume_quotas(sb);
+
+		if (resume_err)
+			ext4_abort(sb, "Failed to restore quota: %d", resume_err);
 	}
 #endif
 	kfree(orig_data);
