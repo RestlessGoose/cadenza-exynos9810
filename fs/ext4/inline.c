@@ -39,7 +39,9 @@ static int get_max_inline_xattr_value_size(struct inode *inode,
 	struct ext4_xattr_ibody_header *header;
 	struct ext4_xattr_entry *entry;
 	struct ext4_inode *raw_inode;
-	int free, min_offs;
+	void *end;
+	int free, min_offs, inline_size = 0;
+	bool found_inline = false;
 
 	if (!EXT4_INODE_HAS_XATTR_SPACE(inode))
 		return 0;
@@ -54,32 +56,43 @@ static int get_max_inline_xattr_value_size(struct inode *inode,
 	 * needs an empty 4 bytes to indicate the gap between the xattr entry
 	 * and the name/value pair.
 	 */
-	if (!ext4_test_inode_state(inode, EXT4_STATE_XATTR))
-		return EXT4_XATTR_SIZE(min_offs -
-			EXT4_XATTR_LEN(strlen(EXT4_XATTR_SYSTEM_DATA)) -
-			EXT4_XATTR_ROUND - sizeof(__u32));
+	if (!ext4_test_inode_state(inode, EXT4_STATE_XATTR)) {
+		free = min_offs -
+		       (int)EXT4_XATTR_LEN(strlen(EXT4_XATTR_SYSTEM_DATA)) -
+		       EXT4_XATTR_ROUND - (int)sizeof(__u32);
+		return free > 0 ? EXT4_XATTR_SIZE(free) : 0;
+	}
 
 	raw_inode = ext4_raw_inode(iloc);
 	header = IHDR(inode, raw_inode);
-	entry = IFIRST(header);
+	end = (void *)raw_inode + EXT4_SB(inode->i_sb)->s_inode_size;
+	if (ext4_xattr_check_inode(header, end))
+		goto corrupt;
 
-	/* Compute min_offs. */
-	for (; !IS_LAST_ENTRY(entry); entry = EXT4_XATTR_NEXT(entry)) {
-		if (!entry->e_value_block && entry->e_value_size) {
-			size_t offs = le16_to_cpu(entry->e_value_offs);
-			if (offs < min_offs)
-				min_offs = offs;
+	for (entry = IFIRST(header); !IS_LAST_ENTRY(entry);
+	     entry = EXT4_XATTR_NEXT(entry)) {
+		if (entry->e_value_size)
+			min_offs = min_t(int, min_offs,
+					 le16_to_cpu(entry->e_value_offs));
+		if ((void *)entry - (void *)raw_inode ==
+		    EXT4_I(inode)->i_inline_off) {
+			if (entry->e_name_index != EXT4_XATTR_INDEX_SYSTEM ||
+			    entry->e_name_len != strlen(EXT4_XATTR_SYSTEM_DATA) ||
+			    memcmp(entry->e_name, EXT4_XATTR_SYSTEM_DATA,
+				   entry->e_name_len))
+				goto corrupt;
+			found_inline = true;
+			inline_size =
+				EXT4_XATTR_SIZE(le32_to_cpu(entry->e_value_size));
 		}
 	}
 	free = min_offs -
 		((void *)entry - (void *)IFIRST(header)) - sizeof(__u32);
 
 	if (EXT4_I(inode)->i_inline_off) {
-		entry = (struct ext4_xattr_entry *)
-			((void *)raw_inode + EXT4_I(inode)->i_inline_off);
-
-		free += EXT4_XATTR_SIZE(le32_to_cpu(entry->e_value_size));
-		goto out;
+		if (!found_inline)
+			goto corrupt;
+		return free + inline_size;
 	}
 
 	free -= EXT4_XATTR_LEN(strlen(EXT4_XATTR_SYSTEM_DATA));
@@ -89,8 +102,11 @@ static int get_max_inline_xattr_value_size(struct inode *inode,
 	else
 		free = 0;
 
-out:
 	return free;
+
+corrupt:
+	EXT4_ERROR_INODE(inode, "corrupt xattr in inline inode");
+	return 0;
 }
 
 /*

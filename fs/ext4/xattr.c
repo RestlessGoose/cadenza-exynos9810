@@ -180,24 +180,38 @@ ext4_xattr_check_names(struct ext4_xattr_entry *entry, void *end,
 		       void *value_start)
 {
 	struct ext4_xattr_entry *e = entry;
+	size_t value_space;
 
-	while (!IS_LAST_ENTRY(e)) {
-		struct ext4_xattr_entry *next = EXT4_XATTR_NEXT(e);
-		if ((void *)next >= end)
+	for (;;) {
+		size_t remaining, len;
+
+		if ((void *)e > end)
 			return -EFSCORRUPTED;
-		if (strnlen(e->e_name, e->e_name_len) != e->e_name_len)
+		remaining = end - (void *)e;
+		if (remaining < sizeof(__u32))
 			return -EFSCORRUPTED;
-		e = next;
+		if (IS_LAST_ENTRY(e))
+			break;
+		if (remaining < sizeof(*e))
+			return -EFSCORRUPTED;
+		len = EXT4_XATTR_LEN(e->e_name_len);
+		if (len > remaining - sizeof(__u32) ||
+		    strnlen(e->e_name, e->e_name_len) != e->e_name_len)
+			return -EFSCORRUPTED;
+		e = (void *)e + len;
 	}
 
+	value_space = end - value_start;
 	while (!IS_LAST_ENTRY(entry)) {
+		size_t size = le32_to_cpu(entry->e_value_size);
+		size_t offs = le16_to_cpu(entry->e_value_offs);
+
 		if (entry->e_value_block != 0)
 			return -EFSCORRUPTED;
-		if (entry->e_value_size != 0 &&
-		    (value_start + le16_to_cpu(entry->e_value_offs) <
-		     (void *)e + sizeof(__u32) ||
-		     value_start + le16_to_cpu(entry->e_value_offs) +
-		    le32_to_cpu(entry->e_value_size) > end))
+		if (size &&
+		    (offs < (void *)e + sizeof(__u32) - value_start ||
+		     offs > value_space || size > value_space - offs ||
+		     EXT4_XATTR_SIZE(size) > value_space - offs))
 			return -EFSCORRUPTED;
 		entry = EXT4_XATTR_NEXT(entry);
 	}
@@ -225,23 +239,16 @@ ext4_xattr_check_block(struct inode *inode, struct buffer_head *bh)
 	return error;
 }
 
-static int
-__xattr_check_inode(struct inode *inode, struct ext4_xattr_ibody_header *header,
-			 void *end, const char *function, unsigned int line)
+int ext4_xattr_check_inode(struct ext4_xattr_ibody_header *header, void *end)
 {
-	struct ext4_xattr_entry *entry = IFIRST(header);
-	int error = -EFSCORRUPTED;
+	struct ext4_xattr_entry *entry;
 
-	if (((void *) header >= end) ||
-	    (header->h_magic != cpu_to_le32(EXT4_XATTR_MAGIC)))
-		goto errout;
-	error = ext4_xattr_check_names(entry, end, entry);
-errout:
-	return error;
+	if ((void *)header > end || end - (void *)header < sizeof(*header) ||
+	    header->h_magic != cpu_to_le32(EXT4_XATTR_MAGIC))
+		return -EFSCORRUPTED;
+	entry = IFIRST(header);
+	return ext4_xattr_check_names(entry, end, entry);
 }
-
-#define xattr_check_inode(inode, header, end) \
-	__xattr_check_inode((inode), (header), (end), __func__, __LINE__)
 
 static inline int
 ext4_xattr_check_entry(struct ext4_xattr_entry *entry, size_t size)
@@ -355,7 +362,7 @@ ext4_xattr_ibody_get(struct inode *inode, int name_index, const char *name,
 	header = IHDR(inode, raw_inode);
 	entry = IFIRST(header);
 	end = (void *)raw_inode + EXT4_SB(inode->i_sb)->s_inode_size;
-	error = xattr_check_inode(inode, header, end);
+	error = ext4_xattr_check_inode(header, end);
 	if (error) {
 		print_iloc_info(inode->i_sb, iloc);
 		__ext4_error_inode(inode, __func__, __LINE__, 0,
@@ -496,7 +503,7 @@ ext4_xattr_ibody_list(struct dentry *dentry, char *buffer, size_t buffer_size)
 	raw_inode = ext4_raw_inode(&iloc);
 	header = IHDR(inode, raw_inode);
 	end = (void *)raw_inode + EXT4_SB(inode->i_sb)->s_inode_size;
-	error = xattr_check_inode(inode, header, end);
+	error = ext4_xattr_check_inode(header, end);
 	if (error) {
 		print_iloc_info(inode->i_sb, iloc);
 		__ext4_error_inode(inode, __func__, __LINE__, 0,
@@ -1073,7 +1080,7 @@ int ext4_xattr_ibody_find(struct inode *inode, struct ext4_xattr_info *i,
 	is->s.here = is->s.first;
 	is->s.end = (void *)raw_inode + EXT4_SB(inode->i_sb)->s_inode_size;
 	if (ext4_test_inode_state(inode, EXT4_STATE_XATTR)) {
-		error = xattr_check_inode(inode, header, is->s.end);
+		error = ext4_xattr_check_inode(header, is->s.end);
 		if (error) {
 			print_iloc_info(inode->i_sb, is->iloc);
 			__ext4_error_inode(inode, __func__, __LINE__, 0,
@@ -1535,7 +1542,7 @@ retry:
 	min_offs = end - base;
 	total_ino = sizeof(struct ext4_xattr_ibody_header) + sizeof(u32);
 
-	error = xattr_check_inode(inode, header, end);
+	error = ext4_xattr_check_inode(header, end);
 	if (error) {
 		printk(KERN_ERR "printing inode..\n");
 		print_block_data(inode->i_sb, 0, (unsigned char *)raw_inode,

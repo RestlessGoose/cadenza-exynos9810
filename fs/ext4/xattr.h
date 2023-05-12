@@ -89,6 +89,8 @@ struct ext4_xattr_entry {
 	  sizeof(struct ext4_xattr_ibody_header) + EXT4_XATTR_PAD <=	\
 	  EXT4_INODE_SIZE((inode)->i_sb)))
 
+int ext4_xattr_check_inode(struct ext4_xattr_ibody_header *header, void *end);
+
 struct ext4_xattr_info {
 	int name_index;
 	const char *name;
