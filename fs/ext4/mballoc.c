@@ -2876,14 +2876,15 @@ int ext4_mb_release(struct super_block *sb)
 }
 
 static inline int ext4_issue_discard(struct super_block *sb,
-		ext4_group_t block_group, ext4_grpblk_t cluster, int count,
+		ext4_group_t block_group, ext4_grpblk_t cluster, ext4_grpblk_t count_clusters,
 		unsigned long flags, struct bio **biop)
 {
-	ext4_fsblk_t discard_block;
+	ext4_fsblk_t discard_block, count;
 
+	/* Both the starting offset and length are in allocation clusters. */
 	discard_block = (EXT4_C2B(EXT4_SB(sb), cluster) +
 			 ext4_group_first_block_no(sb, block_group));
-	count = EXT4_C2B(EXT4_SB(sb), count);
+	count = EXT4_C2B(EXT4_SB(sb), (ext4_fsblk_t)count_clusters);
 	trace_ext4_discard_blocks(sb,
 			(unsigned long long) discard_block, count);
 	if (biop) {
@@ -5056,8 +5057,8 @@ do_more:
 		 * them with group lock_held
 		 */
 		if (test_opt(sb, DISCARD)) {
-			err = ext4_issue_discard(sb, block_group, bit, count,
-						 0, NULL);
+			err = ext4_issue_discard(sb, block_group, bit,
+						 count_clusters, 0, NULL);
 			if (err && err != -EOPNOTSUPP)
 				ext4_msg(sb, KERN_WARNING, "discard request in"
 					 " group:%d block:%d count:%lu failed"
