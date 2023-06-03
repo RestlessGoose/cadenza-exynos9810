@@ -1839,6 +1839,16 @@ out:
 	return 0;
 }
 
+/* The mount option and disk geometry express stripes in blocks. */
+static unsigned long ext4_mb_stripe_clusters(struct ext4_sb_info *sbi)
+{
+	unsigned long stripe = READ_ONCE(sbi->s_stripe);
+
+	if (stripe & (sbi->s_cluster_ratio - 1))
+		return 0;
+	return EXT4_B2C(sbi, stripe);
+}
+
 static noinline_for_stack
 int ext4_mb_find_by_goal(struct ext4_allocation_context *ac,
 				struct ext4_buddy *e4b)
@@ -1849,6 +1859,7 @@ int ext4_mb_find_by_goal(struct ext4_allocation_context *ac,
 	struct ext4_sb_info *sbi = EXT4_SB(ac->ac_sb);
 	struct ext4_group_info *grp = ext4_get_group_info(ac->ac_sb, group);
 	struct ext4_free_extent ex;
+	unsigned long stripe = ext4_mb_stripe_clusters(sbi);
 
 	if (!(ac->ac_flags & EXT4_MB_HINT_TRY_GOAL))
 		return 0;
@@ -1867,13 +1878,12 @@ int ext4_mb_find_by_goal(struct ext4_allocation_context *ac,
 			     ac->ac_g_ex.fe_len, &ex);
 	ex.fe_logical = 0xDEADFA11; /* debug value */
 
-	if (max >= ac->ac_g_ex.fe_len && ac->ac_g_ex.fe_len == sbi->s_stripe) {
+	if (max >= ac->ac_g_ex.fe_len && ac->ac_g_ex.fe_len == stripe) {
 		ext4_fsblk_t start;
 
-		start = ext4_group_first_block_no(ac->ac_sb, e4b->bd_group) +
-			ex.fe_start;
+		start = ext4_grp_offs_to_block(ac->ac_sb, &ex);
 		/* use do_div to get remainder (would be 64-bit modulo) */
-		if (do_div(start, sbi->s_stripe) == 0) {
+		if (do_div(start, EXT4_C2B(sbi, stripe)) == 0) {
 			ac->ac_found++;
 			ac->ac_b_ex = ex;
 			ext4_mb_use_best_found(ac, e4b);
@@ -2013,7 +2023,7 @@ void ext4_mb_complex_scan_group(struct ext4_allocation_context *ac,
  */
 static noinline_for_stack
 void ext4_mb_scan_aligned(struct ext4_allocation_context *ac,
-				 struct ext4_buddy *e4b)
+				 struct ext4_buddy *e4b, ext4_grpblk_t stripe)
 {
 	struct super_block *sb = ac->ac_sb;
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
@@ -2021,22 +2031,23 @@ void ext4_mb_scan_aligned(struct ext4_allocation_context *ac,
 	struct ext4_free_extent ex;
 	ext4_fsblk_t first_group_block;
 	ext4_fsblk_t a;
+	unsigned long stripe_blocks = EXT4_C2B(sbi, stripe);
 	ext4_grpblk_t i;
 	int max;
 
-	BUG_ON(sbi->s_stripe == 0);
+	BUG_ON(stripe == 0);
 
 	/* find first stripe-aligned block in group */
 	first_group_block = ext4_group_first_block_no(sb, e4b->bd_group);
 
-	a = first_group_block + sbi->s_stripe - 1;
-	do_div(a, sbi->s_stripe);
-	i = (a * sbi->s_stripe) - first_group_block;
+	a = first_group_block + stripe_blocks - 1;
+	do_div(a, stripe_blocks);
+	i = EXT4_B2C(sbi, a * stripe_blocks - first_group_block);
 
 	while (i < EXT4_CLUSTERS_PER_GROUP(sb)) {
 		if (!mb_test_bit(i, bitmap)) {
-			max = mb_find_extent(e4b, i, sbi->s_stripe, &ex);
-			if (max >= sbi->s_stripe) {
+			max = mb_find_extent(e4b, i, stripe, &ex);
+			if (max >= stripe) {
 				ac->ac_found++;
 				ex.fe_logical = 0xDEADF00D; /* debug value */
 				ac->ac_b_ex = ex;
@@ -2044,7 +2055,7 @@ void ext4_mb_scan_aligned(struct ext4_allocation_context *ac,
 				break;
 			}
 		}
-		i += sbi->s_stripe;
+		i += stripe;
 	}
 }
 
@@ -2127,9 +2138,11 @@ ext4_mb_regular_allocator(struct ext4_allocation_context *ac)
 	struct ext4_sb_info *sbi;
 	struct super_block *sb;
 	struct ext4_buddy e4b;
+	unsigned long stripe;
 
 	sb = ac->ac_sb;
 	sbi = EXT4_SB(sb);
+	stripe = ext4_mb_stripe_clusters(sbi);
 	ngroups = ext4_get_groups_count(sb);
 	/* non-extent files are limited to low blocks/groups */
 	if (!(ext4_test_inode_flag(ac->ac_inode, EXT4_INODE_EXTENTS)))
@@ -2232,9 +2245,9 @@ repeat:
 			ac->ac_groups_scanned++;
 			if (cr == 0)
 				ext4_mb_simple_scan_group(ac, &e4b);
-			else if (cr == 1 && sbi->s_stripe &&
-					!(ac->ac_g_ex.fe_len % sbi->s_stripe))
-				ext4_mb_scan_aligned(ac, &e4b);
+			else if (cr == 1 && stripe &&
+					!(ac->ac_g_ex.fe_len % stripe))
+				ext4_mb_scan_aligned(ac, &e4b, stripe);
 			else
 				ext4_mb_complex_scan_group(ac, &e4b);
 
@@ -2671,6 +2684,7 @@ static int ext4_groupinfo_create_slab(size_t size)
 int ext4_mb_init(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
+	unsigned long stripe = ext4_mb_stripe_clusters(sbi);
 	unsigned i, j;
 	unsigned offset, offset_incr;
 	unsigned max;
@@ -2744,9 +2758,9 @@ int ext4_mb_init(struct super_block *sb)
 	 * RAID stripe size so that preallocations don't fragment
 	 * the stripes.
 	 */
-	if (sbi->s_stripe > 1) {
+	if (stripe > 1) {
 		sbi->s_mb_group_prealloc = roundup(
-			sbi->s_mb_group_prealloc, sbi->s_stripe);
+			sbi->s_mb_group_prealloc, stripe);
 	}
 
 	sbi->s_locality_groups = alloc_percpu(struct ext4_locality_group);
@@ -3287,6 +3301,8 @@ ext4_mb_normalize_request(struct ext4_allocation_context *ac,
 	 * Keep the original request if the last cluster cannot be expressed
 	 * as a preallocation.
 	 */
+	if (size <= 0)
+		return;
 	end = round_down(start + size, sbi->s_cluster_ratio);
 	start = round_up(start, sbi->s_cluster_ratio);
 	if (start > ac->ac_o_ex.fe_logical ||
