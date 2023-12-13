@@ -1432,7 +1432,7 @@ static void mb_buddy_mark_free(struct ext4_buddy *e4b, int first, int last)
 }
 
 static void mb_free_blocks(struct inode *inode, struct ext4_buddy *e4b,
-			   int first, int count)
+			   int first, int count, bool trim_done)
 {
 	int left_is_free = 0;
 	int right_is_free = 0;
@@ -1447,6 +1447,12 @@ static void mb_free_blocks(struct inode *inode, struct ext4_buddy *e4b,
 	/* Don't bother if the block group is corrupt. */
 	if (unlikely(EXT4_MB_GRP_BBITMAP_CORRUPT(e4b->bd_info)))
 		return;
+
+	/* Returning a temporary trim reservation does not expose new space. */
+	if (!trim_done) {
+		e4b->bd_info->bb_trim_min_clusters = 0;
+		e4b->bd_info->bb_trim_invalidated = true;
+	}
 
 	mb_check_buddy(e4b);
 	mb_free_blocks_double(inode, e4b, first, count);
@@ -2922,16 +2928,9 @@ static void ext4_free_data_in_buddy(struct super_block *sb,
 	ext4_lock_group(sb, entry->efd_group);
 	/* Take it out of per group rb tree */
 	rb_erase(&entry->efd_node, &(db->bb_free_root));
-	mb_free_blocks(NULL, &e4b, entry->efd_start_cluster, entry->efd_count);
+	mb_free_blocks(NULL, &e4b, entry->efd_start_cluster,
+		       entry->efd_count, false);
 
-	/*
-	 * Clear the trimmed flag for the group so that the next
-	 * ext4_trim_fs can trim it.
-	 * If the volume is mounted with -o discard, online discard
-	 * is supported and the free blocks will be trimmed online.
-	 */
-	if (!test_opt(sb, DISCARD))
-		EXT4_MB_GRP_CLEAR_TRIMMED(db);
 
 	if (!db->bb_free_root.rb_node) {
 		/* No more items in the per group rb tree
@@ -3450,7 +3449,7 @@ static void ext4_discard_allocated_blocks(struct ext4_allocation_context *ac)
 		}
 		ext4_lock_group(ac->ac_sb, ac->ac_f_ex.fe_group);
 		mb_free_blocks(ac->ac_inode, &e4b, ac->ac_f_ex.fe_start,
-			       ac->ac_f_ex.fe_len);
+			       ac->ac_f_ex.fe_len, false);
 		ext4_unlock_group(ac->ac_sb, ac->ac_f_ex.fe_group);
 		ext4_mb_unload_buddy(&e4b);
 		return;
@@ -3990,7 +3989,7 @@ ext4_mb_release_inode_pa(struct ext4_buddy *e4b, struct buffer_head *bitmap_bh,
 		trace_ext4_mb_release_inode_pa(pa, (grp_blk_start +
 						    EXT4_C2B(sbi, bit)),
 					       next - bit);
-		mb_free_blocks(pa->pa_inode, e4b, bit, next - bit);
+		mb_free_blocks(pa->pa_inode, e4b, bit, next - bit, false);
 		bit = next + 1;
 	}
 	if (free != pa->pa_free) {
@@ -4023,7 +4022,7 @@ ext4_mb_release_group_pa(struct ext4_buddy *e4b,
 	BUG_ON(pa->pa_deleted == 0);
 	ext4_get_group_no_and_offset(sb, pa->pa_pstart, &group, &bit);
 	BUG_ON(group != e4b->bd_group && pa->pa_len != 0);
-	mb_free_blocks(pa->pa_inode, e4b, bit, pa->pa_len);
+	mb_free_blocks(pa->pa_inode, e4b, bit, pa->pa_len, false);
 	atomic_add(pa->pa_len, &EXT4_SB(sb)->s_mb_discarded);
 	trace_ext4_mballoc_discard(sb, NULL, group, bit, pa->pa_len);
 
@@ -5064,12 +5063,11 @@ do_more:
 					 " group:%d block:%d count:%lu failed"
 					 " with %d", block_group, bit, count,
 					 err);
-		} else
-			EXT4_MB_GRP_CLEAR_TRIMMED(e4b.bd_info);
+		}
 
 		ext4_lock_group(sb, block_group);
 		mb_clear_bits(bitmap_bh->b_data, bit, count_clusters);
-		mb_free_blocks(inode, &e4b, bit, count_clusters);
+		mb_free_blocks(inode, &e4b, bit, count_clusters, false);
 	}
 
 	ret = ext4_free_group_clusters(sb, gdp) + count_clusters;
@@ -5215,7 +5213,7 @@ int ext4_group_add_blocks(handle_t *handle, struct super_block *sb,
 	 */
 	ext4_lock_group(sb, block_group);
 	mb_clear_bits(bitmap_bh->b_data, bit, count);
-	mb_free_blocks(NULL, &e4b, bit, count);
+	mb_free_blocks(NULL, &e4b, bit, count, false);
 	blk_free_count = blocks_freed + ext4_free_group_clusters(sb, desc);
 	ext4_free_group_clusters_set(sb, desc, blk_free_count);
 	ext4_block_bitmap_csum_set(sb, block_group, desc, bitmap_bh);
@@ -5249,18 +5247,9 @@ error_return:
 	return err;
 }
 
-/**
- * ext4_trim_extent -- function to TRIM one single free extent in the group
- * @sb:		super block for the file system
- * @start:	starting block of the free extent in the alloc. group
- * @count:	number of blocks to TRIM
- * @group:	alloc. group we are working with
- * @e4b:	ext4 buddy for the group
- * @blkdev_flags: flags for the block device
- *
- * Trim "count" blocks starting at "start" in the "group". To assure that no
- * one will allocate those blocks, mark it as used in buddy bitmap. This must
- * be called with under the group lock.
+/*
+ * Reserve a free cluster interval in the buddy while discarding it.
+ * Enter and return with the group locked.
  */
 static int ext4_trim_extent(struct super_block *sb, int start, int count,
 			    ext4_group_t group, struct ext4_buddy *e4b,
@@ -5269,7 +5258,9 @@ __releases(bitlock)
 __acquires(bitlock)
 {
 	struct ext4_free_extent ex;
-	int ret = 0;
+	struct bio *bio = NULL;
+	struct blk_plug plug;
+	int ret;
 
 	trace_ext4_trim_extent(sb, group, start, count);
 
@@ -5285,42 +5276,49 @@ __acquires(bitlock)
 	 */
 	mb_mark_used(e4b, &ex);
 	ext4_unlock_group(sb, group);
-	ret = ext4_issue_discard(sb, group, start, count, blkdev_flags, NULL);
+	/*
+	 * Keep completion errors for explicit trim. The synchronous block
+	 * wrapper can suppress -EOPNOTSUPP returned by the device.
+	 */
+	blk_start_plug(&plug);
+	ret = ext4_issue_discard(sb, group, start, count, blkdev_flags, &bio);
+	if (!ret && bio) {
+		ret = submit_bio_wait(bio);
+		bio_put(bio);
+	}
+	blk_finish_plug(&plug);
 	ext4_lock_group(sb, group);
-	mb_free_blocks(NULL, e4b, start, ex.fe_len);
+	mb_free_blocks(NULL, e4b, start, ex.fe_len, true);
 	return ret;
 }
 
-/**
- * ext4_trim_all_free -- function to trim all free space in alloc. group
- * @sb:			super block for file system
- * @group:		group to be trimmed
- * @start:		first group block to examine
- * @max:		last group block to examine
- * @minblocks:		minimum extent block count
- * @blkdev_flags:	flags for the block device
- *
- * ext4_trim_all_free walks through group's buddy bitmap searching for free
- * extents. When the free block is found, ext4_trim_extent is called to TRIM
- * the extent.
- *
- *
- * ext4_trim_all_free walks through group's block bitmap searching for free
- * extents. When the free extent is found, mark it as used in group buddy
- * bitmap. Then issue a TRIM command on this extent and free the extent in
- * the group buddy bitmap. This is done until whole group is scanned.
- */
+/* Count only complete allocation clusters in the last group. */
+static ext4_grpblk_t ext4_trim_group_clusters(struct super_block *sb,
+					     ext4_group_t group)
+{
+	ext4_fsblk_t first = ext4_group_first_block_no(sb, group);
+	ext4_fsblk_t blocks = ext4_blocks_count(EXT4_SB(sb)->s_es);
+
+	if (first >= blocks)
+		return 0;
+
+	return min_t(ext4_fsblk_t, EXT4_CLUSTERS_PER_GROUP(sb),
+		     EXT4_B2C(EXT4_SB(sb), blocks - first));
+}
+
+/* Scan the requested half-open interval in group-relative clusters. */
 static ext4_grpblk_t
 ext4_trim_all_free(struct super_block *sb, ext4_group_t group,
-		   ext4_grpblk_t start, ext4_grpblk_t max,
-		   ext4_grpblk_t minblocks, unsigned long blkdev_flags)
+		   ext4_grpblk_t start, ext4_grpblk_t end,
+		   ext4_grpblk_t min_clusters, unsigned long blkdev_flags)
 {
-	void *bitmap;
-	ext4_grpblk_t next, count = 0, free_count = 0;
+	ext4_grpblk_t next, count = 0;
 	struct ext4_buddy e4b;
-	int ret = 0;
+	struct ext4_group_info *grp;
+	bool whole_group;
+	int ret;
 
-	trace_ext4_trim_all_free(sb, group, start, max);
+	trace_ext4_trim_all_free(sb, group, start, end - 1);
 
 	ret = ext4_mb_load_buddy(sb, group, &e4b);
 	if (ret) {
@@ -5328,36 +5326,37 @@ ext4_trim_all_free(struct super_block *sb, ext4_group_t group,
 			     ret, group);
 		return ret;
 	}
-	bitmap = e4b.bd_bitmap;
+	grp = e4b.bd_info;
 
 	ext4_lock_group(sb, group);
-	if (EXT4_MB_GRP_WAS_TRIMMED(e4b.bd_info) &&
-	    minblocks >= atomic_read(&EXT4_SB(sb)->s_last_trim_minblks))
+	if (EXT4_MB_GRP_BBITMAP_CORRUPT(grp) || grp->bb_free < min_clusters)
+		goto out;
+	if (!blkdev_flags && grp->bb_trim_min_clusters &&
+	    min_clusters >= grp->bb_trim_min_clusters)
 		goto out;
 
-	start = (e4b.bd_info->bb_first_free > start) ?
-		e4b.bd_info->bb_first_free : start;
-
-	while (start <= max) {
-		start = mb_find_next_zero_bit(bitmap, max + 1, start);
-		if (start > max)
+	whole_group = !blkdev_flags && start == 0 &&
+		      end == ext4_trim_group_clusters(sb, group);
+	/* Another scan can temporarily hide free extents from this scan. */
+	grp->bb_trim_invalidated = grp->bb_trim_scans++ != 0;
+	start = max(grp->bb_first_free, start);
+	while (start < end) {
+		start = mb_find_next_zero_bit(e4b.bd_bitmap, end, start);
+		if (start >= end)
 			break;
-		next = mb_find_next_bit(bitmap, max + 1, start);
+		next = mb_find_next_bit(e4b.bd_bitmap, end, start);
 
-		if ((next - start) >= minblocks) {
-			ret = ext4_trim_extent(sb, start,
-					       next - start, group, &e4b,
-					       blkdev_flags);
-			if (ret && ret != -EOPNOTSUPP)
+		if (next - start >= min_clusters) {
+			ret = ext4_trim_extent(sb, start, next - start,
+					       group, &e4b, blkdev_flags);
+			if (ret)
 				break;
-			ret = 0;
 			count += next - start;
 		}
-		free_count += next - start;
 		start = next + 1;
 
 		if (fatal_signal_pending(current)) {
-			count = -ERESTARTSYS;
+			ret = -ERESTARTSYS;
 			break;
 		}
 
@@ -5367,121 +5366,90 @@ ext4_trim_all_free(struct super_block *sb, ext4_group_t group,
 			ext4_lock_group(sb, group);
 		}
 
-		if ((e4b.bd_info->bb_free - free_count) < minblocks)
+		if (EXT4_MB_GRP_BBITMAP_CORRUPT(grp))
 			break;
 	}
-
-	if (!ret) {
-		ret = count;
-		EXT4_MB_GRP_SET_TRIMMED(e4b.bd_info);
-	}
+	if (!ret && whole_group && !grp->bb_trim_invalidated &&
+	    !EXT4_MB_GRP_BBITMAP_CORRUPT(grp))
+		grp->bb_trim_min_clusters = min_clusters;
+	grp->bb_trim_scans--;
 out:
 	ext4_unlock_group(sb, group);
 	ext4_mb_unload_buddy(&e4b);
 
-	ext4_debug("trimmed %d blocks in the group %d\n",
-		count, group);
-
-	return ret;
+	return ret ? ret : count;
 }
 
-/**
- * ext4_trim_fs() -- trim ioctl handle function
- * @sb:			superblock for filesystem
- * @range:		fstrim_range structure
- * @blkdev_flags:	flags for the block device
- *
- * start:	First Byte to trim
- * len:		number of Bytes to trim from start
- * minlen:	minimum extent length in Bytes
- * ext4_trim_fs goes through all allocation groups containing Bytes from
- * start to start+len. For each such a group ext4_trim_all_free function
- * is invoked to trim all free space.
+/*
+ * Convert the user byte range to complete clusters relative to the first
+ * data block. Clamp the length before addition so even U64_MAX is safe.
  */
 int ext4_trim_fs(struct super_block *sb, struct fstrim_range *range,
-			unsigned long blkdev_flags)
+		 unsigned long blkdev_flags)
 {
 	struct request_queue *q = bdev_get_queue(sb->s_bdev);
-	struct ext4_group_info *grp;
+	struct ext4_sb_info *sbi = EXT4_SB(sb);
+	unsigned int cluster_bits = sb->s_blocksize_bits + sbi->s_cluster_bits;
+	u64 cluster_mask = (1ULL << cluster_bits) - 1;
+	u64 first_data = (u64)le32_to_cpu(sbi->s_es->s_first_data_block)
+			 << sb->s_blocksize_bits;
+	u64 fs_end = ext4_blocks_count(sbi->s_es) << sb->s_blocksize_bits;
+	u64 start, end, minlen, trimmed = 0;
 	ext4_group_t group, first_group, last_group;
-	ext4_grpblk_t cnt = 0, first_cluster, last_cluster;
-	uint64_t start, end, minlen, trimmed = 0;
-	ext4_fsblk_t first_data_blk =
-			le32_to_cpu(EXT4_SB(sb)->s_es->s_first_data_block);
-	ext4_fsblk_t max_blks = ext4_blocks_count(EXT4_SB(sb)->s_es);
+	ext4_grpblk_t first_cluster, last_cluster;
 	int ret = 0;
 
-	start = range->start >> sb->s_blocksize_bits;
-	end = start + (range->len >> sb->s_blocksize_bits) - 1;
-	minlen = EXT4_NUM_B2C(EXT4_SB(sb),
-			      range->minlen >> sb->s_blocksize_bits);
-
+	minlen = (range->minlen >> cluster_bits) +
+		 !!(range->minlen & cluster_mask);
 	if (minlen > EXT4_CLUSTERS_PER_GROUP(sb) ||
-	    start >= max_blks ||
-	    range->len < sb->s_blocksize)
+	    range->start >= fs_end || range->len < sb->s_blocksize)
 		return -EINVAL;
-	/* No point to try to trim less than discard granularity */
-	if (range->minlen < q->limits.discard_granularity) {
-		minlen = EXT4_NUM_B2C(EXT4_SB(sb),
-			q->limits.discard_granularity >> sb->s_blocksize_bits);
-		if (minlen > EXT4_CLUSTERS_PER_GROUP(sb))
-			goto out;
-	}
-	if (end >= max_blks)
-		end = max_blks - 1;
-	if (end <= first_data_blk)
+
+	minlen = max_t(u64, max_t(u64, minlen, 1),
+		       ((u64)q->limits.discard_granularity + cluster_mask)
+		       >> cluster_bits);
+	if (minlen > EXT4_CLUSTERS_PER_GROUP(sb))
 		goto out;
-	if (start < first_data_blk)
-		start = first_data_blk;
 
-	/* Determine first and last group to examine based on start and end */
-	ext4_get_group_no_and_offset(sb, (ext4_fsblk_t) start,
-				     &first_group, &first_cluster);
-	ext4_get_group_no_and_offset(sb, (ext4_fsblk_t) end,
-				     &last_group, &last_cluster);
+	end = range->start + min(range->len, fs_end - range->start);
+	if (end <= first_data)
+		goto out;
 
-	/* end now represents the last cluster to discard in this group */
-	end = EXT4_CLUSTERS_PER_GROUP(sb) - 1;
+	start = max(range->start, first_data) - first_data;
+	start = (start >> cluster_bits) + !!(start & cluster_mask);
+	end = (end - first_data) >> cluster_bits;
+	if (start >= end)
+		goto out;
 
-	for (group = first_group; group <= last_group; group++) {
-		grp = ext4_get_group_info(sb, group);
-		/* We only do this if the grp has never been initialized */
-		if (unlikely(EXT4_MB_GRP_NEED_INIT(grp))) {
-			ret = ext4_mb_init_group(sb, group, GFP_NOFS);
-			if (ret)
-				break;
-		}
+	ext4_get_group_no_and_offset(sb,
+		(first_data >> sb->s_blocksize_bits) + EXT4_C2B(sbi, start),
+		&first_group, &first_cluster);
+	ext4_get_group_no_and_offset(sb,
+		(first_data >> sb->s_blocksize_bits) + EXT4_C2B(sbi, end - 1),
+		&last_group, &last_cluster);
 
-		/*
-		 * For all the groups except the last one, last cluster will
-		 * always be EXT4_CLUSTERS_PER_GROUP(sb)-1, so we only need to
-		 * change it for the last group, note that last_cluster is
-		 * already computed earlier by ext4_get_group_no_and_offset()
-		 */
+	for (group = first_group; ; group++) {
+		ext4_grpblk_t group_end, count;
+
+		group_end = ext4_trim_group_clusters(sb, group);
 		if (group == last_group)
-			end = last_cluster;
+			group_end = min(group_end, last_cluster + 1);
 
-		if (grp->bb_free >= minlen) {
-			cnt = ext4_trim_all_free(sb, group, first_cluster,
-						end, minlen, blkdev_flags);
-			if (cnt < 0) {
-				ret = cnt;
+		if (group_end > first_cluster) {
+			count = ext4_trim_all_free(sb, group, first_cluster,
+						  group_end, minlen,
+						  blkdev_flags);
+			if (count < 0) {
+				ret = count;
 				break;
 			}
-			trimmed += cnt;
+			trimmed += count;
 		}
-
-		/*
-		 * For every group except the first one, we are sure
-		 * that the first cluster to discard will be cluster #0.
-		 */
+		if (group == last_group)
+			break;
 		first_cluster = 0;
 	}
-
-	if (!ret)
-		atomic_set(&EXT4_SB(sb)->s_last_trim_minblks, minlen);
-
 out:
-	range->len = EXT4_C2B(EXT4_SB(sb), trimmed) << sb->s_blocksize_bits;
+	range->len = trimmed << cluster_bits;
 	return ret;
 }
