@@ -264,7 +264,7 @@ move_extent_per_page(struct file *o_filp, struct inode *donor_inode,
 	ext4_lblk_t orig_blk_offset, donor_blk_offset;
 	unsigned long blocksize = orig_inode->i_sb->s_blocksize;
 	unsigned int tmp_data_size, data_size, replaced_size;
-	int i, err2, jblocks, retries = 0;
+	int i, err2, jblocks, swap_err, repaired, retries = 0;
 	int replaced_count = 0;
 	int from = data_offset_in_page << orig_inode->i_blkbits;
 	int blocks_per_page = PAGE_SIZE >> orig_inode->i_blkbits;
@@ -277,6 +277,7 @@ move_extent_per_page(struct file *o_filp, struct inode *donor_inode,
 	 */
 again:
 	*err = 0;
+	swap_err = 0;
 	jblocks = ext4_writepage_trans_blocks(orig_inode) * 2;
 	handle = ext4_journal_start(orig_inode, EXT4_HT_MOVE_EXTENTS, jblocks);
 	if (IS_ERR(handle)) {
@@ -370,14 +371,12 @@ data_copy:
 					       orig_blk_offset, donor_blk_offset,
 					   block_len_in_page, 1, err);
 	ext4_double_up_write_data_sem(orig_inode, donor_inode);
-	if (*err) {
-		if (replaced_count) {
-			block_len_in_page = replaced_count;
-			replaced_size =
-				block_len_in_page << orig_inode->i_blkbits;
-		} else
-			goto unlock_pages;
-	}
+	if (!replaced_count)
+		goto unlock_pages;
+	swap_err = *err;
+	block_len_in_page = replaced_count;
+	replaced_size = min(replaced_size,
+			    (unsigned int)replaced_count << orig_inode->i_blkbits);
 	/* Perform all necessary steps similar write_begin()/write_end()
 	 * but keeping in mind that i_size will not change */
 	if (!page_has_buffers(pagep[0]))
@@ -400,6 +399,8 @@ data_copy:
 	/* Even in case of data=writeback it is reasonable to pin
 	 * inode to transaction, to prevent unexpected data loss */
 	*err = ext4_jbd2_inode_add_write(handle, orig_inode);
+	if (!*err)
+		*err = swap_err;
 
 unlock_pages:
 	unlock_page(pagep[0]);
@@ -407,7 +408,11 @@ unlock_pages:
 	unlock_page(pagep[1]);
 	put_page(pagep[1]);
 stop_journal:
-	ext4_journal_stop(handle);
+	err2 = ext4_journal_stop(handle);
+	if (!*err)
+		*err = err2;
+	if (replaced_count)
+		return replaced_count;
 	if (*err == -ENOSPC &&
 	    ext4_should_retry_alloc(sb, &retries))
 		goto again;
@@ -425,17 +430,17 @@ repair_branches:
 	 * Try to swap extents to it's original places
 	 */
 	ext4_double_down_write_data_sem(orig_inode, donor_inode);
-	replaced_count = ext4_swap_extents(handle, donor_inode, orig_inode,
-					       orig_blk_offset, donor_blk_offset,
-					   block_len_in_page, 0, &err2);
+	repaired = ext4_swap_extents(handle, orig_inode, donor_inode,
+				     orig_blk_offset, donor_blk_offset,
+				     block_len_in_page, 1, &err2);
 	ext4_double_up_write_data_sem(orig_inode, donor_inode);
-	if (replaced_count != block_len_in_page) {
+	if (err2 || repaired != block_len_in_page) {
 		EXT4_ERROR_INODE_BLOCK(orig_inode, (sector_t)(orig_blk_offset),
 				       "Unable to copy data block,"
 				       " data will be lost.");
 		*err = -EIO;
 	}
-	replaced_count = 0;
+	replaced_count -= repaired;
 	goto unlock_pages;
 }
 
@@ -569,6 +574,8 @@ ext4_move_extents(struct file *o_filp, struct file *d_filp, __u64 orig_blk,
 	ext4_lblk_t d_start = donor_blk;
 	int ret;
 
+	*moved_len = 0;
+
 	if (orig_inode->i_sb != donor_inode->i_sb) {
 		ext4_debug("ext4 move extent: The argument files "
 			"should be in same FS [ino:orig %lu, donor %lu]\n",
@@ -681,7 +688,7 @@ ext4_move_extents(struct file *o_filp, struct file *d_filp, __u64 orig_blk,
 		 */
 		ext4_double_up_write_data_sem(orig_inode, donor_inode);
 		/* Swap original branches with new branches */
-		move_extent_per_page(o_filp, donor_inode,
+		*moved_len += move_extent_per_page(o_filp, donor_inode,
 				     orig_page_index, donor_page_index,
 				     offset_in_page, cur_len,
 				     unwritten, &ret);
@@ -691,9 +698,6 @@ ext4_move_extents(struct file *o_filp, struct file *d_filp, __u64 orig_blk,
 		o_start += cur_len;
 		d_start += cur_len;
 	}
-	*moved_len = o_start - orig_blk;
-	if (*moved_len > len)
-		*moved_len = len;
 
 out:
 	if (*moved_len) {
