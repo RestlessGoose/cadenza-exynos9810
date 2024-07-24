@@ -138,35 +138,44 @@ void __jbd2_log_wait_for_space(journal_t *journal)
 		nblocks = jbd2_space_needed(journal);
 		space_left = jbd2_log_space_left(journal);
 		if (space_left < nblocks) {
-			int chkpt = journal->j_checkpoint_transactions != NULL;
+			bool chkpt = journal->j_checkpoint_transactions != NULL;
+			bool has_transaction = false;
 			tid_t tid = 0;
+			int err;
 
-			if (journal->j_committing_transaction)
+			if (journal->j_committing_transaction) {
 				tid = journal->j_committing_transaction->t_tid;
+				has_transaction = true;
+			}
 			spin_unlock(&journal->j_list_lock);
 			write_unlock(&journal->j_state_lock);
-			if (chkpt) {
-				jbd2_log_do_checkpoint(journal);
-			} else if (jbd2_cleanup_journal_tail(journal) == 0) {
-				/* We were able to recover space; yay! */
-				;
-			} else if (tid) {
+			if (chkpt)
+				err = jbd2_log_do_checkpoint(journal);
+			else
+				err = jbd2_cleanup_journal_tail(journal);
+
+			if (err < 0) {
+				mutex_unlock(&journal->j_checkpoint_mutex);
+				write_lock(&journal->j_state_lock);
+				return;
+			}
+			if (err > 0 && has_transaction) {
 				/*
-				 * jbd2_journal_commit_transaction() may want
-				 * to take the checkpoint_mutex if JBD2_FLUSHED
-				 * is set.  So we need to temporarily drop it.
+				 * Commit can take the checkpoint mutex if
+				 * JBD2_FLUSHED is set.
 				 */
 				mutex_unlock(&journal->j_checkpoint_mutex);
 				jbd2_log_wait_commit(journal, tid);
 				write_lock(&journal->j_state_lock);
 				continue;
-			} else {
+			}
+			if (err > 0) {
 				printk(KERN_ERR "%s: needed %d blocks and "
-				       "only had %d space available\n",
-				       __func__, nblocks, space_left);
+					       "only had %d space available\n",
+					       __func__, nblocks, space_left);
 				printk(KERN_ERR "%s: no way to get more "
-				       "journal space in %s\n", __func__,
-				       journal->j_devname);
+					       "journal space in %s\n", __func__,
+					       journal->j_devname);
 				WARN_ON(1);
 				jbd2_journal_abort(journal, -EIO);
 			}
