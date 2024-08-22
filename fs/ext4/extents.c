@@ -5748,8 +5748,8 @@ int ext4_insert_range(struct inode *inode, loff_t offset, loff_t len)
 	struct ext4_extent *extent;
 	ext4_lblk_t offset_lblk, len_lblk, ee_start_lblk = 0;
 	unsigned int credits, ee_len;
-	int ret = 0, depth, split_flag = 0;
-	loff_t ioffset;
+	int ret = 0, stop_err, depth, split_flag = 0;
+	loff_t ioffset, old_size, old_disksize;
 
 	/*
 	 * We need to test this early because xfstests assumes that an
@@ -5787,7 +5787,7 @@ int ext4_insert_range(struct inode *inode, loff_t offset, loff_t len)
 	}
 
 	/* Check for wrap through zero */
-	if (inode->i_size + len > inode->i_sb->s_maxbytes) {
+	if (len > inode->i_sb->s_maxbytes - i_size_read(inode)) {
 		ret = -EFBIG;
 		goto out_mutex;
 	}
@@ -5826,20 +5826,13 @@ int ext4_insert_range(struct inode *inode, loff_t offset, loff_t len)
 		goto out_mmap;
 	}
 
-	/* Expand file to avoid data loss if there is error while shifting */
-	inode->i_size += len;
-	EXT4_I(inode)->i_disksize += len;
-	inode->i_mtime = inode->i_ctime = ext4_current_time(inode);
-	ret = ext4_mark_inode_dirty(handle, inode);
-	if (ret)
-		goto out_stop;
-
 	down_write(&EXT4_I(inode)->i_data_sem);
 	ext4_discard_preallocations(inode);
 
 	path = ext4_find_extent(inode, offset_lblk, NULL, 0);
 	if (IS_ERR(path)) {
 		up_write(&EXT4_I(inode)->i_data_sem);
+		ret = PTR_ERR(path);
 		goto out_stop;
 	}
 
@@ -5884,6 +5877,24 @@ int ext4_insert_range(struct inode *inode, loff_t offset, loff_t len)
 	}
 
 	/*
+	 * Enlarge the inode only after the preparatory work succeeds. Keep
+	 * the larger size if shifting starts and later fails, so shifted
+	 * extents cannot fall beyond EOF.
+	 */
+	old_size = i_size_read(inode);
+	old_disksize = EXT4_I(inode)->i_disksize;
+	i_size_write(inode, old_size + len);
+	EXT4_I(inode)->i_disksize = old_disksize + len;
+	inode->i_mtime = inode->i_ctime = ext4_current_time(inode);
+	ret = ext4_mark_inode_dirty(handle, inode);
+	if (ret) {
+		i_size_write(inode, old_size);
+		EXT4_I(inode)->i_disksize = old_disksize;
+		up_write(&EXT4_I(inode)->i_data_sem);
+		goto out_stop;
+	}
+
+	/*
 	 * if offset_lblk lies in a hole which is at start of file, use
 	 * ee_start_lblk to shift extents
 	 */
@@ -5898,7 +5909,9 @@ int ext4_insert_range(struct inode *inode, loff_t offset, loff_t len)
 		ext4_update_inode_fsync_trans(handle, inode, 1);
 
 out_stop:
-	ext4_journal_stop(handle);
+	stop_err = ext4_journal_stop(handle);
+	if (!ret)
+		ret = stop_err;
 out_mmap:
 	up_write(&EXT4_I(inode)->i_mmap_sem);
 	ext4_inode_resume_unlocked_dio(inode);
