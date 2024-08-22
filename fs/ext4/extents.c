@@ -923,6 +923,11 @@ int ext4_ext_tree_init(handle_t *handle, struct inode *inode)
 	return 0;
 }
 
+/*
+ * Return the path and, when orig_path is supplied, publish it there too.
+ * A lookup can release the old buffer references and replace the path
+ * array. On error, it frees the path and leaves *orig_path NULL.
+ */
 struct ext4_ext_path *
 ext4_find_extent(struct inode *inode, ext4_lblk_t block,
 		 struct ext4_ext_path **orig_path, int flags)
@@ -953,8 +958,10 @@ ext4_find_extent(struct inode *inode, ext4_lblk_t block,
 		/* account possible depth increase */
 		path = kzalloc(sizeof(struct ext4_ext_path) * (depth + 2),
 				GFP_NOFS);
-		if (unlikely(!path))
-			return ERR_PTR(-ENOMEM);
+		if (unlikely(!path)) {
+			ret = -ENOMEM;
+			goto err;
+		}
 		path[0].p_maxdepth = depth + 1;
 	}
 	path[0].p_hdr = eh;
@@ -998,6 +1005,8 @@ ext4_find_extent(struct inode *inode, ext4_lblk_t block,
 
 	ext4_ext_show_path(inode, path);
 
+	if (orig_path)
+		*orig_path = path;
 	return path;
 
 err:
@@ -1424,8 +1433,8 @@ out:
 
 /*
  * ext4_ext_create_new_leaf:
- * finds empty index and adds new leaf.
- * if no free index is found, then it requests in-depth growing.
+ * Finds an empty index and adds a leaf, or grows the tree in depth.
+ * Subsequent lookups can replace or clear *ppath.
  */
 static int ext4_ext_create_new_leaf(handle_t *handle, struct inode *inode,
 				    unsigned int mb_flags,
@@ -1925,6 +1934,7 @@ static void ext4_ext_try_to_merge_up(handle_t *handle,
 	path[0].p_hdr->eh_max = cpu_to_le16(max_root);
 
 	brelse(path[1].p_bh);
+	path[1].p_bh = NULL;
 	ext4_free_blocks(handle, inode, NULL, blk, 1,
 			 EXT4_FREE_BLOCKS_METADATA | EXT4_FREE_BLOCKS_FORGET);
 }
@@ -2009,7 +2019,8 @@ out:
  * ext4_ext_insert_extent:
  * tries to merge requsted extent into the existing extent or
  * inserts requested extent as new one into the tree,
- * creating new leaf in the no-space case.
+ * creating a new leaf in the no-space case. The caller owns *ppath.
+ * Growing or splitting the tree may replace it or clear it on error.
  */
 int ext4_ext_insert_extent(handle_t *handle, struct inode *inode,
 				struct ext4_ext_path **ppath,
@@ -2152,6 +2163,7 @@ prepend:
 				       ppath, newext);
 	if (err)
 		goto cleanup;
+	path = *ppath;
 	depth = ext_depth(inode);
 	eh = path[depth].p_hdr;
 
