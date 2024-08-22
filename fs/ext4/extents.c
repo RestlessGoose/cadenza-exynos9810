@@ -3285,7 +3285,7 @@ static int ext4_split_extent_at(handle_t *handle,
 	struct ext4_extent *ex, newex, orig_ex, zero_ex;
 	struct ext4_extent *ex2 = NULL;
 	unsigned int ee_len, depth;
-	int err = 0;
+	int err = 0, restore_err;
 
 	BUG_ON((split_flag & (EXT4_EXT_DATA_VALID1 | EXT4_EXT_DATA_VALID2)) ==
 	       (EXT4_EXT_DATA_VALID1 | EXT4_EXT_DATA_VALID2));
@@ -3351,8 +3351,31 @@ static int ext4_split_extent_at(handle_t *handle,
 		ext4_ext_mark_unwritten(ex2);
 
 	err = ext4_ext_insert_extent(handle, inode, ppath, &newex, flags);
-	if (err != -ENOSPC && err != -EDQUOT)
+	if (err != -ENOSPC && err != -EDQUOT && err != -ENOMEM)
 		goto out;
+	if (ext4_handle_valid(handle) && is_handle_aborted(handle))
+		goto out;
+
+	/*
+	 * Insertion can split or grow the tree and replace the path before
+	 * it fails. Find the shortened extent without populating the status
+	 * cache or allowing a second memory failure to prevent rollback.
+	 */
+	path = ext4_find_extent(inode, ee_block, ppath,
+				EXT4_EX_NOCACHE | EXT4_EX_NOFAIL);
+	if (IS_ERR(path)) {
+		EXT4_ERROR_INODE(inode, "cannot recover split extent at %u: %ld",
+				 split, PTR_ERR(path));
+		return PTR_ERR(path);
+	}
+	ex = path[path->p_depth].p_ext;
+	if (!ex || ex->ee_block != orig_ex.ee_block ||
+	    ext4_ext_pblock(ex) != ext4_ext_pblock(&orig_ex) ||
+	    ext4_ext_get_actual_len(ex) != split - ee_block) {
+		EXT4_ERROR_INODE(inode, "extent changed during split at %u",
+				 split);
+		return -EFSCORRUPTED;
+	}
 
 	if (EXT4_EXT_MAY_ZEROOUT & split_flag) {
 		if (split_flag & (EXT4_EXT_DATA_VALID1|EXT4_EXT_DATA_VALID2)) {
@@ -3399,10 +3422,11 @@ static int ext4_split_extent_at(handle_t *handle,
 
 fix_extent_len:
 	ex->ee_len = orig_ex.ee_len;
-	ext4_ext_dirty(handle, inode, path + path->p_depth);
-	return err;
+	restore_err = ext4_ext_dirty(handle, inode, path + path->p_depth);
+	return restore_err ? restore_err : err;
 out:
-	ext4_ext_show_leaf(inode, path);
+	if (!err)
+		ext4_ext_show_leaf(inode, *ppath);
 	return err;
 }
 
