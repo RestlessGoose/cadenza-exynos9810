@@ -1502,6 +1502,9 @@ void move_node_page(struct page *node_page, int gc_type)
 		if (!clear_page_dirty_for_io(node_page))
 			goto out_page;
 
+		set_fsync_mark(node_page, 0);
+		set_dentry_mark(node_page, 0);
+
 		if (__write_node_page(node_page, false, NULL,
 					&wbc, false, FS_GC_NODE_IO))
 			unlock_page(node_page);
