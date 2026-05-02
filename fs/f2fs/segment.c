@@ -480,6 +480,12 @@ void f2fs_balance_fs(struct f2fs_sb_info *sbi, bool need)
 	 * dir/node pages without enough free segments.
 	 */
 	if (has_not_enough_free_secs(sbi, 0, 0)) {
+		/*
+		 * A truncator can hold a page lock while waiting for a BIO
+		 * cached by this caller. GC may need the same page lock.
+		 * In-place updates already submit their BIOs directly.
+		 */
+		f2fs_submit_merged_write(sbi, DATA);
 		mutex_lock(&sbi->gc_mutex);
 		f2fs_gc(sbi, false, false, NULL_SEGNO);
 	}
