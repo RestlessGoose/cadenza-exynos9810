@@ -179,7 +179,7 @@ bool need_SSR(struct f2fs_sb_info *sbi)
 		return false;
 	if (is_sbi_flag_set(sbi, SBI_CP_DISABLED))
 		return true;
-	if (sbi->gc_thread && sbi->gc_thread->gc_urgent)
+	if (gc_thread_urgent(sbi))
 		return true;
 
 	return free_sections(sbi) <= (node_secs + 2 * dent_secs + imeta_secs +
@@ -1534,7 +1534,7 @@ static int issue_discard_thread(void *data)
 		if (dcc->discard_wake)
 			dcc->discard_wake = 0;
 
-		if (sbi->gc_thread && sbi->gc_thread->gc_urgent)
+		if (gc_thread_urgent(sbi))
 			__init_discard_policy(sbi, &dpolicy, DPOLICY_FORCE, 1);
 
 		if (!__sb_start_write(sbi->sb, SB_FREEZE_FS, false))

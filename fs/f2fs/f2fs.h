@@ -1107,6 +1107,23 @@ enum fsync_mode {
 #define DUMMY_ENCRYPTION_ENABLED(sbi) (0)
 #endif
 
+struct f2fs_gc_kthread {
+	struct task_struct *f2fs_gc_task;
+	struct mutex task_lock;
+	wait_queue_head_t gc_wait_queue_head;
+
+	/* for gc sleep time */
+	unsigned int urgent_sleep_time;
+	unsigned int min_sleep_time;
+	unsigned int max_sleep_time;
+	unsigned int no_gc_sleep_time;
+
+	/* for changing gc mode */
+	unsigned int gc_idle;
+	unsigned int gc_urgent;
+	unsigned int gc_wake;
+};
+
 struct f2fs_sb_info {
 	struct super_block *sb;			/* pointer to VFS super block */
 	struct proc_dir_entry *s_proc;		/* proc entry */
@@ -1219,7 +1236,7 @@ struct f2fs_sb_info {
 
 	/* for cleaning operations */
 	struct mutex gc_mutex;			/* mutex for GC */
-	struct f2fs_gc_kthread	*gc_thread;	/* GC thread */
+	struct f2fs_gc_kthread gc_thread;	/* GC thread */
 	unsigned int cur_victim_sec;		/* current victim section num */
 
 	/* threshold for converting bg victims for fg */
@@ -3036,6 +3053,17 @@ bool f2fs_overwrite_io(struct inode *inode, loff_t pos, size_t len);
 /*
  * gc.c
  */
+static inline bool gc_thread_running(struct f2fs_sb_info *sbi)
+{
+	return READ_ONCE(sbi->gc_thread.f2fs_gc_task) != NULL;
+}
+
+static inline bool gc_thread_urgent(struct f2fs_sb_info *sbi)
+{
+	return gc_thread_running(sbi) && READ_ONCE(sbi->gc_thread.gc_urgent);
+}
+
+void init_gc_thread(struct f2fs_sb_info *sbi);
 int start_gc_thread(struct f2fs_sb_info *sbi);
 void stop_gc_thread(struct f2fs_sb_info *sbi);
 block_t start_bidx_of_node(unsigned int node_ofs, struct inode *inode);

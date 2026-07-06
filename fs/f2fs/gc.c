@@ -26,8 +26,8 @@
 static int gc_thread_func(void *data)
 {
 	struct f2fs_sb_info *sbi = data;
-	struct f2fs_gc_kthread *gc_th = sbi->gc_thread;
-	wait_queue_head_t *wq = &sbi->gc_thread->gc_wait_queue_head;
+	struct f2fs_gc_kthread *gc_th = &sbi->gc_thread;
+	wait_queue_head_t *wq = &gc_th->gc_wait_queue_head;
 	unsigned int wait_ms;
 
 	wait_ms = gc_th->min_sleep_time;
@@ -36,16 +36,13 @@ static int gc_thread_func(void *data)
 	do {
 		wait_event_interruptible_timeout(*wq,
 				kthread_should_stop() || freezing(current) ||
-				gc_th->gc_wake,
+				READ_ONCE(gc_th->gc_wake),
 				msecs_to_jiffies(wait_ms));
 
 		/* give it a try one time */
-		if (gc_th->gc_wake)
-			gc_th->gc_wake = 0;
+		WRITE_ONCE(gc_th->gc_wake, 0);
 
-		if (try_to_freeze())
-			continue;
-		if (kthread_should_stop())
+		if (kthread_freezable_should_stop(NULL))
 			break;
 
 		if (sbi->sb->s_writers.frozen >= SB_FREEZE_WRITE) {
@@ -76,7 +73,7 @@ static int gc_thread_func(void *data)
 		 * invalidated soon after by user update or deletion.
 		 * So, I'd like to wait some time to collect dirty segments.
 		 */
-		if (gc_th->gc_urgent) {
+		if (READ_ONCE(gc_th->gc_urgent)) {
 			wait_ms = gc_th->urgent_sleep_time;
 			mutex_lock(&sbi->gc_mutex);
 			goto do_gc;
@@ -114,65 +111,69 @@ next:
 	return 0;
 }
 
-int start_gc_thread(struct f2fs_sb_info *sbi)
+void init_gc_thread(struct f2fs_sb_info *sbi)
 {
-	struct f2fs_gc_kthread *gc_th;
-	dev_t dev = sbi->sb->s_bdev->bd_dev;
-	int err = 0;
+	struct f2fs_gc_kthread *gc_th = &sbi->gc_thread;
 
-	gc_th = f2fs_kmalloc(sbi, sizeof(struct f2fs_gc_kthread), GFP_KERNEL);
-	if (!gc_th) {
-		err = -ENOMEM;
-		goto out;
-	}
-
+	mutex_init(&gc_th->task_lock);
+	init_waitqueue_head(&gc_th->gc_wait_queue_head);
 	gc_th->urgent_sleep_time = DEF_GC_THREAD_URGENT_SLEEP_TIME;
 	gc_th->min_sleep_time = DEF_GC_THREAD_MIN_SLEEP_TIME;
 	gc_th->max_sleep_time = DEF_GC_THREAD_MAX_SLEEP_TIME;
 	gc_th->no_gc_sleep_time = DEF_GC_THREAD_NOGC_SLEEP_TIME;
+}
 
-	gc_th->gc_idle = 0;
-	gc_th->gc_urgent = 0;
-	gc_th->gc_wake= 0;
+int start_gc_thread(struct f2fs_sb_info *sbi)
+{
+	dev_t dev = sbi->sb->s_bdev->bd_dev;
+	struct f2fs_gc_kthread *gc_th = &sbi->gc_thread;
+	struct task_struct *task;
+	int err = 0;
 
-	sbi->gc_thread = gc_th;
-	init_waitqueue_head(&sbi->gc_thread->gc_wait_queue_head);
-	sbi->gc_thread->f2fs_gc_task = kthread_run(gc_thread_func, sbi,
-			"f2fs_gc-%u:%u", MAJOR(dev), MINOR(dev));
-	if (IS_ERR(gc_th->f2fs_gc_task)) {
-		err = PTR_ERR(gc_th->f2fs_gc_task);
-		kfree(gc_th);
-		sbi->gc_thread = NULL;
+	mutex_lock(&gc_th->task_lock);
+	if (gc_thread_running(sbi))
+		goto out;
+	task = kthread_create(gc_thread_func, sbi, "f2fs_gc-%u:%u",
+					MAJOR(dev), MINOR(dev));
+	if (IS_ERR(task)) {
+		err = PTR_ERR(task);
+		goto out;
 	}
+	WRITE_ONCE(gc_th->f2fs_gc_task, task);
+	wake_up_process(task);
 out:
+	mutex_unlock(&gc_th->task_lock);
 	return err;
 }
 
 void stop_gc_thread(struct f2fs_sb_info *sbi)
 {
-	struct f2fs_gc_kthread *gc_th = sbi->gc_thread;
-	if (!gc_th)
-		return;
-	kthread_stop(gc_th->f2fs_gc_task);
-	kfree(gc_th);
-	sbi->gc_thread = NULL;
+	struct f2fs_gc_kthread *gc_th = &sbi->gc_thread;
+	struct task_struct *task;
+
+	mutex_lock(&gc_th->task_lock);
+	task = gc_th->f2fs_gc_task;
+	WRITE_ONCE(gc_th->f2fs_gc_task, NULL);
+	if (task)
+		kthread_stop(task);
+	mutex_unlock(&gc_th->task_lock);
 }
 
-static int select_gc_type(struct f2fs_gc_kthread *gc_th, int gc_type)
+static int select_gc_type(struct f2fs_sb_info *sbi, int gc_type)
 {
-	int gc_mode = (gc_type == BG_GC) ? GC_CB : GC_GREEDY;
+	int gc_mode = gc_type == BG_GC ? GC_CB : GC_GREEDY;
+	unsigned int idle;
 
-	if (!gc_th)
+	if (!gc_thread_running(sbi))
 		return gc_mode;
+	if (gc_thread_urgent(sbi))
+		return GC_GREEDY;
 
-	if (gc_th->gc_idle) {
-		if (gc_th->gc_idle == 1)
-			gc_mode = GC_CB;
-		else if (gc_th->gc_idle == 2)
-			gc_mode = GC_GREEDY;
-	}
-	if (gc_th->gc_urgent)
-		gc_mode = GC_GREEDY;
+	idle = READ_ONCE(sbi->gc_thread.gc_idle);
+	if (idle == 1)
+		return GC_CB;
+	if (idle == 2)
+		return GC_GREEDY;
 	return gc_mode;
 }
 
@@ -187,7 +188,7 @@ static void select_policy(struct f2fs_sb_info *sbi, int gc_type,
 		p->max_search = dirty_i->nr_dirty[type];
 		p->ofs_unit = 1;
 	} else {
-		p->gc_mode = select_gc_type(sbi->gc_thread, gc_type);
+		p->gc_mode = select_gc_type(sbi, gc_type);
 		p->dirty_segmap = dirty_i->dirty_segmap[DIRTY];
 		p->max_search = dirty_i->nr_dirty[DIRTY];
 		p->ofs_unit = sbi->segs_per_sec;
@@ -195,7 +196,7 @@ static void select_policy(struct f2fs_sb_info *sbi, int gc_type,
 
 	/* we need to check every dirty segments in the FG_GC case */
 	if (gc_type != FG_GC &&
-			(sbi->gc_thread && !sbi->gc_thread->gc_urgent) &&
+			(gc_thread_running(sbi) && !gc_thread_urgent(sbi)) &&
 			p->max_search > sbi->max_victim_search)
 		p->max_search = sbi->max_victim_search;
 

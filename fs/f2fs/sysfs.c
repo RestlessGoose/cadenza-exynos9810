@@ -46,7 +46,7 @@ struct f2fs_attr {
 static unsigned char *__struct_ptr(struct f2fs_sb_info *sbi, int struct_type)
 {
 	if (struct_type == GC_THREAD)
-		return (unsigned char *)sbi->gc_thread;
+		return gc_thread_running(sbi) ? (unsigned char *)&sbi->gc_thread : NULL;
 	else if (struct_type == SM_INFO)
 		return (unsigned char *)SM_I(sbi);
 	else if (struct_type == DCC_INFO)
@@ -261,9 +261,9 @@ out:
 
 	if (!strcmp(a->attr.name, "iostat_enable") && *ui == 0)
 		f2fs_reset_iostat(sbi);
-	if (!strcmp(a->attr.name, "gc_urgent") && t == 1 && sbi->gc_thread) {
-		sbi->gc_thread->gc_wake = 1;
-		wake_up_interruptible_all(&sbi->gc_thread->gc_wait_queue_head);
+	if (!strcmp(a->attr.name, "gc_urgent") && t == 1 && gc_thread_running(sbi)) {
+		WRITE_ONCE(sbi->gc_thread.gc_wake, 1);
+		wake_up_interruptible_all(&sbi->gc_thread.gc_wait_queue_head);
 		wake_up_discard_thread(sbi, true);
 	}
 
