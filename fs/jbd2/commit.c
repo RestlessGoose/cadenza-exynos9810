@@ -114,7 +114,7 @@ static void jbd2_commit_block_csum_set(journal_t *j, struct buffer_head *bh)
  * mode we can now just skip the rest of the journal write
  * entirely.
  *
- * Returns 1 if the journal needs to be aborted or 0 on success
+ * Returns a negative error if the journal needs to be aborted.
  */
 static int journal_submit_commit_record(journal_t *journal,
 					transaction_t *commit_transaction,
@@ -134,7 +134,7 @@ static int journal_submit_commit_record(journal_t *journal,
 	bh = jbd2_journal_get_descriptor_buffer(commit_transaction,
 						JBD2_COMMIT_BLOCK);
 	if (!bh)
-		return 1;
+		return -EIO;
 
 	tmp = (struct commit_header *)bh->b_data;
 	tmp->h_commit_sec = cpu_to_be64(now.tv_sec);
@@ -779,11 +779,15 @@ start_journal_io:
 	 */
 	if ((commit_transaction->t_need_data_flush || update_tail) &&
 	    (journal->j_fs_dev != journal->j_dev) &&
-	    (journal->j_flags & JBD2_BARRIER))
-		blkdev_issue_flush(journal->j_fs_dev, GFP_NOFS, NULL);
+	    (journal->j_flags & JBD2_BARRIER) &&
+	    !is_journal_aborted(journal)) {
+		err = blkdev_issue_flush(journal->j_fs_dev, GFP_NOFS, NULL);
+		if (err)
+			jbd2_journal_abort(journal, err);
+	}
 
 	/* Done it all: now write the commit record asynchronously. */
-	if (jbd2_has_feature_async_commit(journal)) {
+	if (!err && jbd2_has_feature_async_commit(journal)) {
 		err = journal_submit_commit_record(journal, commit_transaction,
 						 &cbh, crc32_sum);
 		if (err)
@@ -813,7 +817,7 @@ start_journal_io:
 		wait_on_buffer(bh);
 		cond_resched();
 
-		if (unlikely(!buffer_uptodate(bh)))
+		if (unlikely(!buffer_uptodate(bh)) && !err)
 			err = -EIO;
 		jbd2_unfile_log_bh(bh);
 		stats.run.rs_blocks_logged++;
@@ -856,7 +860,7 @@ start_journal_io:
 		wait_on_buffer(bh);
 		cond_resched();
 
-		if (unlikely(!buffer_uptodate(bh)))
+		if (unlikely(!buffer_uptodate(bh)) && !err)
 			err = -EIO;
 
 		BUFFER_TRACE(bh, "ph5: control buffer writeout done: unfile");
@@ -876,19 +880,23 @@ start_journal_io:
 	commit_transaction->t_state = T_COMMIT_JFLUSH;
 	write_unlock(&journal->j_state_lock);
 
-	if (!jbd2_has_feature_async_commit(journal)) {
+	if (!err && !jbd2_has_feature_async_commit(journal)) {
 		err = journal_submit_commit_record(journal, commit_transaction,
 						&cbh, crc32_sum);
 		if (err)
 			jbd2_journal_abort(journal, err);
 	}
-	if (cbh)
-		err = journal_wait_on_commit_record(journal, cbh);
-	stats.run.rs_blocks_logged++;
-	if (jbd2_has_feature_async_commit(journal) &&
-	    journal->j_flags & JBD2_BARRIER) {
-		blkdev_issue_flush(journal->j_dev, GFP_NOFS, NULL);
+	if (cbh) {
+		int wait_err = journal_wait_on_commit_record(journal, cbh);
+
+		if (!err)
+			err = wait_err;
+		if (!err && jbd2_has_feature_async_commit(journal) &&
+		    (journal->j_flags & JBD2_BARRIER) &&
+		    !is_journal_aborted(journal))
+			err = blkdev_issue_flush(journal->j_dev, GFP_NOFS, NULL);
 	}
+	stats.run.rs_blocks_logged++;
 
 	if (err)
 		jbd2_journal_abort(journal, err);
@@ -898,7 +906,7 @@ start_journal_io:
 	 * erase checkpointed transactions from the log by updating journal
 	 * superblock.
 	 */
-	if (update_tail)
+	if (!err && update_tail && !is_journal_aborted(journal))
 		jbd2_update_log_tail(journal, first_tid, first_block);
 
 	/* End of a transaction!  Finally, we can do checkpoint
