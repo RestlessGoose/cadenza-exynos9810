@@ -3879,6 +3879,9 @@ int tcp_abort(struct sock *sk, int err)
 #ifdef CONFIG_MPTCP
 	struct sock *meta_sk = mptcp(tcp_sk(sk)) ? mptcp_meta_sk(sk) : sk;
 #endif
+	bool listener = false;
+	int ret = 0;
+
 	if (!sk_fullsock(sk)) {
 		if (sk->sk_state == TCP_NEW_SYN_RECV) {
 			struct request_sock *req = inet_reqsk(sk);
@@ -3901,6 +3904,7 @@ int tcp_abort(struct sock *sk, int err)
 	if (sk->sk_state == TCP_LISTEN) {
 		tcp_set_state(sk, TCP_CLOSE);
 		inet_csk_listen_stop(sk);
+		listener = true;
 	}
 
 	/* Don't race with BH socket closes such as inet_csk_listen_stop. */
@@ -3911,6 +3915,14 @@ int tcp_abort(struct sock *sk, int err)
 	bh_lock_sock(sk);
 #endif
 
+	/* An unaccepted child might have been closed by
+	 * inet_csk_listen_stop() while we were not holding its BH lock.
+	 */
+	if (!listener && sk->sk_state == TCP_CLOSE) {
+		ret = -ENOENT;
+		goto out;
+	}
+
 	if (!sock_flag(sk, SOCK_DEAD)) {
 		sk->sk_err = err;
 		/* This barrier is coupled with smp_rmb() in tcp_poll() */
@@ -3920,6 +3932,7 @@ int tcp_abort(struct sock *sk, int err)
 			tcp_send_active_reset(sk, GFP_ATOMIC);
 		tcp_done(sk);
 	}
+out:
 #ifdef CONFIG_MPTCP
 	bh_unlock_sock(meta_sk);
 #else
@@ -3931,7 +3944,7 @@ int tcp_abort(struct sock *sk, int err)
 #else
 	release_sock(sk);
 #endif
-	return 0;
+	return ret;
 }
 EXPORT_SYMBOL_GPL(tcp_abort);
 
