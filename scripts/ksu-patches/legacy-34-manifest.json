@@ -1,0 +1,78 @@
+{
+  "revision": "e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a",
+  "patch_sha256": "86bfec862f4a9bc34c789dd998f2b4b3907212fc642989e058c4a560dd502eb3",
+  "files": {
+    "kernel/Kbuild": {
+      "base": "9b2e4d15207a8a7067bb9749c05f19fdfc0fd5e4419caabaaf0ccf971ecccef1",
+      "patched": "02434361942adcf2c2ae46d4b3527fd7bd62cd6a0b28b066d0ba05f87c5e7034"
+    },
+    "kernel/compat/kernel_compat.c": {
+      "base": "d8c218376fd77dbd2d1a0f4220cece57f5d173f304fc77e3bd4030884ace7c26",
+      "patched": "57451764108c8a27cc3bbdf0676e871cfce08b50f62869d0bc4206081e4d84cf"
+    },
+    "kernel/compat/kernel_compat.h": {
+      "base": "8d68b11eaf34f1d20142bb961ff0c0d9745670742cbed7ff77755eabc94e1a7c",
+      "patched": "9a431b1094e285b33d2aba2ffe6a0909eb354e3e32f81514537f62d8daafe25b"
+    },
+    "kernel/core/init.c": {
+      "base": "338cff297793d86b76974f4acab549b84858ebf08eee003d04be27fd8657d662",
+      "patched": "d2cd6b626505048c8d0113a5a6260f61a42c74714e5ed499a8eb0b95012d6b4e"
+    },
+    "kernel/feature/kernel_umount.c": {
+      "base": "0fb31e18c226212482331f31f5db748c3765b4d0bac9e35921df36902d26b816",
+      "patched": "9896a7eab217e538d76f4ce3de717fba612d761a0858ed6f0877ab77079c2a5a"
+    },
+    "kernel/hook/lsm_hooks.c": {
+      "base": "cd45638098e9fbd5f1ab24d80439e948471ddfd4c7adbfc18bb0a9d9e30daf67",
+      "patched": "e6b6f677b9f5d46d17fb3f259503750eb7d2c96b34a35ecd69869cab70fddf9c"
+    },
+    "kernel/hook/setuid_hook.c": {
+      "base": "12037ac2499e8f807e8da8442c0510b9ac48eadf3d757f56ef9db5f832f76a04",
+      "patched": "1f360044f411305255deea2b44b44e2300b4b68f55bfd77957047870449cb30a"
+    },
+    "kernel/hook/syscall_table_hook.c": {
+      "base": "93d621435475eca00f629a99d7cec9e00bd8f6c627061e64f59bdfbd298e9085",
+      "patched": "f7558aa8b04d35b5f532a7f641b637c7e8a070bab3feade000df206d7d84f820"
+    },
+    "kernel/infra/event_queue.h": {
+      "base": "60b5642b36f89445a47f2c0f87e427eb2f6d3b32114d2ff044ced2139c0da085",
+      "patched": "e3ac50ceb3a6599bcea926cece53a431beb1355a25020b662afa36b32511816d"
+    },
+    "kernel/infra/symbol_resolver.c": {
+      "base": "2e47f8507c75fc75a61aa45178130793ca2599067fef9df180b1936e4f5bbb0d",
+      "patched": "70af58e3b8758a36adcb133cb168540d803a0ae4403e86de777f1de6af625044"
+    },
+    "kernel/manager/apk_sign.c": {
+      "base": "c540e1f1d19e9e54b39134d96fee29f7ecbd3ba6480e8ef4f6b47a06138e89aa",
+      "patched": "84cdbd9b3b15fe39c7719a3a86fd76a4f63357e5322aab3fb4278932484a26b9"
+    },
+    "kernel/manager/throne_tracker.c": {
+      "base": "3d6f263f4d15f64c326f55ab7f5005fdb94b40603b62d114515b06fc8abda6eb",
+      "patched": "7e55f2c2738ac86f56285f299422866feeb8fae0aed9051b810f8563331b9f62"
+    },
+    "kernel/policy/allowlist.c": {
+      "base": "ddd4ccafff4a0a6dcf163195afa777ae62b2badc43faae23ff5ebceb41c3bfef",
+      "patched": "5d9bb141cce59acfbee693bf72f5126cf33bcd4b825b59ec88103764d7ea196d"
+    },
+    "kernel/policy/app_profile.c": {
+      "base": "c872547657d02b9582f80ab474075d9a35a06faf453590a01bab159041fbde40",
+      "patched": "3189f5914a0bf255abb7a86305033f2329b8d0df5f78babd47e784e790d6370f"
+    },
+    "kernel/runtime/boot_event.c": {
+      "base": "95da7323936aecd0cc4b0851a486bc27b4a00cc4dd513c38ab2c47c484212f03",
+      "patched": "3423cf5c8f3a0ca3c97ab5563a15015ccc39d830ddb7f0ad2f582ad2150fdcfe"
+    },
+    "kernel/runtime/ksud_integration.c": {
+      "base": "a87fafd8904cd7ac27ea999a06a750c01bff9bdcfaafcfb1072b52179a9b600d",
+      "patched": "4e61c0d41f412bf9716820e965aabfac6d977c4719900b2a0308c04ddabcf7d7"
+    },
+    "kernel/selinux/rules.c": {
+      "base": "b636332aeb2c889a5fce6310d731bdc5e0ef512a509cd68ddf018dc8ea26e799",
+      "patched": "0120e4022572e34489e89058698c6dbcd5c46cfdbea2f7a7b37176d240cad9b9"
+    },
+    "kernel/supercall/dispatch.c": {
+      "base": "490d22def5f10a4448990effdedc16770c729526c38272b314b44180560a3688",
+      "patched": "a091c463e9a9c30ab909139aa4ab44cc0bb94772a3a0224d6d471c11edaadeec"
+    }
+  }
+}

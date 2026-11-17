@@ -74,7 +74,11 @@ int selinux_policycap_netpeer;
 int selinux_policycap_openperm;
 int selinux_policycap_alwaysnetwork;
 
+#ifdef CONFIG_CROWNTRAIL_KSU_LEGACY_34
+DEFINE_RWLOCK(policy_rwlock);
+#else
 static DEFINE_RWLOCK(policy_rwlock);
+#endif
 
 static struct sidtab sidtab;
 struct policydb policydb;
@@ -87,6 +91,21 @@ int ss_initialized;
  * occurs.
  */
 static u32 latest_granting;
+
+#ifdef CONFIG_CROWNTRAIL_KSU_LEGACY_34
+/* Publish a completed in-place update using the security server generation. */
+u32 security_policy_next_seqno(void)
+{
+	unsigned long flags;
+	u32 seqno;
+
+	write_lock_irqsave(&policy_rwlock, flags);
+	seqno = ++latest_granting;
+	write_unlock_irqrestore(&policy_rwlock, flags);
+
+	return seqno;
+}
+#endif
 
 /* Forward declaration. */
 static int context_struct_to_string(struct context *context, char **scontext,

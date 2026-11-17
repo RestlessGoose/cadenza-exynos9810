@@ -11,6 +11,11 @@
 
 extern struct policydb policydb;
 
+#ifdef CONFIG_CROWNTRAIL_KSU_LEGACY_34
+/* Call after the in-place policy update, with policy_rwlock released. */
+u32 security_policy_next_seqno(void);
+#endif
+
 void services_compute_xperms_drivers(struct extended_perms *xperms,
 				struct avtab_node *node);
 
