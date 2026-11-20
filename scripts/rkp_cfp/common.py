@@ -13,13 +13,7 @@ fun_rec = re.compile(fun_re)
 ident_re = r'(?:[a-zA-Z_][a-zA-Z0-9_]*)'
 ident_rec = re.compile(ident_re)
 
-class MyPrettyPrinter(pprint.PrettyPrinter):
-    def format(self, object, context, maxlevels, level):
-        if isinstance(object, unicode):
-            return (object.encode('utf8'), True, False)
-        return pprint.PrettyPrinter.format(self, object, context, maxlevels, level)
-
-_printer = MyPrettyPrinter()
+_printer = pprint.PrettyPrinter()
 def pr(x):
     return _printer.pprint(x)
 
@@ -35,7 +29,7 @@ class Log(object):
         self.filename = filename
         self.f = None
         if self.filename is not None:
-            self.f = open(filename, 'w+')
+            self.f = open(filename, 'w+', encoding='utf-8', errors='surrogateescape')
 
     def __call__(self, msg=''):
         if self.f is not None:

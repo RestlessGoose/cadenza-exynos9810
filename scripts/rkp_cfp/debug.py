@@ -1,10 +1,11 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # Code for validating instrumention (i.e. for detecting bugs in instrument.py).
 import re
 import multiprocessing
 import textwrap
 import subprocess
 import mmap
+import shlex
 
 import instrument
 
@@ -104,10 +105,11 @@ def validate_instrumentation(objdump_uninstr, skip, skip_stp, skip_asm, skip_sav
         # subprocess.check_call('! diff -q {vmlinux_uninstr} {vmlinux_instr} > /dev/null'.format(
         #     vmlinux_uninstr=objdump_uninstr.vmlinux_old, vmlinux_instr=objdump_uninstr.instr), shell=True)
         cmd = 'cmp -l {vmlinux_uninstr} {vmlinux_instr}'.format(
-            vmlinux_uninstr=objdump_uninstr.vmlinux_old, vmlinux_instr=objdump_uninstr.instr) + \
+            vmlinux_uninstr=shlex.quote(objdump_uninstr.vmlinux_old),
+            vmlinux_instr=shlex.quote(objdump_uninstr.instr)) + \
                 " | gawk '{printf \"%08X %02X %02X\\n\", $1, strtonum(0$2), strtonum(0$3)}'"
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, shell=True)
-        f = instrument.each_procline(proc)
+        f = instrument.each_procline(proc.stdout)
         to_int = lambda x: int(x, 16)
         bin_errors = []
         for line in f:
@@ -446,8 +448,8 @@ if common.run_from_ipython():
             first_4bits = int(addr[0], 16)
             first_byte_of_key = (0xf ^ first_4bits) << 4 | (0xf ^ first_4bits)
             key = 0
-            for i in xrange(0, 8):
+            for i in range(0, 8):
                 key |= first_byte_of_key << i*8
             return {'decaddr':'0x' + instrument._hex(instrument._int(addr) ^ key),
                     'key':'0x' + instrument._hex(key)}
-        return map(__d, addrs)
+        return [__d(addr) for addr in addrs]

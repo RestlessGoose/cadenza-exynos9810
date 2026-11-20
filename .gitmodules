@@ -1,0 +1,4 @@
+[submodule "Cadenza/AIK"]
+	path = Cadenza/AIK
+	url = https://github.com/osm0sis/Android-Image-Kitchen.git
+	branch = AIK-Linux
