@@ -1,0 +1,19 @@
+# Kernel build output
+/out/
+
+# Cadenza firmware inputs
+/Cadenza/Binary/*
+!/Cadenza/Binary/.gitkeep
+
+# Cadenza generated products
+/Cadenza/Product/*
+!/Cadenza/Product/.gitkeep
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# Samsung DEFEX generated files
+/security/samsung/defex_lsm/defex_packed_rules.bin
+/security/samsung/defex_lsm/defex_packed_rules.inc
+/security/samsung/defex_lsm/pack_rules
