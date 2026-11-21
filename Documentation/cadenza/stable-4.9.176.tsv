@@ -1,0 +1,78 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+125a6a65b9feb47a561a7ee98bf8ba91d82e6e2e	65eeef98a74416a6f8c1bc8991640bcfcabc2071	applied	x86/MCE: Save microcode revision in machine check records	-
+7a473303c9e176ccb2e5025a69797944f7d355a5	6ea16e643c796b186690c0ee292497acdac063b7	applied	x86/cpufeatures: Hide AMD-specific speculation flags	-
+98ccdae863f37056ad43681e3d2410790447973b	f976206d5626f63c9b6f7eb1dde10f376154ddd6	applied	x86/bugs: Add AMD's variant of SSB_NO	-
+9ad055877c939e4d8661ede9e2aa1cc3691cef89	e1112ffddcebc2dd5bb479e57b9eee9ba3682f33	applied	x86/bugs: Add AMD's SPEC_CTRL MSR usage	-
+c2185a44e742c82a6975ff1c96f8e95053658ca8	32a03fad8f46f6b63df4346953494051f2316bcb	applied	x86/bugs: Switch the selection of mitigation from CPU vendor to CPU features	-
+a7501dca303c95e15a1ecc8830729b264081ca1a	458af16b597e3c54583cda60e3fe279392513b22	applied	x86/bugs: Fix the AMD SSBD usage of the SPEC_CTRL MSR	-
+2678bc5cef4007463d75ff4ddc35b86aa3fb04ed	b236d639b11b0315af43978139e01aa82ac50734	applied	x86/microcode/intel: Add a helper which gives the microcode revision	-
+97d70759908b6a94f3679ce38f2ec3e4da9f3a22	1b91e0dcdc5f02ba982436ba5ae1037e2454fb21	applied	x86/microcode/intel: Check microcode revision before updating sibling threads	-
+9e99161b71447331007b1bef13be067353e9ff2b	876542a7c97e4b90a244a0928ef1c6a1244bf151	applied	x86/microcode: Make sure boot_cpu_data.microcode is up-to-date	-
+e160f1dea94efbad525d169df5379402c8c5ad05	c4920dfe4d4445e81a7dd321da349c837bb7644b	applied	x86/microcode: Update the new microcode revision unconditionally	-
+08e501b5ff9f67f592b33d5e76e28d539a490041	4f850ca655a97c436590564ed69e9798e0f9150f	applied	x86/mm: Use WRITE_ONCE() when setting PTEs	-
+c6693781ddaf21dd3746bd74ba0c66e013782b06	63071f3a3618cf028bab3a7992a084d4648ba94f	applied	bitops: avoid integer overflow in GENMASK(_ULL)	-
+ef0efbb7a99a1e51a0391f3fc51f7a3d505c179e	939bd9eceeb8afa62b69eb9a366e2795d5afcb45	applied	x86/speculation: Simplify the CPU bug detection logic	-
+b995196b9da4e2486d50e132539c848a60ea88da	32df09593158128bd9f35b5f7dbcaf2b40e806fe	applied	locking/atomics, asm-generic: Move some macros from <linux/bitops.h> to a new <linux/bits.h> file	-
+26d422c046c3f8620642ad9fde8aa36867b820c6	845625946cb2f2ad733380869bf2bbbc0ee78f00	applied	x86/speculation: Remove SPECTRE_V2_IBRS in enum spectre_v2_mitigation	-
+1739ba8b00408396192ff476383e608ab5d33694	03b15e977edfd70a86fbe3c19de9e285320bbe6b	applied	x86/cpu: Sanitize FAM6_ATOM naming	-
+29d4af1f21524173ac3266c45638e764d3c0d077	73faedd79910dc0bd8fb3d8162eb35f268e31cd1	applied	Documentation/l1tf: Fix small spelling typo	-
+822e5d5358bb945c5a22f7de50de307c8a782dbe	ed1e94f6971ff1f437ca271d57870e9791eb4e40	applied	x86/speculation: Apply IBPB more strictly to avoid cross-process data leak	-
+b410c57f4907dcf23a29f46f15b081fb404d7f4d	2a8746c6727ac398086771b83a50f0a75afe5e62	applied	x86/speculation: Enable cross-hyperthread spectre v2 STIBP mitigation	-
+787b367ecab5e9e722ddd257bf21a90c370eab95	e0238390848709faeff07f0cdb8e56810bb0f217	applied	x86/speculation: Propagate information about RSB filling mitigation to sysfs	-
+c36925835c8f8e0c9d237fd67b54878e0d3476a9	ab157126ce26bf4c0cd7b468eff5db1a7160ebd2	applied	x86/speculation/l1tf: Drop the swap storage limit restriction when l1tf=off	-
+e8891b7227dffa563daf514fca3e22f5264b9776	4ff860880169b8113303f53aef2ca6b236733a8e	applied	x86/speculation: Update the TIF_SSBD comment	-
+61549811fcbdfd33e90b86703f97e03af9f6fbdb	a9cc387d07c5d87e7d87a2fb7017bb9049732bb7	applied	x86/speculation: Clean up spectre_v2_parse_cmdline()	-
+66c0d89b81a051ac4df051fcf770b5eb7f208200	bcdf2ae4b49b1075ef0b1a24f1ca82c66d9f2959	applied	x86/speculation: Remove unnecessary ret variable in cpu_show_common()	-
+20ba13aef2628548b515b4dc31ca5a5f2baa9bbd	41e9df39d7b5bfe7218fbb8bb6ea3739c9a12ddb	applied	x86/speculation: Move STIPB/IBPB string conditionals out of cpu_show_common()	-
+8a7723de5e1a57c394d885e731af6ebba990f110	692380445a7c199a2ceff0b8ef2a66be0815e6e4	applied	x86/speculation: Disable STIBP when enhanced IBRS is in use	-
+fd8d77ee819fa2a56a26c54b894d664ec677bb6d	94cf92b59b1b2bd2171abfd55101b8e028667330	applied	x86/speculation: Rename SSBD update functions	-
+dbbc533a9b4a82c18aba36129bb1513ac90f4bc6	176e1c057554a20580e8bfbe6163adbd002008d2	applied	x86/speculation: Reorganize speculation control MSRs update	-
+4cc154901e47d56e7491d37f7a81768ddb96e733	d78a5b21668adbf10e4d05c75ad76591e2100424	applied	x86/Kconfig: Select SCHED_SMT if SMP enabled	-
+c803409910a6e2ca70c3edd557aeda0055827f7a	d70393abcd7b875f0927eb144154fde3fc1058bf	applied	sched: Add sched_smt_active()	-
+a3c901bfdb2e37f281cc8087d5a01bb35da64b20	47d594911d7b4c9da8f9ac4232fc5f4daab854ad	applied	x86/speculation: Rework SMT state change	-
+9d6f23fae003031ba7aa2696075ad7e70310bd84	296f0f063e86b21c4fd1892a9d96b5679beb6722	applied	x86/l1tf: Show actual SMT state	-
+5fdb12373d68cd4a31fb33e1ccffe84c5b35f077	66f947153bd76c8cab01bc89113d312786d80a62	applied	x86/speculation: Reorder the spec_v2 code	-
+8d33157c63a01bcdca9ca003f4fa238565a367a1	4f00e7d9a23eab2a50229e1a0704f0fb96e7c5c9	applied	x86/speculation: Mark string arrays const correctly	-
+d0737990d2e7ab8c73dad92251207149bdd556bf	47f60f2bccaa3c6db7ee1a82c97ccdc4e728ae4f	applied	x86/speculataion: Mark command line parser data __initdata	-
+d343a9412cc86aff1a8cbaa90d7b048dc785d0e4	0db1323a4eb60a9ad7ccdb8e5aec783f3794d774	applied	x86/speculation: Unify conditional spectre v2 print functions	-
+dda365c4d0e911c6c63e580c284969069db3c63d	a8a68c5b4221cf2f15bc04451d43403b44908339	applied	x86/speculation: Add command line control for indirect branch speculation	-
+a35a8c64221afba50d76571d96fc4563c64db81e	f2c3f11e4ca97225eac4f51534b67b00ff323e2a	applied	x86/speculation: Prepare for per task indirect branch speculation control	-
+b5741ef7591dad04afd67b3ea14265847033a652	036f44c3afed4e7c21360ee326c41cab1b9ac74f	applied	x86/process: Consolidate and simplify switch_to_xtra() code	-
+1cca4d2637791c2bcefc86c532339cf2918023d7	732c65e68f48657fe2738b1bbb624d29f0c581e6	applied	x86/speculation: Avoid __switch_to_xtra() calls	-
+c89ef65578170416a225d2b3a6c7299a8d0bcf7c	8fe6cd07ebb1a8a29421fefd49de46cfa188aa67	applied	x86/speculation: Prepare for conditional IBPB in switch_mm()	-
+607a3b3bbd5ba62a3d004e92d2149e040086c498	db39896f21a48952349b90389c192ac66a752bf8	applied	x86/speculation: Split out TIF update	-
+6596ca955bf6d04fe2961215f22f84c13ca7217f	76a7dd72ab5468e6067c3c54c52250e39b6eeac4	applied	x86/speculation: Prepare arch_smt_update() for PRCTL mode	-
+6febf94d190c1cf977247fe4519a01f0828b68ca	79e2a803b1a63b6d8d2d4d8470a646003862570c	applied	x86/speculation: Prevent stale SPEC_CTRL msr content	-
+2d99bc055e458eaaf78e4901e78961546eecf5f4	a6d2bad13e315c33d717e30e800a4240e16c6653	adapted	x86/speculation: Add prctl() control for indirect branch speculation	Reduced sched.h context; upstream atomic task bits 6 and 7 are free and unchanged.
+91d9bbd3e4bdb0494ba1d2922646cabb6b8e6e2b	68421cfd9ef30f246d5207e497452b6eb5ae0dd6	applied	x86/speculation: Enable prctl mode for spectre_v2_user	-
+6f4b925ec2943ee6054658eb06fa7a68927486a9	8731a7ab031dca8b36bdf27df3139f0248713160	applied	x86/speculation: Add seccomp Spectre v2 user space protection mode	-
+e58cf37a3c2e102af3f28a7bd24bc5aa03c75564	2114016d6c4f39b21456c696d1aa5ee2a42c2c88	applied	x86/speculation: Provide IBPB always command line options	-
+6198041f012eda83d6cfb28912db6061ee2702b4	e05262a138ae495cef4bf7e57772802e92c2f5a4	applied	kvm: x86: Report STIBP on GET_SUPPORTED_CPUID	-
+b76f8af91206a12a68773d3c86f3f343d611deb0	a90fd3b7e971a56b5f08c9be6149488d178046c3	applied	x86/msr-index: Cleanup bit defines	-
+d5272d01ef727181cbc36292bc02425e6993ef5b	3c81d23e280aeafcf1bad8a1fbba184782228509	applied	x86/speculation: Consolidate CPU whitelists	-
+fbf6ad08fd9ba697f6d127dbf089739fecbd433e	c5180fe7e86729179764c4bfee8ae744689fa4d9	applied	x86/speculation/mds: Add basic bug infrastructure for MDS	-
+1cdffecc34ba5d5af61b456fb0f46abbb3a86816	d837448a11d8cef328a292b98d18ad5d268bfa66	applied	x86/speculation/mds: Add BUG_MSBDS_ONLY	-
+eb2aa332cfe39e05585534017ad94b7717dbdf85	19222fd658fe0245eb9a360f5d17d3247d89d929	applied	x86/kvm: Expose X86_FEATURE_MD_CLEAR to guests	-
+96ef7afd8c38c88419d1bd85f6cc25c3aa403224	b76f9f60b4bdd81f85ac3ca1c8dc6442644a9bc4	applied	x86/speculation/mds: Add mds_clear_cpu_buffers()	-
+20041a0ebf3f9d99db3a8ffd81a679b925cb9fe4	f6ab6301bf93582f6840b585f5a33332aaabcbe8	applied	x86/speculation/mds: Clear CPU buffers on exit to user	-
+3a8e7f6993c8240f6cc8564ff06702512b3b18bb	899f19944c2631970cb8f570d5410a530bb2cfc8	applied	x86/kvm/vmx: Add MDS protection when L1D Flush is not active	-
+2394f5912c223b767be0c4f8365570335110a8c0	c84aa8f8917d0f0bbe642d63abab089763fcda20	applied	x86/speculation/mds: Conditionally clear CPU buffers on idle entry	-
+4e722ae3141fc6aebadc722b3b10720e2ffd866f	962c09365355f934c51b37e7720ea5b20b79b6d7	applied	x86/speculation/mds: Add mitigation control for MDS	-
+ba08d562b066f044e2985ece32b7890f556ee5ed	0d2c8f4927b6b94b0ef37d09e57f95e200acac8a	applied	x86/speculation/mds: Add sysfs reporting for MDS	-
+81ea109a9b1265e715c1ce5b45f6d0ed99b9f482	5c5a77b12228b46eef073e2f1b117e9d3a063f7a	applied	x86/speculation/mds: Add mitigation mode VMWERV	-
+cb106035bd0f0f43c78a29a56c270e1df0e75c24	e9d09502535128b9fa3194f97469544a92c10297	applied	Documentation: Move L1TF to separate directory	-
+3880bc168f2188b7e039a9b16a13dbff7b80d462	22b09b7c4cc4c8569631884cc2bdb5efa4c44e3b	applied	Documentation: Add MDS vulnerability documentation	-
+f02eee68e2fc2ded5d620684599826d10392d055	3c4d3d54cdbaac6379e65b40d97ab751207d1d6c	applied	x86/speculation/mds: Add mds=full,nosmt cmdline option	-
+98c4b3c2ee37ca65d72d23243b621006b69158fd	4dae17eda20f5c6f1c886842882cf2deba014f6a	applied	x86/speculation: Move arch_smt_update() call to after mitigation decisions	-
+f8a0bbe4bac879c0caf47ca699925ab29a4a9375	9e0eccfde11780a31881f33816ad350dffcb6c71	applied	x86/speculation/mds: Add SMT warning message	-
+450aa01a076d9aa5b459a7a33c74d95eca6a1e37	32e4ff722e92d37cf503c2feca1bca97e39ee2a2	applied	x86/speculation/mds: Fix comment	-
+3645b361be489077bd85458c40e47be791ca318c	76313adb5d35e6542fb872e8e514a02755f95d97	applied	x86/speculation/mds: Print SMT vulnerable on MSBDS with mitigations off	-
+edda9c38930f5088a740952d5181bc1aa443e63c	-	already-present	cpu/speculation: Add 'mitigations=' cmdline option	OSRC already provides the complete mitigations enum, early parser and documented modes; Samsung notifier code changes placement.
+1709284f082fbcb4a8e410242dcec3cc68389cda	5c8a680d6ec89e03c30da9f2ae14e136e960134e	applied	x86/speculation: Support 'mitigations=' cmdline option	-
+025b9cf2a0fcaf8d971b8bea66f661cf3751c245	d41060fd09fab126bb6b6b8167cf7ca67452416a	applied	x86/speculation/mds: Add 'mitigations=' support for MDS	-
+96c06cda5b4bdc6a3a9a8f8adc46c86077a70ee0	17173f81483fc380b16dabe55328097e1d16c4f7	applied	x86/mds: Add MDSUM variant to the MDS documentation	-
+da360f1f5eb43e0d71009bab3be53c7a06d40caf	2fabf47410bd2dad8e879c41a112ece7386e121e	applied	Documentation: Correct the possible MDS sysfs values	-
+2a099011de8abebac475a90dad1835c60dfca88c	7b0b4732e36e94817144a5afb648684a0cc0af14	applied	x86/speculation/mds: Fix documentation typo	-
+626743f43da44598076019a82193caf49dca1fde	f425dbbb8263fd4b283abd8d8fa00b0bd440b0d4	applied	x86: stop exporting msr-index.h to userland	-
+192d1975450e51c1abb725343a7e19a4d61e30bd	fb74d933f53b525cb9ed492b0fa7dec1eb4d9c54	applied	x86/cpu/bugs: Use __initconst for 'const' init data	-
+ffe8cffc8be1ae47c08cbc3571bed6b5b0fa53ad	bd048a031fc6ff73f503be6fbcebe8a3242ba7e1	applied	Linux 4.9.176	-
