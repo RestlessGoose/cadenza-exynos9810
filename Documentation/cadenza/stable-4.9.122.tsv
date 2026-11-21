@@ -1,0 +1,3 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+7e5cac813b40cfd2ec77f7653287b388e3e59291	f3270563f2117d11fd3dd69287e2265cfc6bdc8a	applied	x86/speculation/l1tf: Exempt zeroed PTEs from inversion	-
+ea101a702611f987c937a5fafe00f714fd9c1fe8	5f58ca05cf773532c7c3294d84fc0aacee543826	applied	Linux 4.9.122	-
