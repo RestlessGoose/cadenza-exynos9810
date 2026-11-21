@@ -1,0 +1,29 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+41b5d3eee4af6a4ea488a1735ed82e4e593eec0d	38b1efc65557a46364a55e6ddf513663a49d037d	applied	scsi: libsas: fix a race condition when smp task timeout	-
+b34d6553ad81eba86fd3ce7ea2b85d9421e32fbe	b328baf897a2ed8988cdf08d486c36f9cac0c2a8	adapted	ubsan: Fix nasty -Wbuiltin-declaration-mismatch GCC-9 warnings	Identical upstream changes to value-handle signatures and casts. Retain Samsung prologue, epilogue and error reporting.,
+2d70c518e7977e1b187689016cbf4462a785f609	0f51588f62f6cadca2fbc5bcbb146bb15efe3a30	applied	staging: greybus: power_supply: fix prop-descriptor request size	-
+24428f8a36ad42d7aa38e77d4f5b072eeaa57c43	3bda0086ba75f8fad1c82a7e963308594d41126b	applied	ASoC:soc-pcm:fix a codec fixup issue in TDM case	-
+8b3fabd32c80ca0ee8d430dcdc546a5f5cfc7395	7b58b4665a575230dab17902edc8b7a84884e3f2	applied	ASoC: nau8810: fix the issue of widget with prefixed name	-
+095de9ec5dcfe53f893cb6a6dd8c6f7a758594f1	b22afaa053490e79caf28cbe72d2dc5ebbee99d1	applied	ASoC: cs4270: Set auto-increment bit for register writes	-
+85deb81c35d6a59804f1ad98bf716a1fd84ceb30	533ff6eff501a28eb415d1b9b8656c09f3f15bcd	applied	IB/hfi1: Eliminate opcode tests on mr deref	-
+d64c4bd68bc6b5a15794cab9c9bbc65d1ea5f34c	1f9446438aa5f2f8a89f529903915eca0f1ee798	applied	ASoC: tlv320aic32x4: Fix Common Pins	-
+65dabcd68459e0debca3cbbb7e7610546ae3087a	e3d7f70ec5eceaa8a116da7a81eefaefdca2ef06	applied	drm/mediatek: Fix an error code in mtk_hdmi_dt_parse_pdata()	-
+88338ee1469ef697a32cd27cb8a7c7a076c040d7	a93b653f15e4f4f9eb83e24db3213308390df782	applied	perf/x86/intel: Fix handling of wakeup_events for multi-entry PEBS	-
+ef29106690b019d5f3060245aab79dfa9fdc0ab5	fa6d7fc50422017fe20aa9f31ba291e6166ec635	applied	linux/kernel.h: Use parentheses around argument in u64_to_user_ptr()	-
+0f9d5cd071078d6c67a813188dd153e73368d7f5	d11743ec2dc8b9ace6d8322250bc1f0fc98d1e7b	applied	scsi: csiostor: fix missing data copy in csio_scsi_err_handler()	-
+684a9e97ba19bfde873f245f8bb198625f9d3ba5	821579fc612a6763d7c2486c751207f3028b0b0f	applied	drm/mediatek: fix possible object reference leak	-
+c301c5d382dd7f47042bb7631bea70a02dab7b0f	68985cd31d386719f5d55605a9dbc7c485b7261d	applied	virtio-blk: limit number of hw queues by nr_cpu_ids	-
+6f54cf16fe8c848f0550433f599e4677311574e5	5d485a10597029676b542f187c0a85cb04409df6	applied	iommu/amd: Set exclusion range correctly	-
+604d7b594c6d18582650dd06b201643b15202232	9086b2aa0c3b56e1bfc54b975f7b2c12cbd7c595	applied	mm: add 'try_get_page()' helper function	-
+bac7cbc738160d1f34f1c883f6103813bd77f8de	7c888c184ee3ddfd3b0fd161c48661cd20ddc88f	applied	ARM: 8680/1: boot/compressed: fix inappropriate Thumb2 mnemonic for __nop	-
+3df0c56eb9dcc0dcaa4491103545e782320e90bb	07b01b563ccf048f70f675556f2152390aff2d99	applied	genirq: Prevent use-after-free and work list corruption	-
+dfb17fc88e369b82b603d412dd0ff83159e07d62	05a2b524428aa67699e917cc85d2b97fb8f65cf1	applied	usb: dwc3: Fix default lpm_nyet_threshold value	-
+61e808674840b5bfcec091c82bff928893da9dea	0d4c2c05f18a87334387a67e015ac7d50413b50d	applied	USB: serial: f81232: fix interrupt worker not stop	-
+c685caf6e5d896472c67b348d23936c6dc479749	054982dc780ff3fa13c28d34a3847f9de565c956	applied	usb-storage: Set virt_boundary_mask to avoid SG overflows	-
+54df902a5a29a433644bd7f1b109338894b33cc3	6ac3760b5d0e14dbd139e25d3e55110baa8bcbbd	applied	scsi: qla2xxx: Fix incorrect region-size setting in optrom SYSFS routines	-
+0d134aebfd7222dc946437ea2941b94fa64be605	200183fea5db274c244b3c6407c4fa79c7c20f65	applied	Bluetooth: hidp: fix buffer overflow	-
+745f5c5f2ac14ac1cbb7fe3cbdc893c9d1af1356	a0edcff2b94f378aaf441d0e2617654951607689	applied	Bluetooth: Align minimum encryption key size for LE and BR/EDR connections	-
+361622eeff6cb736d6517e5cad7e6fbfe2cc2381	00ca93be3ba9c49eabcc271232ad2625c7f90729	applied	UAS: fix alignment of scatter/gather segments	-
+bab022db454a4c074054f30344416f12821ca11f	0c535f7a78e64196be81db3bf7332861fd1942e2	applied	ASoC: Intel: avoid Oops if DMA setup fails	-
+c9257238740ee492574cf686313037be7470e7ec	7179ee6b24f36a5c1eb18028510059a3f648b008	applied	timer/debug: Change /proc/timer_stats from 0644 to 0600	-
+bb4f008d1e075986888ad01579c21f79b62f5775	7f66e844c411f043e08b6ef00b26a46e292b9642	applied	Linux 4.9.175	-
