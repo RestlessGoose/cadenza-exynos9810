@@ -1,0 +1,96 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+122ccdfbf7d3b521f999f7649616a9c8a24e2f3d	a8f9a25ba404226c57a6497af3cddbbeb26de363	applied	USB: serial: option: add Telit ME910 ECM composition	-
+4cec65e37d3b59c492359194a0f48ba7db7fea3d	57939e7af14e6f65150db1b0b80a06fd42cef5b5	applied	USB: serial: cp210x: add ID for Ingenico 3070	-
+9f732a55e905a30766f86eec3ac2c6aa4965d939	4a07aa255957468344130831f8795bf780476f17	applied	USB: serial: ftdi_sio: add ID for Hjelmslund Electronics USB485	-
+8c09b19974ee35c72699862719b6d6035945013f	49de809dc9d668ab6ab413180d569ec3180f02a4	applied	cpufreq: Use struct kobj_attribute instead of struct global_attr	-
+675fd5a6814aade5ceb9f14e4eca9a3099fe922b	a7e59e06956d6b602d3bc28b46671ae65bd9429a	applied	ncpfs: fix build warning of strncpy	-
+47b002658f6cefb3db465910add7069b696935a0	14cf861a909626c352f4be075215cdf99538387c	applied	isdn: isdn_tty: fix build warning of strncpy	-
+af742361d1e659504777b70f21b507f9baba07d0	093c8ee3af5a652022ce7972f41847ed090588f1	applied	staging: comedi: ni_660x: fix missing break in switch statement	-
+5762d86d5b8c398bf929f26df3b149f0348779ff	f48f46f3a4ca1dfa82d6526ca02dd79604a2fbc3	applied	staging: wilc1000: fix to set correct value for 'vif_num'	-
+cc5c173e7fab9ae711b1aa9bb5965e51e43f1737	db65bb4fc1f4c63661e5f4f4981b56ad670552b4	adapted	staging: android: ion: fix sys heap pool's gfp_flags	Keep the Samsung order-4 allocation policy and initialize the mask independently per iteration.
+a5a32e427ba87d9c772958280e6edbc86e8929ad	272c0a925788ea48e04e58c0a2ce0e11774020da	applied	ip6mr: Do not call __IP6_INC_STATS() from preemptible context	-
+d81778b842536c9437acb43138f3fc8520b1b12c	9a922b6a938148992a0e4480cfbb9bc4091f4173	applied	net-sysfs: Fix mem leak in netdev_register_kobject	-
+0b7e29ea049efb1f39ac262e34b4843329045f69	ffbaed81ec48e43f5eea4199c697c8c57bfab074	applied	sky2: Disable MSI on Dell Inspiron 1545 and Gateway P-79	-
+2b9adaf706c4341834fdf73bcb2bd5b27b1979fa	72deec182a9fb3226317467de062078f1dd8a0b4	applied	team: Free BPF filter when unregistering netdev	-
+64a458de60e06900429155fa9c9db4154264829d	8e1b3137535035005c5144dad529579277be9736	applied	bnxt_en: Drop oversize TX packets to prevent errors.	-
+fc693a59689f1d790841ece7db9de8d6659a58a3	d9abe2e23d5f02e485bee507730884f4907c61cf	applied	hv_netvsc: Fix IP header checksum for coalesced packets	-
+23e34d11b000be877d4cd3df00f03894791542d4	da36cccbe502b9abf503408b5c1e68c1109e418d	applied	net: dsa: mv88e6xxx: Fix u64 statistics	-
+1c973f9c7cc2b3caae93192fdc8ecb3f0b4ac000	2c639d98866f33aae99111a643fcdea284a1f81b	applied	netlabel: fix out-of-bounds memory accesses	-
+009510a90e230bb495f3fe25c7db956679263b07	523d946a08ae245f094f7fd5dc4e1e87fac207b3	applied	net: netem: fix skb length BUG_ON in __skb_to_sgvec	-
+05d3d2d0b8574d0f61d12a64e2c6475a5c3d5ba6	37969dd1e1dc068423ed9af9d0f1281ca70b3276	applied	net: nfc: Fix NULL dereference on nfc_llcp_build_tlv fails	-
+375d6d454a95ebacb9c6eb0b715da05a4458ffef	a841d1a95dc7d62a9cc6345645fc0a4df9a064bb	applied	net: sit: fix memory leak in sit_init_net()	-
+2e6b3933008c5d48995e89f75974da848f5ec4b4	5952751e7e4ed715f3f14c108137b8a849f4bf28	applied	xen-netback: don't populate the hash cache on XenBus disconnect	-
+07745894ea6f8242ef4fe32aa836ee77222e7688	6de1aea8f0b51979a208612a4a6288bcef1b84d6	applied	xen-netback: fix occasional leak of grant ref mappings under memory pressure	-
+55ea53a854c0c580c4cd1fffe1984987e04eb045	8605453cd50eb4fbfe34189fdd76c345420b5f9c	applied	net: Add __icmp_send helper.	-
+3b448977879f7b25f5171de3b58755658f92f1ae	5136239187d66be4d64d36dd8387b55ee9df88aa	applied	net: avoid use IPCB in cipso_v4_error	-
+689b5a2970b8e09621acb693dcaa762c0330cd1e	1ef2c02a95b7d417f3b3edcfb5c620a60cd5fc57	applied	tun: fix blocking read	-
+dca7cd43ce0933d8c787cb099ba7d706ea9dce9f	04b1c619372c61fa7c7455833461c4f693cf0ab3	applied	tun: remove unnecessary memory barrier	-
+c8381e961d9bd831f2274d4e13834b40671c0e41	a26eb012d6e2e708d5f3eff54e6fff62af6d99c4	applied	net: phy: Micrel KSZ8061: link failure after cable connect	-
+ff24d867b9dea6b4e9c40bf5a0bddf1c6d60fbb8	1a61d55834f512e02bd3d7f31b422df5bb594d4f	applied	x86/CPU/AMD: Set the CPB bit unconditionally on F17h	-
+3001a9c2d9349cd4eef5043126a55a5365719034	23d23abaafb36b436b5799fe67b66becf300165d	applied	applicom: Fix potential Spectre v1 vulnerabilities	-
+2ffcbeb5ac8b36d71385fb2d75d915dfda640272	4193e3d95f6f5612d365aad5ff856cbc7f807585	applied	MIPS: irq: Allocate accurate order pages for irq stack	-
+b010e03dd5306eef6ba983f17017bfecbf4150f3	8547ee176f38a0e1f65ed65f28bbc217b1f101e5	applied	hugetlbfs: fix races and page leaks during migration	-
+dd6734e17903f16a47c78d0418f02e06df080c54	25abdbbd079affc5cc76750214647a25f821b386	applied	exec: Fix mem leak in kernel_read_file	-
+47d77d464e574d56eecb39677df7bc6663635a3f	-	present-identical-change	media: uvcvideo: Fix 'type' check leading to overflow	All original changes match the reverse patch in the Cadenza tree.
+d2a6df768b5565275014149dcf5e634c0b527096	c969f0529f278c8d61ada69b7f55a929109fc2f8	applied	vti4: Fix a ipip packet processing bug in 'IPCOMP' virtual tunnel	-
+3d3916f7aaf13ee84d3109592209946722da1731	8704f2efaeeeb154fad43266093f1b2818d1c2fa	applied	perf core: Fix perf_proc_update_handler() bug	-
+70ffacb73785bd2d4ebe0f205c75c809ea920e47	e66e7c4273d77dace2ffbca61e0a38596911a7e7	applied	perf tools: Handle TOPOLOGY headers with no CPU	-
+8c310cd9fa235b00cc33443efc09acfd496b1078	d5df71c4358183f6c1981514c088359cacd5693b	applied	IB/{hfi1, qib}: Fix WC.byte_len calculation for UD_SEND_WITH_IMM	-
+8a6c9f65e75526e72bc114638b97a624a7c7d9f8	6ab755d51637de00dd524ccb80b225f1e085a104	applied	iommu/amd: Call free_iova_fast with pfn in map_sg	-
+50c382e88a79adc366ef12276a10461b3ebe8af9	b4670fb3a13d064489a33cf8e98be961856b48ca	applied	iommu/amd: Unmap all mapped pages in error path of map_sg	-
+304e1f0723c4b2cd5727f5d25da9907294312cb9	94e9a61db6fd3d2325d8ffb60bc8f39dee10a0b0	applied	ipvs: Fix signed integer overflow when setsockopt timeout	-
+2efa79e89223e35a935b8e82c91f09ce8f3937e7	b0ef9d2c67a47c62c5133ab95a46a1aa66820601	applied	iommu/amd: Fix IOMMU page flush when detach device from a domain	-
+aa9b819beeca166b31ca52288a8aae94cdf99a50	964f44ef81c46731f3e2291ac0764c5e80180b4c	applied	xtensa: SMP: fix ccount_timer_shutdown	-
+e2f3fd4d5b3d480837bf4da405b4b4dc238db96c	8b6574bd4705420cc3b26e7b116f0f58883de01f	applied	xtensa: SMP: fix secondary CPU initialization	-
+db325a389ce02c155f1d98b366c15442b517da21	95172ae29c7489a246fa9804de91dd89bee4ea77	applied	xtensa: smp_lx200_defconfig: fix vectors clash	-
+11a4dc890959b81310f2faf8f6a5f86af0ccaf1a	cf29c18600af4e3585ec10008fb1ad8b6d31deb3	applied	xtensa: SMP: mark each possible CPU as present	-
+7d1ef64ecaf077b683e5f86a2cd76000829a2f90	bc73b539352a959f5c61b03daaab3a2cc89bfce2	applied	xtensa: SMP: limit number of possible CPUs by NR_CPUS	-
+cdf3d54517b5afda3a85ed737917ab1a820f5c9a	5b018c4dc049c7afa6d98dd8a8ddf666ed4f95a5	applied	net: altera_tse: fix msgdma_tx_completion on non-zero fill_level case	-
+1e8e523420602c2aa0685062a8b361c8500f3bb0	bdef7957c6472a24523f61153d067653fcac480b	applied	net: hns: Fix for missing of_node_put() after of_parse_phandle()	-
+91500a8493d6d53657a679ca61f5a165487b8965	ac37bc263fd4f2e647c175649c2f6c72d3cb188c	applied	net: hns: Fix wrong read accesses via Clause 45 MDIO protocol	-
+7e6330840bc0845ffc546d376a09a5eecbf10659	3de25f1c283cc516767aad224cf725041589cafa	applied	net: stmmac: dwmac-rk: fix error handling in rk_gmac_powerup()	-
+7f6a66361b2556811b560071ca7bd21a22156dc4	e46633f27314d6854d784f46422d77902b32d644	applied	gpio: vf610: Mask all GPIO interrupts	-
+6f976ecaf133d1b5c5e87f5295fbbb8e4e6613e5	389140b461dbba362da5ce946b3a5d52f8d66c06	applied	nfs: Fix NULL pointer dereference of dev_name	-
+f85469e778e803d43e73cbf53be0401b854de39b	913c79c2ea4ffd516dd931eba5cbe65d539435dd	applied	qed: Fix VF probe failure while FLR	-
+5224c7811d50b5f2bbc26723b4bf4fc90dbdb2e7	9e5ec304f4d9e8e1c6cbc0dce85fc535aa479e7b	applied	scsi: libfc: free skb when receiving invalid flogi resp	-
+4a2e5c58c67e028c8183e32fc05825ddceeeccce	38c1f4651b54fd1755e770912ffc7cf2c794d57e	applied	platform/x86: Fix unmet dependency warning for SAMSUNG_Q10	-
+2b0ac76f1c943463d156d54c63f8555ca429fd34	378f67a49dc9c6fd1fb5e9c408cdc428da58e68b	applied	cifs: fix computation for MAX_SMB2_HDR_SIZE	-
+32d14df09a909fb333734e63c2f2e4facaead26b	23f987cddc3b36be65d8dea50b85c247813ff2fd	applied	arm64: kprobe: Always blacklist the KVM world-switch code	-
+1c2ca09ca45900fc283e23c3c70acbe69edcbbb4	9c69c8a147fbbea4147851db01c8e705d0d74d66	applied	x86/kexec: Don't setup EFI info if EFI runtime is not enabled	-
+42813d9c08add87803a13cfd9908bab81a08aa37	abf162e949e4fcff2de031c7b25a28e7d026e2d9	applied	x86_64: increase stack size for KASAN_EXTRA	-
+61fdbbb8b0bbdd8582396eca7b98439d94333b07	84b7977e04e32edacdb7024956341e892b90baca	applied	mm, memory_hotplug: is_mem_section_removable do not pass the end of a zone	-
+3016e96863cefe2d90de6e65283fa62a0bfce8ac	199474dab700effdd745f159974e8fdabc058d3f	applied	mm, memory_hotplug: test_pages_in_a_zone do not pass the end of zone	-
+c3ce520779d03b1324626a8108f210e17247240c	f4063668dd0f2624750b721e58addaaa0e5f205b	applied	fs/drop_caches.c: avoid softlockups in drop_pagecache_sb()	-
+07f67e6e9a7f0130a3177101e5c4875b446cb2f9	27cba536a93bd90cf63d005492ac8d91a8d69722	applied	autofs: drop dentry reference only when it is never used	-
+37b6ac5254e6f16823b81e94173c603fd0e8a70a	210f74bee9d390e5cb578e9d76ab3c130b5557ea	applied	autofs: fix error return in autofs_fill_super()	-
+d31765ea42565bec01b1319c2a750a1d502e731a	30775f0925cf11c09d642982f958c4e7379cec18	applied	soc: fsl: qbman: avoid race in clearing QMan interrupt	-
+06e777ea40b5e4da6f6a655f1885bcbabd328ad6	295c53d584c2e5787b7f29e3ea74eabdc0112bcf	applied	ARM: pxa: ssp: unneeded to free devm_ allocated data	-
+75389275566eac0df65e0e0ba049e77574743f7a	-	inapplicable	arm64: dts: add msm8996 compatible to gicv3	This tree has no MSM8996 DTS or DTSI. No Qualcomm GIC node exists for this compatible-string change.
+9ae6eb61f0e16db7cd8a07213dd77cdd06f579d2	69a8648143d988b1904f2218558a0d2d6e1a706b	applied	usb: phy: fix link errors	-
+1573281a2eb815fb7a00b5310f4fade244d383c0	4c5d548051ae37f0fb043efd2ea12aa4330f4760	applied	irqchip/mmp: Only touch the PJ4 IRQ & FIQ bits on enable/disable	-
+d82c7e8d450c8810ca8c1114df4905f3c5461c6e	7947bf293c7a4b885b51026645cf60dfaa10a0b7	applied	drm/sun4i: tcon: Prepare and enable TCON channel 0 clock at init	-
+b498cfefc30a7f3f223c927c082cd3bd96aeced2	523bfb7300ec710d7e6d75583fd9956d0dca7eac	applied	dmaengine: at_xdmac: Fix wrongfull report of a channel as in use	-
+5c9e72bfd09a53ea1b5b71fc5b84e09bacc9a975	603ea6e93cc8d8f58b2f015767602f439eece62e	applied	vsock/virtio: fix kernel panic after device hot-unplug	-
+4c870d3c4b3464503a713770bbd6fefde1f49e26	f0348e8110ff7db0fb8c601d11dab6bc6b958c84	applied	vsock/virtio: reset connected sockets on device removal	-
+ad3039362bb0aa8fb877e2122d34125ea3716b21	77a248a905f6aa9a48ec6fb8971119af7af9483e	applied	dmaengine: dmatest: Abort test in case of mapping error	-
+78dbfc5d258b45fae159f59c892012b75359dbb2	4e820c31eaa74036c19aae0e4075bfb35d5958fb	applied	selftests: netfilter: fix config fragment CONFIG_NF_TABLES_INET	-
+9b060e08ef7d0ea6291145d8e75b25a087805250	938ad663108f1cc67ffa7f91643986e40105a621	adapted	selftests: netfilter: add simple masq/redirect test cases	Whitespace-only adjustment on one shell line, with the upstream test behavior intact.
+92044928a9029807aafdd2c5b7e4748e0cca3643	49137aaa727440c3bfee843058b028700a823448	applied	netfilter: nf_nat: skip nat clash resolution for same-origin entries	-
+78335ed0018587a047b66b9ff85b4e1e75d68bdc	578f953de2bc0a4bb50132adf5b7b83a872fe462	applied	s390/qeth: fix use-after-free in error path	-
+ce42bb1d2bef896f3f22080807df5ba0bfb064a6	4ce58ae8574b22e345d3686e960238523be24275	applied	perf symbols: Filter out hidden symbols from labels	-
+a189410b3f76b8f00c1da296836928904266b0f1	6e222463cdc196f7539a951ee71bf128188af922	applied	MIPS: Remove function size check in get_frame_info()	-
+579acdaef9a0648bab740d0418228207c9eeeb70	9b0fd501c21cd891fb7c778ae3954cbed72805cd	applied	fs: ratelimit __find_get_block_slow() failure message.	-
+1a2403a279bb4690156d4a62c13f9aacb46050e9	670537b27516bd04edd59b8a2a997c87eb8a6729	applied	Input: wacom_serial4 - add support for Wacom ArtPad II tablet	-
+3b5ed2ceeb5c7713b3117a35620921fedacd669e	e066711ce4403a07a208583e9976f77979a3c31c	applied	Input: elan_i2c - add id for touchpad found in Lenovo s21e-20	-
+6263e82643db9ba45ce66642401928a0a175a399	dfdfa97e9ae05fd8a15ae18d0232586f796f88aa	applied	iscsi_ibft: Fix missing break in switch statement	-
+1dd5254782f393f0dea5184c7aee5c5801bdc1dc	16d34d3cfa50a52c7f63c210c4a54f463c69d0e1	applied	scsi: aacraid: Fix missing break in switch statement	-
+ce813552312bfbb28bae32064d65afff3c0e7c82	8cf71dd2cd9f65ee9600d96b726abbe413f289ca	applied	futex,rt_mutex: Restructure rt_mutex_finish_proxy_lock()	-
+cf0488350d0484192a06609bd2148d8835ad56ac	bd7a4e436eafb77d2eb8284a0164e6ab50f4b99d	applied	ARM: dts: exynos: Fix pinctrl definition for eMMC RTSN line on Odroid X2/U3	-
+a844f7910c4e81a33a679ceb9a7429f0df8a84e9	5a49fb343b09100289527ba765ba0eb25fc325e1	applied	ARM: dts: exynos: Add minimal clkout parameters to Exynos3250 PMU	-
+660e1bf847546a36b09c210a1f40f988800a2894	8499901634dba7631f726cdd4c5a44b253e512cb	applied	drm: disable uncached DMA optimization for ARM and arm64	-
+88bc59cff5226a25dc20017eee2cb470b364f97a	d3e14e7ddde173eade431ec05592618a55f72326	applied	ARM: 8781/1: Fix Thumb-2 syscall return for binutils 2.29+	-
+dd25a761bfb019b7a8924d726dfa82c0f9b619a4	30f89673750b5d661a20744be111a992f7b531d1	applied	ARM: dts: exynos: Do not ignore real-world fuse values for thermal zone 0 on Exynos5420	-
+0ac343a528910b2e457cf71b6a6bcb09cf3e0b10	13f1fc57db56398c3f4e04e2711dee7486b306d1	applied	perf/x86/intel: Make cpuc allocations consistent	-
+c34730d7e64ff84657eadeb820f424139dc50929	7bd75b6c17f7dc2875592d8c606a43d0bcee740b	applied	perf/x86/intel: Generalize dynamic constraint creation	-
+3596b45859416cc91e22ac5ec8963029c49af8b0	cc89beb4188b333feb4f9ce683a90e3299caad80	applied	x86: Add TSX Force Abort CPUID/MSR	-
+b8343316098dd191a6d643c5eb6ab7024622af9e	8afed840356c731464bb323477799e3d72b83b6e	applied	Linux 4.9.163	-
