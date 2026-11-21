@@ -86,7 +86,7 @@ a1b53b1b06be2e46f17d6330cc1721d0752042df	7ad426f49b44ac91f8b4b5f065828b65da2d85f
 a49f03472b50a2e52be939b2ba0da2d8b3af5c40	89b539baa029db478756d810d69aac9b939a4e0b	applied	net: ieee802154: 6lowpan: fix frag reassembly	-
 5fed1ff84587669fa55c21233ccb621f1c81369f	29bda12bc2c5f12d8435c73cb55da2fd5da5f6be	applied	"Revert ""evm: Translate user/group ids relative to s_user_ns when computing HMAC"""	-
 5f9fb1a0a59a94c431e5f3b215e7c6697aaf9cc3	69f1bfb5aa4cf23c05b81045b966ae8c167fbe0f	applied	ima: always measure and audit files in policy	-
-87043e4ca018a4bc667aa4285f2d4f588e999a84	9b223fa7f834825a6c49841505e4e029f9f69946	applied	EVM: Add support for portable signature format	-
+87043e4ca018a4bc667aa4285f2d4f588e999a84	9b223fa7f834825a6c49841505e4e029f9f69946	applied	EVM: Add support for portable signature format	Optional EVM build validation required a separate local follow-up for the pre-existing MAX_KEY_SIZE macro collision.
 166f4542ec59d1856a558f3b1ec482730c2a9b7f	13111d14b2846357248c85d8d90babe816c40a32	adapted	ima: re-introduce own integrity cache lock	Initialize IMA mutex and atomic flags alongside existing FIVE state. The IMA/EVM core diff applies unchanged.
 1f89834896bb627dd54931519e148ea74ef53d05	012645eb351ca39fcab5565be7ccc1948708316f	applied	ima: re-initialize iint->atomic_flags	-
 68ae960f6d2aac4289d8872cbc4e1d79d4934e70	fec6939987ccf08ae14f420ad3486a0aebf2a9c1	applied	Linux 4.9.142	-
