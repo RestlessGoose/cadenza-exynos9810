@@ -1,0 +1,34 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+e308fb9f145abcdb7f3fbd58f425dc4f00eba869	95bfb3138f085698034cefef8560a4e0aaea534f	applied	mm/vmstat.c: skip NR_TLB_REMOTE_FLUSH* properly	-
+22feb4d4f4547a495b51c6a03c55989643ac712a	07167ac52b9e6d5aead15ebd306c2c32b063e8c8	applied	fbdev/omapfb: fix omapfb_memory_read infoleak	-
+2962761863cb161d419c94f3dde7443af0e63c31	ae27c699700b1ec185266a41502f4cca668abe96	applied	xen-netback: fix input validation in xenvif_set_hash_mapping()	-
+9f14d89a13164552038977e7d1bc5b2e3c31f56a	3e4d777be0a9f3515fd9607cd53c0bbbd8ef22fa	applied	x86/vdso: Fix asm constraints on vDSO syscall fallbacks	-
+1bdd5e26bf24e0d8228d722e6e2af3e1c2340f32	c40dfa9bde2bfed96777f1a9ec4de38d2183262f	applied	x86/vdso: Fix vDSO syscall fallback asm constraint regression	-
+4c4cad25a9a6056a8d67a8f06d431f89fcc179b4	ffd6a881cd6e939d4c280c6a7c24381237f8861e	applied	PCI: Reprogram bridge prefetch registers on resume	-
+e487b5a7905950926f1bdc1d658fd9ec1151a7cc	248b73c9e04b0c29d31d031e72d5d6eb27fa7e4c	applied	mac80211: fix setting IEEE80211_KEY_FLAG_RX_MGMT for AP mode keys	-
+75b66cc009433bff1dd31382d06b9d64d8e1cc25	137f1c240fac25eea9dcdb4a62d9b6c2a67de83a	adapted	PM / core: Clear the direct_complete flag on errors	Insert both early-error clears in __device_suspend while preserving vendor wakeup diagnostics.
+8bf0cc33eddc8d1c5267115f460a3bc4a714ea88	692c9d161dc652ba7d00c1f02be14959eef5b629	applied	dm cache metadata: ignore hints array being too small during resize	-
+47c085c51d35e14d2e85aa10fa6f978b17ad6f9b	4a3b0f39537658a0e776b7c5f6ad2a2e73ca0e64	applied	dm cache: fix resize crash if user doesn't reload cache table	-
+90a7afb91bf00d2979527d181b2ed90336d4a133	7afc95f693f69cc430c2b6861ca08384b3fe72fe	applied	xhci: Add missing CAS workaround for Intel Sunrise Point xHCI	-
+343ec21925bcc0ca339b998f3c2613e202a8fc6e	fd049f2b10e5e11aa1574aa81442958981808263	applied	usb: xhci-mtk: resume USB3 roothub first	-
+71ef91bfe8647cdb232b9746f8bc213edd32cde7	ad136c288f7906c1bea8d9d5f55d6d3af675be6b	applied	USB: serial: simple: add Motorola Tetra MTP6550 id	-
+381d8ecd1058f739d34969d940a9ad5c19befa40	90aee1216461ae83e35f7f38b5626ffd5613507d	applied	tty: Drop tty->count on tty_reopen() failure	-
+a57f5010e8e72537acdc36166a2f9adc483ab60d	22dade6a78fd212108264bff351f76e60d040e91	applied	of: unittest: Disable interrupt node tests for old world MAC systems	-
+b469713e0c0cf3dadc9bbc59e9fd6780e1853c5a	-	present-equivalent	ext4: add corruption check in ext4_xattr_set_entry()	The shared xattr setter already checks the next entry against s->end, reports the inode corruption and returns EIO. All extant call sites pass the inode.
+0050338e0d3c3e3047507c4998b132e52baafc44	-	present-identical-change	ext4: always verify the magic number in xattr blocks	All original changes match the reverse patch in the Cadenza tree.
+35b80e75a642b6bebda61571176e46b43de0d5dd	354ae871f2fd0f87c8ba099ae24903e320d0f827	applied	cgroup: Fix deadlock in cpu hotplug path	-
+bbb4cc291ccd34511189829b69f8f9ce4c6bd2ef	2dcf1bc95ff62500d9f3f0c8e086547fff8d995b	applied	ath10k: fix use-after-free in ath10k_wmi_cmd_send_nowait	-
+0e9b8dfbc3f6668b0616b8c5f9a83fa32fadc475	03fd30c90bf53341c6a5bd9a8d7ecc39707a68f6	applied	ath10k: fix kernel panic issue during pci probe	-
+d3d39d256e52ee60a9faa9c33bdea23e9b27914a	3ea0294f9015bd878573f87f75213dd8921b5e92	applied	powerpc/fadump: Return error when fadump registration fails	-
+e82f7903a6b55e673297e6bccce120569c7426e4	483e1227096a7e3bfe24d624028ebdb8dbcb62df	applied	ARC: clone syscall to setp r25 as thread pointer	-
+3a8304b7ad2e291777e8499e39390145d932a2fd	d62453a9bb2404fd1286e181a944c73a3dce5a1d	applied	x86/mm: Expand static page table for fixmap space	-
+a87e1bd5d8f7b31154c12450a710ef695d16e983	2e6b32a1ea1ff2d4746db074061e45decc25b580	adapted	f2fs: fix invalid memory access	Release locked invalid checkpoint pages in the getter and retain vendor CRC offset validation. Reject non-uptodate metadata returned on vendor I/O errors.
+9d66949b1a16432969f96d6fd135777c2689843a	94fad866ba3799cb04de133e3173d0e590013fe2	applied	ucma: fix a use-after-free in ucma_resolve_ip()	-
+4b934d68ea1352335ceced5102415a425d01ce55	1989845e1e296935d4cd9acda5a4b1f2c98cb307	applied	ubifs: Check for name being NULL while mounting	-
+25f15a9283442a80b78de2d14ffe52666ea384eb	11c28a13baa4725c41c4399eedee341e433219d2	applied	ath10k: fix scan crash due to incorrect length calculation	-
+fcbd4cc28b190277f77d9a82c1e4d736224bc8c6	195bef51050957e9faddba4d6b6081e4e8451556	applied	ebtables: arpreply: Add the standard target sanity check	-
+0fd0aa7800151c26f7eab4573e2ade7ae8f548b2	62808a05529d49d4cd48c8038325c0151ab6c4d4	applied	x86/fpu: Remove use_eager_fpu()	-
+60696d91bbd62586eec75b53ef03bfa92565afc1	7e9e39b768a50d47d8c8db391b949f5c0733f02b	applied	x86/fpu: Remove struct fpu::counter	-
+de8e1e51fd4110f2eb2f102ac506e06eb95814ea	0cfcef4b47c0c5a0d455f7b0dd6a8b35e3b6c062	applied	"Revert ""perf: sync up x86/.../cpufeatures.h"""	-
+62dd223bec262d663c5099d40630d0256a05c338	cc466f3d803fd9807cf632fe9c0b7fe1e5d4df23	applied	x86/fpu: Finish excising 'eagerfpu'	-
+deb3303f665b31c29210ef4b30b1e69cb06cc397	70c8944ba4b752f7b3f12025b8b263b6f654abbf	applied	Linux 4.9.133	-
