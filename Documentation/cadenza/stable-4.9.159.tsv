@@ -1,0 +1,62 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+852cd5cd0dfe2a3fd93414f32e4d6b41a5ec264a	d84a9572e9eb5ee693f452edc0be17867799c96a	applied	"dt-bindings: eeprom: at24: add ""atmel,24c2048"" compatible string"	-
+bc6f7dc0b2e8bf9ad6f192d718c014e2c07ef2f1	02c287020590060edef65b293366caef50278eb1	applied	eeprom: at24: add support for 24c2048	-
+0432fed9f48d6671124e19bc1b783bab2783740d	9d2c57bf28695b5204057c24a13860cf6eb14a69	applied	uapi/if_ether.h: prevent redefinition of struct ethhdr	-
+31ac7816a46854f3ac0d072dbcef91db5c14f490	6fc18df6ff1247334bcec68223bf091c4a489279	applied	ARM: 8789/1: signal: copy registers using __copy_to_user()	-
+6f86d531974af18e090969ab68a47d10b8895a72	25fc3a762c5e216fb2bdf3e20a07bd609849fddc	applied	ARM: 8791/1: vfp: use __copy_to_user() when saving VFP state	-
+bb35d3dcd5254999d688ed1dfc855acc6b4f1a18	459b9897b44c0336ab953c8a4dfbce2f52a51b9d	applied	ARM: 8792/1: oabi-compat: copy oabi events using __copy_to_user()	-
+c4fa56d36e8af8376bf6f1829a16a12e3cdfb284	a2b208c0657ae77cd82ccf6f16479e11eeda3b93	applied	ARM: 8793/1: signal: replace __put_user_error with __put_user	-
+0cb3209d8819b58ff85bee7e4cf14a5367c00c1a	5013f9e0b96987a356081fd70358db24ebe90a1c	applied	ARM: 8794/1: uaccess: Prevent speculative use of the current addr_limit	-
+17e3a84090784f814096f8c41cd21fbe40dcf565	19c09cf771a96a4b761557c29a4cd5a0d94da5c2	applied	ARM: 8795/1: spectre-v1.1: use put_user() for __put_user()	-
+b5d788516d936b3eabaed9d2df492eac95ac7e17	540e71152a8765d7c3cd51dc41430723b34d7a1f	applied	ARM: 8796/1: spectre-v1,v1.1: provide helpers for address sanitization	-
+e4a6ea8a33301760580f17d1e2fd7789e20d1fe8	55f362a30ea4a4b07e7c9edb295152a7d5d0c87d	applied	ARM: 8797/1: spectre-v1.1: harden __copy_to_user	-
+c3ef8953d83c8043dcfa496e241c5d01bb05fe6e	3448312087c8dd9c042ca09e006d918c205c3e30	applied	ARM: 8810/1: vfp: Fix wrong assignement to ufp_exc	-
+8d13b444f4eba07327ccd626282fb1048210cc1e	cc92a29a05bbc73fb0d967a8d8fadddf6c97eba1	applied	ARM: make lookup_processor_type() non-__init	-
+b0525e4b808ccfaa1017872c5902b504d4991e95	d9d984fef5a7eaaa3b8dba5c2ee887ba484fa080	applied	ARM: split out processor lookup	-
+15a669ff9b4c6ec66b2efed82428f596f2d19bbd	df689491c09d8c3c8d780eb2313aea4e46a2bb71	applied	ARM: clean up per-processor check_bugs method call	-
+2dbc7e3efe2ca2e9eb614c66ea725c2116103b56	f4023de58fdafcb07e865e8708a3d74d67fe074f	applied	ARM: add PROC_VTABLE and PROC_TABLE macros	-
+ab6c39771d579350bcd9c46514831b05430bd51a	7ca67c9658b8f087503690006df410a4b0493783	applied	ARM: spectre-v2: per-CPU vtables to work around big.Little systems	-
+2307923f865c500b3b05ff131f00a9388bd442dd	c02b37efb9afb486f39e57e3acb97faa1a522eb4	applied	ARM: ensure that processor vtables is not lost after boot	-
+b788fedf38f5ac282e0b6761e034d1e43dda1665	b16e8274d781552cf7dceec5f5b7f865dadef970	applied	ARM: fix the cockup in the previous patch	-
+84d8c3a7e1a48df8d21d100181b1d97a3adc50e5	9bfaebbda5e55abb8ffbc083f052f5f85a4d64f7	applied	net: create skb_gso_validate_mac_len()	-
+f3fe2c72a7b7361a306ca1b51387bb2f995216a2	26d435ba6e4b9207cc185df8567a4671c73836ee	applied	bnx2x: disable GSO where gso_size is too big for hardware	-
+3555798a5dc1589fa9016feb0a0da2c92ff7183e	968e5ecf1fb9c8589c56771b6668a3ee2893379a	applied	ACPI: NUMA: Use correct type for printing addresses on i386-PAE	-
+dbb43fb98a1c5296e909056bd8afe8eb45cb25c4	661df7a85f89e2cdd19cac78b520d249cc9546b0	applied	cpufreq: check if policy is inactive early in __cpufreq_get()	-
+e82a795e99bb8c059507134fb915e83ea72c63ca	702c5a2ff9fbb2c60f686481b25538bf18d2b969	applied	drm/bridge: tc358767: add defines for DP1_SRCCTRL & PHY_2LANE	-
+64cea428b151c84309cc861d20cf4e9b8617e886	4209f56521f22085b41162f54ea5a6c9730c7d02	applied	drm/bridge: tc358767: fix single lane configuration	-
+29bcecd9f4e6138887694ca63f51ee352836a3a5	8cb143b3a8ef20bab1a425bcaa9d2f79c493ed2c	applied	drm/bridge: tc358767: fix initial DP0/1_SRCCTRL value	-
+09439d6427769c464d83f4e2378b5367c4d4eeae	3d12c9c3234057171e86d8f110beebf36cf48518	applied	drm/bridge: tc358767: reject modes which require too much BW	-
+946527149a0693c34bf970366b0c398878927749	f2de7224be251635902428ce8b927fd74070052b	applied	drm/bridge: tc358767: fix output H/V syncs	-
+92ee00f6bb5fd2d14774cfc3abe24fe45678e842	a254a1a39c462a7bd8c2589c023fb9587a41dab7	applied	ARM: dts: da850-evm: Correct the sound card name	-
+2293ddf691b4ef1de4b1eacd5f184057d18c13fe	de019666aa3e45cadddc81e03408d4fc0fb7e888	applied	ARM: dts: da850-lcdk: Correct the sound card name	-
+a119bf637f877f35bf89cffebfa482bbb7097eb5	5f009613f18f5a5085aaa3a422a22cb6e3b7f861	applied	ARM: dts: kirkwood: Fix polarity of GPIO fan lines	-
+420070af36da0f76d0c9acbd1de1fb7d9761160f	1b9366adb9f0edbf036d2cc3f68152816bfb662f	applied	gpio: pl061: handle failed allocations	-
+04d7680c0f8b45b0cfc18fd21c06ec84a22231bc	39efc71271848a3110b3c72fa956294600c28bb9	applied	cifs: Limit memory used by lock request calls to a page	-
+255ace32f2daa1c4455e7aada31b8f3d63ff98db	e811d3d64a251b20684dcb4fc5a2fe7f299a0c15	applied	perf report: Include partial stacks unwound with libdw	-
+01c774bd6f05c847a4dff47f3d9a69f3c21b5b9d	15f5ed5c85afd4a68660c6af13eadc4d850f9281	applied	"Revert ""Input: elan_i2c - add ACPI ID for touchpad in ASUS Aspire F5-573G"""	-
+23b4fb38fb04e84326184c68fa394256444d2522	08dfb29e29b223b854be7067d32ccaf3ef339457	applied	Input: elan_i2c - add ACPI ID for touchpad in Lenovo V330-15ISK	-
+01d16f0159ff27ccd92019a0d232260d6da01ad5	e45971bd9314582255ca77fd6f6a2c58b6333ca7	applied	perf/core: Fix impossible ring-buffer sizes warning	-
+e62e3b61e39dd217c3b9ea21dad85bb2f5b0ca9e	4ebdc365152c3d542123095744fb1f8110648b45	applied	perf/x86: Add check_period PMU callback	-
+adeb5603aba091634974a07af535abff290c1d2e	80348306384a03dbdfbbb9d35fd460e70fe4cc92	applied	ALSA: hda - Add quirk for HP EliteBook 840 G5	-
+c504b84d7fecaa1f0864d4925a1c47ad24eac56f	1f6f33dfda9aec08e5714b448c804039f875b636	applied	ALSA: usb-audio: Fix implicit fb endpoint setup by quirk	-
+acd744b4d6cbb2bec09eae3350c1b7cf53a643bd	001147a8d020b2db914877f63c53b499189bedb8	applied	kvm: vmx: Fix entry number check for add_atomic_switch_msr()	-
+45d401fb7168188c22944ff2052f1bb0caa4f501	f4a62db605f16b9aee9f370e2620aca681623241	applied	Input: bma150 - register input device after setting private data	-
+89eae13404eb1d579d8af34453d11f80d26e8ab5	2397f274865c5f2353577d3b8efd4355f77c29b4	applied	Input: elantech - enable 3rd button support on Fujitsu CELSIUS H780	-
+7ef531f45fdb53ea34beb3800182cabc1e28dce2	f48d729d1a68881b31d93310ba92636060fec062	applied	alpha: fix page fault handling for r16-r18 targets	-
+597613d1bcb287251e729103d595c15c45d6d35c	ab43f5c0fefa267bad78ca32fb3729a51542884f	applied	alpha: Fix Eiger NR_IRQS to 128	-
+61621b5008c0da6fa0b8e5f11969c77cb667a2ee	65da5ec30a074c87d60a4594162afc88cad91c7c	applied	tracing/uprobes: Fix output for multiple string arguments	-
+967859281fd18e54ff233393cdc15616d00a3453	40f040c999699028e72067a2ae5f1d9aa0a75659	applied	x86/platform/UV: Use efi_runtime_lock to serialise BIOS calls	-
+aa74f266c064f10e05d65b2f2ea271787425f112	e55daebf2ee3391b30d6cf1c515f92a0d240a194	applied	signal: Restore the stop PTRACE_EVENT_EXIT	-
+838c19cf03da8489b8baa44efe577b7e7c6bf5db	2cac997557f691d7b115de654de61577e2afc6b7	applied	x86/a.out: Clear the dump structure initially	-
+8934c92efdbcb9bc167bd7b4d23a22470407d80c	4f6bda618b8471eac545910231056c14ef802bc9	applied	dm thin: fix bug where bio that overwrites thin block ignores FUA	-
+5b3b651fe952fd114b7cb151cee53c2aaaf1ab2c	4957ea8b37df1953393e7421dd1c090d8225c924	applied	drm/i915: Prevent a race during I915_GEM_MMAP ioctl with WC set	-
+0ae3bc117c859c9956c0d6f1fb3c3a853c2f5f64	c6f7909595dd35f62ad95c27347c4fa1ea1b3750	applied	smsc95xx: Use skb_cow_head to deal with cloned skbs	-
+af9ef8f6eb55ce5798de98a3078bc7492a2b1677	8a38f1c9706eb1c1013ea7c75b8d606dea4fd70d	applied	ch9200: use skb_cow_head() to deal with cloned skbs	-
+6db331eb294b7d782782acf5646faa75658cab25	6d3c9f51cd5b124ac3cd44b9af341d4ba2cc01f3	applied	kaweth: use skb_cow_head() to deal with cloned skbs	-
+4b42bdfa8bd2797605136bf83569c46a4f98c2c2	668b34e32c3e24e0253f0955f89f0695a4c714b6	applied	usb: dwc2: Remove unnecessary kfree	-
+1894d7cb6997c906ec3108e49944e35b084141fa	fe9166a96720d685a87b9c4050f0a8e3e917605d	applied	netfilter: nf_tables: fix mismatch in big-endian system	-
+43b0861aeee29440b70dfcb3fd6478c76933f928	9857b683ba1e1ec62af7247da2ba30c85180fd62	applied	pinctrl: msm: fix gpio-hog related boot issues	-
+eede34e949df8eb511a690110543deb4eed5af8f	70eb96e8c83bbebd0474b45fcbeb8481d7360528	applied	mm: stop leaking PageTables	-
+162a93c20de1342da783ea3b53e38ba3bab598aa	6640d10a176a48ae771a0b7295599dcc05f640c8	applied	uapi/if_ether.h: move __UAPI_DEF_ETHHDR libc define	-
+01f9a347b49f8d1aee600fe4cc6252da18b68b24	56452cbae22c639af32b1d15e8a0e25109993065	applied	"Revert ""scsi: aic94xx: fix module loading"""	-
+b9d7a53e4e7407166081463977edbbf026b3b727	ceb0ae2736b839609b999b9680d3cc0d350cebd0	applied	Linux 4.9.159	-
