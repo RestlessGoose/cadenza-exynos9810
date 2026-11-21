@@ -1,0 +1,87 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+2f8b4c7d0a5c62d725937cdf7b108a672eb61eda	552ada357cef0db245989f16e900af4a87ad2e5f	applied	ipv6: Consider sk_bound_dev_if when binding a raw socket to an address	-
+724a84a6acec6aef689c7aefdddd4ed34b2f42c6	a5d2659fec3868a5693ec45f99612b07301a6c8f	applied	llc: fix skb leak in llc_build_and_send_ui_pkt()	-
+4c78f0c47237b31f21931e71b8a488a76e503208	5beb7ecfd44c3d5ccde68bcd31cf8a0bd6693c61	applied	net: fec: fix the clk mismatch in failed_reset path	-
+12855df4065b6e13878d7b8abc948aa719295bc1	d9c512d733580f53b9c3451420f9fd68025bfc24	applied	net-gro: fix use-after-free read in napi_gro_frags()	-
+6e003428cce951780ae7633ec0e8a813743f2a26	9997373cac0669ef3a419156918e6921ee3609a2	applied	net: stmmac: fix reset gpio free missing	-
+ed7b03fe98adeefd56c3d699da57b1f79ada4a22	5fb3ae082daa3944107c5405aabb064252c06fd5	applied	usbnet: fix kernel crash after disconnect	-
+f02d577c6f0288f3685c31d8c06b948b09834d23	9be845140d2c0fb86cb9ce06343a706184ef41ba	applied	tipc: Avoid copying bytes beyond the supplied data	-
+e8308eebe9240cbe8f1956e8a812291a4698b3d5	d2347fc24872a2003fc1d844490c2237cbcca56c	applied	bnxt_en: Fix aggregation buffer leak under OOM condition.	-
+405d3bbab40550af3908a4e53c614e565daf31cc	510538fbe48a561c81cdcb634f3fd9fe66819858	applied	ipv4/igmp: fix another memory leak in igmpv3_del_delrec()	-
+2113c72b3830b461e3f31f43077feba18070ee80	0eae3a14975718c62f30c6823c6bc379e11f43d3	applied	ipv4/igmp: fix build error if !CONFIG_IP_MULTICAST	-
+47a86e3204172f674f4182736d8cbc87058cae0f	6994a4d425e6cc67fce822aa7954225dc0af2941	applied	net: dsa: mv88e6xxx: fix handling of upper half of STATS_TYPE_PORT	-
+c8e0c411ea87aa1b9218947494e42a9fc2f0525b	6b1d68e20b5fc0f83a14714d966b992175e579af	applied	net: mvneta: Fix err code path of probe	-
+bff8f8070a48c3c7e32aed9c0d263aa96d8a365b	1ebf96934bd6ba6ca73acb862bee23a03de4db19	applied	net: mvpp2: fix bad MVPP2_TXQ_SCHED_TOKEN_CNTR_REG queue value	-
+46724c0b84bae10c44cbf7b85c408093fffa5bf8	94acd8d95cf2d430724b96902632aa5c5357a260	applied	crypto: vmx - ghash: do nosimd fallback manually	-
+19474aa3d81ad5ae8692f7a45ff8ea12fbfd7ede	107fa96d8d700d1310f5572cdfa4c26547db7fae	applied	xen/pciback: Don't disable PCI_COMMAND on PCI device reset.	-
+db7c56ed057093942802041e1e43ab37c54d94bc	c0d5e2e0c342772d3b1d015c314b0f555057f6de	applied	"Revert ""tipc: fix modprobe tipc failed after switch order of device registration"""	-
+f7afb6e4f76524e255e52efbf517e6fdd6016557	664c3b1ccca8ad98903ee09ef0f4221e25aaeec6	applied	tipc: fix modprobe tipc failed after switch order of device registration	-
+c96e59d9ef9c07df10ae0f559be2d70da841c2fd	70ab7852f0490dba2b123cbaff3149b7cd4d2f6a	applied	sparc64: Fix regression in non-hypervisor TLB flush xcall	-
+e186b19bc33c718fa451f60ef95699ca7aac6745	84b1aa1635f6f4affb33e582620db670021efc3e	applied	include/linux/bitops.h: sanitize rotate primitives	-
+fa2fc3c854fd45bcaa9e608d751942aa9daa2327	a412f1afb6760da4787dd21cfb702d8141e21e34	applied	xhci: update bounce buffer with correct sg num	-
+0b3521c323e49b2ac07a9c4335cf7e88dfdb9c37	7c7aae448b9b300ef6b4281239b0e645ae196954	applied	xhci: Use %zu for printing size_t type	-
+307031c53c634a849f97bd2c1c2086cb9645ffa6	80ec01c4192abd5ae98a39532b7dc570a38cbaf4	applied	xhci: Convert xhci_handshake() to use readl_poll_timeout_atomic()	-
+3899f1a4fb33b65017efa2b880c23aedd8f293f9	f67d395f9c0ef222861d6d844a1a5d022051d83b	applied	usb: xhci: avoid null pointer deref when bos field is NULL	-
+450273e65dff997ba0f1ed318a59cc466a9960d8	54755fe65a66686b9ae8b7da83c4e43d1356ea03	applied	usbip: usbip_host: fix BUG: sleeping function called from invalid context	-
+061e0399b5b71efe90039b8473b150eeb433475d	56c6bead133f2ac67606352c521f65518638a3b6	applied	usbip: usbip_host: fix stub_dev lock context imbalance regression	-
+feab6c8cfc3d3ec003de54aaed12ea915d1eff35	e95f3097054005e144edc08489001300387841ca	applied	USB: Fix slab-out-of-bounds write in usb_get_bos_descriptor	-
+a45f178bcbf22d4c5c6e76dcc26e2b849cda6408	c594c461ada8c28dd83cdd8ac41f8a5d52561aa4	applied	USB: sisusbvga: fix oops in error path of sisusb_probe	-
+6e73cc79c6e1c153bd04388554feaeec6aeb76d9	744c1eb1b130ec7c129818bf19959a8cdc5ccfd6	applied	USB: Add LPM quirk for Surface Dock GigE adapter	-
+6496f8ef3242b57f285e5c89134ad95dec17ab62	7e0ef330f5bdc5bbc82bd8cbacad621871299192	applied	USB: rio500: refuse more than one device at a time	-
+b07c7a3a4d74e2314cd652a2f75c9d20677e4dbb	78fda294f6cb98f8fae4d461b4f43b249fe09441	applied	USB: rio500: fix memory leak in close after disconnect	-
+6ecd1809002699377d2b3b95b170d636f8a60eb4	db49189046f68cc8c72632cbc021bfb4f98d2e89	applied	media: usb: siano: Fix general protection fault in smsusb	-
+995044b5f93953334c46ca74d03258da8f49a4cd	f1a54123b9a0d1abeef8418dba2c54fae03d46c5	applied	"media: usb: siano: Fix false-positive ""uninitialized variable"" warning"	-
+701d744e7e535473dafc97f3b8384ffecd33eef3	6737f68d4e05cc5a6bc1213a48abbe1c8d48bd63	applied	media: smsusb: better handle optional alignment	-
+85494cf86af6f67fe55e090fd9c12df885ac92d9	50692b6c01ff5d9d89790edfc33efd0c5e3b5871	applied	scsi: zfcp: fix missing zfcp_port reference put on -EBUSY from port_remove	-
+571fe26c96113939fb9202cfec06e718ecaa7232	832d8f3a33394a26e82be0c5df73961988d2a8ae	applied	scsi: zfcp: fix to prevent port_remove with pure auto scan LUNs (only sdevs)	-
+bb7804421b13a20e0bac2fbed0d26fcdcde17e21	689019c98d2ce5b3e413800e4b53812d5b302953	applied	Btrfs: fix race updating log root item during fsync	-
+9cda7c0b07bd044a910533f8a9c8910de7d6cf58	5d8af4814c650fe96f3dff5ea644774de3ab873b	applied	powerpc/perf: Fix MMCRA corruption by bhrb_filter	-
+d7852cb7319b074b2c3ceb81b586a30950ff4044	58cfdb6437422a5aa810a2c71e37c9ab08c7b953	applied	ALSA: hda/realtek - Set default power save node to 0	-
+1bf3c11305f4bfea61fb7610bbe2a919333504ea	611d8d4824c6e6ec0f45559dae8b03faa3e3b62f	applied	drm/nouveau/i2c: Disable i2c bus access after ->fini()	-
+2e6514aad1e5a02ba17c172c367dc554dc343c1f	4c9c7463f5f2142f460d69320964d1cfee6a9017	applied	tty: serial: msm_serial: Fix XON/XOFF	-
+97fb8dbf36780eb27dfbbfe107c8e0860ca3282d	aa8d35c2ae964e6f4eea8e64358d0333021b5281	applied	tty: max310x: Fix external crystal register setup	-
+0b45276928b50e65232016e419e6182eac85d8b2	158d835bbc6e17631d942ff97cac069929119fb2	applied	memcg: make it work on sparse non-0-node systems	-
+9adcdd5c5ca2431cdeff90a7c16738d65875ee6c	c1abce530f8f43ff835754e05a4288cb435ab422	applied	kernel/signal.c: trace_signal_deliver when signal_group_exit	-
+89169720b5a237ec426aa4697e26907e7aea0c17	db783e04ca4a7e7998337c2c59aeda4f3b51b1ad	applied	docs: Fix conf.py for Sphinx 2.0	-
+cf07331c8827c9e9e0b4274c9b60204c18592241	89ebd0f4df7e318044ef75c769bff776548ef76d	applied	staging: vc04_services: prevent integer overflow in create_pagelist()	-
+df2b6af4148fde53f0579ae1156160628d049a12	3e75f6f2bc92b866f4c412bb2adbd4d0de8b628b	applied	CIFS: cifs_read_allocate_pages: don't iterate through whole page array on ENOMEM	-
+f37c4f41e460216ecc0f693c69542b0985f21d18	1a59f8d73aed0d4ee6df3a8bfb3bf74fcdaf4e52	applied	gcc-plugins: Fix build failures under Darwin host	-
+d5a7e73e43ddf733a40de5fc08fe66d898810076	efd8e0d7d3c2ccdd02bacf2e1e7130502bd3d42f	applied	drm/vmwgfx: Don't send drm sysfs hotplug events on initial master set	-
+0c7d97d45d62fb638b93ba1f00bd75611125f2a5	5e852736dbcef841e77794867fa895d15b0ea7dc	applied	brcmfmac: add length checks in scheduled scan result handler	-
+76e7e98e229ae8fa7f4b30a6fd2bb3cd2ad26a67	38b48cbd500c08c7d4153639a8c3ac0d0f4fb3fc	applied	brcmfmac: assure SSID length from firmware is limited	-
+433b957a9e2df0305c1273011aa6e6cc0f8f815d	79b4fff0ac952043f1070749bb925ed0478f64ec	applied	brcmfmac: add subtype check for event handling in data path	-
+9cd1447e6277bef335a3c50e3778e4593c9f0d3e	-	already-present	"binder: Replace ""%p"" with ""%pK"" for stable"	Binder allocator replacement contains %pK at surviving sites; legacy kernel mapping and cache-alignment diagnostics were removed. Binder state ref format uses %pK.
+6f3433c47e8223c97746ad227d1e6f5531e0758a	-	already-present	"binder: replace ""%p"" with ""%pK"""	The three surviving pointer formats are already %pK; failed_at is a binder_size_t byte offset in the newer implementation.
+9557090582a33801349f0a0920a55d134a27e740	f6e639f14b0183b6451e238ec3c6bdc096f2231f	applied	fs: prevent page refcount overflow in pipe_buf_get	-
+78ef218da955d3e8ce0c56607f84dfa28273d1a8	8faa8ec44019d2c32e44d47f549c97287a8d1e50	applied	mm, gup: remove broken VM_BUG_ON_PAGE compound check for hugepages	-
+26c02ad80131daeb46ef8e1444fd389a6462fca3	e4095a750f19aa7f49a5b0cffde12283c49bff44	applied	mm, gup: ensure real head page is ref-counted when using hugepages	-
+2ed768cfd8956df77f60dd073251699ad3e56cd4	a7116875dce4aabe205ed7ee94359cfcf3c8dd84	applied	mm: prevent get_user_pages() from overflowing page refcount	-
+96019c69145840a498e4e988f56a7524dc0c59b7	ca32bfc8c302326b138363b55a9e6fc7aa1d924f	applied	mm: make page ref count overflow check tighter and more explicit	-
+e193f2431b24c0ceadfe7eb25411185dde078558	771deb593aec75c96ceb8e43ca5fa5ca00b8c1ff	applied	"Revert ""x86/build: Move _etext to actual end of .text"""	-
+8fca3c3646831e9fe9da08d8c9234a04b6848e06	-	already-present	efi/libstub: Unify command line param parsing	OSRC already centralizes EFI command-line parsing and nokaslr, honors forced/extended kernel command lines, and exposes const parser prototypes.
+a32e504fa28ec3639975fa68df61f9a70ecbe618	e45e671ba66c5203fc229e9dca62de54f5f68012	applied	media: uvcvideo: Fix uvc_alloc_entity() allocation alignment	-
+66b835ecd281b776ccaeec57c25fbafc7cf2c5c2	a9dcf0d8262a0d0b1341b6a29d1601090a90e7ed	applied	ethtool: fix potential userspace buffer overflow	-
+86e00b7405c7592c767938d7f50f28a9a20942c2	44b82f6e3844444f18ea9bca135496dd830ca96b	applied	neighbor: Call __ipv4_neigh_lookup_noref in neigh_xmit	-
+f7b6f6e28fc08b93c5e70daaddb59fc57573ab7f	b03451a7c5f1cfff2e4697bccc78df5b05be4d16	applied	net/mlx4_en: ethtool, Remove unsupported SFP EEPROM high pages query	-
+c0c08f03424a3f6b02710307cb720c423ac0baf0	a2c2ac8670c9e035dc1b31e4e34cdbc0892643cf	applied	net: rds: fix memory leak in rds_ib_flush_mr_pool	-
+32a64fb4519a069e687987f516efd8bd69a9fba2	a931aaebdef7fb14b02ebf180f3b1537d63c289b	applied	pktgen: do not sleep with the thread lock held.	-
+efae37a44b4522855bbbfb2b17827346e79100e7	c6a0bef1f701d9957b4283bcc69cdd11c987b41c	applied	ipv6: fix EFAULT on sendto with icmpv6 and hdrincl	-
+9890fe2f907e6ac4749886741850583b0243663f	91031e432905b9887ca9e4b248226434f0835522	applied	ipv6: use READ_ONCE() for inet->hdrincl as in ipv4	-
+73a1cbfe8ece62bf88932a5f69f5db1b616ccdd6	92b6c3445c06de828756d699c18d20788da1689e	adapted	"Revert ""fib_rules: fix error in backport of e9919a24d302 (""fib_rules: return 0..."")"""	Remove explicit success assignment at its Samsung location; next stable commit restores original duplicate behavior.
+294ec2da8996e4ded38edafd4a3bb22f770e88cf	3b08af1bc9b7603fb435445e87616124b98332b4	adapted	"Revert ""fib_rules: return 0 directly if an exactly same rule exists when NLM_F_EXCL not supplied"""	Restore baseline behavior and preserve Samsung routing UID checks.
+0b1a2360815a5c60144ac88c9c3aa6efc16d3e3d	d43817ee2a2ab04bc87a16ee0025beead3a0b144	applied	rcu: locking and unlocking need to always be at least barriers	-
+663bacefdae5f322c6eca5f9878a1bcf4366e7df	77e907e96c85c77e7305859503c5111b8a9f62fb	applied	parisc: Use implicit space register selection for loading the coherence index of I/O pdirs	-
+4fb410bd826942383c7aecafb1ee9b06486278f3	d5a60a3129fc0e9914a10871559c47ce71bf9076	applied	fuse: fallocate: fix return with locked inode	-
+5bdc536ce6c468b50d9f918cd7b0d4cb3d754a19	64fa478982ec79445483f3d1f532e74fef286bf9	adapted	x86/power: Fix 'nosmt' vs hibernation triple fault during resume	Reduced context around reordered OSRC CPU mitigations declarations; SMT declarations and stubs unchanged from stable.
+deebd2d7ad21f175600312481510171adde29d8e	3b6fce9c16b8e7f2a1b17c2af7492b79227dad95	applied	MIPS: pistachio: Build uImage.gz by default	-
+44edaf012a485a10237e943c70c89c47eac83594	7b809e489647e63762d27bf906351ee84376fc1a	applied	"Revert ""MIPS: perf: ath79: Fix perfcount IRQ assignment"""	-
+ef1a4a38f52791a2b7580af3f999656d489a70ae	63bd52e2e4c8c221347675a8d3b32ac1b1d478f4	applied	genwqe: Prevent an integer overflow in the ioctl	-
+7402b5b13d17c03997d4e556928da8adb81be310	6d58d5f84f413d31a5d759a399a54bce8e736f88	applied	drm/gma500/cdv: Check vbt config bits when detecting lvds panels	-
+0fe34f9f03ee7cefacb8dfa240fb15aa5f0b65b6	65c90499e07d2ca0e0d79a7ef1ac7b9ec08c7af0	applied	drm/radeon: prefer lower reference dividers	-
+8ad6a539db436d682c423fc7188a759400b238b4	da7d5bdb7b0fa2d787401a9705bb8c660a8bcb14	applied	drm/i915: Fix I915_EXEC_RING_MASK	-
+abad73a697a94393f85f97f0063c6974df75af94	f40a131846b935bb427f90c1e55d8e8c8cdcdef8	applied	TTY: serial_core, add ->install	-
+9c829b6e3fe2dfe25fccc6dc0477cf86661feeac	5aeec67542b5d79b200338b3e45d14271c9f5c77	applied	fs: stream_open - opener for stream-like files so that read and write can run simultaneously without deadlock	-
+cfd8d2e79524aefd838152bbccc49374fdf46f52	2f3ad04245ff8a340bd7395b8754466962bbc61e	applied	fuse: Add FOPEN_STREAM to use stream_open()	-
+8474fc0335aeba513243f921988608e5d3108357	f16972056a0164bee1374c76eaa1febedc96e65f	applied	ipv4: Define __ipv4_neigh_lookup_noref when CONFIG_INET is disabled	-
+b9d3bd8e2897838af22c96d6c5f5bfc8261f5cd8	689f23f3da1edea179f4d8f17796849e80d10da7	applied	ethtool: check the return value of get_regs_len	-
+3ffb2407c545c389a872c3eb12e09eab34432b12	d4146cf904475ffdc347c1121f2e8f5ce64d505f	applied	Linux 4.9.181	-
