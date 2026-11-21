@@ -1,0 +1,45 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+a4ccc9e5ad7f2e37777873e63514e6bfae1146d8	e776d61ba16dcfc463216aabd79519e79148e83b	applied	kbuild: simplify ld-option implementation	-
+da502d3438aa97237032f5494993e767cdebf631	db2e84155e49f8e82102e8a086410706f3d385c3	applied	cifs: do not attempt cifs operation on smb2+ rename error	-
+3ddc299357094265573482856191dec115c93cb2	d7cf15ba45d4e2727317286c7b99db9a2c284f01	applied	tracing: Fix a memory leak by early error exit in trace_pid_write()	-
+078ffd64d4107605e11ac8f661a59f120061a511	19d991a4d6824c10df1a49c46b9011ec14bdb348	applied	MIPS: scall64-o32: Fix indirect syscall number load	-
+56f9da8521c004f7acc0cbca2a09dd1894dcffdc	44758e3c3b75ccd71d1cee843ea134c1f4bb0910	applied	trace: Fix preempt_enable_no_resched() abuse	-
+a51d5ec23a013b5e2f5d1eac9e791160df632bc9	251a88c6cfe4070e70381f9425c926a280c2429f	applied	IB/rdmavt: Fix frwr memory registration	-
+c9e5f60b6a6b679f27cb7d7ed8a26840ad56513c	a70bf2bc86ab60e761a3710139f94d65df47ed08	applied	sched/numa: Fix a possible divide-by-zero	-
+a9adfd9439199bb957ff8e2349adebc434803bb4	648b3ca9108aaa8a823e4787ef1bf0d78c9ba074	applied	ceph: ensure d_name stability in ceph_dentry_hash()	-
+99055c03d2eaa6a9481ee6c61aa91f2055c90c8e	a09e2f5f095a8885d27698428bbbb6b1a5684167	applied	ceph: fix ci->i_head_snapc leak	-
+28154b865fadb21916069b06ffa1f0ea7012ac19	5a7e031e236ab04203d6af748924e6665ab9c48f	applied	nfsd: Don't release the callback slot unless it was actually held	-
+9bae0c05a3eb2fd62a5082c7e451110d3453f9be	c667c7b1a436acb6e1d69a0f3d97f38bbd4c8a17	applied	sunrpc: don't mark uninitialised items as VALID.	-
+a4a0e6b33909b23165857fac2afae35dd15390ef	01843226e4c8d3883c83da1481c770f362ef070f	applied	Input: synaptics-rmi4 - write config register values to the right offset	-
+2996669f725bbafc1e1f3102910e245878e29d62	d61de0f802de012c5b883e3f5089f74106c31103	applied	dmaengine: sh: rcar-dmac: With cyclic DMA residue 0 is valid	-
+2732382a37f2dacfca1ffb6518be1a95903b7b4b	c3c6ca74422fb5c4ffabf1121dc7fcba0a460241	applied	ARM: 8857/1: efi: enable CP15 DMB instructions before cleaning the cache	-
+420f8c09e45e4463ad732ef3029979237144445f	b8c8864230cca98f1912a7cb674fa13c6d61f77e	applied	drm/vc4: Fix memory leak during gpu reset.	-
+ff0d081fba0f4d04ffae4c9b022b18b4a9ca16ef	8af993104c376005798fba1671355b131e561cb5	applied	drm/vc4: Fix compilation error reported by kbuild test bot	-
+c73982bb65cb2a53af2824a2c20e26c4edfd4259	d49b62f9f8e69907195e16a99ba4a3f9bbdf9dd3	applied	USB: Add new USB LPM helpers	-
+9b916afc2a7505e009d368e00bf0a0cf585efdb1	2a4e3ddd4746eb41edcbf677792cdfa787866887	applied	USB: Consolidate LPM checks to avoid enabling LPM twice	-
+d280a9ba76ca643eac9de7a086eb0157e7ae6779	82518cbd09747f0e3c5447f14075fb204f5127ac	applied	vsock/virtio: fix kernel panic from virtio_transport_reset_no_sock	-
+d2618e32d7b47007ea55caa949b5681d88175d73	50a7058170c708a5d0675f0804b47df276992916	applied	tipc: handle the err returned from cmd header function	-
+d442c82ac140998ade74b3c5001d248991d88695	4a319b5c9e99771b55f5b4953cfba7f3ae2b0860	applied	slip: make slhc_free() silently accept an error pointer	-
+91cc46102c3a3226f9c8226c29e2ca0e3ba85811	9f75accd8e3a524119a91af9e18e346cc6822bd4	applied	intel_th: gth: Fix an off-by-one in output unassigning	-
+9f3a14bebe4e2eebb751fd84a747778adc8a435d	29b4db56b36f2f3365a3bd30bdfd2a3fdfc31d97	applied	fs/proc/proc_sysctl.c: Fix a NULL pointer dereference	-
+22aed03ea5580b71155e0a2da593506a0bc2cac5	df01206798f7c1a4301f018c79e0ecf54aa31a14	applied	"NFS: Forbid setting AF_INET6 to ""struct sockaddr_in""->sin_family."	-
+74da2dc3d3ded84bb9dc64568a4b6a9710828948	27df73b74e9b4bf857aa253fd66408c0e7563e28	applied	netfilter: ebtables: CONFIG_COMPAT: drop a bogus WARN_ON	-
+0648cd7304cfba4fe4959f133e4bdf00f2909059	4cc5a94ff933e0cac02ea2ecb556a9a4084f66f0	applied	fm10k: Fix a potential NULL pointer dereference	-
+a37917288a431732de560e6ba165cff866e89a16	7880656c9bff88fe2d4fbdc96dfd0cd83c86f93c	applied	tipc: check bearer name with right length in tipc_nl_compat_bearer_enable	-
+7b7e51ff358daa32f6d962c69623bb90db02e6fa	fd6afe156ffac38e1f42ff038c0f9be4e405c797	applied	tipc: check link name with right length in tipc_nl_compat_link_set	-
+2f4ca7ab3b879b8029fc87809bf93c4dc2246817	5c6dcee393a71682d88314ced0c9488e499b81cf	applied	"Revert ""block/loop: Use global lock for ioctl() operation."""	-
+cd55c74c4ef213a62f933b3e204501ecd63d88df	5c9816b084b00361ad1f7a829c57d5d21d8b4ca9	applied	ipv4: add sanity checks in ipv4_link_failure()	-
+7962b912d2433a373087e75332de942792248202	0f363fd91bec47754d5aed1c1993ce20a88774b0	applied	mlxsw: spectrum: Fix autoneg status in ethtool	-
+50dd67961c365dcdbd34d722be7ed22a9efb3dd7	88ceabf243e0028ca8c3049392ae077bb77ffa05	applied	net/mlx5e: ethtool, Remove unsupported SFP EEPROM high pages query	-
+8b888be5e0fe3044f75a181efa635303cf3be5f1	f54c87f47abc21bc43ce9df50f1268170c4061df	applied	net: rds: exchange of 8K and 1M pool	-
+a5f876f3e6d16a804b05df777b99d7096fffdc75	4ed9446987fc14d819262ed469c0a49cb6ce3be1	applied	team: fix possible recursive locking when add slaves	-
+87464be4d80575aa8d4066a0efc0938c73bd798f	7874951f35928d6e38fe064fe03cd94493bb1ff5	applied	net: stmmac: move stmmac_check_ether_addr() to driver probe	-
+840367cf12ec373a0972b7f19f524957ec7ca556	79fb83ef0eb34c92a5be643a9c0d15fdb48f7d15	adapted	ipv4: set the tcp_min_rtt_wlen range from 0 to one day	Keep local sysctl constants adjacent to the new one-day bound.
+6a063691d52984facdad2eda1bcd9811c37fe0d6	ed2a1dea37c8b06ab2e81af34fd54737a282f395	applied	ipv6: frags: fix a lockdep false positive	-
+aaee29edc09ac67c3efe9236e43bbc225ef1c5db	37cfb10e481701ac49f259844fba0bf4cbb77609	applied	net: IP defrag: encapsulate rbtree defrag code into callable functions	-
+33336cdde18bc81095fdf01481cb35767c2af2d1	41aa7ace3faf70b1df7adf001bdfa67c86920c46	applied	ipv6: remove dependency of nf_defrag_ipv6 on ipv6 module	-
+eccf76e1fa34ae926ce2b73965c3017399a07920	facaa270b41339152e7d80c3903f378d9dbfb7c1	applied	net: IP6 defrag: use rbtrees for IPv6 defrag	-
+d476186a74535c5cb6b71b5d7a6089721f96fc60	08040eb0ade79126e3fec3e105caa7b8621fdcfd	applied	net: IP6 defrag: use rbtrees in nf_conntrack_reasm.c	-
+0feb3712a066cafb46d94a3d5f745d935c2e424b	6be64a413994bbb4c3e17811017dea43d688162d	applied	powerpc/fsl: Add FSL_PPC_BOOK3E as supported arch for nospectre_v2 boot arg	-
+5bf817bf61cd60e0a47b45369e228fddb4a854ea	0c9dde5a8e9be243364a0e0fd3f528f75f73555f	applied	Documentation: Add nospectre_v1 parameter	-
+5383785aaa49fc5f02adbd29fc01248895f477de	7d95dff9ac3d9755b58e4e199db6a1eff7c847ff	applied	Linux 4.9.172	-
