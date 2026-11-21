@@ -1,0 +1,65 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+efbc76008c119f20faca5bc478b3c227b801c8c5	9f517a8656a1944dba0171f89489b91717498955	applied	mac80211: Free mpath object when rhashtable insertion fails	-
+a1f11de42378ef4c9fab701f6f2ff21b266a5c87	9f9ca0dbfec4ead10aa1983a1a046c48aa3c054a	applied	libceph: handle an empty authorize reply	-
+79e3959b68cb08f086c6a65f3b3a36348e0cc5fd	8066f42a8300f5be148e9afe55981e1b897b89d7	applied	ceph: avoid repeatedly adding inode to mdsc->snap_flush_list	-
+17ef08517a03b5c7f51e09856b35e6051e84a2d8	dbe468eb4ea6bccffb5d3c40b75d8d6393f0b00b	applied	numa: change get_mempolicy() to use nr_node_ids instead of MAX_NUMNODES	-
+2d182ba4345814dc332bfb0f78d6210f6c7de6f7	0bb3345b02f4322abc81ff96752e6e2b4673ed83	applied	proc, oom: do not report alien mms when setting oom_score_adj	-
+6704b9d8a075227b018959f5acd2aac3dfcd2e2e	a9daff90f286eee7d83136cc5e63e162bd08ff7a	applied	KEYS: allow reaching the keys quotas exactly	-
+fcbdbda22d97b8b7a4dd140776f573e3a1ffaec4	82cc3730f4909829da85226d43f7d46fefaeff4e	applied	mfd: ti_am335x_tscadc: Use PLATFORM_DEVID_AUTO while registering mfd cells	-
+c42ae90ce5ee137854ab8445bbdddc4642d9e79c	0b06f4c40a7e1300d4058ae172f55ff2306d2212	applied	mfd: twl-core: Fix section annotations on {,un}protect_pm_master	-
+5b3bcee0775f90a43f5be733166dcdaacc2cf32e	c967d45939187a60ed4ff04f04c8ca0755db40b2	applied	mfd: db8500-prcmu: Fix some section annotations	-
+91e6613e22921b4e975608f83785a48f28eac65d	eb8055ee525814f15caba3fd359dd7adf9cea6a1	applied	mfd: mt6397: Do not call irq_domain_remove if PMIC unsupported	-
+a688b8b61767d03c140aa2b7cc3265dbc7697b9f	94c3f6e8131b3fa22181fbc763b5189936dba4f9	applied	mfd: ab8500-core: Return zero in get_register_interruptible()	-
+7955783d5b7f3621959e0f6bf28c0e3b3a768f3d	27a8eea392ea6d717f66eef7b270dd746e26d85c	applied	mfd: qcom_rpm: write fw_version to CTRL_REG	-
+33e081e80d7947212ca9e6bf3ddd29da6e6ac573	432a77f5035ef1794bc7b0c4f1c2844e43c55542	applied	mfd: wm5110: Add missing ASRC rate register	-
+f98bcfadc81aaa38711b119f920dce3448b5782c	632366711e1fa24d0056b490c6238f3a0fc86136	applied	mfd: mc13xxx: Fix a missing check of a register-read failure	-
+351d66319845a1751ba9bb757077f0d259f05e14	3cac314eac4253968695bb6cb9cf1d95a8656153	applied	qed: Fix qed_ll2_post_rx_buffer_notify_fw() by adding a write memory barrier	-
+80459778c5cecf039b4758a9fee1c0d6b4da77c8	9375e5672eadb04e28736cf65ace08b8616cea4f	applied	net: hns: Fix use after free identified by SLUB debug	-
+ef5cb2ef9d046369e6c79c33c923afc7abd14cc4	005bd2aa29629862351aff54c628c73a1365423a	applied	MIPS: ath79: Enable OF serial ports in the default config	-
+73d21cdbe2c2ce8e78a6ca31a4df08377a118661	58c6d66dc9a5787190eae2f1495a820ccecb970d	applied	scsi: qla4xxx: check return code of qla4xxx_copy_from_fwddb_param	-
+0acf907103554dedc51dbb3e976367967988b8f8	666c7c404126327e908db34551b9f4c3b455fb14	applied	scsi: isci: initialize shost fully before calling scsi_add_host()	-
+8b5c7892fc8474030e84c4097687af7055a574a9	1b68bd14de1e3e570d675b3142775a4cbcd496a2	applied	MIPS: jazz: fix 64bit build	-
+ee3cf5aee221029dce651ab0cf4c736ba92ade62	52c86959c3d015edbf856c9469096c87c03847c7	applied	net: stmmac: Fix PCI module removal leak	-
+46154d295b82ff4f470dd3934440433ce333825b	78c19d5d13a65b9c72cb48c53966ba8ad2b50be5	applied	isdn: i4l: isdn_tty: Fix some concurrency double-free bugs	-
+364f3761461395230ee45ed54c1962649df9e640	a2857e2875151a40f736fbd95251d2545a146dab	applied	atm: he: fix sign-extension overflow on large shift	-
+38ad9f0362b2f79786c65c26c92e09f788512864	d37a7ebe9d7ecca535b3e5e660545294067d5b2e	applied	leds: lp5523: fix a missing check of return value of lp55xx_read	-
+a1953b40c6b4749f157cc73a78b6b0a6be100538	69db92c0f209afae02ea1af7f2a60c8942a3bd4a	applied	mlxsw: spectrum_switchdev: Do not treat static FDB entries as sticky	-
+85992a31427d6129608d6c857d885915eadb2540	c131ae74f5a29fba58cda8e8d03564199e1f1900	applied	net/mlx5e: Fix wrong (zero) TX drop counter indication for representor	-
+1767f6cdfc06d5afc70b6007a754e38f82f7fa22	4b962da029fddc78a62d15feaedb48c476cb05d1	applied	isdn: avm: Fix string plus integer warning from Clang	-
+cbc9ea4fc2dd1a1b8d59b99cc1bb8df79c8c8b07	22f29f5a6ce664410420e9db2716574187643f3a	applied	net: ethernet: stmmac: change dma descriptors to __le32	-
+8a7a605e10863a633e7abd85c29cb54cebd40dc1	c26bf96f2f33a9670c0a13548865500921cd9210	applied	RDMA/srp: Rework SCSI device reset handling	-
+acf476e026ee99e6cf2ad169f938b4668112582b	27d087fd90c8bd3a55050717fbda87920ca9de85	applied	KEYS: user: Align the payload buffer	-
+dc070cdb427e42a6b6b503427a029083e307ed34	5f6dd6136e0e4f8d4d647586b21e32f2658d0b26	applied	KEYS: always initialize keyring_index_key::desc_len	-
+af9a0dba3a879ea466a3b9b9ed39dd01267081ee	4dbcb44386e1803306a06d79f426b664efb677ce	applied	batman-adv: fix uninit-value in batadv_interface_tx()	-
+3b70317bf9298f50511ce77857ccccb7a7ddf000	207911a82837e3594e5d244a0a987b3486cc6a05	applied	net/packet: fix 4gb buffer limit due to overflow check	-
+03ad40df95398ed7eaa647b5d2e2ff747945ae8b	35d733aa1cb2f91283c62d4c82fee44b70b4747b	applied	team: avoid complex list operations in team_nl_cmd_options_set()	-
+2b0925f939cbf8e74f6c342fc0eedf45ade967c8	afaf03dd45bdfc929eb7ca2dc8d583d8fd91ec19	applied	sit: check if IPv6 enabled before calling ip6_err_gen_icmpv6_unreach()	-
+176ef96c1900432ba7ef659f435a7320bf026ca6	12fc426d3c85077e96c1e0d2a007d43c90e0ac66	applied	sctp: call gso_reset_checksum when computing checksum in sctp_gso_segment	-
+fcfa562a61a9f52d54bba7a539ac7180121e0089	70ea0d52b0b1905a2b19d4a3a57f8ce1f6dc79f9	applied	net/mlx4_en: Force CHECKSUM_NONE for short ethernet frames	-
+e9f06133d7ddd4788371ec5613f9c577bba8c103	340aa2ae93aa6ad8e9d33f02616a9c3929217a9a	applied	parisc: Fix ptrace syscall number modification	-
+812224d6b1fddb567fcbd480f9e35d94d7dad321	006662c8a120da03a6e72eb150bcb43e4ad6a9a6	applied	ARCv2: Enable unaligned access in early ASM code	-
+036df538627b97a17fbb9233a2c443fb3e46cae2	8a793664e0f80760c83ed3813166e831dfb5cf51	applied	ARC: U-boot: check arguments paranoidly	-
+9e3bd8686189d87e72f44965537a81ec3831f5f7	0da9338c627eb78722fbce842e0e675b6893645a	applied	ARC: define ARCH_SLAB_MINALIGN = 8	-
+62c0e9c3dd464d94020d6d7a3c6f7a3354286783	7e1649c80e1baa2832469acfc2cc922072eca19f	applied	hpet: Make cmd parameter of hpet_ioctl_common() unsigned	-
+146558f0d27f299d607973574e33000f3c8aa87d	-	present-identical-change	clocksource: Use GENMASK_ULL in definition of CLOCKSOURCE_MASK	All original changes match the reverse patch in the Cadenza tree.
+64696ba9577f7742358cd7be42da2a4eb4877244	-	present-identical-change	netpoll: Fix device name check in netpoll_setup()	All original changes match the reverse patch in the Cadenza tree.
+8bd71286fde0fe25024c0cc97a91962ec68a74b2	-	present-identical-change	tracing: Use cpumask_available() to check if cpumask variable may be used	All original changes match the reverse patch in the Cadenza tree.
+e81c46456bfbd1a7fb8d6d03efcd79d3b13509c3	498d84d875af134ec06271a7f890ff0ebe23af05	applied	x86/boot: Disable the address-of-packed-member compiler warning	-
+01e081790f150581b875e3da256083ffd02e9e81	48d053633474930e9fc2d64fa75eac0181e82a49	applied	drm/i915: Consistently use enum pipe for PCH transcoders	-
+ebf4753ab1c83883bb67b4a74685a59322012dd9	00288c4b9041aad6ef0151c1ec9785d6c44e8a88	applied	drm/i915: Fix enum pipe vs. enum transcoder for the PCH transcoder	-
+b098b0228598af3ca2fd02892c4b976185988e7d	d5bacb0ba4a917e0e32153c298066a2a26454dbd	adapted	kbuild: move cc-option and cc-disable-warning after incl. arch Makefile	Preserve the extra Android warning option and pre-architecture toolchain and LTO setup.
+3f46fe4a39fd0634abdd60294706aa005c6d8b0c	-	already-present	kbuild: clang: fix build failures with sparse check	Existing Android Clang setup already uses the single-token --target and --gcc-toolchain options and retains CLANG_TRIPLE override.
+b018806f8ab17dcd789ecfb6656569a0b0097990	e4f1e3c6a716dff06d84296d16b0588c11ca4c43	applied	kbuild: clang: remove crufty HOSTCFLAGS	-
+9362c0885a48d5c4ffefc0bac9ff81bf3f6bac38	206ea5f24f76bb63b4fbaee2ae6135adc530d2fe	applied	kbuild: clang: disable unused variable warnings only when constant	-
+e1e7f343ea57be71cf6b57caae43e123033ee1e5	919841ffe4275f5443b11d8e0e0741c1db737f05	adapted	kbuild: set no-integrated-as before incl. arch Makefile	Anchor the same assembler flag move to Android Clang conditionals.,
+c95a870d1cdeda811c9ba4a16c16c4d1e2baa701	ab3ec684460066d94757d75d7d31ac475329bc25	adapted	kbuild: add -no-integrated-as Clang option unconditionally	Context differs in the Android toolchain block. Keep the flags inside the Clang conditional.
+411b7ca7f67a373b8001496f022cf1f12cd750a1	0a906ad86bf88d87128b64bac5a40d0b1db6dc80	adapted	irqchip/gic-v3: Convert arm64 GIC accessors to {read,write}_sysreg_s	Keep the Samsung PMR and SGI1R memory barriers when replacing the old inline-asm wrappers.
+d069e8ca02afdb5ca9e2b60a580e521e73493291	1057266d297af4b78dc3803af54ce6e74e518e4f	applied	mm/zsmalloc.c: change stat type parameter to int	-
+5ac69185d4641c8215353a8a5f2d9f58a5e75ff5	f2652751bbfe16511f282294e55da7edd5b8d3a7	applied	mm/zsmalloc.c: fix -Wunneeded-internal-declaration warning	-
+0b6633d1f19b7dc99066b96731daf451dbe9aaf7	bf75d07e7de6b447cb3b746de1f758dde90ab7d2	applied	"Revert ""bridge: do not add port to router list when receives query with source 0.0.0.0"""	-
+deba234596ead92e6d65de42fa5345e3e02d73dc	-	present-identical-change	netfilter: nf_tables: fix flush after rule deletion in the same batch	All original changes match the reverse patch in the Cadenza tree.
+87e964d19fdb95867eb05525bed8594f4de84e2b	c276247258d394f406e096e7cc805ef3c6a1ddb0	applied	pinctrl: max77620: Use define directive for max77620_pinconf_param values	-
+ffd36a6801880a1f42ca769327fd9ff30f25e577	3cebd07ddf8f6fa488c9d97b0df302d52c761c79	applied	phy: tegra: remove redundant self assignment of 'map'	-
+9eea082f762f7f71c0d0373d821b1aac22f719e3	6dc8a1705c7cd48e5be8376b9c078e1259d83532	applied	sched/sysctl: Fix attributes of some extern declarations	-
+8ff3c2ecc1a4b79d6ee2b0e705784e2619ccaf7d	29c32020df8798feec801512df6d65e5b29545e8	adapted	kbuild: consolidate Clang compiler flags	Keep Android CLANG_TRIPLE as the source of --target.
+5507839a723e4edeed4efda2fa2249c4713fe0bb	42cce3514a792f830f65963c62edbbfa6d0a6c59	applied	Linux 4.9.161	-
