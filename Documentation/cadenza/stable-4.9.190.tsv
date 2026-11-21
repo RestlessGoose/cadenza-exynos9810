@@ -1,0 +1,105 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+eb7124b0cca13de746719238eceba21537e8b396	8b61f8cd1317fc50d4fd4f1a5c06999f3dd2df76	applied	usb: usbfs: fix double-free of usb memory upon submiturb error	-
+f34431096132f2865dd8ca02448a0b112fa52d52	bad334365324a2f8f224c1f68e4c60d1c10d00a1	applied	usb: iowarrior: fix deadlock on disconnect	-
+808dff56c326ebab0a4848d501ebe60b612e3815	e03208471128ab604e9890dd399f46014badf9b4	applied	sound: fix a memory leak bug	-
+a6932b4b97baea5f96ea857271612c6ed37a26a2	9e4e121870e9acdc1437b501396e0b71491d55cd	applied	x86/mm: Check for pfn instead of page in vmalloc_sync_one()	-
+ffd85e35d6354ebf85ac7db6388254b8ebf57bd4	66ea8d4a673b2435e981bb9abf2c5a909a18132e	applied	x86/mm: Sync also unmappings in vmalloc_sync_all()	-
+6c8f40d2c2724d61bdcbc528cdad1ee0d763012e	f4e40bda27096a8fec4397419f42604d9afa7a09	applied	mm/vmalloc: Sync unmappings in __purge_vmap_area_lazy()	-
+624c2b3696baa621a724e7772284a4f5a48d3002	ccacbbe23f42fc48732db00ba5cf85f593f6d047	applied	perf record: Fix wrong size in perf_record_mmap for last kernel module	-
+708eac3bdb554e854ae3554a9c9953f79f834ee9	2ba862b1fafad8d0e6ce4bb14dbfb0c1f8469666	applied	perf db-export: Fix thread__exec_comm()	-
+0d7f710286c1e9d2de4fdda638f9f9ef6c412080	15bb513a631cbf7a4130af6cfdd985eb3ba5de34	applied	perf record: Fix module size on s390	-
+e253114f73134cf6f29b453176fb537441e12371	37f516bbe1c5bd7805c32302ec6a820767321567	applied	usb: yurex: Fix use-after-free in yurex_delete	-
+13350c2269a6e6c3145a9998ecdcf1036ac8c034	1b4a26322245a21ddfa3fe0db35c5deedf6a3a20	applied	can: peak_usb: fix potential double kfree_skb()	-
+43e4ea5b3ab8b99fa89741e43d6a6e2c158fba80	74244c3f4bbee876396fc37ab2d99ac449f7860d	applied	netfilter: nfnetlink: avoid deadlock due to synchronous request_module	-
+2b9ac213b632b3f275728eb68a9a9e1c160aabf8	eb3ad5d18e4f4fb6655de18e8f30f69b6ee249de	applied	iscsi_ibft: make ISCSI_IBFT dependson ACPI instead of ISCSI_IBFT_FIND	-
+760b12a7262b0b32e2da4b2f5b21dce52053846b	d00c1c3399eb7a0dbb4a1ffe00385523942e2d17	applied	mac80211: don't warn about CW params when not using them	-
+71faaeb11df9378aa317c76e59e37f34c0851fc6	a61c96819c730206c257d9a1420e260c3833f8b8	applied	hwmon: (nct6775) Fix register address and added missed tolerance for nct6106	-
+260718adc61479571869b3baf9bc85d55daa243b	593831cd62442aa937da354348e23e243072fa47	applied	cpufreq/pasemi: fix use-after-free in pas_cpufreq_cpu_init()	-
+657c648a19eb9b92ee74220af0ed07c6a45db380	3c9067b9135badebbae675d574c4f7a6b990852b	applied	s390/qdio: add sanity checks to the fast-requeue path	-
+daa60696bdf4e59fcb304b3601b1e3f8cdb4f412	120168ce3554c61a7142c6e348ea445057685126	applied	ALSA: compress: Fix regression on compressed capture streams	-
+8d25080f4d84654929a7eca15cb2eddbd6337bfc	39a2ee483392d3ddad6e7433b4ff19443c58e327	adapted	ALSA: compress: Prevent bypasses of set_params	Reject STOP, DRAIN and PARTIAL_DRAIN before SET_PARAMS, while retaining Samsung STOP in the already-configured SETUP state.
+cbc76c3b9d42ce1720e57cdb8026e2e218fb2eea	67bb9c5c021338f3f476b25e6f44466bf94232a9	applied	ALSA: compress: Don't allow paritial drain operations on capture streams	-
+13810c478b5721bc100a1044bf7b9adddcd57aa6	728679d40be9fce2fcc53b273ca2830d08f94301	applied	ALSA: compress: Be more restrictive about when a drain is allowed	-
+217c52217e8af93288448c01f18cf09910df11f0	798a561d5bf70e7f492f2f520a5809f15e7bbdbc	applied	perf probe: Avoid calling freeing routine multiple times for same pointer	-
+dfaf368e67c3371f71220dbb7400aed6f5d59c1a	dfd71c5a25a54842cb53a0a12ac82a2fe012514a	applied	drbd: dynamically allocate shash descriptor	-
+ab1ab88e93bea156af5e3fb0a3ce20f8ee3e0600	7464fb2c9c00c02cca83c4cc128e9645adfd0160	applied	ACPI/IORT: Fix off-by-one check in iort_dev_find_its_id()	-
+67b14bd258e166ee346c035a9197b4fce4957fa7	4fb9e3f2afc27306822f0e3d4d306622cd056757	applied	ARM: davinci: fix sleep.S build error on ARMv4	-
+d80a03c747230b7cc4c715e7733c6c10d335a961	69c049bd0c3c8d4177c606b04783098a36d870de	applied	scsi: megaraid_sas: fix panic on loading firmware crashdump	-
+b3a0c297e6e636d5b87bf5bb5cfa441a84d944c9	9f5851ab2a1e8e0f6a5f655bb7d07a951f793471	applied	scsi: ibmvfc: fix WARN_ON during event pool release	-
+5bf03ad9c4c77e25eaebe4f02266f9757f71f6ff	26fafa7bc4079488d9431ba8e1b33d80cba6299d	applied	scsi: scsi_dh_alua: always use a 2 second delay before retrying RTPG	-
+a59873b5fe37eac75f0a1e5febde88106f9d8020	27d99f72fd96005448cb8ae7a815e6a130759708	applied	tty/ldsem, locking/rwsem: Add missing ACQUIRE to read_failed sleep loop	-
+ac370f1ea518c49068baf6c485c8d86303750225	9f277fb268fa2b87ca42a31cd26b771a85ad35cc	applied	perf/core: Fix creating kernel counters for PMUs that override event->cpu	-
+0cad79bfb5aa596b9449fe66b0edf69a8344326c	-	present-identical-change	can: peak_usb: pcan_usb_pro: Fix info-leaks to USB devices	All original changes match the reverse patch in the Cadenza tree.
+127ab64c38e21c55adf8781ca92f7dc9d1a9903e	bb31feb338f073bc6503363898eb5821bf945395	applied	can: peak_usb: pcan_usb_fd: Fix info-leaks to USB devices	-
+d3d1b67ffdd76eb118290e6d2f9733798816c67f	b3f83aef4cd1f709123d70757b6825c14d4953de	applied	hwmon: (nct7802) Fix wrong detection of in4 presence	-
+dbb4f2d59f392634019e0ff91280fc67434cf9da	297dadf6000074a2c08012be39604b9b7574fea6	applied	ALSA: firewire: fix a memory leak bug	-
+542233bd738e18de4d5a5a2ccbf57f363e06a08b	c06bd533461828bbea40390c6856d4df207b2a94	applied	ALSA: hda - Don't override global PCM hw info flag	-
+c7b1a1e984805825ef1de08e778633de86d82521	0668a203ab246b94d7c0a466cf5ea013920756c9	applied	mac80211: don't WARN on short WMM parameters from AP	-
+84bdf5e2584a671bd40d78854b6bbb007a9eff09	d736166608418568318a2326c5166c8dcb6dc2e1	applied	SMB3: Fix deadlock in validate negotiate hits reconnect	-
+92225e41001d4381b7785eeb56e528df6bb32e96	2f287ee2b70683de82f37f281271db08c8cc27ce	applied	smb3: send CAP_DFS capability during session setup	-
+fefc9e101542326385e7d9c7760bf9ea4fcd11b6	23215a6f74997f8e1ea8c82ffb21e389f30d3947	applied	mwifiex: fix 802.11n/WPA detection	-
+0d7ed7f42907aae3093c49c76d465d16810313a0	af35753ed84b70448693ad207fe7f3ce36e1e979	applied	iwlwifi: don't unmap as page memory that was mapped as single	-
+718ce1eb744d677393869244eec640daab064136	c95911968071f00d0ad1ce67631c6e60b520b20d	applied	scsi: mpt3sas: Use 63-bit DMA addressing on SAS35 HBA	-
+694457ee8cb1b327bbb9ab8157cea220fd866227	ac5a1b324a49072e179216dfc8874cd05eac11d9	applied	sh: kernel: hw_breakpoint: Fix missing break in switch statement	-
+faf6760c93af392f2ef115367d5711dab068f50f	fcc13c3f790fb93fafafe180610ed11ae90763ce	applied	mm/usercopy: use memory range to be accessed for wraparound check	-
+43729e6fea58fe2c4fcc1e83547018ede540839d	d0db600791cdd53b817f4171a1d3af4f59e84f53	applied	mm/memcontrol.c: fix use after free in mem_cgroup_iter()	-
+5124abda3060e2eab506fb14a27acadee3c3e396	2b994ecc78eb621406b5a2a162b298d71a170282	applied	bpf: get rid of pure_initcall dependency to enable jits	-
+4d0475705481f2d2c74d49aba241d2b07a900d8f	47ab327fcec31bc17a1497af9abfa3af9b90cf10	applied	bpf: restrict access to core bpf sysctls	-
+c98446e1bab6253ddce7144cc2a91c400a323839	421587fcbd0636a9a9fed77b161bf6662d20e32d	applied	bpf: add bpf_jit_limit knob to restrict unpriv allocations	-
+43f7e9b81a81e4aae273d4199b5c59d581d1d83f	67484ab952f8bb2edff5d6800b9c26c4443b4199	applied	vhost-net: set packet weight of tx polling to 2 * vq size	-
+73f768b7684cf2e3ff99e74bc99c9ff253aa979f	fe8e716d0707dbf52bdd97d0c6a67ec513f30804	applied	vhost_net: use packet weight for rx handler, too	-
+6214511f226c684d0da4a6cd1f24175d255ff061	dd0bf44809be51d06ac90ae2b0e4dbdaec2d29fc	applied	vhost_net: introduce vhost_exceeds_weight()	-
+66c8d9d53e657d5068d9f234bc4ec1d703107a48	5ee44d49e88b19a42e89fd055fe43c915ff31041	applied	vhost: introduce vhost_exceeds_weight()	-
+4b586288578a3a2aa4efb969feed86f2d760f082	19b196d02db730458fdef6a6e220345dbb5ae4f6	applied	vhost_net: fix possible infinite loop	-
+02b40edda9fd2e42abae40f5dd85122f13dbe7b8	af050e8ccbce0ee9330e79d9af724fd025373f1d	applied	vhost: scsi: add weight support	-
+53e054b3cd1bd3dde2212c3e279ab4a3eefac6bb	7b96500f14544478ac4f98c3d221ddcd6af62f72	applied	siphash: add cryptographically secure PRF	-
+175a407ce432088d827b822b8a47afd8360a8dbe	bfd94d04ea7133ed94e9b5fe58ee1e372d9b816e	applied	siphash: implement HalfSipHash1-3 for hash tables	-
+b97a2f3d58f439d11ececb2faa21dac775d63c5c	969f9f5ba9f23f0659bcd83ce2104c74969b3188	applied	inet: switch IP ID generator to siphash	-
+1922476beeeea46bebbe577215078736dd4231dc	5c6ba05a2c2a46f467d3516e07400e33e61af0f5	applied	netfilter: ctnetlink: don't use conntrack/expect object addresses as id	-
+c6a46c615274da0cfb4090140ceea0427ae13e22	b20f4190ec01502cf3b5956bd399e8fdc4a5dcf3	applied	xtensa: add missing isync to the cpu_reset TLB code	-
+3248c0892da13ffd05275c86edd2a3287b931962	ec7a16860f7a67b3f02318d2700481de7d4dd49c	applied	ALSA: hda - Fix a memory leak bug	-
+f3f82e1041c4017ebadcb6f0f5dfc55ac3efcc48	68914711218d761141e47bdf9816393b0983e1be	applied	ALSA: hda - Add a generic reboot_notify	-
+f8053ac6e02e522106b4a92b085f4af991de6048	f61e44770ac3c20f2b4954b6b943934ff837e495	applied	ALSA: hda - Let all conexant codec enter D3 when rebooting	-
+bbbaeba7074ba4d4e00ea91c6f8476a0d2fc055f	3c09d17b995c7ee06f86986608d2eb7dcba1eea8	applied	HID: holtek: test for sanity of intfdata	-
+52aaeae5f22247659238a06c36973775f57189f3	-	present-identical-change	HID: hiddev: avoid opening a disconnected device	All original changes match the reverse patch in the Cadenza tree.
+963a14fb9c43f0a6b38fbe3da0b894a147c71388	-	present-identical-change	HID: hiddev: do cleanup in failure of opening a device	All original changes match the reverse patch in the Cadenza tree.
+9ab5ae53eeb5beb61f66dd7c6eb9da653def97d2	75af98b4daa63e2b7418709f75545c582cacc4fd	applied	Input: kbtab - sanity check for endpoint type	-
+b8cab0b87c0195620f825f567f40ffe135f58af8	8e856a9c6a0954a676f50cadee93ab999fb0e781	applied	Input: iforce - add sanity checks	-
+58c33d479defa1ad1a1d0e26910964e98ee5caa1	95471d59d3e68164917220b8b0609f4f75aed64a	applied	net: usb: pegasus: fix improper read if get_registers() fail	-
+c1f57bedec52544fee59434d29a2b84d365cda89	c09d6e78307d128ad5d7d839a9a5bb47e6bae938	applied	xen/pciback: remove set but not used variable 'old_state'	-
+632d97a33ff1d37df2fe6294f47071dc38392054	bcb914b822493448236c1083f3895a258cc68990	applied	irqchip/irq-imx-gpcv2: Forward irq type to parent	-
+5b9310f34ae79a7727b3b43451559f819ee4caf2	896996c865c3ca7f52eb55d7367c7a8e323fff90	applied	perf header: Fix divide by zero error if f_header.attr_size==0	-
+219db72f73477e6cf73c48b586447b7514dc6752	ea064c7c765d3554e7146ccf17f994deff3bc6e5	applied	perf header: Fix use of unitialized value warning	-
+0623446f37d1b3f99642de7e6c4dae263da44648	ce4771b97b33c1576704152c0674e00d2d4261ce	applied	libata: zpodd: Fix small read overflow in zpodd_get_mech_type()	-
+033d8392e5f3169cace4d41477f8ca2ca8407ce5	f492340b6ff2b27433339a2caf5c99f3600f0f51	applied	scsi: hpsa: correct scsi command status issue after reset	-
+4f62e065a5c628d8e8bad58f3f5245dfe7f504dd	36950db777b8113f965c9624035638aa0036554b	applied	ata: libahci: do not complain in case of deferred probe	-
+1c335cd18ced56dfe9470375c34199635da9dd9c	edfcdba354787127ef724551519094799470d620	applied	kbuild: modpost: handle KBUILD_EXTRA_SYMBOLS only for external modules	-
+7796efd65eb333d3ae266910c8094145509b5694	2fb232e0e3c3e1b21731c090ad545ba94b88003c	applied	arm64/efi: fix variable 'si' set but not used	-
+07a6a92898b53e1914a3c23d053deb3608c25a1c	e46af77cca08ff533b453bd3af0d33a6a145576e	applied	arm64/mm: fix variable 'pud' set but not used	-
+65585fab2a28f1e4a2df14d6fffd5f39deda328c	22e7c45b23961914950cecbcba0998e8ee9eff7b	applied	IB/core: Add mitigation for Spectre V1	-
+2c8198236a983fb955a9e28d30d37f0b8527fe59	e5a9ae0df3662ea174b784c6a5d98226214572cd	applied	IB/mad: Fix use-after-free in ib mad completion handling	-
+3bed38ded6642d01b428ecdd48c972c79fde0e26	75c3585b3a0f2cf6b486740c089e8fad6f865319	applied	ocfs2: remove set but not used variable 'last_hash'	-
+23a9fc5c5fcd822f8885047ea90cd9a59aef7bc0	9d291e27004975539d8e3091719c7cf103880d78	applied	staging: comedi: dt3000: Fix signed integer overflow 'divider * base'	-
+d49423187a6e4639948f1db23ed76e64165a92a0	b2bba369521840486655609159f27d5d56c3da74	applied	staging: comedi: dt3000: Fix rounding up of timer divisor	-
+741b832658b98463d619fe4c320f8ab11b2ad4ee	-	present-identical-change	USB: core: Fix races in character device registration and deregistraion	All original changes match the reverse patch in the Cadenza tree.
+fccd6134d5addf2be1407e3250efdc854b5c5d8a	a1433390478d4c509427477eeac46c3102c35977	applied	usb: cdc-acm: make sure a refcount is taken early enough	-
+911a8ca7697b26e95b7ec30b94cd5910bee546ff	522f78f57c3f41a8bd745626bc25f58350149fc5	applied	USB: CDC: fix sanity checks in CDC union parser	-
+bec06e446143d95847d45a7183adb3cdbc8c6459	e94b66f77392c1df36d687a411b3832515cd2b1c	applied	USB: serial: option: add D-Link DWM-222 device ID	-
+89049143d4421b7c57b2278ee37554613e8ac98a	9fa6072e157436d0526b96802fe2cedf56139ca0	applied	USB: serial: option: Add support for ZTE MF871A	-
+35a85bf8d826e1f2f99fd93609c6cbd2f3241741	a540b6e59b9bb389e466b5ec7443183045328fb1	applied	USB: serial: option: add the BroadMobi BM818 card	-
+765d9fe3c4f3e832092cf07ebeb2473202edcf17	13a0d0ec6503b56b83225f751ecbb5896b66f253	applied	USB: serial: option: Add Motorola modem UARTs	-
+912420e5252c6867d3c3c3ad7a69ca59e5fc48c8	c52b8483840579847782e6459bfd666838d264a4	applied	asm-generic: fix -Wtype-limits compiler warnings	-
+6c1dc8f96b54ad9e63ef3becac73750a588abe6e	18a77854d063b31639b627ea8d9ead0058ba5cba	applied	bpf: fix bpf_jit_limit knob for PAGE_SIZE >= 64K	-
+a953b4419f45a2f1496eb345c050baeb2936d0cc	5b28b39143da7fc7a67923392255175c7d0ce80c	applied	arm64: compat: Allow single-byte watchpoints on all addresses	-
+62b0863eae921c09b8ae41154a2ae81a2deb515e	b6fa71ead4bd794440412c09e1c4aa4c22912af1	applied	netfilter: conntrack: Use consistent ct id hash calculation	-
+79ab4c1ffc3f43681493d003a0abd45c593c07c0	ac91f5cacc493abbce30eb6f36a423342bb34002	applied	Input: psmouse - fix build error of multiple definition	-
+5f35f44a3700e8946a40b4541044b5a2fbc874b5	0a61d1cfaaab363f1cfb1c97f7d7057301b5f0ec	applied	iommu/amd: Move iommu_init_pci() to .init section	-
+f7be89699a42ba99015ddaafaadd1d7e3d1496fa	98931309e2d3da57a97c4e91b7428746182be0c3	applied	bnx2x: Fix VF's VLAN reconfiguration in reload.	-
+7876df0500d23e353803318297d5b42944a2e369	6367e7d1ec93f133da506fb3d7ce06ba15fa63d0	applied	net/packet: fix race in tpacket_snd()	-
+f85c2f3ab4a074a23946a480b7c0755637a04f93	317aec27a47b75d5061182af201f6df28e6bc953	applied	sctp: fix the transport error_count check	-
+47fd4df0c2731cec115d1bee0eb28030355e84ea	ce888b0e6c58c0b58ff9931f95bb897539ddd1fb	applied	xen/netback: Reset nr_frags before freeing skb	-
+e2d8229bba1bc6f61d5bca1a97dedf4da947e312	10ac9b933f00c1f1ef8c511301f21d3627ad7f0f	applied	net/mlx5e: Only support tx/rx pause setting for port owner	-
+4aa2734ced922da3ffa5f4a93473a21c98466c1b	1778e5e824b7d81d0e1ba621f81525958b5bfb6b	applied	net/mlx5e: Use flow keys dissector to parse packets for ARFS	-
+a4cb8ca3e951a24e850f7074d93305f39f67464e	7d6936341682a167e8bf70480f96dde43d9e0bb6	applied	team: Add vlan tx offload to hw_enc_features	-
+eab1f2dd7d68704e9eff24f97138cd954406e5be	82ca92204c8a589bf8014f23cda92c2b64da9afc	applied	bonding: Add vlan tx offload to hw_enc_features	-
+228e87c35b6c083be778d24b64c02ad05015f3d2	1fdd3df45c983ba2cda53909590a31cceae3767d	applied	Linux 4.9.190	-
