@@ -1,0 +1,52 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+0394d42f86681e38459899b0cb8c1363ff7f0143	10a98fe5158803e740265ae861a358ea140e1cd5	applied	ARC: u-boot args: check that magic number is correct	-
+8fb8f97679276a98b1bfe71e5889df7c1dc23e78	f1490ec0cbfd47b93be33b31398637bc542022d2	applied	perf/core: Restore mmap record type correctly	-
+75ac16ea2e0361af7c6da05cf813b95dd0ef773a	050d05a4adcccfad0e1b44090372a4b62db00262	applied	ext4: add missing brelse() in add_new_gdb_meta_bg()	-
+39649029345b27517de5d88e3e44e311a8e5fc7d	99459c73e0b4cff193e5311a53f6a57abf99aeb1	applied	ext4: report real fs size after failed resize	-
+a3e47ff19026e6f11df466ae4325e51b985bcc47	fa5541544741188a083f420334e8e163b1a9a739	applied	ALSA: echoaudio: add a check for ioremap_nocache	-
+5e6e33fd757714e76d7abeddac125547bb2cf20d	668f99953b5722932d4883ab03f6dbbc8aa6be98	applied	ALSA: sb8: add a check for request_region	-
+6edfeb304bf18c9b69e451996598a26a5681ddb0	3bb316ff8698af42d62231f46dc545b3a433d462	applied	IB/mlx4: Fix race condition between catas error reset and aliasguid flows	-
+9f71ad3e3380b40538c9b6199e7806f92dec9d8b	a7c6ac86b3c5b5099cbec9e6ac6ebca38c97d245	applied	mmc: davinci: remove extraneous __init annotation	-
+e2d1385bc7c71bc9b9fb075ba74db8413d0ed880	772401af8ad44fd8a7174f15ba946f8919f6dd57	applied	ALSA: opl3: fix mismatch between snd_opl3_drum_switch definition and declaration	-
+14216f1827490761c7631b49291d51511e85c38c	bc1787c9b1490a9243fcf0720dc1f59bebca6941	applied	thermal/int340x_thermal: Add additional UUIDs	-
+70dd3bc32777beedbe735a739b8b45cced5fd927	84c76dd17a940c0d3039222a6aa15edb2baae4ff	applied	thermal/int340x_thermal: fix mode setting	-
+b019294576e650271c3eff44d0fe53c58bcafcd8	107cf9c59e9528ef356190dc09bfabb3fbc9c9be	applied	tools/power turbostat: return the exit status of a command	-
+4f68dbc1b58be21994e287480509ab307e3308a0	c2ee6feded3e2e878c9ae384d2ba39f7857e6967	applied	perf config: Fix an error in the config template documentation	-
+6061a8cc324906208af1381d9f507916710fa176	9c35e7bd13db6a9afd08cd9aad7009c6147f60a9	applied	perf config: Fix a memory leak in collect_config()	-
+32a474298f13c0a06173acc8c279bfd4c43fbf4e	9f8c2f594227a7bb14bb41a8c30b4fd4649e3baf	applied	perf build-id: Fix memory leak in print_sdt_events()	-
+756e9ca6169ce3d4742ee2339752ecc78b71ad73	c2023c2a55b536d7f646d1001e6cf2cd22337eb6	applied	perf top: Fix error handling in cmd_top()	-
+6fae20e891d27308325b8a024ddb4a01c43d5cae	184750938e1c88ce573d4d3b155f2e6c936fb4a8	applied	perf hist: Add missing map__put() in error case	-
+fa7ac304033c3772d2b34570212b05f9e96585b9	b999e46a2957c2e68511f1a0e21aefe1927cc68a	applied	perf evsel: Free evsel->counts in perf_evsel__exit()	-
+bc1ab32489ff14c76294367d2ea76c215f741401	4c69c6a540a564a1b9b7f145479dfcb9dc1c8b6b	applied	perf tests: Fix a memory leak of cpu_map object in the openat_syscall_event_on_all_cpus test	-
+ddfa93e6b1b4bd7fd7015b90da704e4d2e38f1ec	5a85e5d7f94d69d5c001e94039ce4cb0dbb8c9b8	applied	perf tests: Fix a memory leak in test__perf_evsel__tp_sched_test()	-
+a95d4e6039e00c71b0e97e713f9b129da852ae36	8dfa70121e16072449ac84a6231c4dffef649cc5	adapted	irqchip/mbigen: Don't clear eventid when freeing an MSI	Whitespace-only adjustment to the upstream blank line.
+ec1fdc02cc255f5021f52e3bf90044099d9eba67	7df893971887530fc7134c50675249f9164e2993	applied	x86/hpet: Prevent potential NULL pointer dereference	-
+2e91bfe2a83d32321171e17cdaa38b8cbe503f7c	277b686c4253f625762ec3b4beffb6687cb23d89	applied	x86/cpu/cyrix: Use correct macros for Cyrix calls on Geode processors	-
+41f08cc5a11c1814d462287bece3e42d61abe720	346c50402088d6446d1402a5f15a7e42c707d999	applied	iommu/vt-d: Check capability before disabling protected memory	-
+f1b31c60fcea6a16fedcc8431a34ed9052f82181	f2df944e4e97480432133342d5cb00e07151ab0c	applied	x86/hw_breakpoints: Make default case in hw_breakpoint_arch_parse() return an error	-
+8b8b351ab60fa618c553440fe82221673d384bf7	0371261337ad3bef469cbb6863d10b0f27b51465	applied	fix incorrect error code mapping for OBJECTID_NOT_FOUND	-
+7e8000676e93d4aec02b8fd8b5003187a662cc42	a8f6507c184840e2372b1e945b6ce3e37f69f0e0	adapted	ext4: prohibit fstrim in norecovery mode	Gate both Samsung secure discard and ordinary trim before entering the shared bitmap-guided code.
+e3f3cab9e10a0859bfa5374b40e2cdebc3b94cb7	dd8bfcd24da0a6d833775e4c9b62179816658ff2	applied	gpio: pxa: handle corner case of unprobed device	-
+c8ed05b1d8520f40395916438da9b38ce937a896	fe7b57bb6f9b82899be98f3fbf6a8b91d925a1ad	applied	rsi: improve kernel thread handling to fix kernel panic	-
+fea7d0d3125d518f9b2549a114614a9ef052f2c3	26bfdabf4469c00ce62eac13307fdd231449d8d8	applied	9p: do not trust pdu content for stat item size	-
+3191224b905b05bf9ef1ddcd0dbf226ef6a35932	4607c181838c5a06ed6b65be8fac632b5f4fd856	applied	9p locks: add mount option for lock retry interval	-
+d1a623e772b5a52bc3fe6b062a2ce63efc259c44	111a049f36092ceeb5599c6d49e0c585e76ad1ba	adapted	f2fs: fix to do sanity check with current segment number	Preserve Samsung metadata checks and validate every node/data pair, including pairs skipped by the original cross-list loop.
+c443251b65e26f396701e480c57e3c41f2afeae8	ecd055ac70591272dadd4d1f67a664d1e5db010b	applied	serial: uartps: console_setup() can't be placed to init section	-
+f0c9eab15700f5bfaeb88ec3cd9f3f46d4a1b710	6719841b6dd919f1474d86d9eef89cf450bf79c3	applied	HID: i2c-hid: override HID descriptors for certain devices	-
+5a57645460fea411a7c97fcf121658d16253b1d9	d86ae27bf57e3d825f469d66e0cdcd54377a94a3	applied	ARM: samsung: Limit SAMSUNG_PM_CHECK config option to non-Exynos platforms	-
+3fbf4c0a856f64dca5127c12e7a24d38bd9ea4b7	e7025e962890421e871699ee0e108801c5a1a55f	applied	ACPI / SBS: Fix GPE storm on recent MacBookPro's	-
+1cc5afab74995c0d5bec1a920733c5f5e22dca55	29ea22be3759c4cc8c8fe97a51745223e6385e25	applied	cifs: fallback to older infolevels on findfirst queryinfo retry	-
+e538759bd9099d15f0e99070c6193d571e7420d2	7ba3c699dde4a79c71db10f54616ebd4be357e57	applied	kernel: hung_task.c: disable on suspend	-
+aef55971804b147b88fa44b3e36a1d2baf0e52f6	d403331620d22cbd0747c95f4c669698ab8dadc0	applied	crypto: sha256/arm - fix crash bug in Thumb2 build	-
+3e841d1f1a584cb85ca792f08cf3f7761a69581a	dcb0a867fb604c968bd1bdcd806e85d9e85572eb	applied	crypto: sha512/arm - fix crash bug in Thumb2 build	-
+0afa6d86e036e9de1db8d9a5236529e149b4fccf	e354ebad6a684ff2df75a43909cf2e487c4ed259	applied	iommu/dmar: Fix buffer overflow during PCI bus notification	-
+52796ff1a545a6fe5d4a5504ae14b871134d0f76	dcea48c9806867a00d7d211d23b07392b539ae6b	applied	soc/tegra: pmc: Drop locking from tegra_powergate_is_powered()	-
+14c328b46e23fcac4d9e2e38b989827e612e6d1e	a5dd6c5670c1fbf74783c993a183003d1db097bf	applied	lkdtm: Add tests for NULL pointer dereference	-
+a05948319bf995b68b136680ece97341a79e207e	67620560bb5be01aa3f6aeaa2a258a41e2d9a160	applied	ARM: 8839/1: kprobe: make patch_lock a raw_spinlock_t	-
+057a0da1899f00a4ac9a4c4c452cf2cf652bdbf0	8133e82dbde631f7fc6dc4475170f96244a944e7	applied	appletalk: Fix use-after-free in atalk_proc_exit	-
+afac7da6d8560c78c6a6d61adb27fbeb064f7a26	784b61a0d5b2de0d6e652459d37e40b6bfee4ed6	applied	lib/div64.c: off by one in shift	-
+477a4484730aa09d346e13cb34b660971a5d8a04	e4e1c251d72d56c24d44e5bab7e063a4c85ac117	applied	include/linux/swap.h: use offsetof() instead of custom __swapoffset macro	-
+b6178400e55080fd1fcf3ddbfd2e5c61b83c6421	6f5f0450b182f29861b66f53b0348e4ca0675ace	applied	tpm/tpm_crb: Avoid unaligned reads in crb_recv()	-
+b142075137c31c1009069f01d6882c06cf760156	b20561394c01d882de97a9bb8eac0f99d3fe4941	applied	net: stmmac: Set dma ring length before enabling the DMA	-
+3be15cd448e5c5ebff3a8f7f9077db8b26697afa	f363c3b29476b439316a302d474212dd86f72e66	applied	appletalk: Fix compile regression	-
+ad387ec4bcdf087faaf084a3db8f681295463b01	046820c4fe71898515815fa229379e981b8a74d5	applied	Linux 4.9.170	-
