@@ -1,0 +1,27 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+4269a8f72efce7b4bf9aa127fa08b7a40af02eb1	c4e7b6a75c10617718b3ba281ea232c5435abc30	applied	dccp: fix undefined behavior with 'cwnd' shift in ccid2_cwnd_restart()	-
+ae7d506b72db2f7c1e37233fecd05393767e2dcb	a97931e55b05c84afc40ced53b54517c38247bf4	applied	l2tp: use sk_dst_check() to avoid race on sk->sk_dst_cache	-
+2ff9f0820ddaad35bb2bca35b98f019a3b264d37	e0ad8b004b04a594fdea7e4410745465cfdf3cb9	applied	llc: use refcount_inc_not_zero() for llc_sap_find()	-
+f6b82768f92dec3784fd8d1038342c4f46a222cd	37e61016ef7a84b0ceb6ea9cb99e94ad15bf17bd	applied	vsock: split dwork to avoid reinitializations	-
+87e7e8d40512331d01b7ab9d1f2e652443d9aff2	43683a47f2993f2c1cacafc2c65cca820f87af6e	applied	ip6_tunnel: use the right value for ipv4 min mtu check in ip6_tnl_xmit	-
+fa284d29d323c7bcaac35452ed22c9aec490c51c	7eddcf2066c71d8431728bc97b82f95b4c8d3084	applied	net_sched: Fix missing res info when create new tc_index filter	-
+ce494b382c83883e8f67ffbdd724a7be90ee78b6	2ae22822629e9c6305b76c901f7549110756c059	applied	net_sched: fix NULL pointer dereference when delete tcindex filter	-
+2d65d06d39c7a452422de3ea0e6e79bfb31edd63	dd85536ba828d275295052aa8263b18400b87193	applied	ALSA: hda - Sleep for 10ms after entering D3 on Conexant codecs	-
+e89ba2cfdb39adb6b8ee8bde09b2f5b70046e0e3	93ac8b2eb2fffc6c816f1d5b0243346ce8ed6bfc	applied	ALSA: hda - Turn CX8200 into D3 as well upon reboot	-
+5cb120335cf46d87cdbe83b341bce3e9da03fee0	9b71496066bf66c1bb51997caaea361c043c9b1f	applied	ALSA: vx222: Fix invalid endian conversions	-
+b1e4b1ca28eab0f7ade5cfa46a41aaf072cbd4d1	bdd3199e4cacfbe77715e4ba5401ab8eea047423	applied	ALSA: virmidi: Fix too long output trigger loop	-
+6479c9e55354c81fcbe6a52f75cf56c4f91c2e5b	71fa32d17b92e3b24d46cc6b7e82dae3feac798e	applied	ALSA: cs5535audio: Fix invalid endian conversion	-
+323cb0fa957b8bd4d3580ffc9d1cdbbb0e837796	95f814a7eec4faed927a40f2344ce08c74519c20	applied	ALSA: hda: Correct Asrock B85M-ITX power_save blacklist entry	-
+674ed567bf8410a2c1c9f5d1ff3149e32548575c	c268ba398682972417eccc432e81262686b9e094	applied	ALSA: memalloc: Don't exceed over the requested size	-
+cdd187871caddae0ded62e6d5a3f8622b31c67a4	e16fafe8cec61e9b6af6b23a86c821bf313569ea	applied	ALSA: vxpocket: Fix invalid endian conversions	-
+4daf820df7b2917175c9fe010335bf9051d3f383	de9b7fcbc082b1ab5cf75660b47f900c6abd207c	applied	isdn: Disable IIOCDBGVAR	-
+c4db09a6f60a4b70e3845ab9978cf61bcb2a456e	ed43b30a95485f27dc423c50fad557e2b7f9b30c	applied	cls_matchall: fix tcf_unbind_filter missing	-
+5823374e9c4bd92d5c3c4527e55774b2fe52175b	1e7d212245adefc06d7368f0a01557de9f0a9ba1	applied	USB: serial: sierra: fix potential deadlock at close	-
+f1fe792771466ef3e24cdbb0f402d3f7b9353e8a	8859d454bd8a15c52b30d3e3a8a5e0f23791b774	applied	USB: option: add support for DW5821e	-
+a469b811851e94b02792609b452b53fbe1844063	6c5825b75d6f28bfb03d28dec1d04350dfea3716	applied	ACPI / PM: save NVS memory for ASUS 1025C laptop	-
+c39998a1541ec1fa1e33f154ef34c0b68ec5b217	1d4067fd526c1e7a6d480819ae8254211380056c	applied	tty: serial: 8250: Revert NXP SC16C2552 workaround	-
+86698956fcdb42e3680c3295e5b6bd697eef3ca9	1573022b98c7658c14cb5d71d0888127416bdc2c	applied	serial: 8250_dw: always set baud rate in dw8250_set_termios	-
+0f9f323b82a6c754a1c16a0db2f0387e913e5353	1d3d6fced32b0ce5059b3c833ef2c8089c70417a	applied	serial: 8250_dw: Add ACPI support for uart on Broadcom SoC	-
+89c059b66a08634c4fa91082f6b600daa2a6cd6a	4bd257dd7d8e784c7969f12dc4c640e1814c2614	applied	x86/mm: Simplify p[g4um]d_page() macros	-
+34a806bb5cdbdff868a1da31ed1273c27d862d51	2a8e23f4123790312334c7ddc01d8c3331846301	applied	Bluetooth: avoid killing an already killed socket	-
+676054232ecfeaf9392201fd5fc3f74a6d39d9f3	0a354ba1a893cce3b40720fa3d46a58d58d78848	applied	Linux 4.9.123	-
