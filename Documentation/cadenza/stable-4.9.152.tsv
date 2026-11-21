@@ -1,0 +1,56 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+6e8dba394f06e9c84f89ed0284825f67720bb3a3	0cce2d560067d13e8a02dace4e8117deb806291c	applied	tty/ldsem: Wake up readers after timed out down_write()	-
+b4ff011f6748d5bfb217abce7055a6101e443322	9e74fb15922cc8e7509544d8f13a220f7445247e	applied	tty: Hold tty_ldisc_lock() during tty_reopen()	-
+383cf6479d489b7becc64b4860cef94dfd19ca5e	899f47a36248bbd09d5eb51ab1c0f6ed6ef024f3	applied	tty: Simplify tty->count math in tty_reopen()	-
+a172c5d82643f18080af2aba21c897467e5cf1de	0d573c3a91376de1782bf62720f4ddcc48c5a24a	applied	tty: Don't hold ldisc lock in tty_reopen() if ldisc present	-
+d379b338387e3d5a9b5ebe5ab16656a9c65c988d	3e2a18eade0f02a45fe7b30ac363284f5ba18be7	applied	can: gw: ensure DLC boundaries after CAN frame modification	-
+fe6b4e4083b24dc8a98a3493068a5fb3cde6a865	-	already-present	"Revert ""f2fs: do not recover from previous remained wrong dnodes"""	Samsung recovery already omits is_same_inode and timestamp-based filtering; find_fsync_dnodes uses is_recoverable_dnode and only creates a list entry when it has none.
+52befa071a5ec62920e3320c73f550270f948180	ab2459ba9410c2f6e69daac60bc88c8198425d69	applied	media: em28xx: Fix misplaced reset of dev->v4l::field_count	-
+f311b6cd351b540955cf415b17dba4d38886bbeb	334d233aa90f12ecdcc93c97f9c4c96136468ba3	applied	proc: Remove empty line in /proc/self/status	-
+9c86678f67b8080e827829d22d6b6ec41acad62c	8ac0f9acaa6539d9cfb65aa0cee0e729c6b36239	applied	"Revert ""scsi: target: iscsi: cxgbit: fix csk leak"""	-
+2d9e05ba09c0a8ce647d769b2804647dbbca9ac2	7e21c697e3faf5f38f666a644513b386f916eaec	applied	scsi: target: iscsi: cxgbit: fix csk leak	-
+cd350ae3c8923b7ab625283d59178c0debf5687e	e712517cb35d13058042b4c0a37d87ae87109ddb	applied	arm64/kvm: consistently handle host HCR_EL2 flags	-
+605127ada0406e4a0502a1afa62342a610119f01	4288609876e037e4e1790ea17d4101f2438da951	applied	arm64: Don't trap host pointer auth use to EL2	-
+7492dfeab6782ea02099b6caf66461b6081ed59a	f59ce1c673590e0f51d6f31fad742a970c514d81	applied	ipv6: fix kernel-infoleak in ipv6_local_error()	-
+80711e653b772ae43a7681069652e28c62fc5ad7	fbb084ee90ee46cd98c4c9c94e26fd226c71dcab	applied	net: bridge: fix a bug on using a neighbour cache entry without checking its state	-
+2525133d394f2cf31fc014dcf59704f298c6bc8c	4d0ad5da1d76532b960259d9488e736e2e560faa	applied	packet: Do not leak dev refcounts on error exit	-
+59a70d1e7a4e5daf72a785ca3eb8bb25cb6341d1	9f99da5f5673dd5fb5757627b67c1b91598c598b	applied	bonding: update nest level on unlink	-
+9cd05630f7a44639a665ce526dbc5f424835c2be	a566b5d7199f384cbf5a4fe70454295c374987e3	applied	ip: on queued skb use skb_header_pointer instead of pskb_may_pull	-
+00ef69322750b9dd9fa589c135c2f27a64c459c7	e4de5438860d016a03c63f207f9ea761f5875aad	applied	crypto: caam - fix zero-length buffer DMA mapping	-
+5e743eae172558a1895f59a2ac4d2b2a8ed36317	3defecef30a7e9e1ce8c77ce3ce847198c010428	applied	crypto: authencesn - Avoid twice completion call in decrypt path	-
+6ddfcf0b4c6ce7cfeb5d9e36d991345f3fe6e600	07fecc3c05fcd7ecdcd01a6dddc9c052d53e8637	applied	crypto: authenc - fix parsing key with misaligned rta_len	-
+fa9b170733abf93d888608b8b179b2e3e026d8c0	a98c169f12572017417385860f061ad1c1094d80	applied	btrfs: wait on ordered extents on abort cleanup	-
+4fd72a17760fa68385906c58efb9d3ba96488101	47dc0a560bcb704816cd7917bcae5830686ffc77	applied	Yama: Check for pid death before checking ancestry	-
+1539a7b5651a47f75f08c2d7bddfa0cc20d9d531	db3b81bd556009ab74ebc3e329324f000f75ad54	applied	scsi: core: Synchronize request queue PM status only on successful resume	-
+9da8e0f4bbeb2dff0e3171987a21e3bf5e52fe5b	1e42dcc952feff441c514532899f1f7830dce37f	applied	scsi: sd: Fix cache_type_store()	-
+47fbc54bbe52709fbdc50f5578acf964962942b2	27e40c83a2a7abc3d4fdb0930a78158b616902c1	applied	crypto: talitos - reorder code in talitos_edesc_alloc()	-
+adcbf71074ce94efbae5e2df48c0313df81011a0	0ed7d5c9a815cf2cb3134302df6dcd6ca990c9fb	applied	crypto: talitos - fix ablkcipher for CONFIG_VMAP_STACK	-
+b6f87294d9b66e4787f664d07e2a6942d5bbdfdd	8bbc24c59854d4a7f21d6129fcd82c56e61b2fa4	applied	mips: fix n32 compat_ipc_parse_version	-
+fbd5a135cbec467de2e99f59b534b86154f33365	0763506c727724603cd97ea3abfedb751c48fcb2	applied	mfd: tps6586x: Handle interrupts on suspend	-
+3ec9b7754262ae006356be964b6c05169bb8ad7a	71a9da01709b385cc4746a7a8f8285bb8ea00925	applied	arm64: kaslr: ensure randomized quantities are clean to the PoC	-
+2e0f35c035ba2a51d3fc63a7459e94a396129911	fbb0699b1c962957b6319f95550d0f691249968e	applied	Disable MSI also when pcie-octeon.pcie_disable on	-
+f5a7973c32a39b2e16ef31f0f95ba47fcdac5b76	a16c0c8dc7d6c5843824232bd115b30d1417854b	applied	omap2fb: Fix stack memory disclosure	-
+63f7a4a68e8de3b438a76fec14f25079a24ed1b9	588f5ef6cee39fb3a37c8945621025233b95774d	applied	media: vivid: fix error handling of kthread_run	-
+eafdb5029c0697e79b852ff3de31b49368d7f20e	d4fa6939522f8c57d23c15c437a634ca3cc03e98	applied	media: vivid: set min width/height to a value > 0	-
+a017e3968242552056ffeb9e803a8d9650c40159	1927b8bfc43b8d342877d48053b08c56528b3719	applied	LSM: Check for NULL cred-security on free	-
+e89662f06a17ff0cfc2037d397683df04d95905f	909785fa326c6a7934d9889b8a62a74cbd413403	applied	media: vb2: vb2_mmap: move lock up	-
+c30a3b5f1c52fb5d679b275165c3031aaab3b1a0	851ef086ce790f3f87bf8e1e4824914611def2c6	applied	sunrpc: handle ENOMEM in rpcb_getport_async	-
+c6c0e52ab3fbe3915066eca7f072ee5977957eb5	a9dd53f5a335d45ac8b7ddca5344da7fa0e5ab8b	applied	netfilter: ebtables: account ebt_table_info to kmemcg	-
+aedbb45f8f6fa41cd2146221c98e2e7d9a3fee05	6a8af328a87f8cce8d1d0fb0905fdf95c878e65e	applied	selinux: fix GPF on invalid policy	-
+428ca580bf33ef6c8cf80ea197b3adfe0010a0bb	f15b975fb65bc64f57a45d9da3ca50a3b0f7ab7d	applied	blockdev: Fix livelocks on loop device	-
+269958f4758ea153c0de35ccb0102002f923c76e	dcb7690845674c52467612f772b3a24ed39c4b2c	applied	sctp: allocate sctp_sockaddr_entry with kzalloc	-
+4cd995a95bd70fcf22c6ad67bb07d19374fb33c6	08a014580e5261137f318cdc2fb3c57acf5dff86	applied	tipc: fix uninit-value in tipc_nl_compat_link_reset_stats	-
+7d0cb25a8189d1212b1cb92f7f21728c514d2ffe	47d2327333aea71e258cdafaaa9143b37fa746b4	applied	tipc: fix uninit-value in tipc_nl_compat_bearer_enable	-
+3644c53015fbbc7a08f2d41af9b870266e46ed5d	1e33b08c41a72783c79f8883faf9478df8b2de43	applied	tipc: fix uninit-value in tipc_nl_compat_link_set	-
+4c559fb7e111077b56f62ccf833a52d8169cde19	32915d5f2aee38ec3329978185fd701275b1a4bd	applied	tipc: fix uninit-value in tipc_nl_compat_name_table_dump	-
+02862eb9171c0fc51dac60ce29725599ac61e1fc	172bb609540f625c28e5afb990d22d1dee28fd86	applied	tipc: fix uninit-value in tipc_nl_compat_doit	-
+3ae3d167f5ec2c7bb5fcd12b7772cfadc93b2305	ecc07b9c75517554150c6938d44d58faaa94a9cd	applied	block/loop: Use global lock for ioctl() operation.	-
+7d839c10b848aa66ca1290a21ee600bd17c2dcb4	5fcfd49de662ffae2a73557768a4f5afa36558f5	applied	loop: Fold __loop_release into loop_release	-
+6a8f1d8d701462937ce01a3f2219af5435372af7	a9565c47382e90256bda0b7fe40bbeeb7e51598b	applied	loop: Get rid of loop_index_mutex	-
+5d3cf50105d007adc54949e0caeca1e944549723	f3f452a22b2e69b5b68c4af830025cf578648653	applied	loop: Fix double mutex_unlock(&loop_ctl_mutex) in loop_control_ioctl()	-
+a5a0bcbc58943c6e07b138c38aa5e92d41ac18dd	7b5067d3708c56d20f507585ac006fea957d4368	applied	drm/fb-helper: Ignore the value of fb_var_screeninfo.pixclock	-
+5cf3e5ff95876087ad241131955a244dd01726d5	71b8d5bac7383cb275cbb770bf2615bdf1e87933	applied	mm, memcg: fix reclaim deadlock with writeback	-
+ef32aca7c63c1b144f99cf8f087be07a56931eac	a20a81961963e2bc8b61b629bd00501becdcee83	applied	media: vb2: be sure to unlock mutex on errors	-
+eb1087513a4969cb221b96d8c0e6901c9e1471b8	8e315397dfbbe63a2fac7b6beecaff7089c89cf8	applied	nbd: set the logical and physical blocksize properly	-
+f3fc88992633572bd94996f73c4f9db5988b48b5	47e0b19f9b0ffa18c2381900b1585c3653de715a	applied	nbd: Use set_blocksize() to set device blocksize	-
+ef50e3059ac91e7b035bce1a89e5b49771ed353a	5235badd28cc068df0b1498272a95b46a86b3c16	applied	Linux 4.9.152	-
