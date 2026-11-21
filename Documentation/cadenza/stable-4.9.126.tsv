@@ -1,0 +1,66 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+6aa4a723bd99ab424325426c7461ad95f8bdb7ef	61169e7a81ac31df13af06813025039bbe611655	applied	net: 6lowpan: fix reserved space for single frames	-
+41b2e6eff1da435174fe9c01b23b50f60b718ea1	f09364082ab62771f6b2ad5e84b01396b408b612	applied	net: mac802154: tx: expand tailroom if necessary	-
+5c45154990d557575cfa74b0b14b8a16f36af31f	223af586714d1ea88f086078858d7458a275a1c5	applied	9p/net: Fix zero-copy path in the 9p virtio transport	-
+ae8f22ed6f92c3e1a7d0d4edb2d6dfbea51406b4	d9ab0d738279d7c546b14cffc3ce5547fce93a2b	applied	spi: davinci: fix a NULL pointer dereference	-
+9f16a87ffe0029afe7c22293965ada8b409ab502	930d87ffcfa52feeda8c957d57b996785dd68810	applied	spi: spi-fsl-dspi: Fix imprecise abort on VF500 during probe	-
+f916daa615e1c0d67fb3b7a65572fbc56c6aaea6	8d6302c6c07a17d8baa04e3c1048b5e8616d7109	applied	drm/i915/userptr: reject zero user_size	-
+64a2af0e69a599475ff71b740409191e1954e9b8	81ff2a1fe03a42f34e35775a0209941d9c5058ef	applied	libertas: fix suspend and resume for SDIO connected cards	-
+0fdb739af29eccf31d8dae1b7f294c38a5960eb2	818bc38ace7578d33d45fc736bd9db2a5da05566	applied	mailbox: xgene-slimpro: Fix potential NULL pointer dereference	-
+1ae3174fb80704dfd8bbd7e6d73cf4fef033c2f4	46811793550b80db36d972340390bb897b7ae56e	applied	powerpc/fadump: handle crash memory ranges array index overflow	-
+89bdde28076710535713d7100670e53613555bb2	0e2da850b088132981250fb3d5300910fc30c379	applied	powerpc/pseries: Fix endianness while restoring of r3 in MCE handler.	-
+0eb725c141ace79026c4f8430db302c028eed98d	a93e7a0c5fce303416e2a0743fbf00ef195570fe	applied	PCI: Add wrappers for dev_printk()	-
+f8700e03c86c9d81483339a2d4fd33777a6debd8	1f5490cf2798f713faa37e74c47361c4709e690f	applied	powerpc/powernv/pci: Work around races in PCI bridge enabling	-
+6f329f2767460f97dd56a54a1511aea84287f5ae	cec44214248fc80a6a3775044deb73b8e3eb5e28	applied	cxl: Fix wrong comparison in cxl_adapter_context_get()	-
+2c3c284b44ac21370c5e8dbe0365ef935953ec3b	0bf035473d563c5a68a4835e11af4cab8320600c	applied	ib_srpt: Fix a use-after-free in srpt_close_ch()	-
+e4f531212d7be8f9878768dfdaeaccda090171fe	20963fbf7cd9ed6f0ac85b75e3a251a43386955c	applied	RDMA/rxe: Set wqe->status correctly if an unexpected response is received	-
+684f5d9a1d98eb44b1b253d4e779f4d78598b5cf	1aee924fb5d68888847a468214b09c4d4ccf0ea1	applied	fs/9p/xattr.c: catch the error of p9_client_clunk when setting xattr failed	-
+b69ef7c90e84135347f824f7a670b622f7a87989	5ede0ee3cddb24468a818c6cdb47016adecaf80f	applied	9p/virtio: fix off-by-one error in sg list bounds check	-
+c53310d06c6ad74a0bd72883e07fe837ef840111	e0b7521ee5007361622ce26cbaae0ef80557e0d2	applied	net/9p/client.c: version pointer uninitialized	-
+35c740d17746e5d9c401040663a32d0b669f209d	752e98ddeb52f32194765bed5dccc4d2019f2937	applied	net/9p/trans_fd.c: fix race-condition by flushing workqueue before the kfree()	-
+9a3f8fd5bd75b8bc96e435cc973c2cd9e25c6c17	ef5daf16cb74994c2de1f94ea67b1c970bc1321c	applied	dm thin: stop no_space_timeout worker when switching to write-mode	-
+d08b58b5c3ca41fa65a03a7c11398d48bf803079	e5acfac10b062b2d7f0b5c8787157b00aa76291f	applied	dm cache metadata: save in-core policy_hint_size to on-disk superblock	-
+e5147bbfc3201df384b8ddd774dd45e322598dc7	18412d6f69311d4c68ff5860ddfb96d950a1ea3f	adapted	uart: fix race between uart_put_char() and uart_shutdown()	Keep Samsung’s four-page DMA buffer; guard its publication, detachment and writer checks with the port spinlock.
+4e834c730df6dc887d1a7c5ed607aaa7aa991fb5	01707fa0b9c03b30336fdd6e3f1c98ad5677ca1e	applied	iio: ad9523: Fix displayed phase	-
+d4e5a9eda9174c3c68d6ef05264d5746bbc29569	bf518419054a66f9dc123bcdcd5f56d2bcb4fe4e	applied	iio: ad9523: Fix return value for ad952x_store()	-
+0e0dd1a2298e91acab08bf3667fc6081c6371b04	46acdf252302f53639417ed3d0583e2195951cd3	applied	vmw_balloon: fix inflation of 64-bit GFNs	-
+fa51177bbc27a63d64af2a3547018ff1033a160f	1a07542cf22acd1bb62f9feaf81b54a473e05dd1	applied	vmw_balloon: do not use 2MB without batching	-
+1893974d5dd4578e21ca9132b17f67a83b1d7a3f	67bae133a7e3e3621c77222a1623549e9339adad	applied	vmw_balloon: VMCI_DOORBELL_SET does not check status	-
+604c8018bedad856c1d6477496616190be05db10	a902f060c5fadc6d5f630722cbcbdf0190b6538e	applied	vmw_balloon: fix VMCI use when balloon built into kernel	-
+4e935c2eaec5182ade1bac3d12b115e2f195a069	dedb93bd4064386b4d61b5da18ebfa8838c8dff6	applied	rtc: omap: fix potential crash on power off	-
+dc697314056cbf0f4b9ff2432c617edbebce1107	a50fea2a4530d3c3292e4b0678b9739bc79b4e01	applied	tracing: Do not call start/stop() functions when tracing_on does not change	-
+941ca8dbf7748d0998858a6e0623b6b9b9b0de7a	6bd822fb7203ef6f9e2211dca224121736b64c74	applied	tracing/blktrace: Fix to allow setting same value	-
+0ef606320567f081475f57224639efb40bfddd69	af66cf24870c24eba58442a2054f0519faf0d320	applied	uprobes: Use synchronize_rcu() not synchronize_sched()	-
+262f38faadc43e844d849b65337c535023ccd388	142cab3f21c407ed2e3dd832bc00ef5f4ccb638d	applied	mfd: hi655x: Fix regmap area declared size for hi655x	-
+3ac733eb641d974b6072c9817bd382838139979d	cfb746bcf998bf1cbbdf266a832c392729e09e23	applied	9p: fix multiple NULL-pointer-dereferences	-
+18c5d285a9d4a878313116c1e7095ea1c0869ebe	443165ddeec285bf900d369e9705ba083af239ef	applied	PM / sleep: wakeup: Fix build error caused by missing SRCU support	-
+8729412ca3527c82e6daae2ab3c3e7e929c1b5de	df52896e7a3dce281663e8a67f7b8c1629179391	applied	KVM: VMX: fixes for vmentry_l1d_flush module parameter	-
+e996a24db2087ce1b3ad2e41fa2c2b05d1de8652	5c335f3f5d3ed2fb10f53d199f99da394e4646c6	applied	xtensa: limit offsets in __loop_cache_{all,page}	-
+7f2163b56e5eab5d63aa68084fecd63052389999	7f44731879f973fa34518409bff901a786ad50c8	applied	xtensa: increase ranges in ___invalidate_{i,d}cache_all	-
+9ba1a9ea7cb781fa293831ad77b4632b6db90f8c	0c4698c1e683ad43c903b8cff0e3841f305cc1c6	applied	pnfs/blocklayout: off by one in bl_map_stripe()	-
+b5bc39d4ffb53b0fb335d96d3abf1a4585019c0a	280c3ab743f94bdaf2f9a0c82a01eb51f58518e1	applied	NFSv4 client live hangs after live data migration recovery	-
+ba99ff79ac84a768cc9163897ec6b616bd14858f	c0fa43a30cfcaac6d46622fdb0c55ebf02318298	applied	ARM: tegra: Fix Tegra30 Cardhu PCA954x reset	-
+40b08cdac9ae0877dd39d2dcfe2f8c7c68c8ce59	d82a9127fd1df6094f9d9fd20f932765904f3116	applied	Replace magic for trusting the secondary keyring with #define	-
+7c439bc2220d624fc7edba4c9bdc1d65b4f47f26	efc52de2c89b30f36e549f08bfb8af8da04bdc61	applied	Fix kexec forbidding kernels signed with keys in the secondary keyring to boot	-
+04d1d58c274996163c7c7d659336cedbade30761	8a8cc76080ea1c34ae4c0a53465bb9d8305ce297	applied	mm/tlb: Remove tlb_remove_table() non-concurrent condition	-
+eada1b2246fcc2be26d49108c680ebd199954fb6	9eebe11e22e3d2818fb1d95fecb200400a3855e8	applied	iommu/vt-d: Add definitions for PFSID	-
+b68377cb57f248cafc3b118e78adeb60a6d442d5	34dfd93a9b0626ccf5e1adcbb3dd23dc7dce3b94	applied	iommu/vt-d: Fix dev iotlb pfsid use	-
+d2f96e17ca75f183cfd50ff0b6655fb74e502a1e	5ea4c2f5b6d8f955fb89639ec6c8c4cfd3bd5bfd	applied	osf_getdomainname(): use copy_to_user()	-
+55463c60b7d56e98936abfd092b4983dd010df50	82a2c67ced544fc2c26d33e61a0ddd2d74c904eb	applied	sys: don't hold uts_sem while accessing userspace memory	-
+a56a15432ac808d63d7c3b24fa81dfa6afbab067	620532554bc98f989f46eb9ce7bb20e4838db643	applied	userns: move user access out of the mutex	-
+0d1694b185ca2e7d4b0491ea2ce135b391878eea	38ccd29e31ef5e83a185ef67e285dacdab40f0eb	applied	ubifs: Fix memory leak in lprobs self-check	-
+48e1148488b6d88e3d0b803867db249bc5568d42	05de555eff61aa34e643d426594435a882487325	applied	"Revert ""UBIFS: Fix potential integer overflow in allocation"""	-
+1bc1f0f72992c97d99bb50b231592750199db02a	edf9bbeebffeab7c2f863f98bb902bdc6cee781f	applied	ubifs: Check data node size before truncate	-
+36ac3a0116a5229d2ff4d1b12e7f81408d07ae5e	0c6701923b768968519d8bf90a9f64f9c44dc066	applied	ubifs: Fix synced_i_size calculation for xattr inodes	-
+8001317c0bdfbdc462033da788c429859f39b1a3	c4c390d372054a91205c679fe6444aff3c2a384f	applied	pwm: tiehrpwm: Fix disabling of output of PWMs	-
+3752de782d5b59b8a379d4d51f9fb454beed8f19	399d5dae45aea21bbf856eb25bc720e3894b1d20	applied	fb: fix lost console when the user unplugs a USB adapter	-
+a328c4cec0346a390819ce3283aca70307db90ee	f008fef734478c45bcfef3c61a8cebc88e8149a8	applied	udlfb: set optimal write delay	-
+6fdad64a14f541e6f11f93cec9e6802549dd2821	9edc1d62c77a1f10d7025572e0cd2cfb6f09bda4	applied	getxattr: use correct xattr length	-
+05a085c7c501b7bec772eafb421d19be15b8e7e1	53d39b267d293cccadb28009e64e7bf08be7e8d8	applied	libnvdimm: fix ars_status output length calculation	-
+6c6d17485d2daeb6c455a65d05d21cb285ec6699	e0bde4b5a42a0c6765c8e7dbb7f6de4ec9018bf2	applied	printk/tracing: Do not trace printk_nmi_enter()	-
+3ddf06cdf05aab898a10cc1c1d28f2ecc43a6f34	f190e0973177372053880c072a1dbeb5fb55ed13	applied	bcache: release dc->writeback_lock properly in bch_writeback_thread()	-
+e0ec112e7eb158de714f37a444a4eb861f839c10	65382de765629d6a88d645c420d310c22ff6bed7	applied	perf auxtrace: Fix queue resize	-
+4a219e41a9dbf14a17d0056e7a1a148196117ba5	c24c9615c853058ca977ed2871a1a383e5c8b07e	applied	crypto: vmx - Fix sleep-in-atomic bugs	-
+ac617410962fcdd6b4675865a4469a8a54abb584	42d54190cf0bd7559ca7457a87bbcee335b39864	applied	crypto: caam/jr - fix descriptor DMA unmapping	-
+0515258e4776912b53a7772b208fc130837380fb	cbd294b22fe9272a5c678d2e979fc6c826905159	applied	fs/quota: Fix spectre gadget in do_quotactl	-
+66f5a871e5987c8f4bff333b66c361a53cdcd350	474696eb575c0859ce971bdf73d2dd6c4dff72ac	applied	Linux 4.9.126	-
