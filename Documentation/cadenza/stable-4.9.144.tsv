@@ -1,0 +1,104 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+dfb64b8c3d26b79b191eaeacd9e042becb1eca58	e4ba16b6e8a7d6db8a0963f3c5b4a5c72d94629a	applied	Kbuild: suppress packed-not-aligned warning for default setting only	-
+5e2669c978b2cd21c10ddc774d293d6974581c56	0017dfb2211f5c0e5d33e2ae76d3297e9cf0a6fe	applied	disable stringop truncation warnings for now	-
+d041ed258e58e48aff222ad562bb44fdcfcc1482	99c7b4ea2f07b921407e222ab23656f4c55d439a	applied	test_hexdump: use memcpy instead of strncpy	-
+cd39e296c4d65a4598c882d17373ca5ec99d7416	b84cbf427e6b973522be6dad140ca7669f9f7ff7	applied	kobject: Replace strncpy with memcpy	-
+0d4a2de44713ddc65bf4087e1424a55fa79f4a5c	21292e03ea9c492464994344b75b2edf5fc7921e	applied	unifdef: use memcpy instead of strncpy	-
+52fc8c7243f34dc8cd8c6977b92943518b325ccf	af52f159c025d5a63086ea08de047804256614e1	applied	kernfs: Replace strncpy with memcpy	-
+5569c10858bebe3ac36d313610e11711087ec580	85261d56ad460def9132e55f99a72f5c6a068776	applied	ip_tunnel: Fix name string concatenate in __ip_tunnel_create()	-
+0470662c9e5699ab95ce1d58d84d2cfd2077ec66	d1c3695087cd5b450b3c223dbb1e9e967bd0da83	applied	drm: gma500: fix logic error	-
+2de75633886acf5779af6d9c4188e7cc854f0656	38cdb456892508eba4064bdd1a2b5818e6cf9f1c	applied	scsi: bfa: convert to strlcpy/strlcat	-
+e9490d7a727b3a9234c55f6aee8f0d6d1ac8b8dd	8400b8e6dd008e3a41d963dc694805ac7187fd94	applied	staging: rts5208: fix gcc-8 logic error warning	Both patch directions found matching brace context. Review confirmed the R0 branch remained, so the exact deletion was applied.
+21761c7034366a1b4d02685ccd6b57141a14aa65	a40a4a34718a9a77c3a069e4649152ab5d01a53d	applied	kdb: use memmove instead of overlapping memcpy	-
+ad3af650aabd89b8562d9807cc1260b732c1cf67	d47371111ba98e96e1be73f0713800096bf14d4e	applied	x86/power/64: Use char arrays for asm function names	-
+66739379d5c8be23fb67b77c80b7c02e9aa3a9f0	b42cd70ae5c0cf52e5599e8ed20254a2b004b9b0	applied	iser: set sector for ambiguous mr status errors	-
+0b58d902bfddea07e417145a84ee6e1d790de8c1	cb177ed268c59bd5545129492d016ee5675e8299	applied	uprobes: Fix handle_swbp() vs. unregister() + register() race once more	-
+1eef40b39f82bfa26f5e1371aa2067fece6cb479	1ac046f64e02a0df9666d05867caf000c648a90f	applied	MIPS: ralink: Fix mt7620 nd_sd pinmux	-
+26c128748b17d1ea1b28867504fbe062721dd463	a10e51e5d7a3a80992fa7a88bde9c23a839bbda2	applied	mips: fix mips_get_syscall_arg o32 check	-
+23aa2d8f26e80d43cdc1f918c3de9bc8b60f9733	fdb8a7ebee63002052acbcc71b55ed166c49cea3	applied	IB/mlx5: Avoid load failure due to unknown link width	-
+96562b885dda2ec786310a523b38831da9b80310	f335e0b55ad674d566f5cc2096ffda957f85f826	applied	drm/ast: Fix incorrect free on ioregs	-
+de8268d0fe98b817eb1fe70a1326a90633a6b0a7	4250befa4e73c32fbc47b973378c48b4e588a33e	applied	drm: set is_master to 0 upon drm_new_set_master() failure	-
+5f41f8cacf643281dbb9027b06d4de37e5605f99	1bab8ac48aed2dfe8d502c6ea6f186fb12dd8129	applied	scsi: scsi_devinfo: cleanly zero-pad devinfo strings	-
+b2b93631769364c4e40e8655d7e30915fddf69d3	6e47ed131ae708dd723a77d76e80c6da2e0af9e6	applied	ALSA: trident: Suppress gcc string warning	-
+0256f875f23ac806e83befb3d7f3e7d545f59006	bd1ee391b07d83e9f3baaea7bb2d9dd03402dfff	applied	scsi: csiostor: Avoid content leaks and casts	-
+d0bf1cbeeb8e258799cfda11d14eeddd32a2062f	928852d41c51f41157ca93e6ddeac0333711c278	applied	kgdboc: Fix restrict error	-
+412091e27d295c53582a9b038af1343dd544944c	d196a2431a0c1093222cfb638f941cf9ab1d899d	applied	kgdboc: Fix warning with module build	-
+c0d75dacffb9cf3c0e3812ba0c7607c063cd7e9d	-	present-equivalent	binder: fix proc->files use-after-free	Binder already guards file allocation, install, close, mmap publication and deferred detachment with files_lock, and puts the file table after detaching it.
+8e9de89fedfce75f2f8f5f7d9aa81a707c29de2a	f1d739b95746bab23bbe0d64f039d56cd87ee185	applied	svm: Add mutex_lock to protect apic_access_page_done on AMD systems	-
+d0095c5211b9b9ac5452eec0aa1320936ccd175e	4d578f4ab652a1626b85e801f939f7fc883ca37e	applied	drm/mediatek: fix OF sibling-node lookup	-
+3ea71da2203dc62adeb4e0007a9f64ea3a4c8c3a	7f51e9c9557ef740690d5de8a645663ef871bf4c	applied	Input: xpad - quirk all PDP Xbox One gamepads	-
+81bedda8a375b1447ea4bd0f2ca5c31e6e88b14e	2e3b7634f418b0d50fb72195c99ad85f028b5c22	applied	Input: matrix_keypad - check for errors from of_get_named_gpio()	-
+d5cb3f341c48314de05bc542f4ceef2c0bc3dcd8	f8736707c7a215bcaabf8a921a3632736eba1cc3	applied	Input: elan_i2c - add ELAN0620 to the ACPI table	-
+0d70ce8c392a8247b84cd2b9ee4a2a1708833806	93ba6064f3a01161321e6d043c330fb3fddc8621	applied	Input: elan_i2c - add ACPI ID for Lenovo IdeaPad 330-15ARR	-
+b5e2333efe45fcd3c69aeca70ed747ea85361fba	cf3b652b06e073b75c058c1809b5eb5c0045483d	applied	Input: elan_i2c - add support for ELAN0621 touchpad	-
+c50ccf2c755e5fab8e197ca7257a621202376e43	1822b6810fc8c99cc0ec7b66e740e409cb98a36d	applied	btrfs: Always try all copies when reading extent buffers	-
+ddc07d59fae34d2afbb0a16d1528fd15bd9ab081	b2894b504eb02efacfabac57839855d5deae7ea0	applied	Btrfs: fix use-after-free when dumping free space	-
+abbeacc0d35306a1fa4e2a100ec0fbc63a92cc07	-	present-identical-change	ARC: change defconfig defaults to ARCv2	All original changes match the reverse patch in the Cadenza tree.
+84fa7fcc557ebcf2537a7e70df8475b08e554fd5	b6a05d538e73f7ba6df5374a015a7ba1d45d0d08	applied	arc: [devboards] Add support of NFSv3 ACL	-
+47fb2ff8acf2654ec20c67076617384812ec9ca4	14d0b0481da2e38c8f53fc924bdd5d0bf8ab5b61	applied	udf: Allow mounting volumes with incorrect identification strings	-
+ca58e3b2fc54bec2b740f391a713c92e0cbf9a76	9edfc0671af33f910dd755e25a9cbdcd1b463019	applied	reset: make optional functions really optional	-
+d4b89ecc29514792c3e37ec509fba9e283dbd5e7	e2ad48ccaba1d902744bb556de30b8730d97644b	applied	reset: core: fix reset_control_put	-
+7be26008ef1742ed0d26ca1a3ff69d58b793e511	0a1a491712558eaafbb1fe6ca4f9f8a5eb6a5e38	applied	reset: fix optional reset_control_get stubs to return NULL	-
+ee6e7fba7f45eaa533639ac7489afabb97d2e6ee	9f8ee64203f3d9fc1eb988cefce452546aeb045d	applied	reset: add exported __reset_control_get, return NULL if optional	-
+f109deb22ee0a9bb5aa96b40251d859b3be13de1	b9ee9f38cd0238ea7b459a1f878c0b833ad3478a	applied	reset: make device_reset_optional() really optional	-
+0e67f1cd9658ee99974ae13f47316dedcddc156e	2aa50b4a4d5893d49a07f921eca67bfdb8734218	applied	reset: remove remaining WARN_ON() in <linux/reset.h>	-
+60b3d44f05c148f6f7f5e5b2a8165d328c3f22a0	fec8139fe0f9faf8ff53bbba4fb0ceaaf39b94f1	applied	mm: cleancache: fix corruption on missed inode invalidation	-
+f3e31bbef6ed3c2787e75cd3b03fa88c530fb943	ee948c497b77f53893bffee2fd97c5901f7a8c4e	applied	usb: gadget: dummy: fix nonsensical comparisons	-
+11de2fae3441670b5b9d7a287a33bfb6dff93af5	b9bb50af1f92208888af3c835b70f404dfc51bd0	applied	net: qed: use correct strncpy() size	-
+5acc58cd99489cf3b511741078802cccd2eb8ca6	d2a519ea1facb663548fe92db069672032d5166c	applied	tipc: use destination length for copy string	-
+9041d1e200c74ec613964d218c8f485db0cadbe2	33d1ba0dcb89d290cfc58ea944091b44fbb8d885	applied	libceph: drop len argument of *verify_authorizer_reply()	-
+bd180ec81f73c3af8c6ce45a72f45a3365d493ce	811a898937f92be1ec659d9939525e004e0bba93	applied	libceph: no need to drop con->mutex for ->get_authorizer()	-
+08115452f865b39c9ecbd468201f606ff5434619	6bd148392d016eab8f45be3805af74d529da033e	applied	libceph: store ceph_auth_handshake pointer in ceph_connection	-
+2617cd5743c6d6207de26e51b95c3fcb171ff70e	1c11ce7b3e8d70d64472badfde3278c69e5226f1	applied	libceph: factor out __prepare_write_connect()	-
+9da9bb4a0ff67af49c1ca96a313c2cf8e079b46a	e945ca963be4d4cb904327a369f9b0a977f46cbe	applied	libceph: factor out __ceph_x_decrypt()	-
+2e901ea8b448a7f5899104a3917ecca2a5e8ab7f	38ea871106344935a9053809f9579c4b760b54f9	applied	libceph: factor out encrypt_authorizer()	-
+06e925920d4de3da2114876bc607447e929604af	66d81b8f0bdc61404c570a0f4fa776c2b254a304	applied	libceph: add authorizer challenge	-
+18a23fb2632030888fc56a7df73a80f57445718f	18346c336008b65854a1529d545f81df3affcd64	applied	libceph: implement CEPHX_V2 calculation mode	-
+985a55126453f55299cc55fcfffbeb157eb42c59	4c21cb1bf2b1c0a0f0629dc3d05db84e9bbd1b6b	applied	libceph: weaken sizeof check in ceph_x_verify_authorizer_reply()	-
+e190b826f93c23ed48de7b41f4a1d9180ddbfeec	112834e3a48ff520f8145620e3275decba7acf8c	applied	libceph: check authorizer reply/challenge length before reading	-
+9c33b84ba0c4073c2ac7a0a40773ea9134090b55	-	present-equivalent	bpf/verifier: Add spi variable to check_stack_write()	Both spill-slot write and clearing already use the same spi local in the Samsung verifier, alongside speculative stack-store sanitization.
+62e0865f2015af8bdc56da33243f66091b0a918d	-	present-identical-change	bpf/verifier: Pass instruction index to check_mem_access() and check_xadd()	All original changes match the reverse patch in the Cadenza tree.
+def8c1d045a0fb457a1136f7edcc5ed8b2d81af6	-	present-identical-change	bpf: Prevent memory disambiguation attack	All original changes match the reverse patch in the Cadenza tree.
+35db4d1ed8a344899a87887fa7bf11be5b057bec	c7f312f7f6fe2b4802cee3f1684d34bf90aa7f03	applied	wil6210: missing length check in wmi_set_ie	-
+e5deaa544138b5b01531d06cfee05a969375a5f6	c427ea01a61952623a69355ff3d14d941156c847	applied	mm/hugetlb.c: don't call region_abort if region_chg fails	-
+3d101f33acb2312ad544106212e0b9ff0d9917f3	1dc3c7577ab590330fcf0c27a6435c34821c2a44	applied	hugetlbfs: fix offset overflow in hugetlbfs mmap	-
+447effd30f9d12f7925595ba9a6ffb01969d6cce	f3820aa5dfa65beb897fca65b26049aaf7eed695	applied	hugetlbfs: check for pgoff value overflow	-
+3c77b07dc365a7ed2644ca0dd38e6e40a9652d57	a7247f2a96d8cfdf619876223be00a45979aecda	applied	btrfs: validate type when reading a chunk	-
+23eb2f435a07e1e09d48ea10c4a22bc96e16fde6	4abde4354bce8b3ccd47e67f796354811c678cb5	applied	btrfs: Verify that every chunk has corresponding block group at mount time	-
+b0a67e43dc53407cb03095232eb7c65a6d46e477	adc023ca15fd3f003ad7475f31e7886fd821665e	applied	btrfs: Refactor check_leaf function for later expansion	-
+ece4bb551be6a63cdfbc74348f12d73df3ab9b0e	29ff5169027dd534079699725bf940a71de3d120	applied	btrfs: Check if item pointer overlaps with the item itself	-
+c5b29071313f249c9da6f4ca4adfd857f9f7666d	c61d319d8fa434afedf969f4505fe471b005a859	applied	btrfs: Add sanity check for EXTENT_DATA when reading out leaf	-
+dc564649a2917e0d8e7c00e60023ce3e90ebd7d2	72b3197456f90cf539f6cdd84ceec3e174205b83	applied	btrfs: Add checker for EXTENT_CSUM	-
+90eb4c02418bb479c1d154b57437fe4c2593ffb3	6c6f95ed85faa835562596fa341f76d3805c0b3f	adapted	btrfs: Move leaf and node validation checker to tree-checker.c	Keep the vendor zstd.o entry while linking tree-checker.o. The checker source and call sites apply unchanged.
+20b30415513621106d1a39202ed63cceb73ba18a	c6bea9c50f51e768af50c03e6523c538062a9ff3	applied	btrfs: struct-funcs, constify readers	-
+f4209d9db395190552297cfebc3ffb40b736b26f	3a898759d2e37f8bb0ab981d1c43c038426619c3	applied	btrfs: tree-checker: Enhance btrfs_check_node output	-
+f7438e62370bfd5278ed58107191917a816e2b88	d18eed113683dcd99694ea647ca2e47a0b51f62c	applied	btrfs: tree-checker: Fix false panic for sanity test	-
+e48e62f5a0976a8824d56fc58897f28df637a8d8	227feb6048eeb496d6651508e3752ba06cd27076	applied	btrfs: tree-checker: Add checker for dir item	-
+6b66f518c57dd4437cf8e644eb53e9b899da24b4	51634488b75054c0137143de82bcc4d04d911936	applied	btrfs: tree-checker: use %zu format string for size_t	-
+db438c33374349aaa5a8ae138ababaffed19f1dc	fa6cc257896568a0afbacc0fb9d6cc7195247644	applied	btrfs: tree-check: reduce stack consumption in check_dir_item	-
+058e388e42c8dc5b6ce6248990c75a0459e20197	1d7f3951b8a4f2ba579adf6225d08aaa9ebec144	applied	btrfs: tree-checker: Verify block_group_item	-
+6f33d3d8dca8683a4df94e9944296a1a1a2a6f10	e7e2e8a8c4c70bd805d8b17e625c4b98e9414575	applied	btrfs: tree-checker: Detect invalid and empty essential trees	-
+7a72f918825ddece7a4ed79583836f6f1e06e478	c75692f8b2ccd34bfda9c8de54a80f3e12a36bfc	applied	btrfs: Check that each block group has corresponding chunk at mount time	-
+fbf8bd363066b7d652b6d289ac94e82e7a68409d	f4594249042fdb6677a778cff1211fdef15e4238	applied	btrfs: tree-checker: Check level for leaves and nodes	-
+d558df73f9bef21e9a32270423319c5fc0701525	0159a0a6251c2b015b7ad8b14a6fb95f70703a11	applied	btrfs: tree-checker: Fix misleading group system information	-
+3b19f961d260d1ae12b497e5eb77e5ecc1039fac	-	present-equivalent	f2fs: fix a panic caused by NULL flush_cmd_control	A writable mount always allocates fcc; create_flush_cmd_control only skips starting the worker when flush merging is disabled.
+cb9b1d4ec206702a4df1cb42ba8142f39acfdd91	-	present-equivalent	f2fs: fix race condition in between free nid allocator/initializer	The vendor already checks both NAT and the free-NID radix tree under nid_list_lock, including the preallocated state.
+240ceff482becbda9ef20f7a9cd3a3727b057072	-	present-equivalent	f2fs: detect wrong layout	The imported F2FS snapshot already checks minimum segments and nonzero reserved/overprovisioned counts.
+3fd96204809836661291be92a678a07c8b44883b	-	present-equivalent	f2fs: return error during fill_super	On both SIT loading paths, check_block_count marks corruption and returns errors, and build_segment_manager propagates those errors to mount.
+89d78cf58f278e1f239a3bacc1b5e94c77567911	-	present-equivalent	f2fs: check blkaddr more accuratly before issue a bio	The snapshot classifies old and new BIO addresses by metadata and data range, sets is_meta in both metadata read paths, and uses superblock geometry before segment manager setup.
+6e182e91c722dac5450eaa6810a9654d537da638	7e3b22b0eb0892b990a9187a771007c920980892	applied	f2fs: sanity check on sit entry	-
+65e1055a6987616ad58761ca03c9a82b19ad5f86	5cc91c7b6684dc2eaa82edfe6124b97ec473c50d	applied	f2fs: enhance sanity_check_raw_super() to avoid potential overflow	-
+6012d18d4bf626da4f64eeb2c59d14d5db90411b	7acb990c1eb2c142cad8eb8552fb87df1770ae5d	adapted	f2fs: clean up with is_valid_blkaddr()	Adopt separate metadata-range and data-sentinel predicates in the vendor F2FS layout.
+d451188135016a78d71fa8848a0999eebf142ae5	18ab57393a3edb598aafa795fb48bb5f25695942	adapted	f2fs: introduce and spread verify_blkaddr	Use the stable class-based validation with Samsung’s existing IPU, extent, recovery and BIO layout.
+a3dccfacd3a574365ab6c5118f8a944a4ba691fa	7777b8516775df031bdf079d06d4aab3f48dc1a1	applied	f2fs: fix to do sanity check with secs_per_zone	-
+06e606acedaf8bb00c83c4cee43acdd264287a92	5af01e54b65478ffb8b96e77ae6b8dd56e7e82b6	adapted	f2fs: fix to do sanity check with user_block_count	Use the full on-disk count and existing blocks_per_seg to validate user_block_count.
+fd8c7d35bd1305317f5eaab62cc7f86eafbf76b3	21a3c1d74d32dfd7abdeac24dbcc58eb180ca744	adapted	f2fs: Add sanity_check_inode() function	Place the preparatory validation hook after vendor extent initialization and before inline layout use.
+1c87980591a1dc8c5eafdcc5f9953fca4e518465	0a158dc765f0d243baafe9254bc8ef9cb4033811	adapted	f2fs: fix to do sanity check with node footer and iblocks	Retain the stable guards at the new vendor inode-validation hook.
+aafb371575161e315a98dee978b72f9d5357791b	229be7a9fcd6e4df25f08baa7a88ba396e67b3db	adapted	f2fs: fix to do sanity check with block address in main area	Apply corruption checks to the vendor writeback and extent paths, including IPU and overflow-safe cached-extent validation.
+e33c1e29d4c3afbdca7390ee97efcb29275d4061	034b84c1bb96b9f6ae130ca785e29bfa3eb7d496	adapted	f2fs: fix missing up_read	Balance the acquired node_write semaphore before redirtying an invalid node.
+b10a6ac262f8c1c0c70a90e992137a5590325f0b	bc179d13363ef499890ea3a2a15b8938668e2c76	adapted	f2fs: fix to do sanity check with block address in main area v2	Guard both vendor call sites and distinguish physical block pointers from inline data and special inode payloads.
+2c605dd1ad233dc793e24f7074a5e0ad8a06337b	-	present-identical-change	f2fs: free meta pages if sanity check for ckpt is failed	All original changes match the reverse patch in the Cadenza tree.
+91fe514bedf4c72ae8046fe4cfa98c5e201f6b84	67ef0e6c13c8d9eb8f2ef79394aadb5951eecac4	adapted	f2fs: fix to do sanity check with cp_pack_start_sum	Apply stable summary bounds before loading payload, retain vendor bitmap checks, and reject short counts that alias header and trailer.
+4ec44e98ab08c704d0ff1a35a21a0682a5562a27	fdfd65f341fd0c4b79649dd6dcf794cd1c8ab511	applied	xfs: don't fail when converting shortform attr to long form during ATTR_REPLACE	-
+0c82bca7cd1ae580dc34069d42edfd5102603e7e	d4e8516f6af28c23de6292f6edf9d8109d4e20f6	applied	hugetlbfs: fix bug in pgoff overflow checking	-
+1aa861ff238ecd17a3095b0dbd2d20bdf7bfaf14	5bbc0f8de847fd9921630232d9568f1d6917c55b	applied	Linux 4.9.144	-
