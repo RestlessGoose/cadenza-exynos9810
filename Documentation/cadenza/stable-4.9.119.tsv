@@ -1,0 +1,19 @@
+upstream_commit	cadenza_commit	disposition	subject
+f71d13c397b2133d5e5183e5db3547af271d04d6	9d024038324a145f315d1d4d6b7386f95a01598c	applied	scsi: qla2xxx: Fix ISP recovery on unload
+24b79a95b2cb2d8cc5e65e76aecc334bb71e3523	0d799dfcc2a55b141e4f3367061f932d6803d7cf	applied	scsi: qla2xxx: Return error when TMF returns
+eecd08afb0d49eaf5efb54a5deffdf72ada40feb	e85ad4124fca229718a16db755e988450fb3dfbb	applied	genirq: Make force irq threading setup more robust
+f4a9db57e7dbf929f5262a01c4f5fa240ff79688	770c7f0367ec8902dc661f431859366d25c73785	applied	nohz: Fix local_timer_softirq_pending()
+4f08437d6cc3c243c868207a474496fb253c10ff	6c6192ee634c4ba92948fe675945dbffb168f477	applied	netlink: Do not subscribe to non-existent groups
+4d502572ea7da97550891c2b0bcd36fa4eb33401	ab360a10f6d38064a97078c1be8ae05c27c43df6	applied	netlink: Don't shift with UB on nlk->ngroups
+c68c772262d9b460ddd1b1d68e06ebe3254d0ead	dbcce6f164e0e4088870300b80d0a16218e7cd6a	applied	netlink: Don't shift on 64 for ngroups
+9bf8d5bf50510a6898943dbb397b7cb529301614	b950e1ae859a448f81942e549f8f2af5d86cb37b	applied	ext4: fix false negatives *and* false positives in ext4_check_descriptors()
+b209a097ca39ea586588d77ce680826103020af7	b88ae120c0e168ff79a3fe6f5e907a1aba0194ef	applied	ACPI / PCI: Bail early in acpi_pci_add_bus() if there is no ACPI handle
+a26030a63e041c5d81df356d0f8a5d8e7bad25e3	f283c9ee239ecfc5c6362196a189d87e755bc21a	applied	ring_buffer: tracing: Inherit the tracing setting to next ring buffer
+7f8d5ff5eadc9cb90c8af1a3b4177ee6abe5eed3	c23f1a5de940d9a5d3055df126dfcd9042420203	applied	i2c: imx: Fix reinit_completion() use
+b2486a81f6c1d8c79960574c06c1da31a034a95b	98c79c2ebebebe1848f485c0eeeadc9fe2af8f88	applied	Btrfs: fix file data corruption after cloning a range and fsync
+36ee106e844187e3fc612c9b87f12e5e23e9d8a5	83f59513922218f358f763f13381d9c992e01f51	applied	tcp: add tcp_ooo_try_coalesce() helper
+885b49b4f31fdec212e6c5e9ad0845fab266d3cf	096891f5bbccc0d2b97b8f241b483e1b6a8e4040	applied	kmemleak: clear stale pointers from task stacks
+6a19e26f11fb4192ec92d1f22ae8a1c252ebc272	14546b000e9d645c7c537d6321be8131084ffd55	applied	fork: unconditionally clear stack on fork
+34a5bbbb6ded0f1195cefc8d041bb51c99d3c242	2b274c1f0fbd73c2bf367e78e879e282db8d682b	applied	IB/hfi1: Fix incorrect mixing of ERR_PTR and NULL return values
+240d46556d5961c7100febbee0e058185b3c8d4f	d691c85d73382a645b89831c463123c25637fef1	applied	jfs: Fix inconsistency between memory allocation and ea_buf->max_size
+8f21ecb4249a0914aea08bef1befca9019a3b44b	e0f1a84c98e7a0ce46169cf4c13f3d25ce8d765f	applied	Linux 4.9.119
