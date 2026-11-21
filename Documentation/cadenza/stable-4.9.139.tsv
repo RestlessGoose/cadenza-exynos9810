@@ -1,0 +1,60 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+a09bd930e90a5c13a9f7367da76af1fe0ee1f8ca	c84409e47dba37e86f1ca991389e5181f5744a3e	applied	flow_dissector: do not dissect l4 ports for fragments	-
+5367cdf3e1587f1c58af0d5be98a1e9fb46eea68	a1bfeb5f4fbdb8833644863a0cfabd2dde4638f4	applied	ip_tunnel: don't force DF when MTU is locked	-
+4a80b1feaee77c9108765cf696c1bc2196393126	2bf7eb8cbc4026e630066169dd1304355de07eb2	applied	net-gro: reset skb->pkt_type in napi_reuse_skb()	-
+6bab51ff62cea6c9e0455aa748cb097a4a4ccd0a	aa1884deadfeda46ebe7d44ecef2cb86406a9fc6	applied	sctp: not allow to set asoc prsctp_enable by sockopt	-
+91d3ddb8cb5fd507048ed3fa4d7bba431fe038bc	-	inapplicable	tg3: Add PHY reset for 5717/5719/5720 in change ring and flow control paths	Samsung’s tree omits the Broadcom tg3 driver, including both affected ethtool callbacks.
+262e7c9940e9d16543021b6f40084749f35d58a6	907ae979951ca624db59c13f8ee11eb75516f1f0	applied	usbnet: smsc95xx: disable carrier check while suspending	-
+eb18330f4d7aef3ff8f14ceba58fcad0e2eaadfb	e65218e5205344a4eb9e48d6b857b3f52519dfae	applied	inet: frags: better deal with smp races	-
+3d26b729ddb28e86bbbd8d89070f3af7699efb79	f5114ed93ada9df98d3be15de704d514c81640a3	adapted	ipv6: Fix PMTU updates for UDP/raw sockets in presence of VRF	Use the stable VRF fallback and preserve the UID-aware PMTU route lookup.
+7135c75e00ed4ab625330bc981e7eb4b7c0a28fc	-	present-equivalent	kbuild: Add better clang cross build support	The vendor Makefile already configures Clang’s target and GCC toolchain discovery for both C and assembler; it also supports a separate CLANG_TRIPLE.
+cd9a7644a3ea1f7a3fe01e7db1fe728a66a123da	-	present-identical-change	kbuild: clang: add -no-integrated-as to KBUILD_[AC]FLAGS	All original changes match the reverse patch in the Cadenza tree.
+89794183eea094b997271f677310cc2f658dbfb1	-	present-equivalent	kbuild: Consolidate header generation from ASM offset information	Kbuild, IA-64 and modpost all use the shared filechk_offsets implementation in scripts/Makefile.lib.
+c36ae15ceb627305a063e60d005c592f46bc7806	-	present-equivalent	kbuild: consolidate redundant sed script ASM offset generation	The shared offsets parser already uses one substitution for both numeric and symbolic values.
+b53c7372d667767420cf86a1f02708e7bacfdb12	-	present-equivalent	kbuild: fix asm-offset generation to work with clang	DEFINE, BLANK and COMMENT already emit .ascii and the shared offsets parser normalizes Clang and GCC whitespace.
+c466d17e3ab1044d6cfe4d682add5c1c199ae683	-	present-identical-change	kbuild: drop -Wno-unknown-warning-option from clang options	All original changes match the reverse patch in the Cadenza tree.
+14635231f81c94c2a820349a7b96d032cdc02494	-	present-equivalent	kbuild, LLVMLinux: Add -Werror to cc-option to support clang	The shared __cc-option, cc-option-yn and cc-disable-warning probes already use -Werror.
+d438cec0737451e3615c4665592b6df0858de41a	-	present-identical-change	kbuild: use -Oz instead of -Os when using clang	All original changes match the reverse patch in the Cadenza tree.
+85ab13ffcc69fbe93c3a9d38857795cba79a4c35	9401859ff456f56bf5ddba4cda5a2cf1b2625db8	adapted	kbuild: Add support to generate LLVM assembly files	Add the missing generated-file ignore rule. Kbuild already emits and cleans .ll files.
+e21538812d96eab9782116b514047947d69554b3	-	present-identical-change	modules: mark __inittest/__exittest as __maybe_unused	All original changes match the reverse patch in the Cadenza tree.
+a5819f2b08a73babd60455c5913c844e1b71bf11	-	present-identical-change	x86/kbuild: Use cc-option to enable -falign-{jumps/loops}	All original changes match the reverse patch in the Cadenza tree.
+83e0e2f16c659e9873f5c66886363a1a7ba132c6	-	present-identical-change	crypto, x86: aesni - fix token pasting for clang	All original changes match the reverse patch in the Cadenza tree.
+0605d5ebde70db5bd184f3bcacb4d11de3914df1	-	present-identical-change	kbuild: Add __cc-option macro	All original changes match the reverse patch in the Cadenza tree.
+0dc4460a8364117d3806beac91a76843e32a09b8	-	present-equivalent	x86/build: Use __cc-option for boot code compiler options	All three real-mode compiler options already use __cc-option with the real-mode flags.
+cf42c0b73444ab27e37e7c125852aa99f441d621	-	present-equivalent	x86/build: Specify stack alignment for clang	Compiler-specific alignment options are already used for real mode, x86-32 and x86-64, including the corrected Clang byte alignment.
+ebcc69a97a2463271c20a0ea09906903c3295f3e	-	present-identical-change	kbuild: clang: Disable 'address-of-packed-member' warning	The Clang section already probes and disables address-of-packed-member.
+0a953c058f7355c0077867d33cdfa7aa929f4b81	-	present-equivalent	crypto: arm64/sha - avoid non-standard inline asm tricks	Both ARM64 SHA CE implementations already use C offsetof constants loaded with ldr_l, and the C glue retains vendor CFI wrappers.
+78e96f647d1082aecc3cd3ac42f0f75d98ba9b63	-	present-identical-change	x86/boot: #undef memcpy() et al in string.c	All original changes match the reverse patch in the Cadenza tree.
+61d920c3b21c9b3facacfc49aa73f6dc3fcf234c	-	present-identical-change	efi/libstub/arm64: Use hidden attribute for struct screen_info reference	All original changes match the reverse patch in the Cadenza tree.
+94c47d4190575403145cca7ef2080c8087ee7ca6	-	present-identical-change	efi/libstub/arm64: Force 'hidden' visibility for section markers	All original changes match the reverse patch in the Cadenza tree.
+6b66b2d89e8dde45e92337f7e48e1677748a8c50	cac764a1aa48b58c6ad4bf5c6e0d3f293a879c59	adapted	efi/libstub: Preserve .debug sections after absolute relocation check	Retain ARM64 -fpie and include the stable relocation-check and debug-section preservation changes.
+27b5ebf61818749b3568354c64a8ec2d9cd5ecca	-	present-identical-change	efi/libstub/arm64: Set -fpie when building the EFI stub	The existing EFI ARM64 compilation flags already contain -fpie.
+1f200e87ef3f14bbe272d0d140529c9f06b38699	-	present-equivalent	x86/build: Fix stack alignment for CLang	Clang’s stack-alignment probe and the 4-byte/8-byte values are established for both x86 widths and the boot code.
+52c3adecfb2f5cf6e94b9bbe689fab20cae64d79	-	present-identical-change	x86/build: Use cc-option to validate stack alignment parameter	All original changes match the reverse patch in the Cadenza tree.
+86e514306bfb147287ea7e597a0ef9d7039e8b5b	58c1aea4b76cd48c0356affbaf5d61972156bd44	adapted	Kbuild: use -fshort-wchar globally	Move the wchar option to common flags and remove only the redundant Xen-specific guarded override.
+134db5b955b8dfef54a9d319706f04093289d1e0	-	present-identical-change	arm64: uaccess: suppress spurious clang warning	All original changes match the reverse patch in the Cadenza tree.
+183a0d21e436d37184196b7c6e144aa56f9b3f23	e9ad29f9cd21bfd824a8b2f28ff3492fc8f51328	applied	ARM: add more CPU part numbers for Cortex and Brahma B15 CPUs	-
+b26c3c4bcdadc709bd5161c553f590633ff972b7	fd9b847f349d3eeb1d7279b741fa24079470eb45	applied	ARM: bugs: prepare processor bug infrastructure	-
+35293cc54366e4a9e3c1c5186541383dd4bcc2ff	a240a87f961d4a9847ebb173be5d926945588ff2	applied	ARM: bugs: hook processor bug checking into SMP and suspend paths	-
+901e325f772f5e4cf9afc314f4bf70b8c9a97594	44366eab0232222f0dd44d5362292d3454e98124	applied	ARM: bugs: add support for per-processor bug checking	-
+eed96a3ce0a3b9de900f4cfb8f3519c429ba8b28	c04a6e1d81103180a60b68da7090c7f47fcad6e5	applied	ARM: spectre: add Kconfig symbol for CPUs vulnerable to Spectre	-
+33efd46a0c02047678dde378a756695003975905	fb7343e14695bafcbf0cdc4a97e946a745520475	applied	ARM: spectre-v2: harden branch predictor on context switches	-
+9bc1ec1beb8c4e27c63485430f038d2584d45556	8d91a57d974c514a2acd48456c909a0d6f4f6a57	applied	ARM: spectre-v2: add Cortex A8 and A15 validation of the IBE bit	-
+26892e74dfd9acba30b24dbf31e2f64fd5ae3b83	1e4c7507b53093200f4fe5b6efcff18192a91317	applied	ARM: spectre-v2: harden user aborts in kernel space	-
+bf92464b7ede0ed578349137996506a39b79796b	12b615a0c098ed29716aec3520063445ca06c96c	applied	ARM: spectre-v2: add firmware based hardening	-
+47571a90791114c429eb71d070b168f6bdaf32b6	648c0be0afbe9d188d48e5e24bc980ee9effc07f	applied	ARM: spectre-v2: warn about incorrect context switching functions	-
+51836963fa6f41d12a5baff7a01faea2a0ce7d90	3eb32008d4e926254098f41433fbe879518966d3	applied	ARM: KVM: invalidate BTB on guest exit for Cortex-A12/A17	-
+b7888c6a365aae8e7ac9974f514a776ef60c372d	0022e8764cc69fb9cd521fb1b4474a63a334c5f5	applied	ARM: KVM: invalidate icache on guest exit for Cortex-A15	-
+10c7b397cf5d35bdaf8a99a0e0dc4f02fdd05118	d42e48a32c222c59bd5362e5cb4a737160b64466	applied	ARM: spectre-v2: KVM: invalidate icache on guest exit for Brahma B15	-
+b8940544118bdcab5da92ca76f527784cab882ce	0c56e0955ae8502c788f7f8281f1d5e5e64b17a3	applied	ARM: KVM: Add SMCCC_ARCH_WORKAROUND_1 fast handling	-
+3aa01740a26ec5b568f6b22a6fbced76cbf1db0f	fd10b62cf1648aa2edb3f861ffb8d66f4a78b0a0	applied	ARM: KVM: report support for SMCCC_ARCH_WORKAROUND_1	-
+abdeed7e61be1b3a92c7dc02762b36f49d14d7fa	2e0b64d70137f3717e461ce1e6772f86e476127e	applied	ARM: spectre-v1: add speculation barrier (csdb) macros	-
+8a4ae2876f6c03e3def6fb1d438cc5f01932cdc1	c41639fe7a81e0892f40c0433d6da4f3f7af7876	applied	ARM: spectre-v1: add array_index_mask_nospec() implementation	-
+49b853905b9afc4a6898ce37f4be8721273badc3	a84e1f1431e99480e77c66d567af5d9c355a96c1	applied	ARM: spectre-v1: fix syscall entry	-
+50f032cc506a0f8c5a44c2f19950ae0f287b43db	7ddccc79058b3f9ce39a43626a1e0f4398dd57a4	applied	ARM: signal: copy registers using __copy_from_user()	-
+9c91b9687904d28ad29974ce9028bb6a6088527f	038c2de45424bf8761bbaf3e5e228e360f478f0a	applied	ARM: vfp: use __copy_from_user() when restoring VFP state	-
+d609e4aa5086e2c20a7767f70401af0e2400989a	37d02f9a7e0c41c6b292e3655f1ed4a40ed5dbd5	applied	ARM: oabi-compat: copy semops using __copy_from_user()	-
+bdf0f17e4e1103af74239cfea553b8ab3c4fd29f	59854929bcc80d9ec1ecbced9feb95bcc72320c5	applied	ARM: use __inttype() in get_user()	-
+f4438f29bfbd105a4208cf194cd7f1f3e01fd666	557bf55191c6b255fbb3476c48801f88f411b452	applied	ARM: spectre-v1: use get_user() for __get_user()	-
+861f5387585e2dcf7e2e611e62751dd3fe1abecb	e3e29b0559662c841492e5645c7663a9a56b4a76	applied	ARM: spectre-v1: mitigate user accesses	-
+44caf8b34625267f5b7227391551a4064e5fa0f7	19a4a339925ede00b094d9df0afa35d00d7c9cb3	applied	Linux 4.9.139	-
