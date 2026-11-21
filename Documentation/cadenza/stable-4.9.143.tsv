@@ -1,0 +1,52 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+b48c29b1ddffa7f743a9da9404553deaf5882e14	de5b37f319c188b0e3a53afb2666733fe7bf62d4	applied	mm/huge_memory: rename freeze_page() to unmap_page()	-
+fb732e62bf37d34160ff69d46e2ab89e2e98a70a	39a3e8f9ee82dbab3f8e769feed50a775223ab68	applied	mm/huge_memory.c: reorder operations in __split_huge_page_tail()	-
+ffdad597ccfc6ccb8b6f1b6c2c77c3e79e90fb36	2a641d6c704a7051a5f9c46f30062d581b00f3d8	applied	mm/huge_memory: splitting set mapping+index before unfreeze	-
+b59b24fed59d322718a3f0fcaacf492335e9c9ca	907bef7a0846f4ac4aafe9f30f804abf9dc67b6d	applied	mm/huge_memory: fix lockdep complaint on 32-bit i_size_read()	-
+10e458e6eb59e533e499269258b6069392bec627	210cead13b00e2a4ea769db6ed42d65a1dbbd7c0	applied	mm/khugepaged: collapse_shmem() stop if punched or truncated	-
+cae7ed256d772766dd2fe3ad9a08ec77f24b9503	7e329dfe3a1172de4f5e760a53500a7ecc85fc2e	applied	shmem: shmem_charge: verify max_block is not exceeded before inode update	-
+9815b0fcec677a484514b28124d31df64c71a901	0e2656fb6081e5fed80fcb572ec38d6422dbf5ae	applied	shmem: introduce shmem_inode_acct_block	-
+0dba3e54920bc876aaf88060358d96093b5e7c83	1b3c899518e9684858bcfa3313b2f338c12489f0	applied	mm/khugepaged: fix crashes due to misaccounted holes	-
+5c0ecc2ba54201881c54a51ead083bba85176a76	f1a48f9b92b82d295b5ef1488841816f82a98ad0	applied	mm/khugepaged: collapse_shmem() remember to clear holes	-
+c2ca73b7ab3d5e0edc69e9a0a9e464407cabaec1	9c07cf4c18337a17352170d6ab537b82b75f5933	applied	mm/khugepaged: minor reorderings in collapse_shmem()	-
+8dcbb5f21567c3a85a7e4ec781d0e49ea174397d	872e767a6d4f2c540f45da1e9c785968e82e3f6c	applied	mm/khugepaged: collapse_shmem() without freezing new_page	-
+dc62803e271decb287929d44789fe9170eec5ba7	ce46def0b5737c53200eb8cf29f334be8ca574f2	applied	mm/khugepaged: collapse_shmem() do not crash on Compound	-
+6fc74d9f9b412b295f9ad01af7a7e62a662aa5bd	-	present-identical-change	media: em28xx: Fix use-after-free when disconnecting	All original changes match the reverse patch in the Cadenza tree.
+ad0ee4f58533dec7c49269864055f30d4dd2bdd7	f6c38d8ccc8e9ae56ff5e70a36c0602cb6868245	applied	"Revert ""wlcore: Add missing PM call for wlcore_cmd_wait_for_event_or_timeout()"""	-
+d39ebd199a639df704f50db315e93aa45d9ca33c	105c78a2b9c7af9f3a7ee406dcf7b4919eac0110	applied	net: skb_scrub_packet(): Scrub offload_fwd_mark	-
+13a3d8908e54f99a98af3c41f733aab9e93a0c56	9eb9f7bb8e3d79875aa849d8288cd6b331d73d66	applied	rapidio/rionet: do not free skb before reading its length	-
+1d3891c724da45955fddc99652387a35926bb5fb	eeb62b2bd553de835bb4dfe799deff55d7006a31	applied	s390/qeth: fix length check in SNMP processing	-
+ff67a7d34bc5015b50856ae458d3e7c89d2acda0	4aacdcb750b29996719859f6e2d85321ffc52ffc	applied	usbnet: ipheth: fix potential recvmsg bug and recvmsg bug 2	-
+aa716434a05907a6302e008a24d8dcdd6e7d47bf	8af8cc08204843fe1cacc35390aad0ff18b0a75e	applied	kvm: mmu: Fix race in emulated page table writes	-
+43dd9f48871e6765972182a048ab4e0ecc24c712	6d3151451db90b67e9be8fa8793b9a758b11eb0d	applied	kvm: svm: Ensure an IBPB on all affected CPUs when freeing a vmcb	-
+3a468e8e5a6124523e2e94c33866c609cc914876	4032f43a2b08aaf22dc7233a9468dd89c08d2e85	applied	KVM: X86: Fix scan ioapic use-before-initialization	-
+c26e3c6c2dc45d4d580b33bb754e71d6deaa4e5a	6a8a5177a7460bf7330626a679c5952703d005e5	applied	xtensa: enable coprocessors that are being flushed	-
+f403887502a876ec7efaf636886e5fb8183928fe	6e300d075663582e8d7c689cca10ea3a286030ed	applied	xtensa: fix coprocessor context offset definitions	-
+6e1210e2850d94fa7c4b298b31fd40a913b6d17a	565c7d2ae41c114b965f2f30eef0af0fda47185b	applied	Btrfs: ensure path name is null terminated at btrfs_control_ioctl	-
+08c133e86be21e0598e2203184915c15636d1103	ee5928bfc0ba72f950f1ad42aad3e7a3fa6290b1	applied	perf/x86/intel: Move branch tracing setup to the Intel-specific source file	-
+54f738293d30143da54c592d751a446d375f1c30	25ad8142080e2370cea12da46e2b0f5b319e69ee	applied	perf/x86/intel: Add generic branch tracing check to intel_pmu_has_bts()	-
+55eb06b7728f28b0197fa8977094fcaa38d38ca4	aba131eb17f0763279c86967015a65530f50cac1	applied	fs: fix lost error code in dio_complete	-
+12b2efff8874a5ff359b8bb087b7f2cd383fc76c	07fe5293fa620710d7e17ed0b84f240590631fc5	applied	ALSA: wss: Fix invalid snd_free_pages() at error path	-
+5d3201bbffe0c45a6de1a52732733403cc8ceca2	43d359e1e8a7eacb1cdb6395cca8106696743e92	applied	ALSA: ac97: Fix incorrect bit shift at AC97-SPSA control write	-
+e3ff60d897dd82b4a6bcbd0c8d3ac708a841af84	b66e30b9df88b1e9b4457489392bcc72fc079830	applied	ALSA: control: Fix race between adding and removing a user element	-
+9c4a8f6f627c2ade859ef71c179052890658c844	4ae782cca787d8db1caa8aef1fcae03d20c8fb3e	applied	ALSA: sparc: Fix invalid snd_free_pages() at error path	-
+4e443d70a1b3aabb4c73425ea0c650c790513e58	fff2d33e846de0408c9cef47d9ce0a4127b2b682	applied	ext2: fix potential use after free	-
+0daa7fc2c50d4a0ca0f12ee3328d8866a37d01ef	36a004c3bf452cf29b7374e77d3b2807266b34fe	applied	dmaengine: at_hdmac: fix memory leak in at_dma_xlate()	-
+07d8abace810e8e0af93638b06bcf1e3f6a1845a	cbf49ba114afbece5597608d0e22aeb5e3480a27	applied	dmaengine: at_hdmac: fix module unloading	-
+36d8dbf23fc7458fdb6ca683ffa1e565fd7fec23	164e66826cd2e1d1c202134d272b3bd5b709b9f5	applied	btrfs: release metadata before running delayed refs	-
+72c6bc47e0b54db16f2b1a04656bb590d7d7117e	aa93c59702c951fbd55e9668cc600d891c5b65ef	applied	USB: usb-storage: Add new IDs to ums-realtek	-
+0f887c6686769b24b23005f41177ed5324a88419	f59dd86da9c30dce62538f225bd2a91c52c365f0	applied	usb: core: quirks: add RESET_RESUME quirk for Cherry G230 Stream series	-
+4a978cfe599fbe87128a951db062ebe0a5339741	-	present-equivalent	"Revert ""usb: dwc3: gadget: skip Set/Clear Halt when invalid"""	Neither SETSTALL nor CLEARSTALL skips the hardware command based on the cached DWC3_EP_STALL flag in Samsung’s endpoint implementation.
+06c2233ac246507e98022809ea4752dbfead9337	33f41c0e631c2e4a1ced2d4e1614cae246d1ed1a	applied	iio:st_magn: Fix enable device after trigger	-
+3c470638b6a61e30b753715d2e546456dccd9437	6703d158cc11b33cd355a56c42d5e1832190e9de	applied	mm: use swp_offset as key in shmem_replace_page()	-
+140ee9b7aec9f11635ff2de2410158af33ce2525	438d97bddb8c1c5b348dabaeafc587c6cd9801b9	applied	Drivers: hv: vmbus: check the creation_status in vmbus_establish_gpadl()	-
+c4c29e1b347aeea2a8bfd03b6927806d83d8a485	8a4d512be60fedd3d5431f1af46198297beaed8f	applied	misc: mic/scif: fix copy-paste error in scif_create_remote_lookup	-
+fb660794cd6179fa1b2d6890afb99c93d99ee2c8	58516ce9770fff68a8f0480b8d02a41f79a25831	applied	efi/libstub: arm: support building with clang	-
+61cc8587f8e1d6dc4bd69532ebf717a87f374274	8cd5ad8692b5ea36f0f04925b725e8df634effbc	applied	ARM: 8766/1: drop no-thumb-interwork in EABI mode	-
+10479075c094a7f77abdfdf7a9d41477538a148c	e59637398931395fba904821b19515d44ad97bbe	applied	ARM: 8767/1: add support for building ARM kernel with clang	-
+b874a8751f9154ea88ad88bc6b044846ef3c8bab	63ac7bfcc217412b21f6cc35880c103d06541ad0	applied	bus: arm-cci: remove unnecessary unreachable()	-
+1e5b5cb7bf1ea17640929c940ce39c8b5c59b264	374b3a39386648d4bb43ca5c20e1d480ab6f95f8	applied	ARM: trusted_foundations: do not use naked function	-
+6f35b5bd0c0ddda68b999084c5bb699e23c59efc	35685ff6361402471312bd4ac02ad9b4bb380909	applied	workqueue: avoid clang warning	-
+6d075d215b5b8875fba153670e19560a2ffcdd45	56b16e82f98cbc3c4f21d65b31fcf3d7357bf308	adapted	efi/libstub: Make file I/O chunking x86-specific	Keep the existing nokaslr handling before the x86-only nochunk checks.
+740f140b5dc4f7553a268d153fc816948cbc8cbd	48b0dea011e16ae252fca53b9ec0cf722089ac5d	adapted	kbuild: Set KBUILD_CFLAGS before incl. arch Makefile	Move the vendor compiler flag block before the build architecture include and after vendor LTO linker selection.
+b136f0e9e9d79b8449d99ea701ade1e17a971826	b58c124990adf04cd232963a20e5fdcc8b5bda8d	applied	Linux 4.9.143	-
