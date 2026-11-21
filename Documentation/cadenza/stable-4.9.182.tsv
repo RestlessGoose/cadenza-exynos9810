@@ -1,0 +1,7 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+418894c12113d82f4a133a99df77c52fefa7f6cb	f3ef146256481e79a90088f5df4e185a41750992	applied	tcp: reduce tcp_fastretrans_alert() verbosity	-
+cc1b58ccb78e0de51bcec1f2914d9296260668bd	c6ba120100139e8050b310806003d4f8741a1c7f	applied	tcp: limit payload size of sacked skbs	-
+e358f4af19db46ca25cc9a8a78412b09ba98859d	8d23c61eb4f3bfd46f837ea7de041e6eae94de73	applied	tcp: tcp_fragment() should apply sane memory limits	-
+8e39cbc03dafa3731d22533f869bf326c0e6e6f8	3431b3c7c507cb7b5a89bbf2caa4e4c409e24c2e	applied	tcp: add tcp_min_snd_mss sysctl	-
+7e9096287352d0416f3caa0919c90bd9ed2f68d3	58261ad02fab4849d19d2b42d9f10df4f39377c0	applied	tcp: enforce tcp_min_snd_mss in tcp_mtu_probing()	-
+f4e2dd989e87a5982ae52bf5dc150287da8d729b	ddf8fb9b1e37ce25322b5ffd4cacbdfbcfc0922f	applied	Linux 4.9.182	-
