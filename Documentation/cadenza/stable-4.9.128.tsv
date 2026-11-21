@@ -1,0 +1,72 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+6c1a53fcf209abda8d1757a48824fa112b2f67a9	1d7458578e32cc914861c630220523c7d2cf5bc8	applied	i2c: xiic: Make the start and the byte count write atomic	-
+0894c653c83a79074816357f690224005c76e5ee	ae58b8495ad403fad5cd91ea69056c1e3cc0794d	applied	i2c: i801: fix DNV's SMBCTRL register offset	-
+2fdd661abee33f83cb57c4bccf40c951a5d29cd3	dc6fbefa3afa470b933c963cd6aeb6f4bb7f0398	applied	KVM: s390: vsie: copy wrapping keys to right place	-
+50cad8ddc49db7467dac9f243ad80ac026f938e5	7e9ec35e22ed1dcd8bbe469c34db67593b3e0e9e	applied	ALSA: hda - Fix cancel_work_sync() stall from jackpoll work	-
+a4187e923f5772bea630bbe803311160c1aa72fc	8c2224b2dac9e35de718c3b6a7b75f9ce3c29d90	applied	cfq: Give a chance for arming slice idle timer in case of group_idle	-
+a70e46bcead9c0b8d2a7d1aab1de2242fb97a6fc	3df8c2fb20c5bea7640d7e435fda619e56577976	adapted	kthread: Fix use-after-free if kthread fork fails	Set both TID fields immediately after task duplication and preserve cpufreq accounting and Samsung task cleanup.
+0d8f2274d5e7491fe4b95bcc799b78c1b30b0375	b32997bcd8f82d2a9f3857a195e9767b88017910	applied	kthread: fix boot hang (regression) on MIPS/OpenRISC	-
+11e085a7b9e8b4020e7882eeff785603a55f7d43	84d1c96637666b314c00ee51d63a3db527314fbe	applied	staging: rt5208: Fix a sleep-in-atomic bug in xd_copy_page	-
+21a9426de89ecc1a459933ee39e36dfed81f8a24	a495f388e1c1acd58f105a9a334b632825880864	applied	staging/rts5208: Fix read overflow in memcpy	-
+bb2f46aa43f22235c8dc2881e556d662edfe3bb4	6f88c18344efc3430b1588c07c447f16b7d037e9	applied	IB/rxe: do not copy extra stack memory to skb	-
+07a6134db045493a6e932fdfdc48bcf1e201e4ca	d84e08d490eec0fc9ee6b200e428ab311b1c01c8	applied	block,blkcg: use __GFP_NOWARN for best-effort allocations in blkcg	-
+4fa029fc3500bac120df4f03fa9edd421ef53d3e	4282ff1c109b52f764be3d33e562c26ffdbfa98f	applied	nl80211: fix null-ptr dereference on invalid mesh configuration	-
+0cbde6c5b67307f353636f8074881fb4d1924709	21b2d319d509f42a38b5b12804e2ec281239ddb2	applied	locking/rwsem-xadd: Fix missed wakeup due to reordering of load	-
+d1f534f11a39a3dc1a96cf8575f78ccad8fc9367	a3abf8ca908e7b6974e18174dcd07703b9d8eafe	applied	selinux: use GFP_NOWAIT in the AVC kmem_caches	-
+2009f1797bdfbccc6f4aafb93b8c0063dee72cad	-	present-identical-change	locking/osq_lock: Fix osq_lock queue corruption	All original changes match the reverse patch in the Cadenza tree.
+4f39381a02f87a3702e08d45a7203e039af05281	f8eeec32a0b8ed9cd80c09a462a59891b21cb232	applied	mm, vmscan: clear PGDAT_WRITEBACK when zone is balanced	-
+bafc00f38958f4ba03370a8f5701b4299bc8adfe	415aaeb5568c4a083202cdce5a1243c55400e326	applied	mm: remove seemingly spurious reclaimability check from laptop_mode gating	-
+3b21adca3d1513f8996c7623596b329fc418a0a4	cc533b3ec592796159a23d6dca95a3d3140da7d7	applied	ARC: [plat-axs*]: Enable SWAP	-
+ebce88a8a684956c7e286723f802f1b4fa9e7b76	7ff9e9de4a8960bfb61e69da0163197917970d53	applied	misc: mic: SCIF Fix scif_get_new_port() error handling	-
+45ad26e499276924639ee680623d34201f98c838	69dcff61cbb8b303be1d3c0f58b6b31f134884f0	applied	ethtool: Remove trailing semicolon for static inline	-
+b5c98d8ca8f93a4f73e9cbb53c7e6b8c78ed3f80	2bf939bda44dcc33d6f98e4b51bd38075806ae19	applied	Bluetooth: h5: Fix missing dependency on BT_HCIUART_SERDEV	-
+d94bf3a4090bdcc8b45a079e76056e6cae16ad23	8a1200e25308b4c3d77898bbc73cd8c8d4b94708	applied	gpio: tegra: Move driver registration to subsys_init level	-
+9e1a874f527777df3ab10d6f9de4747cae054773	225253b242320434f0bd39dcc8782cabdb5ff09f	applied	net: phy: Fix the register offsets in Broadcom iProc mdio mux driver	-
+b5f497996aa17b0019a9c9980c000bdf9257adb9	20d819adcf36a9eea56a5a388c280170f6d46d62	applied	scsi: target: fix __transport_register_session locking	-
+52ba71368e354b3d1710758d16d40a9ad6bf91c1	4401141641264c0dfdebdf81f5c9e9f987b27309	applied	md/raid5: fix data corruption of replacements after originals dropped	-
+05cb385f95f39151b47baa8cf8d486cba05354f5	c235f7743bdd70347bb72affee1fdaa23b8f6116	applied	timers: Clear timer_base::must_forward_clk with timer_base::lock held	-
+4795df607a0eb863686e9262a50b55e9afecff14	159d0c5b84f8d32df2dab325f783b35100cf9bce	applied	misc: ti-st: Fix memory leak in the error path of probe()	-
+2b6c7457d3e080d2374d083838877a26911d4b1b	5df10bddbd1b7a6351620bb848cd2cceb465d7a6	applied	uio: potential double frees if __uio_register_device() fails	-
+31b9fa898b8ff1ed8378333ce523ba87426a7cf6	582641b14ccc482b82cc04c6fd910fe67b689fd4	applied	tty: rocket: Fix possible buffer overwrite on register_PCI	-
+4af5560a83321334a895e88a51a622f94be07cf8	1e3906b9a12ec3138817a67fdd9f0e0287606f9c	applied	f2fs: do not set free of current section	-
+2a19b49acca3389e1089d19e9fba70d8f3c2415a	448589fdf4ba2507fc42c9f927b4d7f8a980a1cc	applied	perf tools: Allow overriding MAX_NR_CPUS at compile time	-
+4bd667d1fd9bb42cd23b6e796b966255ba6fd2f7	008eacd410c23d146ddbb7166b2f8595994135eb	applied	NFSv4.0 fix client reference leak in callback	-
+93411827d70035dc3e3aa8964af341770ef3bc6f	bdc8fb23f9e16a01e8e8de557ceac92f87bb6016	applied	macintosh/via-pmu: Add missing mmio accessors	-
+6085dc4b592b66c1efbd56c3e5b989c01ed4d9a5	c46a4f58f7ee7236c3401396ff10c0ad256a94aa	applied	ath9k: report tx status on EOSP	-
+37438532b656f4d0d0600988020fe5c794679d5c	edffe4a4437f0f553ca8b7e18e1b864f8d3d5152	applied	ath9k_hw: fix channel maximum power level test	-
+7ffd72b91451f6247d03761ba4bb8adb66583596	673128d969a7fc1b841a64802f6714ab722e6427	applied	ath10k: prevent active scans on potential unusable channels	-
+38fb233a47f5016f996c53ebb90f7525b5eaaddf	cfa236a7c62f75119a91eaa59839b4336b25b37c	applied	wlcore: Set rx_status boottime_ns field on rx	-
+65d84b6071408959be9204f2750d3b0867209a05	4806b2aabfcf86535cd026177a781ea6f5e1cd9f	applied	MIPS: Fix ISA virt/bus conversion for non-zero PHYS_OFFSET	-
+c9b2ba4aed21ad77e8a953c2235b710db6a8a446	251ca9d105073edf8764e4786d2553b76c85e0a0	applied	ata: libahci: Correct setting of DEVSLP register	-
+5563a9328527de219f331f06aa215d126f041ea4	0024d39a3d33e1d2e311310f5c4c6cb683b2b354	applied	scsi: 3ware: fix return 0 on the error path of probe	-
+4f588278587c7b936790a212f9027123f87202eb	971bf4bcb4690b57f423def3c70e74f801d04867	applied	ath10k: disable bundle mgmt tx completion event support	-
+64a6f7bfb3bc685d450f138c4a9e4b6c48339100	c120f78fc21d0b3f0d052b424fc190fba9dabeb6	applied	Bluetooth: hidp: Fix handling of strncpy for hid->name information	-
+7f6a39430c8f6fa21bc2cb3b58540e086427d1ed	06863574b4f3b33da93bf385d015b6e65c8735bf	applied	x86/mm: Remove in_nmi() warning from vmalloc_fault()	-
+54216006bec6cd7bf6522f867dbba050a49077e2	a644b555590fd1b8b726e98f532b6fb3e272b822	applied	gpio: ml-ioh: Fix buffer underwrite on probe error path	-
+c1a5920d394eb73bfdf5635dba4854e610eb58a9	05b061457d0d2941e0e60600bab11e580bc007a4	applied	net: mvneta: fix mtu change on port without link	-
+ddeaf5abf5e02bcf8adabd464968f9bfd95e5b5b	c914b5e09670deef1721b6ba2ff829c29ad0996f	applied	f2fs: try grabbing node page lock aggressively in sync scenario	-
+d15c7c8ea02b5cd795004ec607243d140839a6fb	bfb3fe2bf8dc4912f129467f882699c4bb7fc8aa	applied	f2fs: fix to skip GC if type in SSA and SIT is inconsistent	-
+cd4ae0b05126cc9461a2e50ccb745e5583cc91e2	e9cc16ea21c7ff1a923c3b62915d17d30f536860	applied	tpm_tis_spi: Pass the SPI IRQ down to the driver	-
+403c4772b150c14a36f4c5c1cc9c52833926d00b	36c25a290a2ed654ac4a8a6c2f97a0161b7fcc65	applied	tpm/tpm_i2c_infineon: switch to i2c_lock_bus(..., I2C_LOCK_SEGMENT)	-
+7e0782ceebaaed70b0c4b775c27b81e8f8cf6ddb	afb1e66fd7dd8c89909a99833f4adb290557c1c7	adapted	f2fs: fix to do sanity check with reserved blkaddr of inline inode	Validate the reserved address in both inline conversions with Samsung’s dnode and inline-directory layout.
+819a8dae8e1b57fbf84de1dce839ece1dc65b34c	78fae964e8d0b70bc39dbd1dab578c6203de097b	applied	MIPS: Octeon: add missing of_node_put()	-
+19bf03fdbdcb9fff27faa05acad148992485f967	020bf3e0caf0a72db7d93e68657ce4b33b063ec4	applied	MIPS: generic: fix missing of_node_put()	-
+e8a62a66aa82a9b24dab24bb24a70528e51f089a	4686ddef82ee9d267842a88f4c8c4da6acf79df8	applied	net: dcb: For wild-card lookups, use priority -1, not 0	-
+593071cd4be594821e9fdca8ca30f498f51dd781	a20f33b731a799b14c3a9d238321e3160cab1322	applied	Input: atmel_mxt_ts - only use first T9 instance	-
+2eea5a3344282c69561d3fe6b576c509b0eb2db8	69c1fa1b4d3d1af65edcaf193048e100515ff4b1	applied	media: s5p-mfc: Fix buffer look up in s5p_mfc_handle_frame_{new, copy_time} functions	-
+6bccef1e7525b20d63cf38057cd01a9a14513696	bddcafdc4c255de95a93534d7c6653de940bb801	applied	partitions/aix: append null character to print data from disk	-
+a4b41559e5d05d785d51ed47ec25a788ade3e7ff	14e0857cc77097f3d73a5cb2e91310424844cd04	applied	partitions/aix: fix usage of uninitialized lv_info and lvname structures	-
+c1792b6d2b1d3f5e97ab578595415ae57658adbd	826807f9ee97240ba13f0481811b08220d5ed26f	applied	media: helene: fix xtal frequency setting at power on	-
+363bb035cb1d1bf42750c5428c83ff0978b504bc	2daefbdc2a200dc2ec2f1c327eaa32654d3bb911	applied	f2fs: Fix uninitialized return in f2fs_ioc_shutdown()	-
+5092edd3dbfebf78b836f5000102e78736eefae6	b1f1fd990cf4519d4fa6c0f8781d1d9363aca7d8	applied	iommu/ipmmu-vmsa: Fix allocation in atomic context	-
+1b6e019b0250fa112580b4affc3db6d2f6ae84bb	84659f83c94a70deeac4b2b15d4f6fb2c8be5c56	applied	mfd: ti_am335x_tscadc: Fix struct clk memory leak	-
+a5ab2d3f810df02bd63c49aaad911f8d105e3957	a340fd5ccfb173650568c5d3e457fb68f186bb44	adapted	f2fs: fix to do sanity check with {sit,nat}_ver_bitmap_bytesize	Use the existing sbi blocks-per-segment and 64-bit size arithmetic while preserving Samsung’s checkpoint layout checks.
+8d4d075495d5afb99c5d18e118a3335aa253c973	70b8fd81e90e1c16c669f34d17d075e765e68f09	applied	NFSv4.1: Fix a potential layoutget/layoutrecall deadlock	-
+8d917cba1273877d1be657a99059eab5cd22773a	64e89d0e58495018ee03bdfcb2dc2a902bca498b	applied	MIPS: WARN_ON invalid DMA cache maintenance, not BUG_ON	-
+64b40135e41f677eeef1ad7de98cc1a02ea79ce3	7f6e3dac18bc4e8c85380b2cc58481e3118dcb05	applied	RDMA/cma: Do not ignore net namespace for unbound cm_id	-
+2679c2231bc3fb260f74e1faf7d6810427b1fc6e	-	present-identical-change	xhci: Fix use-after-free in xhci_free_virt_device	All original changes match the reverse patch in the Cadenza tree.
+3ea051bcf2cd0860c97c7133e1a20923be7529fb	6cda527ccbda904560de14a1c7f9e9f02916f435	applied	netfilter: x_tables: avoid stack-out-of-bounds read in xt_copy_counters_from_user	-
+3fe958010928c6e5e6dee1e9cff9bd47939ea808	f2b2be65537d901d85dfc2ad9970b22509cd1c02	applied	mtd: ubi: wl: Fix error return code in ubi_wl_init()	-
+4e7f07396a5f093859a29c83a4dfc9e8fd34b4e0	9c9252f678b1ac12c0640a007ff0e3362f22afcb	applied	autofs: fix autofs_sbi() does not check super block type	-
+84580567f1f856d2c7a610273315852e345bc3ac	bd9313a6745c4c51a7d1299f0b59ab552b3771fa	adapted	mm: get rid of vmacache_flush_all() entirely	Complete the partial vendor backport by widening the task sequence to match mm. Vendor flush removal and accounting definitions are already present.
+70915e25e1cff60c32e79e5b02e9559c1ed7bab2	ef0afb516948b38540bfbaf56907bdf0e07530ae	applied	Linux 4.9.128	-
