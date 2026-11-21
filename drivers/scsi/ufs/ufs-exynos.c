@@ -1196,6 +1196,10 @@ static int exynos_ufs_probe(struct platform_device *pdev)
 	pm_qos_add_request(&ufs->pm_qos_fsys0, PM_QOS_FSYS0_THROUGHPUT, 0);
 
 	ret = ufshcd_pltfrm_init(pdev, &exynos_ufs_ops);
+	if (ret) {
+		pm_qos_remove_request(&ufs->pm_qos_fsys0);
+		dev->platform_data = NULL;
+	}
 
 	return ret;
 }
