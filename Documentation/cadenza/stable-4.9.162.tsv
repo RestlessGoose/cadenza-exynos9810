@@ -1,0 +1,34 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+86af0f992e2a5cfabcd431ec107bea0400cddb04	9f0c7b771e4272e17edbd2830aaecda3f674788c	applied	"Revert ""loop: Fix double mutex_unlock(&loop_ctl_mutex) in loop_control_ioctl()"""	-
+c6ae51ad49172310c9fa14b9af9b0fcf63b1471c	d0d9e1a1f8c413b60c667e71ef377110a7b1b9d2	applied	"Revert ""loop: Get rid of loop_index_mutex"""	-
+e5c5b8ed71bba3a919e211264930bc7148db90c6	f073cd5ba5c2189d7300723c391fe8f375a826db	applied	"Revert ""loop: Fold __loop_release into loop_release"""	-
+87955cafb1aa9cddfa3353d2fd1e4971bbb7b8d6	ed25174b4d8302447ce001fd652620c8f3d0f21f	applied	scsi: libsas: Fix rphy phy_identifier for PHYs with end devices attached	-
+96f18451ec25c516acef6057e7cbefd94210d966	17be23d28ac46f2f95d19ac1487f99a0c2ac8987	applied	drm/msm: Unblock writer if reader closes file	-
+a5c20d87c956a649a09dd1492ee77d7f380e573a	6fd2e64871c1491917545b509af3ac4618987824	applied	ASoC: Intel: Haswell/Broadwell: fix setting for .dynamic field	-
+a1639e1d6662a14afc7891fe32428b033267fbcd	93dc53dc9eb2ae36afbcdf4084139bf66724e3af	applied	ALSA: compress: prevent potential divide by zero bugs	-
+26e284fab2b42b96524794c04d0d7f099943bb79	3805ebda4d90695af569421ef3bdff46d4adfcb5	applied	thermal: int340x_thermal: Fix a NULL vs IS_ERR() check	-
+92efac6f4e3f998a476ccd6b61dd7111ba3d0432	b580b378571f64f3fdd6826b45fd184b531d242e	applied	usb: dwc3: gadget: synchronize_irq dwc irq in suspend	-
+38152b626bcbaafd5bbd4b63ca4e4e6662613175	3091ab9a97e69a86b70e1bf28b17c73bebf769e6	applied	usb: dwc3: gadget: Fix the uninitialized link_state when udc starts	-
+d3b0e3061767d57d8cb2d9034d515e201e78f50a	541136ccc1eacf4954a899f7d0c3cb0e5bdc108c	applied	usb: gadget: Potential NULL dereference on allocation error	-
+91890492d7300710b2776fb94a9c5ae93a0dfb95	8baae6d5a48d43b5f5dba74def63f805f3169436	applied	ASoC: dapm: change snprintf to scnprintf for possible overflow	-
+9017857c06b1857acff30fdbd280032ca940baac	deb57e5afd6bb24f94a8288d25ebc5131c808eca	applied	ASoC: imx-audmux: change snprintf to scnprintf for possible overflow	-
+ad5530d0c39f1769a7e7120fc92508d7b57aa1fc	ee24ca9448fc594fd3584349ebc6d95957d59c91	applied	ARC: fix __ffs return value to avoid build warnings	-
+311acb0a9fafffe472c0137e6e23fe13eccef724	d0bfd9b571837b8dfb70dc239dcaed96d8ddb9bb	applied	drivers: thermal: int340x_thermal: Fix sysfs race condition	-
+d0038e4d33c938459f25253fb06f14ee1f907ce8	7399f7f85f88670b8465d8db645fbdb3c9519698	applied	mac80211: fix miscounting of ttl-dropped frames	-
+b4df4582231712fb03e03ce763bcaae188163fd7	114998eca8c7c65e30c2472565fc64d8f4c06b46	applied	locking/rwsem: Fix (possible) missed wakeup	-
+2b7d22eb15d1052de3047c4a4f89df93410a155b	60d53155c1993347317ca2c0f6d17272366a499b	applied	serial: fsl_lpuart: fix maximum acceptable baud rate with over-sampling	-
+93ab28b29c5719486056b4d1bddadd22be4286fa	cfa3b6a12d1d3dfa407923b576fd56ec27af70df	applied	direct-io: allow direct writes to empty inodes	-
+b7d012ec2a0d65490fd33e216aad73604adc3d36	c2d3e5572d7647b9a9b4989749dbf916ae3a12cb	applied	scsi: csiostor: fix NULL pointer dereference in csio_vport_set_state()	-
+18b37b6b4250f76108cd4a50249887410cabbb63	f37494e1d075671bf2ce80c68b7b2b4ef2fffd13	applied	net: altera_tse: fix connect_local_phy error path	-
+fa30a23499efc1ce7df8390b746bc5b44e763cd7	68c27725c35798f2702ba6b0d76e360b094761aa	applied	net: usb: asix: ax88772_bind return error when hw_reset fail	-
+f56ab29a48f5fc088df390e99325bfcb6e12b0f5	f9e0dd22e6a47adea564a0c10825b61c2aadc544	applied	ibmveth: Do not process frames after calling napi_reschedule	-
+ee3ba745a68d850df3a9aa2fce71068e54a5fa8b	cff35d877fc06a9a8a73e5a5c16796f48559b449	applied	mac80211: don't initiate TDLS connection if station is not associated to AP	-
+5b8acf2b6a2d7b2671b5bf55cb9fa6afdf8bf957	a57f65c993d58367c1fd5649ac07572b963f5caf	applied	mac80211: Add attribute aligned(2) to struct 'action'	-
+8933dbb085f684a60fd59cdf6cdc9a5a7dffc617	07d28cc4c929b555991f783b4da1d12a42a7cf96	applied	cfg80211: extend range deviation for DMG	-
+f5118fea067cec7d148d102a4905cfded4e33e7a	7d64c8ba4b2193c29bbf70c6d1afabd7a5a4c6ed	applied	svm: Fix AVIC incomplete IPI emulation	-
+7c0d76ee79e30abd2e6d0a8d9690e8f3c895f8ed	0920b0c4290a46f4383f6b560f4bc41fef07da76	applied	KVM: nSVM: clear events pending from svm_complete_interrupts() when exiting to L1	-
+d681c246bf5f8e9d19c962f1fbcc3595fe129816	f7a55ccd102f94da70deee73c56bc8469687b139	applied	powerpc: Always initialize input array when calling epapr_hypercall()	-
+b97476e18f75ef6c71a5a9c7cae4fb2dac6245bb	532fd9dc2021de5e62f39927c2bcedea201e2d84	applied	mmc: spi: Fix card detection during probe	-
+331fc4df776be3e5a88a1a9f08ef2f7e063ef1a9	5642b9f710cd60e0aec2f1715ddad69245b320ca	applied	mm: enforce min addr even if capable() in expand_downwards()	-
+dd15ae3ccc12f4435d77d735c6a5676e9ff0be3d	9822875a082b58df6d40bcc3da0d31aaeed2a007	applied	x86/uaccess: Don't leak the AC flag into __put_user() value evaluation	-
+f422a02f865a93f9d3db0d8f2de08aab455fd1dc	f2f355fcb12b2552f539c6267283052c9827aa85	applied	Linux 4.9.162	-
