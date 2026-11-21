@@ -1,0 +1,92 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+b7e04483ba7c3f5c9da0bf83da3f7ffdb4f60fb3	20a3b2af6031e707456f72afe19a8066c89b50cd	applied	usb: core: Fix hub port connection events lost	-
+6d5da206d6fa16ba75ea22a7e2a31b180f4e7b02	b60a0292c6ae9f90a8b8627a4308eaa52a5c51cd	applied	usb: dwc3: core: Clean up ULPI device	-
+43bc9c671e5e6fe4d994972f2c5b981b78bc7115	be7a84abe6154637dfe4633197e64b94c4511309	applied	usb: xhci: fix timeout for transition from RExit to U0	-
+1b90193990ac928c58f282cc26e7c75e34f20c28	e0cb8c468bed61223b4491b53352da5f38b6a984	applied	MAINTAINERS: Add Sasha as a stable branch maintainer	-
+2e668d7f1ab5963375798157e8d45c982b1f3d89	6e6fa2ef335c2251440fe38b4d0af4fec8d88ca2	applied	gpio: don't free unallocated ida on gpiochip_add_data_with_key() error path	-
+91a292b850cbb8ccfffb6ef66402ff452cdab48c	1e2508ce76c39cc2e73b43d96eb6890dd0df56b8	applied	iwlwifi: mvm: support sta_statistics() even on older firmware	-
+3d44c295310216685a12023d910b474dff38799d	578b2940b121c5dc6f8bd8840bcd9b9738aebced	applied	iwlwifi: mvm: fix regulatory domain update when the firmware starts	-
+a62e87afaaa8d4915062540e5bef69ec426754d8	ac0845fd5eee7e7fa26e2b1970de5e4193569bdd	applied	brcmfmac: fix reporting support for 160 MHz channels	-
+8af78a66b255b80c5ffd2c6ce3bb7f2f48ec4437	2b27f97dedd37c3ca7ce9cc8e9010899deef86db	applied	tools/power/cpupower: fix compilation with STATIC=true	-
+3a0e8e3587454c5f1c02b8450a4b71e517a7a1be	8adc389eb553d4fab1d02e2e019b058a4c523c4f	applied	v9fs_dir_readdir: fix double-free on p9stat_read error	-
+47ff7629822ee2e1767f9c2886a47b1b075549f5	509044c6ea5bdac909b5ac9fafffc5647556be91	applied	selinux: Add __GFP_NOWARN to allocation at str_read()	-
+ecfcb85cd637e1c6e855323e7195cd7242faa894	560fc546314bd29900ea86574c0978b5998b8ad9	applied	bfs: add sanity check at bfs_fill_super()	-
+e044554e97e812eb257d073bcc130e0ea653858f	c2962635d9d10af7d8199548bc7be4f67f7863e7	applied	sctp: clear the transport of some out_chunk_list chunks in sctp_assoc_rm_peer	-
+50c00054ebd9096fc2232c65d1ba11575c16e13c	b64a63920285d837d30b44f1bf635210ced6f0e7	applied	gfs2: Don't leave s_fs_info pointing to freed memory in init_sbd	-
+2a1220041c3d819fee7f61e198f012bb19baa212	bf9c037400cea6f4d26a0f1914621e00663ac5cd	applied	llc: do not use sk_eat_skb()	-
+789c6944efa0e39bbad9d91b7f7c2632e871823d	dab4623070e626c43f70e7b796e72ff39fb62083	applied	mm: don't warn about large allocations for slab	-
+f1c32bab45f366b268b10c8a00ef15d3a699b4f3	ff459e91716e237f1f63440a93865914b13a9ca7	applied	drm/ast: change resolution may cause screen blurred	-
+7fdaacc08451580b4dc2514e37d08ea5b4f09ef3	c15f8b48bd531d65fd03705aae3fb613da4d6383	applied	drm/ast: fixed cursor may disappear sometimes	-
+0bf67de5daa4c6de5ad8bb9f4349de98d94d9b82	d58cdb73391dcc839a545f59b0012a6899827a75	applied	drm/ast: Remove existing framebuffers before loading driver	-
+8bcd10db1c4f8ee531407ad8b200fc9a79b49e3b	72dd127866b9e72d57d51f86c19ced7ed665de2b	applied	can: dev: can_get_echo_skb(): factor out non sending code to __can_get_echo_skb()	-
+5adc1c548aa5e684fd312c8a7c822f2f47a04b4e	ac2ad70506098fe38db74d14f812d377cebc8270	applied	can: dev: __can_get_echo_skb(): replace struct can_frame by canfd_frame to access frame length	-
+8aa60a6d605d1598fc3a3a36c37d9f568db5b0fc	c4f7967e6055d77f6dc22f1132a7ab3a79e56e3e	applied	can: dev: __can_get_echo_skb(): Don't crash the kernel if can_priv::echo_skb is accessed out of bounds	-
+c4c2c2870a8c0ba25b7871ec2f3d573031e8429a	9c35553362f40550eed2b48a7061a03d88702e92	applied	can: dev: __can_get_echo_skb(): print error message, if trying to echo non existing skb	-
+7f6a5410f5419d8144988b6b31ffe0b300fd341e	456752c225c44d7be7f5a9948803691476d16459	applied	IB/core: Fix for core panic	-
+415592434d912ef06109149d6b480e5911b55eb8	5f66c25856d15c886d24b025caa3b24abee1c5d4	applied	IB/hfi1: Eliminate races in the SDMA send error path	-
+1a8174028d894936a21260975047bff64a392f1f	73b41b8626c39c7711337d877f9d412c9bd9db34	adapted	usb: xhci: Prevent bus suspend if a port connect change or polling state is detected	Keep the vendor primary USB PHY notification and perform the stable all-port checks before changing port state.
+0c7c4c4ae9fef2806ff0c4f5a57e51e3e778b5ac	5a4628240e5ce994d56c097e30b661cccd448611	applied	pinctrl: meson: fix pinconf bias disable	-
+c57911f06591a2255c66d37880078d202d568f9e	6a79b954fe77e1c9af52c1648a5b3e235ef83375	applied	KVM: PPC: Move and undef TRACE_INCLUDE_PATH/FILE	-
+3955562527ee530e88c3197d1809f90b5dcc45f5	906f19b211e2fe9054332b4c7385b192a05090c9	applied	cpufreq: imx6q: add return value check for voltage scale	-
+ab509b4f9507c208148fe5bbbc234989729f1d7d	717491afe69edd5020c8e3fcd524a0c348734eb9	applied	rtc: pcf2127: fix a kmemleak caused in pcf2127_i2c_gather_write	-
+03781eb59c0872d6a60602f06a5bfe59c0b271fb	3843e403e4be6e5a7b26cfc87b1799173f5fbdf4	applied	floppy: fix race condition in __floppy_read_block_0()	-
+99bfbe579c19d91917a81f4d2b9f092cf8bb7278	8fe671f216ac34469d51470774866dfeea91453a	applied	powerpc/io: Fix the IO workarounds code to work with Radix	-
+19b7cd1bc134ba7c2db982f3d3e462e81c68dda4	3abc9fd97cee6ed2d02e53def8af927b701f9f91	applied	perf/x86/intel/uncore: Add more IMC PCI IDs for KabyLake and CoffeeLake CPUs	-
+35a0620fec6b6bf07914710b71f1580327c0317d	5dfc5fb86a1365a0d93ba20735698a8d61e7aadc	applied	SUNRPC: Fix a bogus get/put in generic_key_to_expire()	-
+8f9b3dd5a72de54958523d8096ab60b2bae96d38	7a5494b0fa9a528e3d7c16d43c629e130a84f09b	adapted	kdb: Use strscpy with destination buffer size	Apply destination-size tracking without changing the existing CR/LF input handler.
+636374c50312db9d6cebab8466dbfc7dbb2a5591	238d708b2473fa4489b449a335eaa0ae61614bda	applied	"powerpc/numa: Suppress ""VPHN is not supported"" messages"	-
+b57951ed2b6d5a064be3956dbc0c0271ca13657a	dbb955f530f8f3a1d858a9639a1d8a87d48619bd	applied	efi/arm: Revert deferred unmap of early memmap mapping	-
+d77eacdb1e30fbed315c2e09ba7a4e919d5f3348	5c12f2835277f8fba52ad8fa195a30fc0248af34	applied	tmpfs: make lseek(SEEK_DATA/SEK_HOLE) return ENXIO with a negative offset	-
+95cd1aacf9cea9b9ec86a24493a021e08356b5d0	e8bbe81579b55d50564e01b76a64a20aae963075	applied	of: add helper to lookup compatible child node	-
+b694d8d9ece3644d9e99d821564fc90e017a79d0	f2666e4cd7215fb387cba6ef646b84816b0f2a03	applied	NFC: nfcmrvl_uart: fix OF child-node lookup	-
+ab076d20c28cc0b8a5db5a81148aa93acd7888ba	336e19883ecc64a0526bc6515fde3d2385f71b9a	applied	net: bcmgenet: fix OF child-node lookup	-
+272991176af2335b37be8fc3f0ab17ff96cace9d	974177e990bcd0eb6b6f48cffde85b0299d3fe79	applied	arm64: remove no-op -p linker flag	-
+5f0de882e77fd578d7c5bb5fbc8c92c1169e80c0	33fe27f92982c64410fe43dda717d7f2e8188ce8	applied	ath10k: fix kernel panic due to race in accessing arvif list	-
+d6418e12132768320ed571b1f3e47cd8d8ae466b	a1d483c456d534ae2762710883df431eb336437a	applied	Input: xpad - add product ID for Xbox One S pad	-
+cf82f5ff44828f5bf8ec808962130600e00f5117	3898246a305678834f7f56e31197638ed51f93e7	applied	Input: xpad - fix Xbox One rumble stopping after 2.5 secs	-
+b05c3b911eb551f16fca565baba5b946ead469fe	f7c74c826d5f4e1718ede63299a96f71181007fa	applied	Input: xpad - correctly sort vendor id's	-
+69f7143da0507677b78c3d62f1479ea9df6d74aa	e4d8ed6da67abf8bafd1706203c329ffcb58dcfa	applied	Input: xpad - move reporting xbox one home button to common function	-
+31abdb63b18584aee54a610468dc790e8fa822fb	e47461088a918ff0f8f3b47b3b67d1ee75bfa609	applied	Input: xpad - simplify error condition in init_output	-
+82e3ce0fd874a54dfe15da32bb092bc3558b17d2	b65c1d99f4a1b0c09d42c993ce6a645c263bc1db	applied	Input: xpad - don't depend on endpoint order	-
+e9c7ce1389f0e52959ad5a7360aa5c7b542a041c	dae6b1c5238818cd3bdca8a31b5246fc4ba233da	applied	Input: xpad - fix stuck mode button on Xbox One S pad	-
+51b54b80fbc06790f10b34b5fb0e85e9d4eda5b9	7d92ea665852fb0dd0401fc0af3c77c17f92bc38	applied	Input: xpad - restore LED state after device resume	-
+574d843969d4cd267bcd0eb2f7154df6d86cdd22	b81c961ded314be9d1e58c6cc28599f15b2f12ed	applied	Input: xpad - support some quirky Xbox One pads	-
+5ff2a1a88102be773796ccdf3ecf3f3b40323a47	3cc71eeccbc098942cc4348cfaaed5d6551882d2	applied	Input: xpad - sort supported devices by USB ID	-
+c5b83f357f303fdabb40a2d142aca4f76a0f3bb8	79b27761189dec5b4041ecdd325d8a331808459e	applied	Input: xpad - sync supported devices with xboxdrv	-
+34784d6d7ec701618f2928b1d05dbfaa7115c245	b5610d5b3da280cab3a72b7b52474300857c5e19	applied	Input: xpad - add USB IDs for Mad Catz Brawlstick and Razer Sabertooth	-
+e7bb7516b6d8cfe968fab0f0fe775e9ba6d1cd82	075f7c94d46153b8c7816d85c67f9f8ed06631e3	applied	Input: xpad - sync supported devices with 360Controller	-
+70f356afc4651f0c77aacb3eb1b248f4ce072788	891c29cfdc29745df5ed08851a706a61b3a9cda0	applied	Input: xpad - sync supported devices with XBCD	-
+8b20c25842c9db2b0146b6b4a51a13230473fd8d	b46760c016ef383126542e201c959347cbf1c730	applied	Input: xpad - constify usb_device_id	-
+7d6d5fc8b6575080970416c0a9ae1f055fb0ffdd	11f0b155fff38c862f106e478058a830335ee178	applied	Input: xpad - fix PowerA init quirk for some gamepad models	-
+ac8f836e6d6d200a23849c7642a709e80d03c880	2f0f15e9a6c078934d4065af06814ced77d8f43d	applied	Input: xpad - validate USB endpoint type during probe	-
+edcfecdc9a3d7efd845853ad9557bd8145ad2f7e	6192cd70361ee83e4b6c5dc50000c8e7e7f9231a	applied	Input: xpad - add support for PDP Xbox One controllers	-
+7044e32b333fc2be4b14438281b58b4216a9a6ea	1d6045c7f94d61018e808209ee7884b7f6167760	applied	Input: xpad - add PDP device id 0x02a4	-
+cade531f0a82b7e016dac62bf029f1bb3fde610e	9cf12776d274228619523172ebfc0ae2d3c20a46	applied	Input: xpad - fix some coding style issues	-
+ad897a4649dfb3bd467daba2ad5f801ed906fb51	93505e15e350b40c1de885ec96fb2b530f4e0bfb	applied	Input: xpad - avoid using __set_bit() for capabilities	-
+dd15a17fd023d318230f960ed98743dab7cc5159	596feb991a21a0880615b60bf3871703da97edf6	applied	Input: xpad - add GPD Win 2 Controller USB IDs	-
+29956d84355e0b42cedc2287567be79190f85d16	d6cc93c3218d63d6403a2d21ab8e04a961fa1316	applied	Input: xpad - fix GPD Win 2 controller name	-
+bf390abe940e4678d83a6f5924b4b2f396e7d3cf	47f93193204d52554f037a35453bf7022d60a3fa	applied	Input: xpad - add support for Xbox1 PDP Camo series gamepad	-
+2091b8cd4b4b702b7057e2eeb64e73ce3706cc58	457b8289f326d8fca9cefb4cd8a0de24708276db	applied	cw1200: Don't leak memory if krealloc failes	-
+b4f8e4c870b73f3f48a2951584c739cc40ccf366	c294a43fde10e89ca8379e75453e60c0c447f64f	applied	mwifiex: prevent register accesses after host is sleeping	-
+c34774ea1bc322560d401e55f5cc1438c2c3cf30	00809a048cb83432624a126cba2a2e6d62ec0dbc	applied	mwifiex: report error to PCIe for suspend failure	-
+c8144277c0ad48c5633e91f979874632a0032084	264b81ed0a960bd518a49e9668d15ba2194055b4	applied	mwifiex: Fix NULL pointer dereference in skb_dequeue()	-
+6bea268e0c3c6807db4c67f37a883aeabebef12a	a80de12146c921b1eeb375878d45332a7f9d7021	applied	mwifiex: fix p2p device doesn't find in scan problem	-
+675d91966d1ab9ea0371c66b126d1427aaac0415	89aafbd28104f10e9efdb1c7091dcd7647919643	applied	scsi: ufs: fix bugs related to null pointer access and array size	-
+0967f4de8e46f8e0767855ef5320feeffd3bc2de	96c171696ae57e4ea92b8f2265e3f61fc3dd668e	adapted	scsi: ufshcd: Fix race between clk scaling and ungate work	Wait for the vendor link’s hibern8 exit with synchronous callers and retry asynchronously without sleeping or retaining an active request.
+99a3bd3d00a1bd6e583149cf36460e3e4c505012	749981d5cdd3b74e3adad6f97415b63a7e2901b3	applied	scsi: ufs: fix race between clock gating and devfreq scaling work	-
+f8c66aba27fa9aef4aa0560bea3e6ba48a546f63	431e5ac73edddd19e91ca7f5a536c4d0e3f5d8ca	adapted	scsi: ufshcd: release resources if probe fails	Keep the vendor remove API; release host after teardown, balance both PCI probe paths and unregister IRQ and latency sysfs before freeing the HBA.
+674004e6c4fcf6b7a9a70cdefec2f2fd0069fa0a	050a837e81cf224f3238374e8d460eef7f60331d	applied	include/linux/pfn_t.h: force '~' to be parsed as an unary operator	-
+3540460e924b3fd975c2a824d33776ed04ba445e	625c2bd2464d63b6ed904cf374ab06dcbb5879ff	applied	tty: wipe buffer.	-
+e2e3a814194c453ca8bac45f42f8c9f43a475ced	2e2b4b1b33cd941b9af10245870d18e6d20c0417	applied	tty: wipe buffer if not echoing data	-
+0c9aa4da453033461b4cb8387def8111b83c424b	77fb4e1217344bf5ef8486e1906e366c1e11bb4b	applied	usb: xhci: fix uninitialized completion when USB3 port got wrong status	-
+5a416ed93d0b6a1a8cb83cc036154e66fd83d042	09a3993d4384177a9e51ff5e1964d176823cdd49	applied	sched/core: Allow __sched_setscheduler() in interrupts when PI is not used	-
+0c41beebcdf9b0142eb774eae13352c76c9eea9f	2bc5308e9de3b59843451f33b9df2dce5555b39b	applied	namei: allow restricted O_CREAT of FIFOs and regular files	-
+a1b53b1b06be2e46f17d6330cc1721d0752042df	7ad426f49b44ac91f8b4b5f065828b65da2d85f5	applied	lan78xx: Read MAC address from DT if present	-
+2188cf062e566e1d8c350ccafd5f29c9be97e506	93ea186165e41d96bc9f2bfa2cba16bb474c5b2c	applied	s390/mm: Check for valid vma before zapping in gmap_discard	-
+a49f03472b50a2e52be939b2ba0da2d8b3af5c40	89b539baa029db478756d810d69aac9b939a4e0b	applied	net: ieee802154: 6lowpan: fix frag reassembly	-
+5fed1ff84587669fa55c21233ccb621f1c81369f	29bda12bc2c5f12d8435c73cb55da2fd5da5f6be	applied	"Revert ""evm: Translate user/group ids relative to s_user_ns when computing HMAC"""	-
+5f9fb1a0a59a94c431e5f3b215e7c6697aaf9cc3	69f1bfb5aa4cf23c05b81045b966ae8c167fbe0f	applied	ima: always measure and audit files in policy	-
+87043e4ca018a4bc667aa4285f2d4f588e999a84	9b223fa7f834825a6c49841505e4e029f9f69946	applied	EVM: Add support for portable signature format	-
+166f4542ec59d1856a558f3b1ec482730c2a9b7f	13111d14b2846357248c85d8d90babe816c40a32	adapted	ima: re-introduce own integrity cache lock	Initialize IMA mutex and atomic flags alongside existing FIVE state. The IMA/EVM core diff applies unchanged.
+1f89834896bb627dd54931519e148ea74ef53d05	012645eb351ca39fcab5565be7ccc1948708316f	applied	ima: re-initialize iint->atomic_flags	-
+68ae960f6d2aac4289d8872cbc4e1d79d4934e70	fec6939987ccf08ae14f420ad3486a0aebf2a9c1	applied	Linux 4.9.142	-
