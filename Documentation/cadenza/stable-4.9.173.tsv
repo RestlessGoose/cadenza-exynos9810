@@ -1,0 +1,34 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+ea7d6be58c2e6c1f426b48994bb22b2393c90963	5c9b584b9ef25fa99566f0b44813f59f55114f60	applied	usbnet: ipheth: prevent TX queue timeouts when device not ready	-
+aa06083d3d3326393238d7f9d3c056c626e6b9d3	79c04ba9ab6774f75274d76835c7787334b668e7	applied	usbnet: ipheth: fix potential null pointer dereference in ipheth_carrier_set	-
+8598e3f6cee0d2a443eb45b66a2a0f9e0d3fa98e	deb44367856329e0adbbe1d05e2b69e79a24c8f0	applied	media: vivid: check if the cec_adapter is valid	-
+9ab5cd3180d4a281bbae0be45b8f7ed4828e2d8a	5197a4d7d8f4dbe4e6d6413c38964f00c74d0051	applied	ARM: dts: bcm283x: Fix hdmi hpd gpio pull	-
+aa70f06710411f75a399505c32e2e273164b7577	d17215d6b2bbcff7d617b880de2b4e134667ef1f	applied	s390: limit brk randomization to 32MB	-
+aba0a087a00096c3831b6524852a972df5f5f3d9	948df946649f50466dce35e23f0a25fe7656115d	applied	qlcnic: Avoid potential NULL pointer dereference	-
+54fa5832c0e34b734d90576ca48cc01e52942d82	91b2a4955d67b6b14f808dcd00dfe0bcf7e92ca7	applied	netfilter: nft_set_rbtree: check for inactive element after flag mismatch	-
+1ca3379d9613a4ec261c1e8f7aafa64039147d7b	c4930666b7be3a6bd78c604b764554679d6b541d	applied	netfilter: bridge: set skb transport_header before entering NF_INET_PRE_ROUTING	-
+e88ec72ec4337300ef44e1f8e76aa363fa3f127a	26cf4aaf6ac28f4ed21e2c8005b1f430cacabdc5	applied	sc16is7xx: missing unregister/delete driver on error in sc16is7xx_init()	-
+21cc1fcf9b379fdf7e07e2dfd917919e8d4ac96f	75f232890c158b7d6662b62fcf1db2db5bbcd8fb	applied	serial: ar933x_uart: Fix build failure with disabled console	-
+ebb7790426711b3b398d17e6ad75255bf94377ad	a394eb8ebd09caee51cd1c11bc9023989898a6eb	applied	usb: gadget: net2280: Fix overrun of OUT messages	-
+56b961175f49b1bb27d324795719150ff7414bda	0f0d836bb6107f802add929ce124775a2e705d90	applied	usb: gadget: net2280: Fix net2280_dequeue()	-
+3cd83b5927dd8d4c8c87130a8ff362cb1f628419	021b6b1e3384e1601bda88137cf8b27fc17bdaaf	applied	usb: gadget: net2272: Fix net2272_dequeue()	-
+63aa211ce24f5a8cb5d4ca176378779bb9fee8cb	656acd1d747885fb72dae46fb1570c4cea13a501	applied	ARM: dts: pfla02: increase phy reset duration	-
+3098a8b56f1391a23b489d5b93994eb0f380459a	e977dee541cb32caae4742c930f10f02a7634f33	applied	net: ks8851: Dequeue RX packets explicitly	-
+6f5cfdeb089d673beb52a1ac38fd99ca43840ae4	201b7fec05709b533c6c531c0b032ce5970ef109	applied	net: ks8851: Reassert reset pin if chip ID check fails	-
+d138939d4a7d80f3b15d2c2555553f163620d389	10fc1792fb63c202897ff7c442ab076315121200	applied	net: ks8851: Delay requesting IRQ until opened	-
+a3c43491f7dbebfd3e4d2223faf8363ccc5c08cd	fb33251c28483d9d4836304ea036ed8bf95bc557	applied	net: ks8851: Set initial carrier state to down	-
+63bbfd0631c9745b9d855caa6630f0c7c89e538e	b2f5a175e166f5a479127691d6c675de28f609ad	applied	staging: rtl8712: uninitialized memory in read_bbreg_hdl()	-
+986fa92bc3a0a0aa9e5516a525e689230d81b0c3	335833347af621422b4362efac98f9afb477c2d4	applied	NFS: Fix a typo in nfs_init_timeout_values()	-
+4cfa26b870faf322bb4ceab4eb8bcd630f75f9f0	1d10ea79f0284a8bd086593549366948575682d9	applied	net: xilinx: fix possible object reference leak	-
+a6989d3df8b432a9af71f1e9dd43251256279dc1	7f30f3ef1bf8d44da260c9a9008556195a943f76	applied	net: ibm: fix possible object reference leak	-
+9842f4cea9f25eb4fe3e9fbaf2be79b43c926635	1a7b878cef4964b62878ac664aa140acb3b681ca	applied	net: ethernet: ti: fix possible object reference leak	-
+a3d1c9bc1416500bc6d7105de3d28a91f2f99fee	2d0a79003b83c9878dabdca36a2f49d7681c20e2	applied	scsi: qla4xxx: fix a potential NULL pointer dereference	-
+8293a6241b25a8939cef5cf08288b4f1aac681a0	a6d2b22ba8a253c064dfda898247064172242742	applied	usb: u132-hcd: fix resource leak	-
+46b53c29f05611ef6960067a355910d34c043df1	b0cb60b053896f1a308f80e71b526c3ad192feb3	applied	ceph: fix use-after-free on symlink traversal	-
+2807acfea7e6991ec560c34719884e8b43c01843	ee9c7f20a18d74d0e2eec4cd68855700aaa5de9a	applied	scsi: zfcp: reduce flood of fcrscn1 trace records on multi-element RSCN	-
+c919272598291545c9d6eed5fc6b628e0c4deaf0	da65a0d49d203ca4584399d9163d2560322774d5	applied	libata: fix using DMA buffers on stack	-
+9b972025208dd985770b972dd6ed63cb1a4b118d	5d368cd2966e0bd33a4ff519b041e9958f8658f7	applied	gpio: of: Fix of_gpiochip_add() error path	-
+13103fc1d59a2f8758882f0a29df853ba6d22bf0	9a6d4ab3ab1299749b26b76a84be517d0861bc95	applied	kconfig/[mn]conf: handle backspace (^H) key	-
+b491c6f370eaac686161a0cb5cefc93a875dafed	7fa0fc7b4a4b46e1208248910d1aa8684c563280	applied	leds: pca9532: fix a potential NULL pointer dereference	-
+4f97abd571ec3d56c50a2edfe0932059f4549afa	24f0d925323fb5cb8534052b3800656dd7619704	applied	vfio/type1: Limit DMA mappings per container	-
+4b333b9c99aec82a0ef41f23eb4cd2e3b3e46026	dcff23028b9c9c23a6bbda2e3396acd1dafc9e7f	applied	Linux 4.9.173	-
