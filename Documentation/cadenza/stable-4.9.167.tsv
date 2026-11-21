@@ -1,0 +1,58 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+def5c1fbee851e9c044ce9fa647238efc15458b4	55e4f675d3408bed2e0752d3e2ee86915fbf9a37	applied	Bluetooth: Check L2CAP option sizes returned from l2cap_get_conf_opt	-
+99665dcf6ff803351b5e658f3a929cb498561e36	5cd34c0bbf6d0c49195f964344f3f432f3dc0173	applied	Bluetooth: Verify that l2cap_get_conf_opt provides large enough buffer	-
+270fdb1911521e482c0254d75fd6b13bea4607d8	-	present-identical-change	video: fbdev: Set pixclock = 0 in goldfishfb	All original changes match the reverse patch in the Cadenza tree.
+9406040f3c2df634cd1bdfacbdc9771ea2ad163e	57adba03a01539d799ae4f09d146c13c8b8cc75c	applied	cfg80211: size various nl80211 messages correctly	-
+c6f9eda378883668571f94fb8b7ec4a0d76772ef	88db585a4f387b54c15b4f687a2134dad953549e	applied	stmmac: copy unicast mac address to MAC registers	-
+dc8390f9de1455cb96287c6c3cc4e133f103c58c	2f62aba0d1e4398afebcf2829e0600da6a1f2b40	applied	dccp: do not use ipv6 header for ipv4 flow	-
+5291fcb312278a2bf1aeedeee6882384e863c4e4	9b054a50efe3f353e57c7a53062882ca03e631ec	applied	mISDN: hfcpci: Test both vendor & device ID for Digium HFC4S	-
+49190e418795b9bdcd31497f2d0a6687be536bad	c576dbe4f838bda206e680227ba82d36d5aec577	applied	net/packet: Set __GFP_NOWARN upon allocation in alloc_pg_vec	-
+65a1ff925de6a83c33e15f4160a858ceee093a30	112076301ddbc3e30f9161f041d42263d969ae0b	applied	net: rose: fix a possible stack overflow	-
+936a9180e81763a368adb92b6235edd5d5a67ca1	c64cef0d3a32165305f088eb72c11f500ccdc317	applied	packets: Always register packet sk in the same order	-
+5018d910bce287546de1e75e78196ebd27ff0b41	1dfb5acdb8d2f45d480a17c676083fd85e4c2f2f	applied	tcp: do not use ipv6 header for ipv4 flow	-
+5da9828c58655cc4608a1c421a802a7985456380	5bf11b7ff8ffa5c2d7f0ece2fa3c19ecad2a3ba5	applied	vxlan: Don't call gro_cells_destroy() before device is unregistered	-
+4f05457010d17012a3af167539f54c68ce6a68cc	ce0915e606b4e066338633c10a72daa30006fc3c	applied	sctp: get sctphdr by offset in sctp_compute_cksum	-
+b731b5d0e134a2fbee5b37f1964cd50670e7275a	09eb71689d75fd32af195f9ed30c6c0e5f991ae9	applied	mac8390: Fix mmio access size probe	-
+6f0f3657ec45944f9204df95f18c97bc875ba1d9	f5a57eac0ff4eb2942ddb74db1dc009da08542b8	applied	tun: properly test for IFF_UP	-
+7b5f260ff73f28143fff4b22aa7067d9a6b22aa4	dc74a42bff8d2d7dc199301f7059b59ed04ee145	applied	tun: add a missing rcu_read_unlock() in error path	-
+44f705e9d8568fd9e76e08185cd1ba67559243ed	163c5688d1b6a5680cfc194637c78ac74cac2fb3	applied	btrfs: remove WARN_ON in log_dir_items	-
+5ca18600aa2239ab7e1f7fccf8b1ebd373e9ae72	3629db30dd82155853a193e9107c19de6060dfe3	applied	btrfs: raid56: properly unmap parity page in finish_parity_scrub()	-
+0e14614b7fd6c4a23baf343754a38191f6ee0c4b	ccc9ad4fbb91249c5f953a390c0b9bf3d3d53618	applied	ARM: imx6q: cpuidle: fix bug that CPU might not wake up at expected time	-
+91f81cb5c58368d47b1a508c3a11825c70a6f1ba	b858c972bddcb0ff6127b36d2d4b174a344c2157	applied	powerpc: bpf: Fix generation of load/store DW instructions	-
+22a8711fa5aa63ff9e848c47299311f8c64c9955	f567697c2061e88d89bed5fe1d18b3cd3b237641	applied	NFSv4.1 don't free interrupted slot on open	-
+c9416ce92003b7dc48671af2654abffc2250ecd6	be2fecfef7886eac61a312f9a2e5029fb19e59e8	applied	net: dsa: qca8k: remove leftover phy accessors	-
+c84a7647520fdf933d978d0202bc2d67374756ff	cf4bed5d7608da710d04ce96a8db95bb2e0738de	applied	ALSA: rawmidi: Fix potential Spectre v1 vulnerability	-
+e308b103ba362ac473251289495b755b4ee2a8d5	fac51f73a785a3cc872b742470800f9178b160c0	applied	ALSA: seq: oss: Fix Spectre v1 vulnerability	-
+a1eb297f4137c291b838ac67ac1bedf518bcc855	837797ca702e23a0d480778d79dc3df8d2ad997a	applied	ALSA: pcm: Fix possible OOB access in PCM oss plugins	-
+be0c268f43b80ef10e38d3dbc1bb5c75cdb291fb	8016a85121844c037d4a7ab9be9ad7c5e037fc82	applied	ALSA: pcm: Don't suspend stream in unrecoverable PCM state	-
+7d7637dafc59595230ff6165ead072cd15154a61	827f8bacf15db0dcea20c07c36fde655e91eb4e3	applied	fs/open.c: allow opening only regular files during execve()	-
+6c6e8cc1b44bc23addbe76316ec6c6a86840f729	74ef62810203690a7bc225ea3bbc07e068e57ec9	adapted	scsi: sd: Fix a race between closing an sd device and sd I/O	Keep the upstream queue drain before clearing disk private data. Only blank-line context differed.
+840408957a8a5bfb96382beb8efda1d1a04527e3	b79cc7d35db16724ffc2eb7c7f124c66ad7cb952	adapted	scsi: sd: Quiesce warning if device does not report optimal I/O size	Keep the no-warning fallback when the device reports no preferred transfer size.
+a63e13426cc6a0b9757b493285f8064872b38431	bdbe28e46a3e1a338def46fa312dcbc083fec22d	applied	scsi: zfcp: fix rport unblock if deleted SCSI devices on Scsi_Host	-
+727b8577d543a9cff6f5ad39f9347ff267e33311	0d3b9ed8fdc4aa7f3f6f0ee03620edd762a7ec6f	applied	scsi: zfcp: fix scsi_eh host reset with port_forced ERP for non-NPIV FCP devices	-
+fe186fdd1a45b5e33dd85f7bf63e70049f99b230	7247e89ef0276b5d18d7f4decd2637e192eb2756	applied	tty: atmel_serial: fix a potential NULL pointer dereference	-
+8c9a96eb266af66dad1ff03496602fc9bad627e0	59b4aa5b042201ceced9886eaa60cfedb1211192	applied	staging: comedi: ni_mio_common: Fix divide-by-zero for DIO cmdtest	-
+b2dadb85fafa8d1e1efefcb752cb967acde7df04	86bb3e75eee443b7b9a52d6da55a5954e5d94d8d	applied	staging: vt6655: Remove vif check from vnt_interrupt	-
+edb52700e6d70deb7ecf810562ebeda3fceca225	08e399d46d7d411d0d2e8c484e62e98dd8e25e73	applied	staging: vt6655: Fix interrupt race condition on device start up.	-
+110ee901b3e1cca327687254577f5dd6a5efc00d	960dd8b578d111cc71cfffb13b95fb176fcfc1cf	applied	serial: max310x: Fix to avoid potential NULL pointer dereference	-
+2c90192ab046d07859f05cb8f028caac81873f98	5a5a058064ad0943516ef381c51bbd9fc9f0e358	applied	serial: sh-sci: Fix setting SCSCR_TIE while transferring data	-
+f97285b3b6236c1dee4655d6c10df66b9bcafee9	676e6ace7de2b816bb05739f92eb9cd342cf24fe	applied	USB: serial: cp210x: add new device id	-
+0e53054025b03f2ba697655c47eda97b5b405a94	af6f279a0e824d2d81f3f95ddd37ec4651e64fea	applied	USB: serial: ftdi_sio: add additional NovaTech products	-
+bc9b45861deb0d7d8f8a91eca35dea0466825a85	cc0cc4ec01e1b2d0a7792ad7d9e6283cf9939a36	applied	USB: serial: mos7720: fix mos_parport refcount imbalance on error path	-
+4ac639f21485d5d738ce930a0c907d4f9250c449	c2f3c447e8f8137cee672c6508d36240365f4907	applied	USB: serial: option: set driver_info for SIM5218 and compatibles	-
+7cd36564f6c2d17128fd3c640bd9ed9ddab13c4e	8ff8ce8e9580d95ffad11615e9a6f383628b331b	applied	USB: serial: option: add Olicard 600	-
+9b06a0b2682fa6d2820d0c36d32499f82a893f8f	862cf48d81a133e3427c0d50a576dcc9f3d37c73	applied	Disable kgdboc failed by echo space to /sys/module/kgdboc/parameters/kgdboc	-
+28f0641fbaa06dccf49903bb074ac7b3aa3dde85	795632f640cb08594be88602900911a7c961a085	applied	fs/proc/proc_sysctl.c: fix NULL pointer dereference in put_links	-
+e8d3f4b0d4e01460e15ebafed0288675266d2a71	92534ff1883c50d7922dd0b8181345ba35a56ff7	applied	gpio: adnp: Fix testing wrong value in adnp_gpio_direction_input	-
+1137f3f8265d7b9ff2886b2a62242ba22deb7130	c390261d5cfa45b7f7daa357388177142fc918f8	applied	usb: common: Consider only available nodes for dr_mode	-
+94502785ef270d53e2e475f902d875d35b060f13	6a9553a43df8858844823e7a3ab9b935b00c8640	applied	usb: host: xhci-rcar: Add XHCI_TRUST_TX_LENGTH quirk	-
+32b6e8c96f1263c2232cf0c21a16525dff7d1189	70ee91ac4a21916ace6314c7a9b39fcd2f99c48b	applied	perf intel-pt: Fix TSC slip	-
+ce4fbb9f4ee472a7b50431b134a0bab26fca922e	0b890c57cecd614e5802958153395056e72e5d20	applied	cpu/hotplug: Prevent crash when CPU bringup fails on CONFIG_HOTPLUG_CPU=n	-
+6e9a71475e5e2048434bf7e05959e21833db52c1	2bd62df06cbdb043a06dfa1c6623638cd7da61e3	applied	x86/smp: Enforce CONFIG_HOTPLUG_CPU when SMP=y	-
+c217b3ce14434cf7b71d889d28e8741471063e68	a2adcf696671ef08c6b580501643bd30442f8a8c	applied	KVM: Reject device ioctls from processes other than the VM's creator	-
+756e25cd669eb2a17ccc99a7de42e9022f9f5441	ca4b64031698610ff8afef089afb47e468fe9e26	applied	KVM: x86: Emulate MSR_IA32_ARCH_CAPABILITIES on AMD hosts	-
+6c751894b864eaf85e4d2cc431691653be2713c5	6e71eda7687063d87b398a1c2a3525ecea6d7804	applied	USB: gadget: f_hid: fix deadlock in f_hidg_write()	-
+2423480fcddbb4088ad51eee89caa9613d9412ef	7234adcc7e70e91a4c5e98f26c27da0dbdd2c43a	applied	xhci: Fix port resume done detection for SS ports with LPM enabled	-
+0f8d02d287217ea685e08ca94e88693c60b26858	25e713781c9b2d96ade0d05354af2030da9a54df	adapted	"Revert ""USB: core: only clean up what we allocated"""	Retain Samsung teardown bounds. Restore the old descriptor on all re-enumeration exits after reset, including a failed descriptor read.
+cc2852a67b4066db41c71e64f0a1b3b9401a9b6e	8c44473979eb25f3fef383e7abfacc635616a9a1	applied	arm64: support keyctl() system call in 32-bit mode	-
+21834d3e531d52c2b1f2182d472a7c37c0594f1b	dae764dd3f4e8f9ce7430b0e3c69750f62482e41	applied	Linux 4.9.167	-
