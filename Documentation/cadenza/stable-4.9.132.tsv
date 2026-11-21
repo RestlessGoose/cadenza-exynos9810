@@ -1,0 +1,61 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+ab0721893efdd043bb2da86e000a321ea6e3c222	e48475008ca02076915061b76ebea0f5661c6814	applied	serial: mvebu-uart: Fix reporting of effective CSIZE to userspace	-
+e7038f8eca7d2b62256d3ea9307791ca9b3e4555	176f53c162f9f007df3a9fb2168d7bc19d1de9c4	applied	time: Introduce jiffies64_to_nsecs()	-
+0f9a8075725289e4f0fc07051c42dcf400bdae55	76267406888ae6755b043cd6639bf97da8d407c5	applied	mac80211: Run TXQ teardown code before de-registering interfaces	-
+59cce405706acaf3fa53825d6457ffe53cd48a04	2872f2d74db4302b4823456279a7171c7fe0c6ca	applied	KVM: PPC: Book3S HV: Don't truncate HPTE index in xlate function	-
+167c4b4f4195e79eddc3b3ed0141e627349ec504	039a51492cd8119017c81b0f75fad6ac185ba9f2	applied	mac80211: correct use of IEEE80211_VHT_CAP_RXSTBC_X	-
+4bc130273f9c6857905a7de8c1b92817d6cd8595	9b2c107541a9fbf249772928568ffce5856c3553	applied	mac80211_hwsim: correct use of IEEE80211_VHT_CAP_RXSTBC_X	-
+0cf963078ad51ac72a318e00b984d634fc115d84	68d70036e9fcbc3a1e8e7cf53b68300d7376625d	applied	gpio: adp5588: Fix sleep-in-atomic-context bug	-
+7c10ec1ddde1cc9f73fc3f8a27d427b59675d08f	2b94eb4a7c08ba2dff5c7b15f7bad31d3b4cca2b	applied	mac80211: mesh: fix HWMP sequence numbering to follow standard	-
+5640e04fdc59e9c7e5afd153f2079b5b851ada67	40e9acd333a0b3fbe64fd41a4bda4c239f213fd1	applied	net: hns: add netif_carrier_off before change speed and duplex	-
+df19dc0390c7a0e06a7eb6302c91bb4533361fdf	5645883eb3bfd37c15814f671cf4acf6dd616d57	applied	cfg80211: nl80211_update_ft_ies() to validate NL80211_ATTR_IE	-
+3bb227b514aca53f30d31221a24d568db2550665	a992d3badb017fe53d874c3bf2a3a82c8f903199	applied	gpio: Fix crash due to registration race	-
+a0890a027250aea86e0758f8f3c0a74fb084beb8	11aab45930f84b9ddf9d31841ad5e262a85ea5ef	applied	ARC: atomics: unbork atomic_fetch_##op()	-
+26e2f55d1be0ade9c1104dea7da53cd5ddca0a2b	16ab86fe748c5e8ba1ac9f45949aefab76ec3556	applied	RAID10 BUG_ON in raise_barrier when force is true and conf->barrier is 0	-
+46ceebc6a43cbaa32c66e90fa4f08bf416b18b52	5854b01206bd730534aea7cb0173dfed50fee8f9	applied	i2c: uniphier: issue STOP only for last message or I2C_M_STOP	-
+c7eff55ddf1ce73edd75dac3d00186c8f977cd9a	8d390aecef5ff908ea0b191e7d2513d9843a1b92	applied	i2c: uniphier-f: issue STOP only for last message or I2C_M_STOP	-
+d3e419fb1a28818212fba6f47226c64baaf7b997	7209eb3a9e59bd4e39d652434cd19f7ed65c86ea	applied	net: cadence: Fix a sleep-in-atomic-context bug in macb_halt_tx()	-
+34acac497b82d8ce449ee6d94abe7e36766d0f10	b82324a2ce8863e12ca7dfc95fbea71e254819de	applied	fs/cifs: don't translate SFM_SLASH (U+F026) to backslash	-
+b699bcb6c809123b0e67f04ead2d0f0dba4c65e8	4a27d2b3abaf2a67af730d0fbe8fd0923d0547ec	applied	cfg80211: fix a type issue in ieee80211_chandef_to_operating_class()	-
+27272872f89cc56317e618f9f28c7f53e6bc5293	42c112cc20f8de1aee4daa10440478a4713cc180	applied	mac80211: fix a race between restart and CSA flows	-
+2900bcc1b1512788534414c655aebec501dc2652	eb7053644caa635d6798df63a69142d23690aaea	applied	mac80211: Fix station bandwidth setting after channel switch	-
+57eff4d1c1e0e8e09e88d37f371a4546d97101b1	898012c9361c587bee6a6b1c04dab2f3255f36af	applied	mac80211: don't Tx a deauth frame if the AP forbade Tx	-
+161a426a50654545aca71004dbe67097d85c210a	091f5d9b6ce4b83ea6c53bafa32104799b3db92c	applied	mac80211: shorten the IBSS debug messages	-
+ef645b122e0a05565316afbe5d7e2fec6bc8d5da	b8421290ade89d9761b025d573d206932da8944e	applied	tools/vm/slabinfo.c: fix sign-compare warning	-
+4beeb11287535659ca87624a6b6d1153925dfe2c	ed3942107a33239fc41676e10e54e6e04ee27ca7	applied	"tools/vm/page-types.c: fix ""defined but not used"" warning"	-
+00a28d94f99ce7590b64e186057e2c7fd6a4c6f5	7ca7c388f91cb5b70a96abf9438840a220f21555	applied	mm: madvise(MADV_DODUMP): allow hugetlbfs pages	-
+86d2b2f2eb218891b37a7ae4d3edcd504b4d5304	7879135b68a4f2e8306bf462a7fdf515c009506f	applied	HID: add support for Apple Magic Keyboards	-
+185261d7dd77cea1ee21645c343887f320bbb1e1	6564db731598c4c58575f384c0af4cf2cd1afb36	applied	usb: gadget: fotg210-udc: Fix memory leak of fotg210->ep[i]	-
+a80e03b6c0e0e35bd49d9cea75a64db1d4017666	3d888991440a3c0b2aaf813b8525d2d31e96a100	applied	HID: hid-saitek: Add device ID for RAT 7 Contagion	-
+6040d231deea7825c89f294cc6ef61bc7ff29875	ae53c006e5fc9f49c73775aeaf9a12fffe1ff249	applied	perf evsel: Fix potential null pointer dereference in perf_evsel__new_idx()	-
+bce26ed05498f2ddae6c7ae3df6eb7c436b96744	7f9580024729bb0a2c31b7af03893330376b866b	applied	perf probe powerpc: Ignore SyS symbols irrespective of endianness	-
+2be8dc1994bbfe5f53a795338679098ecaf59457	18fe16ad6ce2488e87fde3d4cf58f286f0ea34a7	applied	RDMA/ucma: check fd type in ucma_migrate_id()	-
+1edf322a35f779d063abd050d4556649235aeb3b	e1f46e2c4fc061447ef04addde110066f192fb4a	applied	USB: yurex: Check for truncation in yurex_read()	-
+4483073ed3ffdcdbe709e63efacfc25997b2dd20	788a5ad0ad7265bfbba46e3ee23e366a41c60d43	applied	nvmet-rdma: fix possible bogus dereference under heavy load	-
+338caef7902851d47df23bde9ae276488fa40009	c9454ab20276a62d4de1d3e0d93202b846197b9a	applied	net/mlx5: Consider PCI domain in search for next dev	-
+6a60c74a6877d79efe63e7401acefdce8b0e5798	7130e78b5fb44cd8cf244c35c6d74c2ff56701d8	applied	drm/nouveau/TBDdevinit: don't fail when PMU/PRE_OS is missing from VBIOS	-
+ba650e7b6bca36e6c128a9b9c4488b68e1f8a813	99bce68809aa1a1f2194a71513c9b14ddfe4648a	applied	dm raid: fix rebuild of specific devices by updating superblock	-
+7a0ee61df2d4fffcb5e798ab009d60c7f6d54c78	2938f8431157234f40357604c3df0b89ab5670b8	applied	fs/cifs: suppress a string overflow warning	-
+3013499e8c1f192c3df946fbdf4d7017e9557313	5b3464f61a3b253de97376a53b4fe7aad3dc1976	applied	net: ena: fix driver when PAGE_SIZE == 64kB	-
+67c5d1e50a0ad82e3a177f4620f0ad4e09267268	a25dd0eb0c77a5cee5dec6db0b446e57b80b2c85	applied	perf/x86/intel: Add support/quirk for the MISPREDICT bit on Knights Landing CPUs	-
+a9537dbf7cc2f563ee7d03f916be2015340eb671	3b9bd641e93e58c24a802d093a617453c388d86e	applied	dm thin metadata: try to avoid ever aborting transactions	-
+0f48ac1571812be5489bdaaec5b2d2fe68688486	6c5d102712637450b0755644688957ab0f4781b5	applied	arch/hexagon: fix kernel/dma.c build warning	-
+3c751807c9d25c548c91eed58d3bf7cb128d9853	5b40c1c2f57baf7ec9d77b5c02ebdd6067bfcc4e	applied	hexagon: modify ffs() and fls() to return int	-
+d7ce4d564815281a0b7593cb9f3e52db8c25d85a	2b9abc8b7bc8b1d3ce286e91852a3288bca174d3	applied	"arm64: jump_label.h: use asm_volatile_goto macro instead of ""asm goto"""	-
+9fcb4509c99c5066dcb847da8b9016b7d465322b	f7430ed3a2a4925b8342cfacd8eb5de9cec907ef	applied	r8169: Clear RTL_FLAG_TASK_*_PENDING when clearing RTL_FLAG_TASK_ENABLED	-
+743f4a27e13ee967181626e3dd756fcc8fb4690e	56654345201a53edfe11ca6ec1c5cc19d00fdb20	applied	s390/qeth: use vzalloc for QUERY OAT buffer	-
+82e9788a693456aa47c5ef67654a4ba66cdd9ef2	dd424363b090d9ac09e93da38c123002cf99afe6	applied	s390/qeth: don't dump past end of unknown HW header	-
+3466db7bf72e80f1d5fe4aaf22fb1f9e59abb538	c559940c51661ec74f8866a2c7e5bc8a9f396c78	applied	cifs: read overflow in is_valid_oplock_break()	-
+9e72ba07a630c03e9a5878a45e504b11609596c3	12e9d13b6de052680b26dd78680057e3fb56c4ba	applied	xen/manage: don't complain about an empty value in control/sysrq node	-
+a571f897aa59411885be276bde1d7af6eb1d2475	a3a6cbeea8140a00e7657050ae58174b8abf427d	applied	xen: avoid crash in disable_hotplug_cpu	-
+7f9787c0655141db6d70b557ca8c769621c71a18	9b3895175246a23385a043b1188e230906f79056	applied	xen: fix GCC warning and remove duplicate EVTCHN_ROW/EVTCHN_COL usage	-
+8e9817c6ee3fb22061cd5864e844c4b3b7c8545c	165451dfca8c61bff9250ff29aa6d24619feec92	applied	sysfs: Do not return POSIX ACL xattrs via listxattr	-
+575399119b1123fd4e8995fd63716fc8371b7390	2c20cfc875cfb1cde700eb0bb77ea72eb39ef392	applied	smb2: fix missing files in root share directory listing	-
+685a8f97735cf66f280b2658d27c9d6c85c229d7	02be21eef0e362bb28ef625bd61ea4eb9ca5da44	applied	ALSA: hda/realtek - Cannot adjust speaker's volume on Dell XPS 27 7760	-
+2ba794f9cc1d02e52386eb8de9a0f3e54ee697d7	074e51f663f926b988a8385e63e235ee8f99786c	applied	crypto: qat - Fix KASAN stack-out-of-bounds bug in adf_probe()	-
+d49c7bb74ac6a2c651ab7fccc989800cb889ef03	a6e03f02a04fc45eecf6dc70cee37cfc1ac02dec	applied	crypto: mxs-dcp - Fix wait logic on chan threads	-
+e88ca677f3251af14d2f492f42de2359c1d405a8	9c0339e2094afcf9221c7f3b5d86ed5781419d41	applied	gpiolib: Free the last requested descriptor	-
+3c5dc3f313cf1cb1645a0e832f51c1ba79aee934	-	present-identical-change	proc: restrict kernel stack dumps to root	All original changes match the reverse patch in the Cadenza tree.
+29b4641c9f7b2ab965ae650ab587a36218ce3ed6	9d724c9aa6842d768a8ea5fdadc335045c96bc39	applied	ocfs2: fix locking for res->tracking and dlm->tracking_list	-
+28e689148eee05f509094577bf056e1d258f9c6b	69434a0e991c44397232352fc1f32000583e15a2	applied	dm thin metadata: fix __udivdi3 undefined on 32-bit	-
+3622426cc93ab5bc75fa9cf2e897441dff894c34	6fcd01431170de184d7164bfed02452c6ec9d502	applied	Linux 4.9.132	-
