@@ -1,0 +1,71 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+931c5e88ed7381e064c4ed9d16d80ef302b68fa3	c6a15e9992ab81d99f115a896246a87b03c5e2c5	applied	ASoC: wm8804: Add ACPI support	-
+92110f1281e7819340756459e6939e7e65fd02e3	452617c7edf4ee79e7c6183d9106790543892fc0	applied	ASoC: sigmadsp: safeload should not have lower byte limit	-
+b5be6fb6ad4dff080f342f2ab0d30522a80d9612	7b0fa0b7f3ff5fffe420a852520115317e96fa3c	applied	selftests/efivarfs: add required kernel configs	-
+7c73f0df4387d44545aec11c9d798396a9bd6929	e7101a9781373007544268e3a0c8cf50d3228bc6	applied	selftests: memory-hotplug: add required configs	-
+8e123335850579ae88894556a43264683d563420	522e7cd351b23a26d7de4acb7f492200f17f2582	applied	mfd: omap-usb-host: Fix dts probe of children	-
+1a5d197564ba649df02a9ec472352917cf6f1072	1d969d2a383df171831315e6c520859df3f9b235	applied	scsi: iscsi: target: Don't use stack buffer for scatterlist	-
+fccf159614b29580b4744b2dbd4ae65cb49e9f60	98c8e63235c070b9621593a649e0e252ca1458cc	applied	scsi: qla2xxx: Fix an endian bug in fcpcmd_is_corrupted()	-
+f7b72327db318c691fa448c155c2bd78ab76d381	ac082c46875acf3045730414372287a6b1be18db	applied	sound: enable interrupt after dma buffer initialization	-
+a2e81ee80f40351cc94642b29fb250c11ef32f35	6c7269498b80613a7175d54cb6dbc4e7096955cc	applied	stmmac: fix valid numbers of unicast filter entries	-
+4947996d9de57d8e6995c7976a1513185388bf68	d815c83b7873f1dcbbec1f5fc650ffee0627887b	applied	net: macb: disable scatter-gather for macb on sama5d3	-
+3f724feca29a952acaa588a61a353621f9341751	4fb400e00acdfeee2c4320379f222d65d3bbe5cd	applied	ARM: dts: at91: add new compatibility string for macb on sama5d3	-
+08d2bf58afdeb5dad846423adf7afe3af1a8e279	fdf5f98132452d4981390b824d102fd904ac3eaf	applied	x86/kvm/lapic: always disable MMIO interface in x2APIC mode	-
+5b48d1a8ccaddc78dd916435ec1a00c67e83628e	dabdbe6fcc0754b3e5083200210989d06fd1476e	applied	drm/amdgpu: Fix SDMA HQD destroy error on gfx_v7	-
+a295ff4bff4c41823e7b33078d8164805cebdda4	49989d03129a0bea2337a1d193835e1172f08844	applied	ext4: Fix error code in ext4_xattr_set_entry()	-
+44ccf71e9c13ceebc915daaf7b5645e17e77f47d	696d590e33431a65001d25781b89a314e337d5bc	applied	mm/vmstat.c: fix outdated vmstat_text	-
+9f5095da2d8dd82a85974fbd4318bf8a0f9c0f32	50ad13ee9c5230768fe448bc2bfe5c8d703d8377	applied	mach64: detect the dot clock divider correctly on sparc	-
+06dc8b34bb44090734ba095a7420ae7c4c17e47e	7e97246ef1c68a66f05d77b25faf1495722aaded	applied	perf script python: Fix export-to-postgresql.py occasional failure	-
+c97b64bd3571a184893a228738c413512f7d7d64	cb44ea3575f6c4120c4dc20428208c25fd7452d7	applied	i2c: i2c-scmi: fix for i2c_smbus_write_block_data	-
+d5b33599b3feb88037271be5b0aaaa775bcf2778	e008a7aef227f33436c6cc7bab2e0a0e68e3b9a6	applied	xhci: Don't print a warning when setting link state for disabled ports	-
+b2be15bb02b961146177d49204de22df3dddd415	f70bcbc3787129e95e22b0016d91aea78e97cbfa	applied	bnxt_en: Fix TX timeout during netpoll.	-
+22ad29373a7efa65bf97e644799a8cb9009b9cdb	815b4152069e3ce9b904d9f64a85b9d07329962b	applied	bonding: avoid possible dead-lock	-
+22c1e77811aeda092e3edcba3e421420097e0341	b1466493b7d0da117b936deed9feef5fef792bc0	applied	ip6_tunnel: be careful when accessing the inner header	-
+2b7b2c4218a84e5b4143a275441459e2e6912529	2181a958b2a424b0336bf3fd5ad564b67914c57e	applied	ip_tunnel: be careful when accessing the inner header	-
+c476a441f873729e4b8b63d73b6f5b7b37f39e42	30fca8418612be66c001f2ae889e96083e8e3e50	applied	ipv4: fix use-after-free in ip_cmsg_recv_dstaddr()	-
+4ceb29cf0ee1ce055d43029b9c86692e206424c1	73120f90245dfb0692c7cafb757023147ac693e2	applied	ipv6: take rcu lock in rawv6_send_hdrinc()	-
+d7720f5c2960ae8c2150861687e28482de9e9cb3	28edc77d830762ec732776addc753e9ff89d0674	applied	net: dsa: bcm_sf2: Call setup during switch resume	-
+af26ef11071ad55aa63cc152cbe95bd7ded49cfe	31225adb194ff8c5d2b64c138686a00e99b3a97c	applied	net: hns: fix for unmapping problem when SMMU is on	-
+8d59c3a6376bbc6dd3f7303968a719ffba75a4f1	14af837026fcdeb5d4f2099b4ac006057eff070c	applied	net: ipv4: update fnhe_pmtu when first hop's MTU changes	-
+ea14355a006652becbf500167fc02324d3eefb69	f07d188d7fdb45a24b080a2a37b22aebe3712903	applied	net/ipv6: Display all addresses in output of /proc/net/if_inet6	-
+a7fa1e6b8cb3af02f3e0ab0bdca267fac5bbe60b	0e3702e60ec219f9f7b97d0519ae756b7a691a38	applied	netlabel: check for IPV4MASK in addrinfo_get	-
+91c41e3f77fb4242538796570731255063f72782	41b753c5757c929e4a8cd1b757c5753f92fc5926	applied	net/usb: cancel pending work when unbinding smsc75xx	-
+902730f1ad06b845d9787002a0414787c9a8c21e	355208293eab0a979a9638681bb9bbe7248e0b43	applied	qlcnic: fix Tx descriptor corruption on 82xx devices	-
+fef73013733fbb5b9635b7bb547ffac26f00ade6	7cab3c85a8670aa27d596e4db814e8fd591bbe63	applied	qmi_wwan: Added support for Gemalto's Cinterion ALASxx WWAN interface	-
+68d6d3723acdeb828e93ebc5b5c03313d9ee2856	9a00570e63dcc54eaf4389782e9019471ebebe2d	applied	team: Forbid enslaving team device to itself	-
+7f10b7e254b3e30bcac471de29e562aff4e22c60	4cd7073446baf29b5230afed33407c891632e171	applied	net: dsa: bcm_sf2: Fix unbind ordering	-
+353825f2eae29d26ef38fe154a8de63405dddba6	ad157bb2008f9df8e561eda53f2ea5e9ab2e075c	applied	net: mvpp2: Extract the correct ethtype from the skb for tx csum offload	-
+c3291efb53cb6a374f7bf8de3298cfac0072e97b	e11fd731b3fed8d19c62f435be1b2be911f6f614	applied	net: systemport: Fix wake-up interrupt race during resume	-
+069bb7fd6a27487e1ab6915faff1926464a8e275	f7731dee29523f3e6353c3f4e9b3eb1a29a67020	applied	rtnl: limit IFLA_NUM_TX_QUEUES and IFLA_NUM_RX_QUEUES to 4096	-
+4cded0a3a9c69d3c08b2ab15a7dd8206775142e4	a1b5445d581ab8e12cca5c43294c8faf883f63e5	applied	tcp/dccp: fix lockdep issue when SYN is backlogged	-
+6b2f36b94a0d57f5378742d482f4e46ae0acd78a	373721ea53f29e82eec55d211520b2ef5a768d1c	applied	inet: make sure to grab rcu_read_lock before using ireq->ireq_opt	-
+7fca77153c5c2a2c59e70720332bce7088aef8e8	28cacbd8d93ef6ddaf6f51ea1ace1d1e8c84d706	applied	inet: frags: change inet_frags_init_net() return value	-
+2ffb1c363dfa89858dded0b291f005faf1b72adc	134f7813adefc7e79599a0b9dfdce0fb95af217d	applied	inet: frags: add a pointer to struct netns_frags	-
+bbf6d8604475f36279c7b2d9a1f425654bc24588	a5364e042dea65bd3953c893a6184c15e583c68b	applied	inet: frags: refactor ipfrag_init()	-
+dae73e7d73fce8d8d5132ec3c94de16280653fc6	f65840f68f27f3b57de2df008e923fb63efd4e39	applied	inet: frags: refactor ipv6_frag_init()	-
+1b363f81f38f28bd69ec90837da0f65161f36325	ac1022761467ce3a9e23a92beb7b91c68f8379b4	applied	inet: frags: refactor lowpan_net_frag_init()	-
+620018dd713da51daac7ec4cd0ae54b0f0fa0f75	72e500a83d198168e34444a654f2674be1db2abe	applied	ipv6: export ip6 fragments sysctl to unprivileged users	-
+fb19348bd709e3f948825ed995bdc477a0414772	f95e3299229dd435e9041f5de889bd75734f929a	applied	rhashtable: add schedule points	-
+23ce9c5ce704b985dad79bce944a348f0c205869	0489e7eec2a1912322007a816d19e0f66cdc42ef	applied	inet: frags: use rhashtables for reassembly units	-
+ea7496f018adcfbac5396ead5756dcabb9866749	a148868201ac36568be232815e2c7765d47d35d1	applied	inet: frags: remove some helpers	-
+49106f36c253a3c4ce7cf297415826af0c4339ea	f98c2b1fe99514e816c8c91ca194cc1769431d56	applied	inet: frags: get rif of inet_frag_evicting()	-
+965e2adc5850836586e0961c350b94c2092da319	0c91aa08e7f17bc9334c5705992c2c50a810bc55	applied	inet: frags: remove inet_frag_maybe_warn_overflow()	-
+7f6170683223cb38cabaff21ecbb9a6375ad10f6	3fed246a1c5f56e2f5e6931cc2b8b60b56980fc2	applied	inet: frags: break the 2GB limit for frags storage	-
+7a87ec92d36a660820d426d8c54794c44077277f	bea5da468529f59006d1584f552e39a527a31c86	applied	inet: frags: do not clone skb in ip_expire()	-
+cbc45497b39c4626adaeca2a409588f19ae19e34	b0d09aaa11ba781005db5ec76ab76c67af48ff29	applied	ipv6: frags: rewrite ip6_expire_frag_queue()	-
+6060bcdcffaba68c3ff158a88faab6df27210ffc	5dc9fa22a9666043e498f80082c5883fb690ad59	applied	rhashtable: reorganize struct rhashtable layout	-
+5b68fda0a455be7f48fdf97407de1aa09d046fdd	d3ad0430829f31788b217dc0a2cbcf6a5b48c7ed	applied	inet: frags: reorganize struct netns_frags	-
+316986fe4dcac011b4f85d9bbef1edf4953c0219	afd0a5a1d1169e6b70777cc52fbf0580380d364a	applied	inet: frags: get rid of ipfrag_skb_cb/FRAG_CB	-
+d838486621c38f084b867743a0abd0968c6cb196	384c375b7b7449d7efe3a8b1053695d3721e6d53	applied	inet: frags: fix ip6frag_low_thresh boundary	-
+82f36cbc74595f06900f478d4eaf7217a4f06e13	bdf3da593ac05835e20eab26c80295eb4a434d21	applied	ip: discard IPv4 datagrams with overlapping segments.	-
+f5d17b55f4be318adf3b642b50bd25e5245ecc17	83ddc4b0eebf9bdde1e5837e1586f384003ff2cc	applied	net: speed up skb_rbtree_purge()	-
+871695951ec6f6b0b1a258c9bb5336bfeffab409	7ad0eb37c4eeb0167a5c385b5beccb7ea1463a56	applied	net: modify skb_rbtree_purge to return the truesize of all purged skbs.	-
+a8444b1ccb20339774af58e40ad42296074fb484	33413c55e3e1bccc464bd7889ebc23b8a57683f6	applied	ipv6: defrag: drop non-last frags smaller than min mtu	-
+791521e2e377f66ef5ee6e5002dec758234d8d32	d4bce95c67ae916cd70b30970ca4ada45e4992b7	applied	net: pskb_trim_rcsum() and CHECKSUM_COMPLETE are friends	-
+b475cf3bf1e8212b0287c6d15249e2c942693ae5	3b91e3576c76748dbf7b672e79a14a2028dc57a5	adapted	net: add rb_to_skb() and other rb tree helpers	Reuse rb_to_skb, add the stable helpers and keep the MPTCP-specific behavior in the out-of-order queue.
+10043954eadac2d8f8c1886190f7a7ee584ff939	b665858ac57a39b478746fe92f27106bd67c691b	applied	ip: use rb trees for IP frag queue.	-
+e9e4ac488c017739b2832177550ba2569fffc709	e227de8d1b969602f0c9e65c160980f234bde6ce	applied	ip: add helpers to process in-order fragments faster.	-
+4077ddb2cb48ca4592d738ea37cd58c5d41754bd	980041c86f5c240f8bc72470b8d95b75519d3e69	applied	ip: process in-order fragments efficiently	-
+85e59af99a7f7c9bcd089f2404b405df7ee665ba	d1cc0bfacf27ab2d4f6986a06e5432e8ee1201b5	applied	ip: frags: fix crash in ip_do_fragment()	-
+5a0f340f5ad6a6cc6518f212802f95b669e8fe27	8864262069c78f29bb1f4acb988f32a389be83e0	applied	ipv4: frags: precedence bug in ip_expire()	-
+1d326a94d1039e4543edd97cbaf0fc38d2cefbb5	2e2de2e5b36caab73b7a274279cd7cf2e9a9fdc4	applied	Linux 4.9.134	-
