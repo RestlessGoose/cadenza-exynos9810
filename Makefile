@@ -404,6 +404,15 @@ KBUILD_CFLAGS   := -Wall -Wundef -Wstrict-prototypes -Wno-trigraphs \
 		   -Werror \
 		   -std=gnu89
 KBUILD_CPPFLAGS := -D__KERNEL__
+
+# Samsung's full performance logger needs the Android platform headers.
+KPERFMON_ENABLED := $(if $(and $(wildcard $(srctree)/include/linux/olog.pb.h),\
+			      $(wildcard $(srctree)/../../system/core/liblog/include/log/perflog.h)),y)
+ifeq ($(KPERFMON_ENABLED),y)
+KBUILD_CPPFLAGS += -DKPERFMON_ENABLED
+endif
+export KPERFMON_ENABLED
+
 KBUILD_AFLAGS_KERNEL :=
 KBUILD_CFLAGS_KERNEL :=
 KBUILD_AFLAGS_MODULE  := -DMODULE
