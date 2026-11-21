@@ -1014,12 +1014,9 @@ err_of_populate:
 	device_for_each_child(&indio_dev->dev, NULL,
 				exynos_adc_remove_devices);
 
-#ifdef ADC_TS
-err_iio:
 	iio_device_unregister(indio_dev);
-#endif
 err_irq:
-	free_irq(info->irq, info);
+	devm_free_irq(&pdev->dev, info->irq, info);
 err_disable_clk:
 	if (info->data->exit_hw)
 		info->data->exit_hw(info);
@@ -1042,7 +1039,7 @@ static int exynos_adc_remove(struct platform_device *pdev)
 	device_for_each_child(&indio_dev->dev, NULL,
 				exynos_adc_remove_devices);
 	iio_device_unregister(indio_dev);
-	free_irq(info->irq, info);
+	devm_free_irq(&pdev->dev, info->irq, info);
 
 	ret = exynos_adc_enable_access(info);
 	if (ret)
