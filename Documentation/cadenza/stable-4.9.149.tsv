@@ -1,0 +1,68 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+afb85b1bbe4fa5cf0441a4efe72f9bf7c7aa8258	419476a9e5296585aac7b970379ec498e5630945	applied	NFC: nxp-nci: Include unaligned.h instead of access_ok.h	-
+5d9a7965b157f61040047e7006b987ac4a58278b	f493eac6cb4c3df5964563dd93f1549794d51b62	applied	ip6mr: Fix potential Spectre v1 vulnerability	-
+35775cc415d2e1f8dfd1a04ca3484b3919537de2	b0f5ed9c45c78ad2121db8d16231ea6830da7692	applied	ipv4: Fix potential Spectre v1 vulnerability	-
+c39b8fd4997bf99503b8e48d8cb0eedb1d9a54f0	2a771a7e348f01f2a1f556b1e014bf16173c6ab4	applied	ax25: fix a use-after-free in ax25_fillin_cb()	-
+b3ebeeb7efe0672e42b1b209fb22dbea69b7a8b9	0b3de81b801721b42b2692cbc5c6ce34d84bc722	applied	ibmveth: fix DMA unmap error in ibmveth_xmit_start error path	-
+1a6cd598c82744db1cfd8524af977b4d4701a569	19821adf43dbbf3de76affbc8d8273b558594b2a	applied	ieee802154: lowpan_header_create check must check daddr	-
+41743ce604da75c820ebf7139315accfb2f72a02	268f3f90d3b5d9b2cfbf24608a226d9aa58a7d27	applied	ipv6: explicitly initialize udp6_addr in udp_sock_create6()	-
+818b3f7fa0023ec4b0278f160f38652286b46dfe	06b97446f6d6d43fc1e8617c352a8d5b2a79be10	applied	ipv6: tunnels: fix two use-after-free	-
+401b5f3d4869d62b310c886c74ed6f75990c4eca	2e8f277b8ea1f2764effd74e3a2886ba9a1f3fe4	applied	isdn: fix kernel-infoleak in capi_unlocked_ioctl	-
+122aeb4a1990e9d15641cf54db4f812aeaa52ed0	249dbf92b04e0fcab093ab73fda67f4097a793c4	applied	net: ipv4: do not handle duplicate fragments as overlapping	-
+99519a6d546c61dc3c7fb75c8d936f3b665f9e43	60a5e04ce2c9f563c17eee9168fd65b3bfff5789	applied	net: phy: Fix the issue that netif always links up after resuming	-
+aa9f3a0f2b5dd9b567d43f2a3ffe67aa0b667dff	3bff232d4260e75443ff294e46d8820c69a75724	applied	netrom: fix locking in nr_find_socket()	-
+0ca2635b418cdc1d47091a85f6f4bda46b8da264	5adfc67cced53fde074fb9c9f1c24bbd0dd6147a	applied	net/wan: fix a double free in x25_asy_open_tty()	-
+3ddf35c6983b1878b5289829791d87437a8e0d32	56db3784c450cdfdb8d7a846c119f5d45e417220	applied	packet: validate address length	-
+84e1bfdecaaf52efa7da3a74a51f10facde6d95d	26e10273eecc3ca36636a707bddce231066ac76e	applied	packet: validate address length if non-zero	-
+aa0c48d161954a700ba735e52d18af092079f460	66be01e2ff81fdf8d7c4625af2dd0e4f76f2a899	applied	sctp: initialize sin6_flowinfo for ipv6 addrs in sctp_inet6addr_event	-
+336e822a0d48a65cd1d8ab6b5671ec737fb65c56	bd9227786c66e16b37c58751abaa77447cb52d38	applied	tipc: fix a double kfree_skb()	-
+bd50de33ca4cb4d9fdcee5e9e977b39599c11420	453bcd1e68cbd989ac92b677779ce5a7e0d0d054	applied	vhost: make sure used idx is seen before log in vhost_add_used_n()	-
+d2ea9f12c45ec97c154fce5a880a05f0c71482e4	9c95e79856d4b33340caae0c42632ad2286f0d06	applied	VSOCK: Send reset control packet when socket is partially bound	-
+ba0b3c189365d3f55b6b633d40ceaa815eb0323d	68f3c30ec13c02c4cdffc0228626e47b22588edd	applied	xen/netfront: tolerate frags with no data	-
+8dd36f18decc0c08f0a20494dbfcbe8f04d44f5a	b4edba7ed8782e8d83e4899e53fe4d1a84f23099	applied	tipc: use lock_sock() in tipc_sk_reinit()	-
+60216788e4e38030bc18eaba8fd4547011cdc5df	927355cd422bdb9c7dfcf3e104930cca733fcf0c	applied	tipc: compare remote and local protocols in tipc_udp_enable()	-
+52f563ef53f417c97e8ef7c5a29a2330afaea78a	ae9ad0dec17c827861ae29e757d11e6f05eb8a13	applied	gro_cell: add napi_disable in gro_cells_destroy	-
+82b8fa5e32aaab83bc8e7142b966b6a15757b2a9	ec6db0b050f030105b2112160ee19d2811707596	applied	net/mlx5e: Remove the false indication of software timestamping support	-
+cf7640671ad2bc0de67cd5b5e734a829d0cbf313	e12ff1413427ad5c40e22be75c2f7279e1cd1722	applied	net/mlx5: Typo fix in del_sw_hw_rule	-
+7abb7f747bd02e1ab2e81ea0c6537bc694d3da2c	6fef787dd86cd6fd87a0b3fa83f3b740119cf0ca	applied	sock: Make sock->sk_stamp thread-safe	-
+ce8ec03171c65dc5c48955e19182865ce2ed4fc7	79e6c4376dba819c2e4a4ea6b28877058bfec889	applied	ptr_ring: wrap back ->producer in __ptr_ring_swap_queue()	-
+f2f87232dbf1cf22c27648ab1e08667d44eca2ba	f41b0d0fb0cd4887727a407802152739b77fb4f3	applied	ALSA: rme9652: Fix potential Spectre v1 vulnerability	-
+b9b881e0536244565fa5cad20d773d7e96890e43	87e9ffbc755d768fb978746646b55871f1a305fb	applied	ALSA: emu10k1: Fix potential Spectre v1 vulnerabilities	-
+7455acac681d61200d06fe24578d9e2a85e6e483	7503b17a469c76b76a31e4259212dff8560aa7e7	applied	ALSA: pcm: Fix potential Spectre v1 vulnerability	-
+0e71e6cee4a3b6e350ef5daffa030d2b5226bc28	c51d230374a3abb19657fbd8725cca234d7835dc	applied	ALSA: emux: Fix potential Spectre v1 vulnerabilities	-
+542a4304f043703cf894e0c7f5d21f438c62fc5c	aebdc5ba14f22b2da7e86e78ccfafae6fd13a206	applied	mtd: atmel-quadspi: disallow building on ebsa110	-
+119199f04b336e5c9bd33f0180dbce0759bd2ff3	c6a0961229b075ef4faf71cd75fe4035f2254435	applied	ALSA: hda: add mute LED support for HP EliteBook 840 G4	-
+29a4c8dd0fb241e587422dfbd3bad7ee0befb92d	280bf331c841fe06969ccd54b711f9dc191ce66e	applied	ALSA: hda/tegra: clear pending irq handlers	-
+f3e8dfa394ad2c1f907b193e186a1bfb63b33c4b	7b669664078e4197b88017bdc40ea77d2c255640	applied	USB: serial: pl2303: add ids for Hewlett-Packard HP POS pole displays	-
+6703c3e8d5d1e0fac25b85ae6b521976f6325e86	a665f7c21cc9153744280185bea46a3493a2c6f3	applied	USB: serial: option: add Fibocom NL678 series	-
+8b22ef6610191bfa204a92d24f1b0f9c407bbc71	b1a64c23af8bb0fb4b4885bac7a17d0cc61819d8	applied	usb: r8a66597: Fix a possible concurrency use-after-free bug in r8a66597_endpoint_disable()	-
+6e18378e8cc1ea12e3f7ec61bbe809d556bd8227	45e18da1c22e0e92c9c7efda10206620beec9e6b	applied	staging: wilc1000: fix missing read_write setting when reading data	-
+d050458dd70ae068bf20b34aa87f981eefe2348b	bfe2f7caf3e5c038a0e9df2f300d2f389ee7d7e8	applied	qmi_wwan: apply SET_DTR quirk to the SIMCOM shared device ID	-
+597929da47a9ebfd15bb50514a2b014a66318a42	4c423da6855f8a5f14b3d2533b588c5067da9c09	applied	Input: elan_i2c - add ACPI ID for touchpad in ASUS Aspire F5-573G	-
+7b4a3e9d8d0ec074ff63ac1158a1ebcc46e36769	6bda51142fa061418562e1375dd8012c83539b3e	applied	KVM: x86: Use jmp to invoke kvm_spurious_fault() from .fixup	-
+e50db95d6eb62ea2456dc1f03cf6df5ca78bd7e5	4984485b253780c685e6f7dfbeca43b9265c00ec	applied	platform-msi: Free descriptors in platform_msi_domain_free()	-
+fdb2f4c79a86a5d289cce8a4c71dcd4b2c5845bd	7569fc94641e54452e93efb717b480bf720a440d	applied	perf pmu: Suppress potential format-truncation warning	-
+836bf269c56ff1d707b40a64dc8eef6754c2c24e	f5e762ed9b7d37806568e383b935de7da475b200	applied	ext4: fix possible use after free in ext4_quota_enable	-
+eaec103eb0c3a1f0d2e9fe704cc7800aaedf4b0b	ee631fdffeed7e836a0b117a9b6344cad9a1643c	applied	ext4: missing unlock/put_page() in ext4_try_to_write_inline_data()	-
+c72f56c5ae2a6760c48498ed3e1ca6b256d2062d	3dec719f78c05cad3a99af15a49cb45fcd7a930b	applied	ext4: fix EXT4_IOC_GROUP_ADD ioctl	-
+2eb64177787db8b5699dd05b9ba5c1bc2f7ece95	8b70e4fe0fcdbefc928d89e743f19a41604be5f2	adapted	ext4: include terminating u32 in size of xattr entries when expanding inodes	Adjust the existing xattr occupancy calculation while retaining Samsung’s inode expansion context.
+40a19e58f205bc7570b5f673f00a628279e79cfa	78e5222a5edb6d1cdbd8d70d4cd2606fc8c5024c	applied	ext4: force inode writes when nfsd calls commit_metadata()	-
+708f742ea556b306c74ebdd9b8786c784873052f	0d1f004ac0833269db26069121a0698a97e78a66	applied	spi: bcm2835: Fix race on DMA termination	-
+a0049c05f7c1c7b4f678e0eae650bb8eaa9a5161	f4e8b0f915192ebdb59b5c0caf6dac3d6966cb17	applied	spi: bcm2835: Fix book-keeping of DMA termination	-
+31115f50aa7a09e827c96678e0bab370a8cbda21	fb0f40037a721c2c236c48fdb47ccc981a37f126	applied	spi: bcm2835: Avoid finishing transfer prematurely in IRQ mode	-
+751fcd0f1d6c5e2847e595ffd72fadd41c60720c	503bc03b8240475af1cde59d200fc846ff061a43	applied	clk: rockchip: fix typo in rk3188 spdif_frac parent	-
+252098084eaccaa6f23959755c273c6b94c633ac	d294b4472db7db02c0fae673c05f8a32e6e97c73	applied	cdc-acm: fix abnormal DATA RX issue for Mediatek Preloader.	-
+362e8cbc7c72ec76a793b8e6ac5adc687e292539	4280272178283fa11bd707043a8cebe088e192ea	applied	f2fs: fix validation of the block count in sanity_check_raw_super	-
+468b4fb53fe84f68c628b94035e87b1f8e0bffd3	6f05c5787efde3ac99e0c5f44f8d3b88db6e3159	applied	serial: uartps: Fix interrupt mask issue to handle the RX interrupts properly	-
+c8d550daa0428a4240fba5eca1dfb49879000adc	7149402ee04327291ad10f1724c12d9dcf2d2935	applied	media: vivid: free bitmap_cap when updating std/timings/etc.	-
+b21535727613dfd00368fc37c4d14bd47e8b5543	cc47f12cdbae11dc4dd7c8991a757fcb979af97e	applied	media: v4l2-tpg: array index could become negative	-
+eaca94b0a6133b3487faa1f563532365e344afcc	3d7e65cd45ce4931bfcbf5f026db3963519671a2	applied	MIPS: Ensure pmd_present() returns false after pmd_mknotpresent()	-
+93cf55e2835d2a8fab80b6dfeb9553896bae038d	3b1138506d193a5066717729f3830a4b5b0c5f3b	applied	MIPS: Align kernel load address to 64KB	-
+855feca99019f653328d56a59c01acccb1c1d220	370bf801e1f07bccb39ee28cd3c97b87c327a9bd	applied	MIPS: OCTEON: mark RGMII interface disabled on OCTEON III	-
+40738b6a0428a5660f937f3f3f090b1eb9035c63	1199fb75391ca2bddbcf3e9f770a4576d84ac26f	applied	CIFS: Fix error mapping for SMB2_LOCK command which caused OFD lock problem	-
+737dcb98a359e16bc03a2eef83fc5ec88b75e01c	c6fc266c0e71ca06e69f278795233ca2e6533a87	applied	x86/kvm/vmx: do not use vm-exit instruction length for fast MMIO when running nested	-
+c1348e03c15be1ddb3f895fc4e32d40812493dc6	6278d65e084e75f45136760dadf4282a874d59c8	applied	arm64: KVM: Avoid setting the upper 32 bits of VTCR_EL2 to 1	-
+6e2ecb4f2ae647fabb454f06188d922958f94ecd	d880329cab04a9415a993352560f5526b028b26b	applied	rtc: m41t80: Correct alarm month range with RTC reads	-
+7dd6d0d40f13da1c680fe4a8ea29e184d458cae7	31d87b73387fa91c12c29d63296f1ed2beac6c9c	applied	tpm: tpm_i2c_nuvoton: use correct command duration for TPM 2.x	-
+0b7a78688a4c51c2de363960de1afaa9d0f081e0	74234b79ce063f316b718225b3fb9ef845412ea2	applied	spi: bcm2835: Unbreak the build of esoteric configs	-
+8a12358ba0e2e591cb2840ef42514d23f41d220c	76b19b9e29c112cfb2cca5c2024c5035184d158c	applied	Linux 4.9.149	-
