@@ -798,7 +798,8 @@ static struct page *validate_checkpoint(struct f2fs_sb_info *sbi,
 		return NULL;
 
 	block_count = le32_to_cpu(cp_block->cp_pack_total_block_count);
-	if (block_count < F2FS_CP_PACKS || block_count > sbi->blocks_per_seg) {
+	/* This pack has a header and a trailer at distinct blocks. */
+	if (block_count < 2 || block_count > sbi->blocks_per_seg) {
 		f2fs_msg(sbi->sb, KERN_WARNING,
 			"invalid cp_pack_total_block_count:%u", block_count);
 		goto invalid_cp;
