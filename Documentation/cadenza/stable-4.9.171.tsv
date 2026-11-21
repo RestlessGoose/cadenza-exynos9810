@@ -1,0 +1,48 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+489b99b95efd9d74a5a1650ac96c2f7fcf8833f5	7c89ae1928611629585ba88c7839794b5e8698df	applied	bonding: fix event handling for stacked bonds	-
+79bce00dfdf34eddc17f5ac73d92defdfe62106c	959997b7ac4d51cff6dbc683fba892789ac39594	applied	net: atm: Fix potential Spectre v1 vulnerabilities	-
+809d689e650f8e386e53fef8bdb4c016405b78ff	c0ed9c9f457ea493f881a67c545214c7e1327ba8	applied	net: bridge: fix per-port af_packet sockets	-
+7953e6a921ddcba5e3cb0c953e8eb07d9dbdfe2d	de065e7e6939db5e6b3859296ed56bbe86295aeb	applied	net: bridge: multicast: use rcu to access port list from br_multicast_start_querier	-
+d55ff2f0b34ce8b8cb165bc68e054f51b2740ee5	15aa56c1e697e849e3b196dc5bfd0b083d268b30	applied	net: fou: do not use guehdr after iptunnel_pull_offloads in gue_udp_recv	-
+80eae5e569da8b2a6e474e87a9a8b08e64700749	d25c508f70cbd37e7602235dbde25eacccea6b7f	adapted	tcp: tcp_grow_window() needs to respect tcp_space()	Clamp against the owning meta socket for an MPTCP subflow. Retain the original ACK state update on the incoming socket.
+8530cf625d2139dea4598048157faa80952fa7e2	7bed05bc4ba25e5108499d10d78a5d73225c7a58	applied	team: set slave to promisc if team is already in promisc mode	-
+c5bbedac8a3315aaa1951df8cf85da7527b55313	7b911f94702816790ed96fd250b411cf94114539	applied	vhost: reject zero size iova range	-
+ff71f99d5fb2daf54340e8b290d0bc4e6b4c1d38	a5283b73a45068c756cfbbd9362394e25c1c19f4	applied	ipv4: recompile ip options in ipv4_link_failure	-
+aec9cfdd09278d9c9c074fa6fef17a44233dae64	38676b2f85fee2d1d8e935aed58aa6f73b97463d	applied	ipv4: ensure rcu_read_lock() in ipv4_link_failure()	-
+862b70177babb6533aaac56b86ba4b946f53ada9	baca3cecafeeaf2087cd4fff907f3da671bda87d	applied	crypto: crypto4xx - properly set IV after de- and encrypt	-
+110f1242df966255594d58e3aa8e2b35458f8042	5ff4498276d57dc3684ec19abeaccec6f49820fa	applied	mmc: sdhci: Fix data command CRC error handling	-
+897c6d2979a144cfb8b8ec6dc9e17855b3799617	79e55c346c7c2a7683d33596ed471e2349d6e05d	applied	modpost: file2alias: go back to simple devtable lookup	-
+2cf247d6b2da21c44cd4ae6be999cbb75cdf97ca	4d89f575b302bbc4eaf1f01513f063363ae51900	applied	modpost: file2alias: check prototype of handler	-
+0bde343e2921fc3596316a01ae887d38ae98a20b	5a871e9046dd593b845926a561fa8d854a0f218a	applied	tpm/tpm_i2c_atmel: Return -E2BIG when the transfer is incomplete	-
+1ee4f2d7cdcd4508cc3cbe3b2622d7177b89da12	5857a0e7c1aa1e3dc8cf4299dcdaa3d89b9806a0	applied	CIFS: keep FileInfo handle live during oplock break	-
+0c5243f24e41d2ade871d9019be989898d2eb984	efc36e874374c5566549eee0323f41ef6544c89d	applied	KVM: x86: Don't clear EFER during SMM transitions for 32-bit vCPU	-
+d93322278d48056c011ea5cd021068ae7c7efbe3	5940386fc8cb7471f0352d5083aa0d3c2500aa82	applied	staging: iio: ad7192: Fix ad7193 channel address	-
+db0609c9a59ef8e256ab4e50a59aea12823fa286	96fc67b2662e1083ba3ff1bb1db4b78469d17777	applied	iio/gyro/bmg160: Use millidegrees for temperature scale	-
+0d34d43b07c55d3f5b2ca83826393a98ffda78b1	e697813a50d639b0d907f279b54de0136f66c413	applied	iio: ad_sigma_delta: select channel when reading register	-
+b36557f8fa5ae8dedf43d8b390af38ebdb7b96b2	e13a26d935b0d4fe6e0b879d7eeb8811750e52d3	applied	iio: adc: at91: disable adc channel interrupt in timeout case	-
+d38f661e8c816bf170304e74231ae416631f2d8d	2e325b36d82fb2c55a113df62b42a1cc46ce479d	applied	io: accel: kxcjk1013: restore the range after resume.	-
+3392795a3ebcf4e8a0a1bce787ba236c4e579dc5	ff7c89417a58b37b687149f697e1a0e6d42a8cc3	applied	staging: comedi: vmk80xx: Fix use of uninitialized semaphore	-
+a149cded351445fb220eec23efc464ad58fe964c	2e59bdd85c033ab04d4f19053764cce5852a0b19	applied	staging: comedi: vmk80xx: Fix possible double-free of ->usb_rx_buf	-
+96acbd415cd08c89c52ca587f25d668c909340b0	5b72217f0dd924c8992cbf5a8b2323a6e079c21e	applied	staging: comedi: ni_usb6501: Fix use of uninitialized mutex	-
+4430d935ed1b2d0142fa4bdb18c9c9687f2bf471	281964fe28ddc175256537268f141863259aedc0	applied	staging: comedi: ni_usb6501: Fix possible double-free of ->usb_rx_buf	-
+d944299e7a6fce01db3603bc55d51ef336c19cc4	-	present-identical-change	ALSA: core: Fix card races between register and disconnect	All original changes match the reverse patch in the Cadenza tree.
+5976d8f266f1559b2c3abe2536bf51629217f6c8	035b65b462c54e8d44fc27dffbf81fb57469f83f	applied	"Revert ""scsi: fcoe: clear FC_RP_STARTED flags when receiving a LOGO"""	-
+db773fc411922d52c4fa46b218f89c66ed625dec	4a136c256ab71902de13fc07f6e10839111ef799	applied	"Revert ""svm: Fix AVIC incomplete IPI emulation"""	-
+4bd24d8f415021ee9348eaf2fe956cc6d9b322ad	79f00bd0174a9f0000c7265177c4927976b458e2	applied	crypto: x86/poly1305 - fix overflow during partial reduction	-
+8e6a1efbdb2e749130015aeadc61330355b4c491	b88b8148eee2650504abdb25436023ea3414033b	applied	arm64: futex: Restore oldval initialization to work around buggy compilers	-
+c9c83bb2adc468d745dc0dd19ce44814e3696951	e2f99d30e79991c8982d47d915daa96f85585063	applied	x86/kprobes: Verify stack frame on kretprobe	-
+25f467dcd3a362fd3377d689b8db72cab6393595	6bf720aeb1be2dca435720c1d4ef9e39dc1fa16f	adapted	kprobes: Mark ftrace mcount handler functions nokprobe	Keep the local no-ops callback signature; apply the upstream inlining and blacklist annotations.
+8a779c448061870ec3b99df20dd4a542ed4668d7	d852332577210a3e992ed0349762c192927fe567	applied	kprobes: Fix error check when reusing optimized probes	-
+e7a998ea71d5e906ac5563fb6f5bfa339be72c78	e10e3d724a45c24e9f4205ff416238effb89cad3	adapted	rt2x00: do not increment sequence number while re-transmitting	Whitespace-only adjustment in the upstream beacon branch.
+56e74ed14925ae525ff51aeeba6774da04e7d2db	d7cfadc8b9241570d53792a6d43784b788d47ea2	applied	mac80211: do not call driver wake_tx_queue op during reconfig	-
+8a384d38baf58f39c432e32a04a32436e0e7d9d8	91af867dee70582ae295dba083f81c0f9872bd85	applied	perf/x86/amd: Add event map for AMD Family 17h	-
+6950577c4fc80f6da5f6c2e4b138d51b73b51e83	50531691d7ff615ba17edea8c1085f15b0b5552c	applied	"Revert ""kbuild: use -Oz instead of -Os when using clang"""	-
+33f2a3e176bd508e369e34d171909acada064704	5ac1cec98dc197518a2fe516f5e6a705e931f7c8	applied	sched/fair: Limit sched_cfs_period_timer() loop to avoid hard lockup	-
+b2b28629c69321ed59fdeaa6514691e04318cf13	a02b5e56016658739ecab9c2294f11ae9f4535c5	applied	device_cgroup: fix RCU imbalance in error case	-
+e1d536177bf2a0484a91abe77e36bf007f2a4364	f97d94991d7cd5e7e44ccb68389d9d6733e6e201	applied	mm/vmstat.c: fix /proc/vmstat format for CONFIG_DEBUG_TLBFLUSH=y CONFIG_SMP=n	-
+a9f62dc69942e2a9aeedd9f5d238674cf1882138	34186ef7ed75453bcd3e7030128ca563548c773c	applied	ALSA: info: Fix racy addition/deletion of nodes	-
+2c4ae3a694fabfc19b0fc6e65d530a7cdb542bda	9d335a0439b9a7671ae4c92ec02c9385e6e0711d	applied	percpu: stop printing kernel addresses	-
+981a4798b5c41d02989c29edc3ff6ddca5ecc404	1d19286b776095163fe6ba6b0d3d9d67379a88ba	applied	i2c-hid: properly terminate i2c_hid_dmi_desc_override_table[] array	-
+7f21387276e70f7ef2cdfe631c9c53b589ad8a47	83313560227d7442e52885a63584a8d3649df832	applied	"Revert ""locking/lockdep: Add debug_locks check in __lock_downgrade()"""	-
+3141fcc89f6695e75633e434fe93784cd31d0d22	-	present-identical-change	kernel/sysctl.c: fix out-of-bounds access when setting file-max	All original changes match the reverse patch in the Cadenza tree.
+6bff0bba4664c5577a50d7e636c7160399a74941	9ad05cf49d0f8da8431ac0a98d92dfd5c51c32a7	applied	Linux 4.9.171	-
