@@ -1,0 +1,98 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+581048527071d09cbaa62943a44296b63a1799d1	484e23f71fe6e5bf76d7c13f74991eb44ea185be	applied	crypto: skcipher - Fix -Wstringop-truncation warnings	-
+8d2b8ae4ad7b2bd385465d816c3e5966cdbff53a	a0683b9e9c1a38651c5ee895204e5d206efd2ebb	applied	tsl2550: fix lux1_input error in low light	-
+37f43c12f59dd23390183b12d74e7503cd08b6ec	13b43371c8b36f1a9ef422ce7bbbe24a2988c9a1	applied	vmci: type promotion bug in qp_host_get_user_memory()	-
+8540af6de372659b76cc349d29060941bf53019c	c8f852e8b795964d82f9db13f5936ce78953e2d6	applied	x86/numa_emulation: Fix emulated-to-physical node mapping	-
+16d5a6d9c68991764c2481aa8d5c87775a873a44	a4504fe890282e37a8073a47225c94f5f24ed5d5	applied	staging: rts5208: fix missing error check on call to rtsx_write_register	-
+ee6dc27c53592479aa6a55cd1d4429aa16a8d917	ee53ee2269978bf11ea5f81908a3ad69eeee8837	applied	uwb: hwa-rc: fix memory leak at probe	-
+0830a976e5d597a890835cee4b92214be3e4b18b	a89989b8f1e0bfdfa07a2d64c363291eccdd54e4	applied	power: vexpress: fix corruption in notifier registration	-
+5eb06bfce2ec2cad1ef026dbf02eb1bae6aa497b	17b8c63e0d00c96db4ce564a4d715b0f948a2e6c	applied	iommu/amd: make sure TLB to be flushed before IOVA freed	-
+f63d0c75f2aa9daa87fb9dde705762cf200d6d8a	a1e3ed436f0fb0cc18c9fea3760e2bd2112fc1c9	applied	Bluetooth: Add a new Realtek 8723DE ID 0bda:b009	-
+ad560c0a5fcb8f76fe3d377cf3aacc466a14c6f4	44c9e0e3282ea59d1b5519655314bd8a80cd64d0	applied	USB: serial: kobil_sct: fix modem-status error handling	-
+3e8e438d8a474a107cd8234602e68f2fb0ef5400	e18af21c592d502122b640c597f257c6fb0bd736	applied	6lowpan: iphc: reset mac_header after decompress to fix panic	-
+2f412c555411748608969fd126a3c120be7893b2	c79fc7275ac7cdaf540f3ae9df67ea5ae0c748fe	applied	s390/mm: correct allocate_pgste proc_handler callback	-
+3ba28752cca79b825abfc9c6f5a30ecb33c6a4ac	f8e8b91ac683c68c8d2472d693c639839bb9f556	adapted	power: remove possible deadlock when unregistering power_supply	Apply the worker fix to Samsung’s power_supply location, and stop the registration worker before draining the notification worker it can schedule.
+0e085b03e65f568a6cad0faab64989c50c912185	2e3fe9a02e3b6fb2c9abca244f14ee35004f6a43	applied	md-cluster: clear another node's suspend_area after the copy is finished	-
+163f0fd4a067207cba2e9ad7a470a319f7d846d4	a0bbf49592d332665d2cb9f8151a3d4f248e220f	applied	IB/core: type promotion bug in rdma_rw_init_one_mr()	-
+88fd46e44a6cfa72bc5bdd3e96671f6d2d3806c3	b3c5f3badf8efe2c7104213cf31667e48ee6378a	applied	media: exynos4-is: Prevent NULL pointer dereference in __isp_video_try_fmt()	-
+5735af39366ea69ce0e3fe02f24e92bb8760d80d	b2b2a5855abf0f105198037876cc412fb60bae27	applied	powerpc/kdump: Handle crashkernel memory reservation failure	-
+9b22e7f5b2e41288e6faa3cef0b8ac1061819813	9e70d497a666b1376a2abd8be87b0392ab2e8617	applied	media: fsl-viu: fix error handling in viu_of_probe()	-
+67d0b2f130a74bf7495705c0efc7a3d329beecdf	07a3b9e07d7d21ec29a724aebd16b7e4301dafd6	applied	x86/tsc: Add missing header to tsc_msr.c	-
+8214da8ac2600fe894ac059bf0eadfe27ca435ea	efd9aba950c738ad1ba4ea5b4bef0777136d46cf	applied	ARM: hwmod: RTC: Don't assume lock/unlock will be called with irq enabled	-
+8a76e852e44aa63b0e72d0c9b86d835a895e8023	4f88cd96744267f32b47e77a5ee8f65db9356ff7	applied	x86/entry/64: Add two more instruction suffixes	-
+54cbe6e25b2b68ace2fff2fd4576057d759fe012	db57f4e56c15daae95f558a2200e33248c603416	applied	scsi: target/iscsi: Make iscsit_ta_authentication() respect the output buffer size	-
+4a67b82250b481f0591ba83b2584cf18385fa059	fe414e213f03ca4d6099e6b72d22444657935e9e	applied	scsi: klist: Make it safe to use klists in atomic context	-
+b789ac6c8eb2f1eaec3bd05dd6420634e7ee6009	f4cfc86474c9f7f9df2dae168d02565129f80bda	applied	scsi: ibmvscsi: Improve strings handling	-
+ad04608260af5216d33ad74ada77bde42239b95d	3fee460d6c85041c40770eaed31fcad76ab1ec60	applied	usb: wusbcore: security: cast sizeof to int for comparison	-
+47dd06672f2c87cd542c3bebf7376b75a26a71e7	644d160c3e341b896557fd23fcc7ccd00e51f741	applied	powerpc/powernv/ioda2: Reduce upper limit for DMA window size	-
+747128e772dc2c413763050c52c55edcacf7f60c	272b168c5da264e631db52c1ccf2f91d00d71efa	applied	alarmtimer: Prevent overflow for relative nanosleep	-
+2d81291f71144261bfa782afa60dafb6232b4237	6ba61192be10934b9477463d4e58625d2b3e16d7	applied	s390/extmem: fix gcc 8 stringop-overflow warning	-
+a1003fd88762c9dd80052c4f357ce0dedc4a49f0	ac3542745f7e18dc1952eff2baf0b476a8a32184	applied	ALSA: snd-aoa: add of_node_put() in error path	-
+84d068c8646568565ecd5d66d1c6752acd4157c4	85a995a0280a1ea766ce9a8ad29d19fefd15c071	applied	media: s3c-camif: ignore -ENOIOCTLCMD from v4l2_subdev_call for s_power	-
+66459f5c1c535157c68775e361c68a65a8f58538	d4a3169cb031d59a6e0dcc0901717a4b59d4b3ef	applied	media: soc_camera: ov772x: correct setting of banding filter	-
+3c2855f5c361f91307d144d99b6f4e8075765d18	41819ccdc8b6adc76eb80c6499c62410b3d15b1f	applied	media: omap3isp: zero-initialize the isp cam_xclk{a,b} initial data	-
+d4d0edca58841aa5ba63e78835de8dfd54a317d2	efdc20518ba9fd9c3664ae8f18a43f500470852b	applied	staging: android: ashmem: Fix mmap size validation	-
+0e215a3638f629542559e2e8fa5cef6796b4cee2	875feb7fe9c897c7a19ca6d862689c119c4aeccc	applied	drivers/tty: add error handling for pcmcia_loop_config	-
+68fc12437bb33e6c8c65a36050a5bcb8469da6ab	3946e9d4af9e13238f8c0694c65ebd4604f3bf8e	applied	media: tm6000: add error handling for dvb_register_adapter	-
+22b6598d3474bc32059cd27cf62c2526dd53ca54	5bbe087ac6b2042ccc5fbd2e8f262e622eb735e6	applied	ALSA: hda: Add AZX_DCAPS_PM_RUNTIME for AMD Raven Ridge	-
+72233116f96df97d822357a5b5f4ad38da444a7e	4e2486889eb5fe9cd58f3d34db66fa21c6e58e1c	applied	net: phy: xgmiitorgmii: Check read_status results	-
+9d57fa81b2e4286443268bb047bb03ab839ac5c8	666a6b3ef344729b21e1793b81d92a7c95a0863a	applied	ath10k: protect ath10k_htt_rx_ring_free with rx_ring.lock	-
+a5a849c9e8a6c357f84a5e249cb468f20da6d28f	60866b85d5f9a0ab28ce47d8cbd13b5908e39fbe	applied	net: phy: xgmiitorgmii: Check phy_driver ready before accessing	-
+7b4a09d167ebed0a6e10695cdfd7e0410057008a	d8f926250dc32219bcdb127414f78890ef282aea	applied	drm/sun4i: Fix releasing node when enumerating enpoints	-
+f204945c20f9fdd34a982f2cb58f45c91c0adf50	3e2c7a8166f7e30e08c2e31c7a067a8e696cd599	applied	rndis_wlan: potential buffer overflow in rndis_wlan_auth_indication()	-
+afeeecc764436f31d4447575bb9007732333818c	20b7f005cb5d1efab135621688379f853ec0b50d	applied	wlcore: Add missing PM call for wlcore_cmd_wait_for_event_or_timeout()	-
+2d95fb1df3bb7021ef563a77c2177a9056f729d1	6893812133d67e0c48f5e11546a89bae7f07e6c3	applied	ARM: mvebu: declare asm symbols as character arrays in pmsu.c	-
+24ae7dcad377c800c434ef0673727567bc6a5f1a	57d9aae6dbf78e83c477a9b4a832e3b2c0d5eefc	applied	HID: hid-ntrig: add error handling for sysfs_create_group	-
+5a206f1593206279e708a00e9859d15660658bb7	a0c9b7933cce54588c7efa6b4da77ba0ffa93c07	applied	perf/x86/intel/lbr: Fix incomplete LBR call stack	-
+0c603de17d0283c55d26963d1c945898c2a682a5	8e57fc086e127b541a09695f709cb688770ff0b5	applied	scsi: bnx2i: add error handling for ioremap_nocache	-
+4fa0de88105f946619ffffb924fb254f925b0798	42ee247c3186b3c1ab89c023a872c1cf40471bda	applied	scsi: megaraid_sas: Update controller info during resume	-
+64e5837e85c7984d192fd54b11c98ab091b5fa46	84352e101b7d1c1a782f076406136d56996a7329	applied	EDAC, i7core: Fix memleaks and use-after-free on probe and remove	-
+dfbf508f3151f5ca2d7b35af2e52eaf31ef64de3	c3c78356bb9d87546a66373e0e6c88ae7c9aa1aa	applied	ASoC: dapm: Fix potential DAI widget pointer deref when linking DAIs	-
+f5b9595f033ccea1fdc90e7256c9d918896f9e66	dacac3747edfa7694205b6e9056538670e562bea	applied	module: exclude SHN_UNDEF symbols from kallsyms api	-
+78448534ff1cbc56b170a2812cd18bd5e0796235	90717a5313f7ee3d4616aab9d29fe1a0b41a2291	applied	gpio: Fix wrong rounding in gpio-menz127	-
+cacafc212394253d7e941ae0c0b8b5a64feb64e0	b7f34f3899157766a1449e84ea99d43c222ee530	applied	nfsd: fix corrupted reply to badly ordered compound	-
+b9ce6bd2971df7a57fb07e9b83145e75e2c203c6	744c45a9a4b9dfaa2b5445c1487673ed689dd330	applied	EDAC: Fix memleak in module init error path	-
+a5f1735d55e79f3a074da8223c059a1513092ef6	7b9c53a6cc127fe312235008749f6d72639f23fd	applied	ARM: dts: dra7: fix DCAN node addresses	-
+3da4db1dfc217c6f330be87baf5759ef4a4b8d93	5259936fa25101d019fcf11cec9374546cc5a87f	applied	floppy: Do not copy a kernel pointer to user memory in FDGETPRM ioctl	-
+c5347cd505fd0affa636e1ea0b39591b364c2d04	554a5ab6f6c4b05b7cb0d12a6bee8cb6baa57a40	applied	tty: serial: lpuart: avoid leaking struct tty_struct	-
+96d39a06a90eefbb4af649cd5e0628a4747a615b	7f121c8f2a647d8b52921f5f4327054db63729dd	applied	serial: cpm_uart: return immediately from console poll	-
+072a82bd851afae81f850f8f2e87bd788cb440f4	6b0e693bfa70c37d68e33c5c42cf589c5a02cb5f	applied	spi: tegra20-slink: explicitly enable/disable clock	-
+228cc0731f40fade83aa60bd30eefb47ee7631bd	c01e49a8d02895dd170e54ad954f0c97dd998866	applied	spi: sh-msiof: Fix invalid SPI use during system suspend	-
+b6581ea1fd2eeb3ce538c42434adb7c9082d6339	aaf784e544735c4f92cca6d8409aeeba964fe080	applied	spi: sh-msiof: Fix handling of write value for SISTR register	-
+afd56cd8831117a1e58df603941fc9f1d2cee110	9fb7d30fb575a91f24a7993506dc5a4104c643cb	applied	spi: rspi: Fix invalid SPI use during system suspend	-
+49e062ef7bc1854ee2f5c4ea51d4d0ab48ed405b	bdf34de0368deddd82db471790edb7d53ac33160	applied	spi: rspi: Fix interrupted DMA transfers	-
+720ecd0588430fdb73d4ab12fefd912fa9afe034	1eebfc9f265b23919153c593bc3e7bc0c9201782	applied	regulator: fix crash caused by null driver data	-
+49bdc6be0ffc0abd32dbca0d061df04b5ed7e075	abd18ec6c90c99420df33d62c2ad6a3df868b204	applied	USB: fix error handling in usb_driver_claim_interface()	-
+08bbab4af04b6087f3b7fba3aa4a79bf7a23244c	0d6cd0fe97f8a3802581716f48b441c90a947615	applied	USB: handle NULL config in usb_find_alt_setting()	-
+b052d04aa3fe44be2417d77f52c5a600aacec45c	ec5d440ec3f64fe07daae3d00da7b64328a9e82e	applied	slub: make ->cpu_partial unsigned int	-
+143c0f1ce18d33915dff42c4f2fe3b45b02578e1	ec90e876faa4d8cc1f0dbc117d37e7d43a707126	applied	media: uvcvideo: Support realtek's UVC 1.5 device	-
+a2ecf4329fe1c334b7341c20beb90ba02bf9e76c	a7f26347d755124bc0cdf0efd4c2ed99bc3596b6	applied	USB: usbdevfs: sanitize flags more	-
+35d7a3bb6d5dd8214f61e7de7289acffd3f8ee22	a2a78886b542f2b4c31374778a14f13e6c7f05e4	applied	USB: usbdevfs: restore warning for nonsensical flags	-
+5c82d4a60c2f0315a8a550a54a79c80a64101a80	8d1ffaf3baebd408eb904a006e8e4557b8a22926	applied	"Revert ""usb: cdc-wdm: Fix a sleep-in-atomic-context bug in service_outstanding_interrupt()"""	-
+56d298ab32fc3d74e3f3b691a75eb0c6b8955344	588f810f996487231e102e86a0c69fa15a4def57	applied	USB: remove LPM management from usb_driver_claim_interface()	-
+aa749266a9407e446b231a636eba4e65d155d69b	42e24165c466015d785591c36627db5d7443a1cb	applied	Input: elantech - enable middle button of touchpad on ThinkPad P72	-
+94b7698c3d23e90c24b89bd7e6b5ab578fc8620c	ac351a25ef42e42a8496a81667690167cde4d305	applied	IB/srp: Avoid that sg_reset -d ${srp_device} triggers an infinite loop	-
+98ed866e260d1554389f1ac128c72ac9920332e9	75f409b025199c0adbe584de947401fa595ba08a	applied	IB/hfi1: Invalid user input can result in crash	-
+b2e232022a9503cbb5d48744dc5b89bd44fb918e	74ab291be6a21c98456e198ef3e0581270f5d0fd	applied	IB/hfi1: Fix context recovery when PBC has an UnsupportedVL	-
+3d04174b0bcfe5d0cb6ee8ba7458b0d4c1293257	bac65000d6beb2acacf0a4d9456f6910bd168ad2	applied	scsi: target: iscsi: Use bin2hex instead of a re-implementation	-
+61b5997ba333e44e7c58e8caa26e463c40ada5db	4ed0e3d3f4cb021cd93b4578720721d56f56fc93	applied	serial: imx: restore handshaking irq for imx1	-
+7eb3b86dc7f0183f1d7c880f6921d1f36e1eabe8	452a8d2ec9da8123338cbc2792a2a9ced775cb17	applied	IB/hfi1: Fix SL array bounds check	-
+bc769c0148cd9820c8db785a2a1298a6489125ae	0a5f18caab3e851354ee90de5643511e42c3a859	applied	arm64: KVM: Tighten guest core register access from userspace	-
+3a282476161c54df1a2ef1ba664c8a3514ef49f4	-	present-identical-change	ext4: never move the system.data xattr out of the inode body	All original changes match the reverse patch in the Cadenza tree.
+c92f3fd58489ff848ac4cb64d928d27988a2d5a7	07796157ac3c465904bf8f0662f2e3c481929bac	applied	qed: Wait for ready indication before rereading the shmem	-
+6972b6dfe7c85834233618d6e1abe2ba24ec1b48	2f614fdcdf6bb84a8c45ec3a5def88cc3e77bff4	applied	qed: Wait for MCP halt and resume commands to take place	-
+6ad98847580cd20ead2bec0d717d13a1fc846753	368a10929f8bdb4c338d5f32fb4e66de2d142ef1	applied	thermal: of-thermal: disable passive polling when thermal zone is disabled	-
+44b4ae8248453bd6216776edb177edf6d994f791	97a15ecf52c726d11febc0bd2fdd408d1ec4e9fc	applied	net: hns: fix length and page_offset overflow when CONFIG_ARM64_64K_PAGES	-
+58c29919644d5d64d66e185677423f447035f080	a38e1a017bcbd1eb85cf20a260340243099f1edb	applied	net: hns: fix skb->truesize underestimation	-
+17c3ad93576ecc36e708a47798429b564fdbc0d9	fd063e1009793b640bec484cb74619da1a443653	applied	e1000: check on netif_running() before calling e1000_up()	-
+1158961a593ed94f9aca1a844ef05abc464bebb3	7b35750e8d3f804d7762673ef04d807acda1dc47	applied	e1000: ensure to free old tx/rx rings in set_ringparam()	-
+fc63de901ec7af748a53f8279428f5804a60a8ff	9ec575bdf5f479366843616a3d1b98bed4d034d1	applied	hwmon: (ina2xx) fix sysfs shunt resistor read access	-
+8ccd9e428f392d7f06e17e620f3d150e7bb42a0f	7d0c88a2b530ea8a4c70417c082f9a5c7229fb38	applied	hwmon: (adt7475) Make adt7475_read_word() return errors	-
+d79d8b599188cfb54c1b84f82aab7ec786080e7d	58b0c71ab465b9c0ed9f773d83350965aeacd450	applied	drm/amdgpu: Enable/disable gfx PG feature in rlc safe mode	-
+2c83e77a3e35dc91350cea077d1aaefdc0a61297	bff6eb06df9311c997dc7dbebb604af1c499c01d	applied	drm/amdgpu: Update power state at the end of smu hw_init.	-
+e757c1e6e71bf84ef741d05f3e0c802ab0141e16	e51aafa27533b39a0b7942cab7dd739da555d7a1	adapted	arm/arm64: smccc-1.1: Make return values unsigned long	Preserve the vendor SMCCC_REG selector for both ARM and ARM64; otherwise retain the stable argument and result handling.
+4f689d02c0bfa3cac11e5f805d46c702be2fb372	81eba224c484d7fd18e94c567d266fc0967093f8	adapted	arm/arm64: smccc-1.1: Handle function result as parameters	Preserve the vendor SMCCC_REG selector for both ARM and ARM64; otherwise retain the stable argument and result handling.
+563f2d01a1e8e38e24a03289e66505ba18a9b889	9f1ce0ef3d00d72177576a96b876b00ea6c1bad3	applied	i2c: i801: Allow ACPI AML access I/O ports not reserved for SMBus	-
+53819c17ecbee86089396e6e7ae1f3e6de958db9	b49b314eb7795f1155b67f8d13e21be2967e1bb2	applied	arm64: KVM: Sanitize PSTATE.M when being set from userspace	-
+ec964c3c00457e7ce6b633a33d1c6b61e0091557	489620632756c70f26528d1b533773daf285ced5	applied	media: v4l: event: Prevent freeing event subscriptions while accessed	-
+cdd48f386d7e6671e7cc21e517ae258b298ec877	ca307ede031d061ccd3088c21b71f965f60c4f4a	applied	Linux 4.9.131	-
