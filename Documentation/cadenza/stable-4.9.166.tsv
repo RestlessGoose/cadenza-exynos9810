@@ -1,0 +1,32 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+c179e6deb22ae130509bf91b3594c77fb1d215cb	5cf2f383ba84b33242dba43ec7a365d15b220f61	applied	mmc: pxamci: fix enum type confusion	-
+eea23ca21bd3ec58bc110e2639403773e3c30d17	2d5fbbd96bf0280ebca04b2c1cbf238f073c7a90	applied	drm/vmwgfx: Don't double-free the mode stored in par->set_mode	-
+cfa2d25ff8adedc25a4b607daa70d3968215aec0	e047aafbcc923f219bbabb2fa7f6b8fec79b3b73	applied	iommu/amd: fix sg->dma_address for sg->offset bigger than PAGE_SIZE	-
+9c32ada4c07b3660759c3f33ba4620555c30b406	921e0686967036e7cd7ed6e7d8b5653d509b818a	applied	libceph: wait for latest osdmap in ceph_monc_blacklist_add()	-
+92477062dc4feedcf55d9a8bb2dfcacf71518918	a1a62ec7f6a0fb16a8c5b1746424bbbd9a641e21	applied	udf: Fix crash on IO error during truncate	-
+f6b55e7780e5c2aeaa20f38c63fb0e43a371a12e	4d661ad057dcd6366e0664448c141100a7c5cc06	applied	"mips: loongson64: lemote-2f: Add IRQF_NO_SUSPEND to ""cascade"" irqaction."	-
+c7ac334f274084684d34f7befdd44fbf07c503c4	7ef03d70d4096ed40c92ff5d7588222dd7764552	applied	MIPS: Ensure ELF appended dtb is relocated	-
+b84089b2b7939fddc5fcad27511bfa1fa4d760b7	1eac88a869635ffb63a1220aa6750020b5e39305	applied	MIPS: Fix kernel crash for R6 in jump label branch function	-
+726c28f30ac16e0d4cab17751b447e4abf61b102	973fec349f195ee9125730e0103105579cba8240	applied	futex: Ensure that futex address is aligned in handle_futex_death()	-
+c818b2facea846407f140e8bb687ccca1947c888	cbfae0905ba7ac17356cefd059e781440f45ad86	applied	objtool: Move objtool_file struct off the stack	-
+d9f0ce85261f8f2ba8a5a97e397f6f07bf5a3b87	6ae9a51bd41dcb0b5a60bbca67e19d42877e8cc0	applied	ext4: fix NULL pointer dereference while journal is aborted	-
+8651fa1e163803691b862b5cb7fd6e16a21022ed	588459e4531f75b03e57608b41932f29e6bb1f36	applied	ext4: fix data corruption caused by unaligned direct AIO	-
+7002d0e52f33dfb19293f68216a6c262156e6c59	c1c10769ca096a51466cc5c91a01854fbf81cb09	applied	ext4: brelse all indirect buffer in ext4_ind_remove_space()	-
+d54a396379ba57f813f4bbcafefd5c3ea740facd	d2812f30848eae8767b00a874e746a3ba507aa67	applied	media: v4l2-ctrls.c/uvc: zero v4l2_event	-
+bd140b032555615d48c58a13f7f53e2ae1a6327b	71c1471247959436161c5d089a26cc985b4eb1d3	applied	Bluetooth: Fix decrementing reference count twice in releasing socket	-
+670d934a1ea178d7543e6f50b515c76cebeb2fcf	2eda255188d76bb4b85dcfa2aede0e26a4b42052	applied	locking/lockdep: Add debug_locks check in __lock_downgrade()	-
+5ee86945565e99aa1cf403358ce360b49a0c9a57	801f4cad7ae4023ce0eae8dca5cd7d292810b6c6	applied	ALSA: hda - Record the current power state before suspend/resume calls	-
+9e9e3a46e69d5d3ed7e4333d9ed86486fd84ffc4	9aa8e9f9353a7bf7ecaea26c91a322f17829aacd	applied	ALSA: hda - Enforces runtime_resume after S3 and S4 for each codec	-
+dfe4f69f8ee06f8a95877cf8fb98795e8ac65eca	1af86ae6c3e9c16787b7b52dbc2ecf7d8b51c202	adapted	tcp/dccp: drop SYN packets if accept queue is full	Identical changed lines. Relaxed context around the local MPTCP branch only.
+356b5e16be485aac5a8c07d8f8bef88c52aaee68	63a68e9bcb35a691e51c68eadb706425112d7f7b	applied	serial: sprd: adjust TIMEOUT to a big value	-
+1987172de8654d71130874db34ea188b3ff6a699	-	present-identical-change	Hang/soft lockup in d_invalidate with simultaneous calls	All original changes match the reverse patch in the Cadenza tree.
+fc42149932f16172f2e88182edd40bf827d264e4	b27cb355d7086941d99a0a6af82cdcfbbfa69e24	adapted	arm64: traps: disable irq in die()	Extend the existing IRQ-save critical section around the Samsung die path without removing its crash reports.
+503b4cac8b2080a3cb40f2b7eee37d0478322676	2e04a7b0820334fac6e06fe2754349c587d5dc96	applied	serial: sprd: clear timeout interrupt only rather than all interrupts	-
+e6008a0525e4f9d6298762530e51dbf114455a47	a8ead43bf09277db119407cb38e81f0c7dacf3a2	applied	lib/int_sqrt: optimize small argument	-
+69697675d318d4a5072bcf807a1d5b9ae9434f2d	-	already-present	USB: core: only clean up what we allocated	All three destructor loops already cap their counts with USB_MAXCONFIG or USB_MAXINTERFACES. The only mismatch is continuation indentation.
+321c5ade5a06cb561459b5190ed5bd36a270ea5e	2e0321b401d4cbbaa6a0e787a9cb73a3477f6f20	applied	scsi: ufs: fix wrong command type of UTRD for UFSHCI v2.1	-
+018ea3fea1c6a60778bb95004aa34e4f155d52ab	31b1f40fbfce7c6c9885b30ff0060a08fbe5c6e1	applied	rtc: Fix overflow when converting time64_t to rtc_time	-
+40616958fe2a5d0074027e534a552781c8ced2b0	7fb555a13c0473ded101dd2e2549326483646245	applied	pwm-backlight: Enable/disable the PWM before/after LCD enable toggle.	-
+d746cb42155c2ec4ef5a70105ad01d181703d1d2	bef94eae41f450f99289f7331fdab62024329d40	applied	power: supply: charger-manager: Fix incorrect return value	-
+8d785057c92b74247d2073f7037a374be70cb2e1	ad42db9d00f6fd7fa92902aaf19c7bc14c23e3b4	applied	ath10k: avoid possible string overflow	-
+60771fc402877163d07569addadcf18b86acb455	df5921d398fe9537e123796c1e0308dbbb855a2a	applied	Linux 4.9.166	-
