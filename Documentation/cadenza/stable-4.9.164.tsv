@@ -1,0 +1,33 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+45eaae2527707aaf871821eaccc5cbf9d3b841b2	58ed4598a3eb4ccaba2a7ea057ad34be21589eb7	applied	ACPICA: Reference Counts: increase max to 0x4000 for large servers	-
+ccc2aae5c4df7c6830b79280bf6fd1bf57dd5a72	88a1e64ceb53c8bc1dbf57ba60fd851b0c5452ad	applied	KEYS: restrict /proc/keys by credentials at open time	-
+e0c435a3abf70ae99ff75cf4057bf43401c56541	e60acf0195beefc9dce4cacce6151528e7968eea	applied	l2tp: fix infoleak in l2tp_ip6_recvmsg()	-
+a582b20fd743237ce145b45aacf9f6c24962029a	ac3b7d924832ce2b038e42cd882c5c34105278fc	applied	net: hsr: fix memory leak in hsr_dev_finalize()	-
+8aad2336a4eb556d2a89f9ee19b641ab0c30626f	5ac7b94f11f8d59b85c08d02bab39c1587b5b3a7	applied	net/hsr: fix possible crash in add_timer()	-
+b89d3ce010277c9d86905e7a09e3df5fd703636a	c7cbe1ab792c1441c580301716c3347a3265f88a	applied	net: sit: fix UBSAN Undefined behaviour in check_6rd	-
+312354581b2dfb07369588cd70a3ce711ca9416d	191c8a7e861022dbeb117529f0f19d5d5363b8a4	applied	net/x25: fix use-after-free in x25_device_event()	-
+0651889ba732ff66d582872d5097f3e5309c49dd	e3a42ee35281e9a479c05daa3cbf7a7305f5e9a1	applied	net/x25: reset state in x25_connect()	-
+3b3ce4cc16cbda324f7bafccf422e5de0d93ab25	d58113bec3660d0d3e3018b5dd6b16d7cdf8c0bd	applied	pptp: dst_release sk_dst_cache in pptp_sock_destruct	-
+a0f1f55ba4e58caa419a3688b365f0de90697fe8	9e403684ff0b5c23d17f1dd0a5e68932e6e250c7	applied	ravb: Decrease TxFIFO depth of Q3 and Q2 to one	-
+e8273cea4c3369618f9f1ccc2b65e792954655c5	94336de078af9360df9609e6b127f21abe13a57e	applied	route: set the deleted fnhe fnhe_daddr to 0 in ip_del_fnhe to fix a race	-
+40852d58feb5cf1fb0aafd257cba175e528f75ee	9a16afe8acedf1dc196d4e7d8c47825a3b239e56	adapted	tcp: handle inet_csk_reqsk_queue_add() failures	Port the upstream rejection cleanup to the MPTCP v0.93 meta/subflow locking and refcounts. Include 83fe8732906d ownership prerequisite so intermediate commits remain safe.
+9b0e9c285be4e51ccca5d09f9f7894e5637a735d	f44a4cb8e6da795ae9a45ecfe2d7a4c33fc57959	applied	vxlan: test dev->flags & IFF_UP before calling gro_cells_receive()	-
+de42e2ee71626945b96b4be68cb57399683a99a2	35e032c045de079d0c3263151a3acbe57ecdf592	applied	net/mlx4_core: Fix reset flow when in command polling mode	-
+038a48c3714e5e05394a8794ebe81752244494d3	1a00c50603015e37acf2bd926a80b6be6b8835ba	applied	net/mlx4_core: Fix locking in SRIOV mode when switching between events and polling	-
+f46dc1577e0ca92b0bb8be8ab061dcdc89706fb5	0459f9391f576fe6090843bb2495ade47e7f276b	applied	net/mlx4_core: Fix qp mtt size calculation	-
+92382cd957f41af4ed649e00575d8b20e0ff929f	e67a23e5cf3644c808284982cac13cce682899c5	applied	net/x25: fix a race in x25_bind()	-
+c4bec922def2285707cd3be3a80be46467ad8cde	3da1a6a1bee14de9e54d802b8f5defca5d2e09c3	applied	mdio_bus: Fix use-after-free on device_register fails	-
+2f3d0e94ae1b3cd59bb438c3858d1adde58a3ccb	2246cfa6e84735793122f887cf237f87b55d65f3	applied	net: Set rtm_table to RT_TABLE_COMPAT for ipv6 for tables > 255	-
+713b91c0c05d7bf80b49bc0f1c44b036c22d2807	2b4ebcb2fb478341e4ee276265b49b8a34ac9b41	applied	missing barriers in some of unix_sock ->addr and ->path accesses	-
+510c625222a11ba0e4f0a4bf2d9dfe0c4862d7b0	9af50653a7b9466035ba1eb82dc23c90d302ba1b	applied	ipvlan: disallow userns cap_net_admin to change global mode/flags	-
+8fa3e87926a3d038d441789e8205b2a9c52babc2	12711e8014948e8c90e5614f8d56cabf178fdd85	applied	vxlan: Fix GRO cells race condition between receive and link delete	-
+0bea3824197f0b58ca66bf564d4d63070607329f	a278c00edce4ad251be8def091d7d651d72448ea	applied	rxrpc: Fix client call queueing, waiting for channel	-
+7cbb0ab1bf66473d82ddbe81f1f7b21a7e403c95	465ae729d3c3483b7160f89a396c8d1895e6e914	applied	gro_cells: make sure device is up in gro_cells_receive()	-
+83fe8732906d4a8815069e50aab0bc2ec35babbd	-	already-present	tcp/dccp: remove reqsk_put() from inet_child_forget()	The exact ownership move was included in 9a16afe8a as a prerequisite for safe TCP and MPTCP accept-queue rejection cleanup. inet_child_forget no longer puts the request and inet_csk_listen_stop puts the dequeued request.
+4f964aa5eac7e3bd6f1b74e03ac3d2a4b5ac7c22	67bec7a18e07e79879e2b7364086b85946d8d961	applied	perf/x86: Fixup typo in stub functions	-
+a3a870c02d9bf411d67d86db7bda882a0dcc19d0	ba8505427805f60874ba72b76506e869a88243e5	applied	ALSA: bebob: use more identical mod_alias for Saffire Pro 10 I/O against Liquid Saffire 56	-
+3decc9df1099da2452e0be4c10ec2f4b545ab338	aee594cecc9d2af608696689518b7d29ed5427e6	applied	It's wrong to add len to sector_nr in raid10 reshape twice	-
+883f7c326fda9a2727f5bb62b6f90d24e258b785	22dac6a8e12b94ac8b2d2d7a374a813ca53b117e	applied	mmc: tmio_mmc_core: don't claim spurious interrupts	-
+0da773c5430967f38fa96d4557abfc1d1b9c7bf1	00c7dd63fddbc77829489c79e81ae24240e25609	applied	of: Support const and non-const use for to_of_node()	-
+5ebcee949fa04456053207541a0cbe51b42e552f	2390511a8956e333d86c31a7ff6db4ca4812f0d5	applied	vhost/vsock: fix vhost vsock cid hashing inconsistent	-
+f5fd34f057e48a390a4a103406121f21179e353e	641b0b51bddcbc28fcb08d5871dbdbab325affd4	applied	Linux 4.9.164	-
