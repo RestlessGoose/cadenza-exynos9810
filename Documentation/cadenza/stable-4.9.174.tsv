@@ -1,0 +1,62 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+b9daeb29a4c8c579de8dddf9036e14aed1663a99	7fece109fcb63fd7a25cbe9b398a986bd5235f85	applied	ALSA: line6: use dynamic buffers	-
+bcb37e6d310c458447b6ae2eccf045a1ceaa3698	be84b796178cfc7874e26a13460f8a16c9ec9237	applied	ipv4: ip_do_fragment: Preserve skb_iif during fragmentation	-
+bf533f481bc106e9319128f5decc84c81b7dd02e	33e998e013c2004516f476c6a1b27d0f06828820	applied	ipv6/flowlabel: wait rcu grace period before put_pid()	-
+493cbb3e9e83afef3418dcef3b6f951d2888f300	8cf4b0cd9d39ddb1a64cfd40d7d73e049af539cc	applied	ipv6: invert flowlabel sharing check in process and user mode	-
+71061f1a8f1630240c5b0b0d5b39ce708e7eb5ff	8a04c88734fe834388a8fbd75eb20314389c1578	applied	packet: validate msg_namelen in send directly	-
+4c3215b53cc901881be27faedcc5734d3a391c09	ab92fd2ec334e25d18f5a0634b1a4f09fa49bc45	applied	bnxt_en: Improve multicast address setup logic.	-
+d0558dfcd0425cf1e7ed2fdf825681aec75fd96b	70e28b92f8768336be3ab5b4e4203fc8b87652b0	applied	net: phy: marvell: Fix buffer overrun with stats counters	-
+a67f81c85e93462b6395c582a10d36d7f9ae6f1c	b8188f101fcfb128c1cbbac42636636f7477b7e2	applied	x86/suspend: fix false positive KASAN warning on suspend/resume	-
+c6fc6221f0a41ec5a81defd31a62840a577a8b27	d7d56f757384ee91b11bf6fae3b4b807ef3c873e	applied	mm/kasan: Switch to using __pa_symbol and lm_alias	-
+c0143f6a53a9aa653ce802090e9fdc47f459fa8a	ee8ce9e5513e89d3fbb691c84d849682c1a0ffee	applied	x86/unwind: Disable KASAN checks for non-current tasks	-
+b46a4c22fe9bfbdc337bdf347df37def9a171511	c09933cf3f88ccad9257bc4f17faef5f6a3c461a	applied	arm64: kasan: avoid bad virt_to_pfn()	-
+51a27f037fb328d55389252ae67bcc2b9d70e7ac	5ec915b0253f4de7c43f6c4d6b8400be24702e11	applied	kasan: add a prototype of task_struct to avoid warning	-
+30ca85a54edd0a22890e7004e5fe613b34d9d2b2	6a43a988c008fd6207b215bf4a8584f7df14f83d	applied	kasan: avoid -Wmaybe-uninitialized warning	-
+fe71230d9a02d267742c893e8acfd870beadc01e	7df760f3cd35b465236a3968da8dc19c2843b2cb	applied	kasan: remove redundant initialization of variable 'real_size'	-
+df214256a9020628df271824fac6faa2a4378b77	912e7d91a712e33341114f1c5a2cf0cf9000acf2	applied	arm64: proc: Set PTE_NG for table entries to avoid traversing them twice	-
+5d01a64da40355b3274f0f7f746019809184b72c	cbdac7cea2ae41ebaeabc11abdfa4f4a06546b20	applied	kasan: prevent compiler from optimizing away memset in tests	-
+9cec5be38780b94fdeebfa9b9803c90327ed9656	afed1dfe55398ad052eef035d0c209ef80867f21	adapted	arm64: mm: print out correct page table entries	Reduced patch context around the Samsung fault logger. All upstream changed lines and local callbacks are retained.
+ee254b4d2912ea566e95f605c50b5265e585522a	fdfd4fbac77400c367c23289f8c6834d297eb7a4	applied	arm64: mm: don't print out page table entries on EL0 faults	-
+ff5ca554b16608b2a35665210e62b5afb4429f51	93d43dbf84e79cf7c56730f48162ecb57e6216fa	applied	caif: reduce stack size with KASAN	-
+965cc8406cf38d6e535b264f5906211c3e5e33b7	15664a89e45e201772e40fb0031f54469aec0799	applied	USB: yurex: Fix protection fault after device removal	-
+6f6bbb66cf8103428644aee961b259729e368fd6	3869b5019fa903d8a96f4f0b36ce1a0af6c1fc91	applied	USB: w1 ds2490: Fix bug caused by improper use of altsetting array	-
+616ba129e17606f485dc325e0eef745c5e069e48	1e467643a782a94e111910e47ed88081ec6191f3	applied	usb: usbip: fix isoc packet num validation in get_pipe	-
+7bbbb95a4b5729f5601938ac7d37394c1ba5e30e	b3771305964f9bac030b041db17a1bd985cfda88	applied	USB: core: Fix unterminated string returned by usb_string()	-
+3c65c7660b6ebd9a8bdb0fa1583f4aeaac1bbec6	43e32183ffd369d794c55069d9bf98dac75e803b	applied	USB: core: Fix bug caused by duplicate interface PM usage counter	-
+87b622f949e4cfe8bc6aa0db724aeef71784f7a6	a0c091b392641a07d326c766758cd69e0c620abc	applied	nvme-loop: init nvmet_ctrl fatal_err_work when allocate	-
+72bbf78c4dfcfdb9b7e3efed7e5abe426697e171	da096e2cc29a6cf2d3461c23f9429dc8345ab48b	applied	HID: logitech: check the return value of create_singlethread_workqueue	-
+ee3d9abe0981232c30d6e91f8d3ea2ae5327b0d9	c369a84793999d434f536f1a9e44f76ef25aebc2	applied	HID: debug: fix race condition with between rdesc_show() and device removal	-
+214122d6a1aeb535dd4a288329e3c5c0b6e3ae3b	e27e4d9b8000db2934786954427893b105ba325d	applied	rtc: sh: Fix invalid alarm warning for non-enabled alarm	-
+3b3ea9ff779af0bf3eec8209e4dac634477ed478	d0b1f9a708e1cfb2004ee4b45b65f1306b7395bf	applied	batman-adv: Reduce claim hash refcnt only for removed entry	-
+33a5be314b38eb8a9df1a724818d3097a70702c9	8576fad38e7d8f2d0694d582d66413f6de8c1d17	applied	batman-adv: Reduce tt_local hash refcnt only for removed entry	-
+8223fbcdc1fe3b6184a209bc7f28d90520545fe7	c958f638c70ae8b03cdf2c2db36198636d5ee6db	applied	batman-adv: Reduce tt_global hash refcnt only for removed entry	-
+c40fc01511db545805582751cd51eedaa1a9332b	d4fb883abc96756e5539a43b1cbd8d828c57d7a5	applied	igb: Fix WARN_ONCE on runtime suspend	-
+aa075d3d5122a82a2012197ad0820565d1d62c52	86657bea61d7b0182aabb4a20686b868f58f1213	applied	net/mlx5: E-Switch, Fix esw manager vport indication for more vport commands	-
+2e89db5da9d559c8b822f1d70c180428917c4a9d	b564dce2b102273ae037d8339e73c0958e783323	applied	bonding: show full hw address in sysfs for slave entries	-
+2207295c459d564a5078156d0861ca8014f2978e	55a95854824d0ab4ea8fc248febf09a44ffcb386	applied	net: stmmac: don't overwrite discard_frame status	-
+0eb5f93597b385d8596ae986335f39cd8ba9342b	b68dfa6d04ea7b83af8b1db62f5da7926884d11d	applied	net: stmmac: fix dropping of multi-descriptor RX frames	-
+dc498ade714d878cbb2a51cbd06b41d0a7a60531	694761ef428a56647040bd95279cfedd6e26fb36	applied	net: stmmac: don't log oversized frames	-
+ff250f4c804f342695c35e1a39b63666086f2cab	089ebd4b629c15e31a58ac5f5ea51e8e53d27d9b	applied	jffs2: fix use-after-free on symlink traversal	-
+1ef8447ab8972a283e8c986f3a43682ae83dd5e9	384aae3c93d5e210c1cc16fe2b5f41f3a43bfe4d	applied	debugfs: fix use-after-free on symlink traversal	-
+92700e02beea1d163b7ed465e49b29a66d896575	bc545eb32a02ec063ee248a827072e5381a445e5	applied	rtc: da9063: set uie_unsupported when relevant	-
+53ffab7df38455ac578e51e6bfaa0707eaf70f29	ee562d17c059d5d96583c2e23847b542588e2b5d	applied	vfio/pci: use correct format characters	-
+7a4973dd1ca199a7c091c6c081089c305e353afc	0a32f094cc7c37ca78d1316091a566aaeacdc1db	applied	scsi: core: add new RDAC LENOVO/DE_Series device	-
+9cdaf16efabddb9a839157a1a4b7a716b1e38978	af1d54e164820f9be02d8f4530966064f2d78397	applied	scsi: storvsc: Fix calculation of sub-channel count	-
+b36a29e554207428f889249170b45dfeff71931b	7f6ab82f6edd28b7120131920be0053653d70649	applied	net: hns: fix KASAN: use-after-free in hns_nic_net_xmit_hw()	-
+0d146f68b2cbc927e3dee9e86ea1dcf3633b9ee9	2d9865113a1b0b6f6bc798aec4293c2d01f8fe5d	applied	net: hns: Use NAPI_POLL_WEIGHT for hns driver	-
+2332a9a614e309f766bae0f22ecf7a3268f9b26c	d596377d406cb631010823eeb79c6ec06904ae9e	applied	net: hns: Fix WARNING when remove HNS driver with SMMU enabled	-
+d57e4ae3622ed13fb34b1cd336c6f280d842818b	bb10d454fb55336177570363e95fcae1a055d819	applied	hugetlbfs: fix memory leak for resv_map	-
+fb85c7b2b89611ba85932bb19a48c5ee06a9af5f	5060e96fe1691b4263811f5975935ca821045926	applied	sh: fix multiple function definition build errors	-
+71f8374fafac67534c8295683cfd39eb504a1cb7	b38ce3b60baf7356be8d8236ae3f3d2b2a8d91fa	applied	xsysace: Fix error handling in ace_setup	-
+dfe6268cb9267ec03e42d9d6800ec5323dea7cd2	68d4f04ac01fbae5994a279af1b37dd86d0eb4b4	applied	ARM: orion: don't use using 64-bit DMA masks	-
+3025f7bc22c687a75cc3d376cf2f92dd1695c538	82bd66e0bd4a96b7877ddea709316145f39c7b6f	applied	ARM: iop: don't use using 64-bit DMA masks	-
+fdeec03e7ea085af475b73928222b308aadbcbde	430a5ff3a067fb5accaf0cd32bc6e39ef8b0cf8d	applied	perf/x86/amd: Update generic hardware cache events for Family 17h	-
+8ea81e9cca6663d7a3c070ef87661772b81fe0ef	9fb73cb94e9256254ccd76ad66def094f2fa5b56	applied	staging: iio: adt7316: allow adt751x to use internal vref for all dacs	-
+8c5a4013e6cff5eeeb249c023db83ad4a086c0e1	29d8d0d5b704ff61e41f5daea6047a6de86a11ba	applied	staging: iio: adt7316: fix the dac read calculation	-
+17b600cce96c3a181054b4fa1ff88ea71f97fb66	e6b375ec5f4ad8a31856190f383ff5bcb2ad5040	applied	staging: iio: adt7316: fix the dac write calculation	-
+ea3a2341de48b068f3f30269b679608c9bd76567	9f536d6d9df8df0ef6e459f069d2aed4ae664bf2	applied	scsi: RDMA/srpt: Fix a credit leak for aborted commands	-
+4fe9014436877193a1962ab1f6d1e2a45725b63f	42dbfccf88b31560a051ca701d11c0beee50a5d4	applied	Input: snvs_pwrkey - initialize necessary driver data before enabling IRQ	-
+869d1e4564cb7a9f6770f6b0858244233134b0bc	c9b65954421281bb9c34f565c7b83d6941140109	adapted	selinux: never allow relabeling on context mounts	Retain the local tracefs exception in the GENFS case only. Context mounts reject relabeling.
+bbf8a8421733f8e228e95addfed721ed02c6f105	ef7efbaf4e153ae375a3cdb40b7bf4023d657805	applied	x86/mce: Improve error message when kernel cannot recover, p2	-
+b445316bcfee939eb5cae2477ffc9cda2bca6bab	293f52ea509591245b684f0953eb8ba6113396ed	applied	media: v4l2: i2c: ov7670: Fix PLL bypass register values	-
+d79b8577dfb7d02cada8c6671d39d10c09af891b	9299fcdc5d3342e6ae66b9b77a862b8c7979f5f1	applied	Linux 4.9.174	-
