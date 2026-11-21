@@ -1,0 +1,4 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+0afb423b1d3fd4728ab273c208392e61cc06c835	ce3c2fb18c6a68a64f9671d08056e71ad5f7825b	applied	"Revert ""x86/speculation: Enable cross-hyperthread spectre v2 STIBP mitigation"""	-
+961323dd94783fd78507ad04eac3a90d95b1fa8f	4ad8200f04a6b9688128e42c2ef332d82e73bed0	applied	"Revert ""ipv6: set rt6i_protocol properly in the route when it is installed"""	-
+e186413178a3d6a4d5c92ef5bced2e0b589a4649	13503d4b70c1b2068fe05f284ea8287142224ead	applied	Linux 4.9.140	-
