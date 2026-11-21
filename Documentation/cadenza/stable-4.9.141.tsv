@@ -1,0 +1,47 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+f89c9ff374588484e9bb9d611df4df0e180d5be5	1bd7055d42769a68191a44c583cbf511c8bc5eb5	applied	cifs: don't dereference smb_file_target before null check	-
+6c35bb58c85a967e35e3151007a6cfdc83d74799	1081e92b7dc8864b268892c289f22353d16d35c8	applied	reiserfs: propagate errors from fill_with_dentries() properly	-
+36b9d757247be4c9099c25989f5372716c876b79	c0c60f5e24c7434b39fba8e1182fc5d0736b724d	applied	hfs: prevent btree data loss on root split	-
+8b275768a13bdf0d949b78c78db8065065a3a8d9	ec5c06bd453c87f6e95d35547143b8af22bdd6fc	applied	hfsplus: prevent btree data loss on root split	-
+11832f3cfbdad1b6120b5411ae2551b3acd0f37b	881f4775b4c8ae6454e6ad158e0dadc773b853d7	applied	um: Give start_idle_thread() a return code	-
+541f0aa32457ca56eca69e92bb1494cb8822d080	7e3278e696a0eefb8794c89f507c59b436b025e2	applied	drm/edid: Add 6 bpc quirk for BOE panel.	-
+ebaf1e35da0f5eb1f3cd9686a628f1ce1bdd0516	4b0bdd6ad1257f3e3b0f2380d783da1c1b93f412	applied	platform/x86: intel_telemetry: report debugfs failure	-
+cde0628c270147eaa73744229872f5004e9ff39c	ffe7b31ee93d8a3d712924a48dd16a031b6a6758	applied	clk: fixed-rate: fix of_node_get-put imbalance	-
+ac270f140a28892487a5208f6df8f08824d3c18f	e2c6139f921c1fddbc8a40bf1e0bf7bee8bf2a55	applied	fs/exofs: fix potential memory leak in mount option parsing	-
+a13a81d3ace70eb54da2f4858bd9529d257f9164	e1155c96500c3225fc0d0056a129ba3b48d6bc66	applied	clk: samsung: exynos5420: Enable PERIS clocks for suspend	-
+9c0f309d6eb2df1639c69720e3d31bcd07329f5b	4b849411d4c031b690602daa46909f7776124414	applied	platform/x86: acerhdf: Add BIOS entry for Gateway LT31 v1.3307	-
+3b9158aec72ec2d8a76d3b96bc5e53075d2307a4	07b94bd24520942364b04c9a2c629a871dc04aeb	applied	arm64: percpu: Initialize ret in the default case	-
+2636487a47664446e6611b244f5d1527c3706a9c	d09d6805853fd80149626e8f81cfcd993a8b8f33	applied	s390/vdso: add missing FORCE to build targets	-
+919560afc21f91ca352a20394d5249aba1799690	7f1ad9af565406750f6a94d6814222bddba6e395	applied	netfilter: ipset: actually allow allowable CIDR 0 in hash:net,port,net	-
+064cd456641a57c9eb2259269208c5aee9776679	b8b7cfa2f0f91eec9c70976af8f6d57c36baac05	applied	"s390/mm: Fix ERROR: ""__node_distance"" undefined!"	-
+d8ccc61ce7209a9b357a66468062a5a28f61845a	bc1ad3e1f739ab6d2a2e221f7542877c9f309bb3	applied	netfilter: ipset: Correct rcu_dereference() call in ip_set_put_comment()	-
+f184d303d10df3d79a0b68b5d5d983ffe8f5b760	e8c102ce3136b41c2b64e2b694f376856a99004b	adapted	netfilter: xt_IDLETIMER: add sysfs filename checking routine	Validate the vendor label before logging or reuse, and keep the existing idle-timer notification logic.
+f280735afb246511b4aafa338bc1337c76890780	e42453b77d9dad8d8c055d47324e2610678146c2	applied	s390/qeth: fix HiperSockets sniffer	-
+d75d4fd8c71881a033705baf91f9dc9cf0b4616f	02f6f29c840bd9d456e238351b4e7698c66027e9	applied	hwmon: (ibmpowernv) Remove bogus __init annotations	-
+3fc19eac0f361891f287dcfca026c772a91a9db5	b6c580a47ecf9276fc0151824443dc5de89f0c2b	applied	clk: fixed-factor: fix of_node_get-put imbalance	-
+d05e26d49ed30201299ca60eec2de3872d43a3d2	b915cdbe00e0936215864144c9185f02898dcb44	applied	lib/raid6: Fix arm64 test build	-
+897d6d429b6cfc1098e93c41f88f8d5d2f16157a	6565e27a2bd642b63048dc8b83ba9c64ba64abb3	applied	qed: Fix memory/entry leak in qed_init_sp_request()	-
+e90f343311c815c03a3f32e90c88d22ab52a6caa	ca73076811f25d347d7b4bdd8c2d216cdaf1bfe2	applied	qed: Fix blocking/unlimited SPQ entries leak	-
+553a56136333203a6d9f8cadb5e27cdfc3306650	e1442c53ba4dec641a32acb54c4c1f7a04157e47	applied	zram: close udev startup race condition as default groups	-
+a38ad671d1cafda6f6c4f8fbade9b831cfdbda75	53d88751e6d4a6642e92ed6e35adc0f6371847cf	applied	SUNRPC: drop pointless static qualifier in xdr_get_next_encode_buffer()	-
+92b4499e795de51e32b8c883c351533b83266e5b	e93aba03555b5e115668fedb9633a0bdedf3be22	applied	gfs2: Put bitmap buffers in put_super	-
+ad226b632b8d17ea5bbc3b1484a5755cac20ef81	166592ce2b4a5e392251ad7998727ed73361a755	applied	ACPI / watchdog: Prefer iTCO_wdt on Lenovo Z50-70	-
+230c832a4e1b908c91a0bc8c0762a63afc1ee10e	de643ccf1dafe0b24172210f4c591ab2eb9414dc	applied	ACPI / watchdog: Prefer iTCO_wdt always when WDAT table uses RTC SRAM	-
+fc43e4cd7f92aa3ce41677850740e465c04ee0a5	57b7f375743b2c4a6c498ce441356a85cbd8b67f	applied	btrfs: Enhance btrfs_trim_fs function to handle error better	-
+4423e072fe37bb27c3f67e7ceb4d998fe61c2bde	e379ae5b06e87f81f5e862e14d55ae7a8d0ee728	applied	btrfs: Ensure btrfs_trim_fs can trim the whole filesystem	-
+33f3f3bd76087cd2c7cb04b67f199348b3dee42d	97111c8b8840dde39bf8b4b246bc60bcb88c32e3	applied	btrfs: fix pinned underflow after transaction aborted	-
+a540483bfefad25186127a1ebed9fbc525eb4010	b1189f4ec1eaf262e8622b90a86b42db62db2236	applied	"Revert ""media: videobuf2-core: don't call memop 'finish' when queueing"""	-
+93848099e77bd64197f97ca0194bdbd1f2639c2b	61be69d5ff9d68e6db316e1cf7e89efbde46a6b0	applied	"Revert ""Bluetooth: h5: Fix missing dependency on BT_HCIUART_SERDEV"""	-
+496f98c088f9f00d3592387953928cf3480828e6	63cd9516631279752b8ff8002fa95b0ea9c97756	applied	"media: v4l: event: Add subscription to list before calling ""add"" operation"	-
+bb5f531d73dab2bd3912a902365f0ba6559f0c7d	117e14d7e06a7efda273fa17f049f83f6ff9e6d4	applied	uio: Fix an Oops on load	-
+9f08cfeb966c15ff6b8938cc027c62ddeb65e6a6	241252bfcb472ab969c260c196fd2942a6817f00	applied	usb: cdc-acm: add entry for Hiro (Conexant) modem	-
+148b90c112f948f0fa4647a960823e1abb9b07e9	09c89927faa95586942173033d4195df2ba1c793	applied	USB: quirks: Add no-lpm quirk for Raydium touchscreens	-
+305a97a9db730b7f8dfc8357287a92ea73d01780	d10da291a6243ebfc20789efb691e84f735faf9f	applied	usb: quirks: Add delay-init quirk for Corsair K70 LUX RGB	-
+f1b4d95e4d43c1582cd457240d3497e20ca523e5	6d84c3ce0bd0ebec0a91574107161129e5089197	applied	misc: atmel-ssc: Fix section annotation on atmel_ssc_get_driver_data	-
+fdddfd7fbe522d08ff2d7984a3a28e018ca4b09a	402956836d0800370487890cd81bb1e9a7396b43	applied	"USB: misc: appledisplay: add 20"" Apple Cinema Display"	-
+7810fe9f2377ea0eebf8d4340e35be5ec1e6dfb6	e4ce2312fe7d78553982f0f0194d43d08c09fc18	applied	drivers/misc/sgi-gru: fix Spectre v1 vulnerability	-
+ea41e45381fb8dd2fc969b461d48207a17ca61cf	95197d20ea762187ab73b691c3e28be57367a4c0	applied	ACPI / platform: Add SMB0001 HID to forbidden_id_list	-
+2cf6ba5b3d7839f88514bfa4d78ef99a97827292	e2279f90dc2684f9e08d7df0d51ab2fdb093c83b	applied	new helper: uaccess_kernel()	-
+ab26f7fd578afad4eec4b4282fb6324f1940f50d	67edd09fe0fd3ddbea32da92dc15c144e1ca0fa0	adapted	HID: uhid: forbid UHID_CREATE under KERNEL_DS or elevated privileges	Retain the vendor event parser and apply the stable credential and address-limit checks before legacy UHID_CREATE copies from its embedded user pointer.
+c3ec4e5bda441079e8b5b02bd9e5edd544132123	e30d212853e62ce39429e2dfa500c21ccd6acb9e	applied	libceph: fall back to sendmsg for slab pages	-
+bb2d990b6fefaf99b2832a7a588234e7986ebe15	89b87e69a9ec6082f65ae6df3083069e12eb4f32	applied	Linux 4.9.141	-
