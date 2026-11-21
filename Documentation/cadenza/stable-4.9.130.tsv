@@ -1,0 +1,46 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+67084e26579b3f8b00c762e0cbae1f24d3ac11a0	-	present-identical-change	NFC: Fix possible memory corruption when handling SHDLC I-Frame commands	All original changes match the reverse patch in the Cadenza tree.
+c4989a153631ad38979bd8c1ce2f3275365bf294	-	present-identical-change	NFC: Fix the number of pipes	All original changes match the reverse patch in the Cadenza tree.
+acd5455f8f88f8ddb5dae2caa904ecbeb94a4ce1	a8232e1a4a0b117c04370f917ec99ebc1d19879d	applied	ASoC: cs4265: fix MMTLR Data switch control	-
+cfedc16ac4f84cd92cb3336e0b8ce7a84962e2cb	d335e9b16b12f5b5b09762af671069e777c87500	applied	ALSA: bebob: fix memory leak for M-Audio FW1814 and ProjectMix I/O at error path	-
+cc6fc7b038b213a591df3ff3f6e745a66a69e6a4	939ea8b1cc518de4714a2a8f2733aafecbcec5bc	applied	ALSA: bebob: use address returned by kmalloc() instead of kernel stack for streaming DMA mapping	-
+8a47a993db8627c3bd5bde193f5f3b2b4718a765	01906a0cc9260eb0d89ebeb8d30a0251a7747e90	applied	ALSA: emu10k1: fix possible info leak to userspace on SNDRV_EMU10K1_IOCTL_INFO	-
+effd213a430308fb479d6c1cae95fa861dd8c50f	9b3efd1fd397af318de90150da20c9a12479994e	applied	ALSA: firewire-digi00x: fix memory leak of private data	-
+454fd956d061547dd67f67d0c3514608542b2661	6d2a7eddaa64cb8c29e00b3038e6ea7cb83091ff	applied	ALSA: firewire-tascam: fix memory leak of private data	-
+be6d42cd5c1eb6d3ab6d921aa054b780b5fa7639	279dbc23a97bc098a5c0cddb1ed41ecbb6660c1a	applied	ALSA: fireworks: fix memory leak of response buffer at error path	-
+e3d94870b39f533651f5dc45b590f0af6e02cdff	159f375a468f3cd68865218a3c472be455d6626a	applied	ALSA: oxfw: fix memory leak for model-dependent data at error path	-
+acee5c71ee4559fa393badb685533b5275545cbb	f2a664a681c53ea3b0b4249692a43724244fb751	applied	ALSA: oxfw: fix memory leak of discovered stream formats at error path	-
+fd397f226d9f6e8d10f4fdb618f1fe0cca33f6dd	4dd0335f7dc6be156c06fdafae7294bb8733f5ae	applied	ALSA: oxfw: fix memory leak of private data	-
+a2ddfe7209c0429069b029da9a4aa030fe712588	3de34275008b7ec7d5181f2a2625961cb452179e	applied	platform/x86: alienware-wmi: Correct a memory leak	-
+29a6193c0d74390c004808441061ac1812cf6f51	63db6d403071c5d4e8036b42429030b8890615cd	applied	xen/netfront: don't bug in case of too many frags	-
+ecde7ed3e8fa97747864cd0611827ddd3ecebd9c	96f10520ba2761c993d4ba637777dd10bb6f45e1	applied	xen/x86/vpmu: Zero struct pt_regs before calling into sample handling code	-
+b406c133712dc402a7d9613490cf19ebef5af147	9c2a8e2eac1f58ec655b7fd6e6b5f31097c9ff37	applied	"Revert ""PCI: Add ACS quirk for Intel 300 series"""	-
+be910e74f63d1239379f22ac833e22223c2b5412	eca82e0df17182fb1ca7afd2ebf24998345cdf75	applied	ring-buffer: Allow for rescheduling when removing pages	-
+6b1bd5ea72676a54d2a63883545cadce77cef2cc	75d0938ccd8d4afbe81db329be61762b19215a24	applied	mm: shmem.c: Correctly annotate new inodes for lockdep	-
+2b797b65d8d9f1fc751e8bb3ef7a576f95895bda	f284167a0902ec86502289405966d3ade08ae768	applied	gso_segment: Reset skb->mac_len after modifying network header	-
+76b338069f0dbf33ac7a66f167a804b9dcc96b58	ead2789b64f21a2574f3d6757f5e70add142965f	applied	ipv6: fix possible use-after-free in ip6_xmit()	-
+11f734283a987ac26365aefafdd012a3f37e05a3	de328bae367a1c250f5f755d13b80e49b24196bf	applied	net/appletalk: fix minor pointer leak to userspace in SIOCFINDIPDDPRT	-
+43e575023f1acb71dcf02ce5e67ca4451fff3cdd	e3419507daaf474b17c647193d754df6381106d0	applied	net: hp100: fix always-true check for link up state	-
+a8f8d5efc5dd9ba07353e6d9aae7c62b11d988bd	c8d00888fb07d7af8732734a5d9a04fe9db26da1	adapted	udp4: fix IP_CMSG_CHECKSUM for connected sockets	Add missing conversion for early-demux sockets and preserve Knox NPA processing and socket references.
+e68a49c769e853e1634bbb12a2d0bd16455d2c5d	998ab9165e19ff8f7d8e3a4bbbc61ddb23cfaa8a	applied	neighbour: confirm neigh entries when ARP packet is received	-
+5eeb39743ba17bd36db8d86d0047181ee0b9ff71	04bf58056f5ba345fae2dc3aefe0ebc834ddcca5	applied	scsi: target: iscsi: Use hex2bin instead of a re-implementation	-
+44ae7181db0a86607f639beac3ce7dbed32ed3a8	164bc66de72e7b7adeb8e446fc651346bd526f42	applied	ocfs2: fix ocfs2 read block panic	-
+2493cdf2f279433d6526ac1031072d0f3c6afb9f	fe5be97c44576b65991a06ce0a5b0d9813aecab2	applied	drm/nouveau/drm/nouveau: Fix bogus drm_kms_helper_poll_enable() placement	-
+c92dbafb5577a89f2287263d6194a40a009b2af5	a06bae97410c6dd42d3258f3e035e286bb85e5f9	applied	drm/nouveau/drm/nouveau: Use pm_runtime_get_noresume() in connector_detect()	-
+b1c150a64e445501182456dda12eb066bb4881c7	76c13c6186cf9cdf910730cb2888d6dbfc5a5024	applied	drm/nouveau/drm/nouveau: Prevent handling ACPI HPD events too early	-
+9055276208e725f40c060a65fd80ecd1c086b711	c1c0634ea57893969caa26892077647d7564add4	applied	"drm/vc4: Fix the ""no scaling"" case on multi-planar YUV formats"	-
+0ec459ec174031fad02a55e622cf2fc0d2e75a25	77e00466c75ce60da209d7ad355bb90106b48aed	applied	tty: vt_ioctl: fix potential Spectre v1	-
+23f57cb1f1a3bddfccddc6f7026461b2a4d9bcc7	9bc4003c95bb616cc16a7fe1c04c55430dc6b8f0	applied	ext4: check to make sure the rename(2)'s destination is not freed	-
+acf32cf208b96164eeeec326446b57ded229b981	9735b6e274c3ae586b50ff2284b8da02957de3c8	applied	ext4: avoid divide by zero fault when deleting corrupted inline directories	-
+67770b40a351bfaaa96ed8b5dae4c17528275263	10467fccddf0077f0c36ab521b87e8252ad283f8	applied	ext4: recalucate superblock checksum after updating free blocks/inodes	-
+205dc0da96dffe78c6684a37ee0b574c929f5155	1dfe41ab6315bfff5c56dbd41782122e210d2ba9	applied	ext4: fix online resize's handling of a too-small final block group	-
+4ba9e687ed89fd2a3fe6a3d7e95daea8669edb94	c920e58393a2e5523f64869295959bdf8e770767	applied	ext4: fix online resizing for bigalloc file systems with a 1k block size	-
+b344b3a7328b4e879a384b542d4b06be998436df	b65b3fe1503b3103609db5e1987abfd2123e439f	applied	ext4: don't mark mmp buffer head dirty	-
+797488ac4975d62613a0c68e6ecb8575f06404b4	f9132a0c180279b0466ebb4abb817cbd88d99bf7	applied	ext4: show test_dummy_encryption mount option in /proc/mounts	-
+fa7a13e71d2a7445b9278ec453e26ccaaf07aed5	14ce71a52de049675e53bf21116b88bf074c168d	applied	sched/fair: Fix vruntime_normalized() for remote non-migration wakeup	-
+f5ff43c8837ae0b3025f81923c238523f0f390cd	-	present-identical-change	HID: sony: Update device ids	Both USB and Bluetooth revision-2 DS4 IDs and corresponding special-driver entries are present.
+72386b22d61feaf2dd620894ff665d1c245ffd8f	-	present-equivalent	HID: sony: Support DS4 dongle	The USB DS4 adapter ID and driver binding already exist. Samsung has the newer dedicated DUALSHOCK4_DONGLE path.
+1879f9cb56428df8130c8c6482671c646bc82575	05db37aaf8fc20fdb067e5314fa0164eff4138ec	applied	PCI: aardvark: Size bridges before resources allocation	-
+460f813b61711f040bbd42fb643446d1b24b575a	9a697549bf39c3eecf0c3eda65181a990a358320	applied	vmw_balloon: include asm/io.h	-
+616d5119d4f7dff1bee6f2621a59927eb4ad677b	925da9032a241ccf81ae5a7de1b94eada937e13f	applied	iw_cxgb4: only allow 1 flush on user qps	-
+46f9f7c3c326389d5765c28f120fead6cc068e67	5f6f9fec1a4f265aa7f59efa599c240e2fcdc452	applied	Linux 4.9.130	-
