@@ -1,0 +1,21 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+e52cb57866ae0244d84358ecc3030f28adfe1be3	3ab2cbb7178ce71efd3537732b15ecabcfe0738a	applied	net: fix IPv6 prefix route residue	-
+be62fb6c28e7c18b9345d5d5c6bb66fe26eec5e0	4d837c3ea17added66962eb68f685eaa3947dded	applied	vsock: cope with memory allocation failure at socket creation time	-
+986ac4c8f1e895da075f369d6306c40469931501	a0f8655761ccf57d1735cd76b3f68550b0c47d07	applied	hwmon: (lm80) Fix missing unlock on error in set_fan_div()	-
+47dc74c065286b462fbfc4ef49bb0b42e73d810b	f51e4516d4b2bfdada43893e8f9bb7d2e5e96ba7	applied	net: Fix for_each_netdev_feature on Big endian	-
+f82f26a04c3735a8853d4e4701afedd99fb1c1e3	7a652f1a989639d51f013f737dfdd235597d557b	applied	net: phy: xgmiitorgmii: Support generic PHY status read	-
+702a82d4cf1a12b4863f7006558e7decad7891f7	215d64cec0c3588983cebcf599bca412f15528e8	applied	net: stmmac: handle endianness in dwmac4_get_timestamp	-
+e80d53a8f249268428c443f00e4290980ca83ea9	59fff5904099bd419b1bd61e3d304fefc9f0917b	applied	sky2: Increase D3 delay again	-
+38d315f14f845d2d5e95bfa22feeec4adcb4b5ee	980e8b376432c3b32e1ae936bfe1f8431a1b67ce	applied	vhost: correctly check the return value of translate_desc() in log_used()	-
+cb24fd565e550a4af1e6edefe243241521291f6a	014d71645bff3a7c7c0c44b72489c861632e890f	applied	net: Add header for usage of fls64()	-
+209d8d25fdbc0320c6c177c75e379beb95f71dcc	e223990bab02c1353c0b61b21a7bc30e78e9e999	adapted	tcp: tcp_v4_err() should be more careful	Keep the TCP and MPTCP ownership guards, and reject an empty queue before mutating retransmit backoff in either case.
+8b4ceed57a167b6852c731b12e8dc46bc840ea8a	d1994e959b4ab0d0ca31829f1b89491da052c03a	applied	net: Do not allocate page fragments that are not skb aligned	-
+1f52cfe301917f6244228cd59cdb79dca2ba53fc	4b8c2144f06b31731ad4148adec2c1baa9d83e12	adapted	tcp: clear icsk_backoff in tcp_write_queue_purge()	Preserve the existing TCP send-head reset and move the backoff reset to the shared purge helper as upstream.
+163b06a5fba4282812bea65e37e674dad4c27689	6af8e28987e1805da873c6b9ba3e3331df8a4324	applied	vxlan: test dev->flags & IFF_UP before calling netif_rx()	-
+2a3c68987c698bf0a12e34fa0e76674ed8cc91c9	a4f73855e6af9729e2b54b107860f62b8a4ea5e9	applied	net: stmmac: Fix a race in EEE enable callback	-
+575880f2d42b7c16669f0fc9ca4ae6ed718d4b90	9c1d841133b316da7df211289e3d91bf7c695513	applied	net: ipv4: use a dedicated counter for icmp_v4 redirect packets	-
+de5f88f8885d434523b9bc8a89c59c0027e46265	4cf0a0732badf6550a94886760a9eef9fb278109	applied	btrfs: Remove false alert when fiemap range is smaller than on-disk extent	-
+4833df346832f84a583042ab26d6bb1df7d21606	da577d3a59a790c9ece45a5e0577362c205079e9	applied	net/x25: do not hold the cpu too long in x25_new_lci()	-
+f6f281bb152883ffc23e1f0f42329efbf2f5e1d6	98d86ca882795231cd2037cf73dc07fcd911c0f0	applied	mISDN: fix a race in dev_expire_timer()	-
+b5a50669d2d70e3cfea3581e86622f93bec35020	702a61d1fc6fb64f76c2d7d0ac0242ba3dca7e92	applied	ax25: fix possible use-after-free	-
+badcc565e126a82d71489937307bf06c426725a9	e2dc0cabfcb9369b2a211a98d6c4d4591964c621	applied	Linux 4.9.160	-
