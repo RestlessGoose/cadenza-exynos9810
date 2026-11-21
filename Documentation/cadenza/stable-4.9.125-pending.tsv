@@ -1,0 +1,109 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+ce723f865c98ac68e37815c6f9000f6ce5d2b3dd	3b6d1b4d5b17daf2d478fac9ebe84353c22ea42c	applied	vti6: fix PMTU caching and reporting on xmit	-
+590f312a78bf86a1c9230ef6bb43795ac71e14b1	be677bc464e645b960302d237d49ffacea4da7f8	applied	xfrm: fix missing dst_release() after policy blocking lbcast and multicast	-
+301a6da4c8bee125c0e2e2fa4380a2cf9619c6cc	c0f894aa2e9744b3637decbaf7ed42429f325a85	applied	xfrm: free skb if nlsk pointer is NULL	-
+f1ddbb19469bf071453928c9776e2aa28507a9e1	68c38e7ca7c886a4f45692ad49281c676098f8f2	applied	mac80211: add stations tied to AP_VLANs during hw reconfig	-
+4fd089723f6f4bd77c67134c3643b37033e61b4d	f5d61426d7fa6a09b497c738c682a96d0e813a0b	applied	nl80211: Add a missing break in parse_station_flags	-
+fa1c6d2371b170a8c89de50b25612673080620c8	f9f73f576dcc355f9ed2ac229f1c01b75080c6dd	applied	drm/bridge: adv7511: Reset registers on hotplug	-
+0a04fdb19d03408ad9bc7aecbbdb53667243ae35	910cfe9a38587b5863dcf4be0c2b838ad3f7f4b0	applied	scsi: libiscsi: fix possible NULL pointer dereference in case of TMF	-
+cb94b5ea2455abc66740cf7b6e4b50e53254891a	05d9d74f78cbd4a03c859f22d7cae03e0ecc3221	applied	drm/imx: imx-ldb: disable LDB on driver bind	-
+13f03bd19c9b7af30ddd12283a6345b0f88eb7e0	d763c6cb9844081b98826e122febee36f7359cda	applied	drm/imx: imx-ldb: check if channel is enabled before printing warning	-
+62dd6eda364145ddc918e771a4fc47017ce809cb	5ec67c6e01f5ccde57b2b2ebb8d6ecaf9db26a8f	applied	usb: gadget: r8a66597: Fix two possible sleep-in-atomic-context bugs in init_controller()	-
+02e8b4fb4b50de59f79aa5e31d7a9932acf47167	acdef17289e996ebf70e92516e830ad53a291e69	applied	usb: gadget: r8a66597: Fix a possible sleep-in-atomic-context bugs in r8a66597_queue()	-
+2b4fd19878c75b13c45cdd2c4a3478f1e687373e	f1054edf1d0c7cb576fb8783eb88a5ed75f67944	applied	usb/phy: fix PPC64 build errors in phy-fsl-usb.c	-
+3b7c96a9b0ae1c4973d93a4a30939462153c9d73	f998aa1b8a0bcad4bcf21388fbf70dd35bf219e2	applied	tools: usb: ffs-test: Fix build on big endian systems	-
+e2838a2262fdf216c090279956375bacb2dabbba	1e9dc229d5b9c03cadab98b5de38f2c13e33cb91	applied	usb: gadget: f_uac2: fix endianness of 'struct cntrl_*_lay3'	-
+6e9261aac3d8216563647e0c671750783ccf1993	b9d810c9a713af61d10f07764a93c596aa2eabdc	applied	bpf, ppc64: fix unexpected r0=0 exit path inside bpf_xadd	-
+354d5a345b910fc0d4b74f0f7bec1bc6e7b6ea42	d276cb2bcddb9c17adf0b594f1c122fb2d726a7c	applied	tools/power turbostat: fix -S on UP systems	-
+eca9953f31a7365767c17a4018c058951d2b056f	4489cc5732a609d7c54efb32bb41738350a03e1f	applied	net: caif: Add a missing rcu_read_unlock() in caif_flow_cb	-
+4646860d187c19f62c84647e966f66de1063953b	072df9a273234076ad77a6a8db72b3dada6e2b29	applied	qed: Fix possible race for the link state value.	-
+13afaaecac6e015068fec10bc47c701d31a10695	f533d22050e02ff86e92c166e0ace297948f4121	applied	qed: Correct Multicast API to reflect existence of 256 approximate buckets.	-
+0924ac4e7b3138959e9ece8621cd9c562fc511e3	db4997f3fdc3da5a308a9a78674b368ed6899ffd	applied	atl1c: reserve min skb headroom	-
+76a4e0e6c4e34286140fe1f827facd90268d32d9	bf2101064f9c32caf08c183dfd4d51bd79251ffc	applied	net: prevent ISA drivers from building on PPC32	-
+82ad267b27b8c874617765eaa883885fecc12dc0	345b6bf8335e0413bc2238e360868138fccb1c37	applied	can: mpc5xxx_can: check of_iomap return before use	-
+c5d7e5e83b2f94deacf891fba538a93ee9a6052c	8e29d0a8f740e4a836d10b56a3bf516fe5afe0d9	applied	i2c: davinci: Avoid zero value of CLKH	-
+b3c2509872504a99eec049fac370906bf1864539	873784af884bc514d1f371f21cb66f6182a0804f	applied	perf/x86/amd/ibs: Don't access non-started event	-
+d3313fe179a2f221b9a9b309819157acc39fdcda	1d653fc5a99abe22dc936ca0a85ae571eb9058d9	applied	media: staging: omap4iss: Include asm/cacheflush.h after generic includes	-
+32680dc030c1ef6a1a9751be65c1eb7566b5fbdc	53547eebafced61fa31bbddc0099fbe6c21b1cdd	applied	bnx2x: Fix invalid memory access in rss hash config path.	-
+d638725a56a38b6976d96c21564db6b8e5613bc4	ac84713f3939b6f4ca7673da2f107499d057ec50	applied	qmi_wwan: fix interface number for DW5821e production firmware	-
+88adb09fe82652a87d6fdf7a721942210719cdee	2ca45b4b8d40360ed05892027c9b5dae75a91a03	applied	net: axienet: Fix double deregister of mdio	-
+f3c28466520c5436decdae19b5d4515bad07d956	2dcc2a7cad946ba47b1bd4f9002745b601b2e16a	applied	x86/boot: Fix if_changed build flip/flop bug	-
+1a0ffb53002914c72b358365240bedc67dc6a6a1	6d3d3f4eeffb91c6a38b6e7c1b1b6661cfa9b2d4	applied	fscache: Allow cancelled operations to be enqueued	-
+75960a41a598cd279d70a6d9d92e77896c6b8248	86c52ddb6f518094de941ad82c264c5250cd64c3	applied	cachefiles: Fix refcounting bug in backing-file read monitoring	-
+6194fba249cd4ffc05d2b6311b5364d5b8e57338	d2fafe79205c90d9977343e3c229abf6bc0f0aeb	applied	cachefiles: Wait rather than BUG'ing on "Unexpected object collision"	-
+579381fca56b15cad7b809ab6e8a54d3d9cdcd17	06a01e652632df2c1299e763b17cb0c51d360297	applied	selftests/ftrace: Add snapshot and tracing_on test case	-
+b55993f4b2eb14e34ccede29de892471588f2bb1	631754485c593710214ad4b46d825d1e8c32d331	applied	zswap: re-check zswap_is_full() after do zswap_shrink()	-
+d0995e103e19a26f71a8e3c45f721d6f3af5f202	abb81456ff1de400e18e86f4e3406c32f90e4788	applied	tools/power turbostat: Read extended processor family from CPUID	-
+5f56ddcc078dd556ee206b44bfc8c0f13f9f50b5	b0833f4a4c8be4f7c075ffd0733e3e365a20dd05	applied	Revert "MIPS: BCM47XX: Enable 74K Core ExternalSync for PCIe erratum"	-
+9bf9e4ad5ebef0dd00327369f804d78b166e5b61	885d8e071669dc7c75d67c99ff1fdac2e1fcb87c	applied	enic: handle mtu change for vf properly	-
+fcc80f8ed96db26ffbf4a7c5049b7e99b0bcedbe	d36a0c40c57f6615166264b257381fd7ba4454d0	applied	arc: [plat-eznps] fix data type errors in platform headers	-
+6e64609123832dfa093ae8cce3d15d116ab3383c	c3e8f154710a83f5a917cb60fa7e43a5e85dd7a3	applied	arc: fix build errors in arc/include/asm/delay.h	-
+8620db886d78954e656a47320f5d3593efac992d	81c9bd1c29c79bc0323033dd915c38348ac479f0	applied	arc: fix type warnings in arc/mm/cache.c	-
+ab99a2bac2ea8ff6fc55437523e29a984040f505	-	blocked-adaptation	squashfs metadata 2: electric boogaloo	The vendor tree replaced synchronous direct reads with asynchronous page actors. Review this with 6b9882c69ee1 and enforce expected output length before pages become uptodate.
+6b9882c69ee12e1a1437e3ea9fa71edb1d36313f	-	pending	Squashfs: Compute expected length from inode size rather than block length	Pending ordered replay and semantic review after the SquashFS adaptation.
+a6c6516eee1591bc09cf3dd839f71e023dae5ddf	-	pending	drivers: net: lmc: fix case value for target abort error	Pending ordered replay and semantic review after the SquashFS adaptation.
+f108e46efaac72dedc96204c9f235d6aa31c80fd	-	pending	memcg: remove memcg_cgroup::id from IDR on mem_cgroup_css_alloc() failure	Pending ordered replay and semantic review after the SquashFS adaptation.
+cfbe3cabb589835e1426f0ac8339c19cf22eb005	-	pending	scsi: fcoe: drop frames in ELS LOGO error path	Pending ordered replay and semantic review after the SquashFS adaptation.
+a8871571f3561251f5f92d8cb0d2cd4f11d38123	-	pending	scsi: fcoe: clear FC_RP_STARTED flags when receiving a LOGO	Pending ordered replay and semantic review after the SquashFS adaptation.
+b88f17ee2fe315bbff767cdcf4ad6e1c952ee0ca	-	pending	scsi: vmw_pvscsi: Return DID_RESET for status SAM_STAT_COMMAND_TERMINATED	Pending ordered replay and semantic review after the SquashFS adaptation.
+af669a0b2d165d2a88bff0f66776327b00e7ed98	-	pending	mm/memory.c: check return value of ioremap_prot	Pending ordered replay and semantic review after the SquashFS adaptation.
+fe0034a08b49a25ad91376e03045dc2e7bcf3647	-	pending	sched/sysctl: Check user input value of sysctl_sched_time_avg	Pending ordered replay and semantic review after the SquashFS adaptation.
+e8e519f8ec33ce670abef2cfc0613ec26319841e	-	pending	Cipso: cipso_v4_optptr enter infinite loop	Pending ordered replay and semantic review after the SquashFS adaptation.
+b653d47ba52d11457397a84c32c3020c32e2c49d	-	pending	mei: don't update offset in write	Pending ordered replay and semantic review after the SquashFS adaptation.
+fbd314e29d27cb38f56e528ef06fde2b96daf7d1	-	pending	cifs: add missing debug entries for kconfig options	Pending ordered replay and semantic review after the SquashFS adaptation.
+c773c4fbb22b8e31699c547b28ec3fb51555a810	-	pending	cifs: check kmalloc before use	Pending ordered replay and semantic review after the SquashFS adaptation.
+a94703ff8e3647f8a9a3a92a468450299a7b77e9	-	pending	smb3: enumerating snapshots was leaving part of the data off end	Pending ordered replay and semantic review after the SquashFS adaptation.
+707b0d2d9d3ae4b9cde197ffa1b237e29833b2a1	-	pending	smb3: Do not send SMB3 SET_INFO if nothing changed	Pending ordered replay and semantic review after the SquashFS adaptation.
+893b282b7e4b88f2405cacf35e7109aab1cefe21	-	pending	smb3: don't request leases in symlink creation and query	Pending ordered replay and semantic review after the SquashFS adaptation.
+52ea94f6b328b8eb0c1a4499b1bc9ea966306cba	-	pending	kprobes/arm64: Fix %p uses in error messages	Pending ordered replay and semantic review after the SquashFS adaptation.
+a96371149006a872d00067c6684b487043f367ca	-	pending	arm64: mm: check for upper PAGE_SHIFT bits in pfn_valid()	Pending ordered replay and semantic review after the SquashFS adaptation.
+1ad409840b14eedd28d4e057e028515027c03aa1	-	pending	s390/kvm: fix deadlock when killed by oom	Pending ordered replay and semantic review after the SquashFS adaptation.
+9c2860f4564dfea57bbd670f3ecaf326b57180c1	-	pending	ext4: check for NUL characters in extended attribute's name	Pending ordered replay and semantic review after the SquashFS adaptation.
+e0cfc1c92e290963dc0cda5a1b4cf2a21cd7712d	-	pending	ext4: sysfs: print ext4_super_block fields as little-endian	Pending ordered replay and semantic review after the SquashFS adaptation.
+e85b9fbdf834c92a80e4eb2c2949f4d84e3edeb8	-	pending	ext4: reset error code in ext4_find_entry in fallback	Pending ordered replay and semantic review after the SquashFS adaptation.
+3fedc0cd376b34ad48b5917e64de2a0bba44deb5	-	pending	staging: android: ion: fix ION_IOC_{MAP,SHARE} use-after-free	Pending ordered replay and semantic review after the SquashFS adaptation.
+a22bdef6b9f8482426455190f8c0ce207fcc3613	-	pending	KVM: arm/arm64: Skip updating PTE entry if no change	Pending ordered replay and semantic review after the SquashFS adaptation.
+7fb227e97df9793c9d7b32962077bb3031cdb85c	-	pending	KVM: arm/arm64: Skip updating PMD entry if no change	Pending ordered replay and semantic review after the SquashFS adaptation.
+cd4fdbb85e7fa74ea88f2db949ceb65f0aa8295b	-	pending	sparc: kernel/pcic: silence gcc 7.x warning in pcibios_fixup_bus()	Pending ordered replay and semantic review after the SquashFS adaptation.
+fe0f40491bba65d904edd0147184bd9882cb7b7f	-	pending	x86/speculation/l1tf: Fix overflow in l1tf_pfn_limit() on 32bit	Pending ordered replay and semantic review after the SquashFS adaptation.
+f8d42d5c02084c936f0a7830e011b4395f30f06e	-	pending	x86/speculation/l1tf: Fix off-by-one error when warning that system has too much RAM	Pending ordered replay and semantic review after the SquashFS adaptation.
+2421738c164f79868d7bbe13a38129e7a3ffb6f3	-	pending	x86/speculation/l1tf: Suggest what to do on systems with too much RAM	Pending ordered replay and semantic review after the SquashFS adaptation.
+62cfd81bcf5425f6db1eed1eef045fbac970ec7e	-	pending	x86/process: Re-export start_thread()	Pending ordered replay and semantic review after the SquashFS adaptation.
+cd4574c1b94c7158be372624a970e25c22583423	-	pending	KVM: x86: SVM: Call x86_spec_ctrl_set_guest/host() with interrupts disabled	Pending ordered replay and semantic review after the SquashFS adaptation.
+6a2346f3229495f1338b7a2a869efd16822d4ee6	-	pending	x86/kvm/vmx: Remove duplicate l1d flush definitions	Pending ordered replay and semantic review after the SquashFS adaptation.
+67a9e4870ce1afcb66d314c57ca839aff421557e	-	pending	fuse: Don't access pipe->buffers without pipe_lock()	Pending ordered replay and semantic review after the SquashFS adaptation.
+68fbfcb7cd4375889bb000d181dcf46aa45d06a9	-	pending	fuse: fix initial parallel dirops	Pending ordered replay and semantic review after the SquashFS adaptation.
+501c4caeb3e437eb18bb95b2c58d153aadc70d6e	-	pending	fuse: fix double request_end()	Pending ordered replay and semantic review after the SquashFS adaptation.
+c66025c1085c5983a64ac2a8ed733b8cefe1659d	-	pending	fuse: fix unlocked access to processing queue	Pending ordered replay and semantic review after the SquashFS adaptation.
+6465d7688c2d568054c174231fb1d01e3d408e08	-	pending	fuse: umount should wait for all requests	Pending ordered replay and semantic review after the SquashFS adaptation.
+263508c10106a97aba5f3e655bf145f3a671218a	-	pending	fuse: Fix oops at process_init_reply()	Pending ordered replay and semantic review after the SquashFS adaptation.
+01f0772ad0063fbf34ec04fbac2070937cc3ce06	-	pending	fuse: Add missed unlock_page() to fuse_readpages_fill()	Pending ordered replay and semantic review after the SquashFS adaptation.
+e0d786f7113bd1298699b7702232bded956bce4e	-	pending	udl-kms: change down_interruptible to down	Pending ordered replay and semantic review after the SquashFS adaptation.
+73aa57ac7cc31b23e67d885015a61a247b3bc862	-	pending	udl-kms: handle allocation failure	Pending ordered replay and semantic review after the SquashFS adaptation.
+268143ee0b8d71975bf16056579da57ee9e91be0	-	pending	udl-kms: fix crash due to uninitialized memory	Pending ordered replay and semantic review after the SquashFS adaptation.
+a8625b187d7e75af3962d0840e2595f1008ca52b	-	pending	b43legacy/leds: Ensure NUL-termination of LED name string	Pending ordered replay and semantic review after the SquashFS adaptation.
+4a92d74e4f311635d12c593b3ef2b66c460a843b	-	pending	b43/leds: Ensure NUL-termination of LED name string	Pending ordered replay and semantic review after the SquashFS adaptation.
+5304f2ac6b6b093a577498a3a00b3aef466b7a0c	-	pending	ASoC: dpcm: don't merge format from invalid codec dai	Pending ordered replay and semantic review after the SquashFS adaptation.
+b71230cb582089e2309d25482494bc991eb51371	-	pending	ASoC: sirf: Fix potential NULL pointer dereference	Pending ordered replay and semantic review after the SquashFS adaptation.
+597ea10b9247ba2964a70fe5b0b6f07639602a79	-	pending	pinctrl: freescale: off by one in imx1_pinconf_group_dbg_show()	Pending ordered replay and semantic review after the SquashFS adaptation.
+c148246b87cef922d1773c21b33970fdde84809c	-	pending	x86/irqflags: Mark native_restore_fl extern inline	Pending ordered replay and semantic review after the SquashFS adaptation.
+d8fa9ed041d31cd3a22fcc6498f12a63b70dfbfb	-	pending	x86/spectre: Add missing family 6 check to microcode check	Pending ordered replay and semantic review after the SquashFS adaptation.
+ef3d45c9576415e657da3eca10216df1bb8d7ffa	-	pending	x86/speculation/l1tf: Increase l1tf memory limit for Nehalem+	Pending ordered replay and semantic review after the SquashFS adaptation.
+ba064e81be70ecc013f65f65c6c083ec155afd16	-	pending	x86/entry/64: Wipe KASAN stack shadow before rewind_stack_do_exit()	Pending ordered replay and semantic review after the SquashFS adaptation.
+33a9081eaa2c608001ed6dfe6a2e58c2cdd731c6	-	pending	s390: fix br_r1_trampoline for machines without exrl	Pending ordered replay and semantic review after the SquashFS adaptation.
+b9f66a2ba6e69f1b13e968af71cc5bd9c5ccb95a	-	pending	s390/qdio: reset old sbal_state flags	Pending ordered replay and semantic review after the SquashFS adaptation.
+d519aab009a132f66eac44f4d6ae32b615e97859	-	pending	s390/numa: move initial setup of node_to_cpumask_map	Pending ordered replay and semantic review after the SquashFS adaptation.
+664a64bd6df6028a2bbd3755959aa0916649dac2	-	pending	s390/pci: fix out of bounds access during irq setup	Pending ordered replay and semantic review after the SquashFS adaptation.
+5749cd62208707fb0ae0bf6c50477d9ee860413e	-	pending	kprobes: Make list and blacklist root user read only	Pending ordered replay and semantic review after the SquashFS adaptation.
+eb3717fbcc3c371b0d4d173746d9c20facd33d65	-	pending	MIPS: Correct the 64-bit DSP accumulator register size	Pending ordered replay and semantic review after the SquashFS adaptation.
+a6b728be40aef5cd66e7cbbd19c4c05db1cd0d22	-	pending	MIPS: lib: Provide MIPS64r6 __multi3() for GCC < 7	Pending ordered replay and semantic review after the SquashFS adaptation.
+8a5e02a0f46ea33ed19e48e096a8e8d28e73d10a	-	pending	scsi: sysfs: Introduce sysfs_{un,}break_active_protection()	Pending ordered replay and semantic review after the SquashFS adaptation.
+6d70dea5113047bf1174c5efe116a946095736e3	-	pending	scsi: core: Avoid that SCSI device removal through sysfs triggers a deadlock	Pending ordered replay and semantic review after the SquashFS adaptation.
+00ee0e07c68d550e61e6e44dbeb1d589cfdb6a48	-	pending	iscsi target: fix session creation failure handling	Pending ordered replay and semantic review after the SquashFS adaptation.
+072555e660f68cd7d7fc4d7d803ffb968c64669f	-	pending	clk: rockchip: fix clk_i2sout parent selection bits on rk3399	Pending ordered replay and semantic review after the SquashFS adaptation.
+d8467a6b6ddd957147e27bb328ac753e97debcfd	-	pending	PM / clk: signedness bug in of_pm_clk_add_clks()	Pending ordered replay and semantic review after the SquashFS adaptation.
+a3702bbac9e25aef34473b0a8cd220b73024462e	-	pending	power: generic-adc-battery: fix out-of-bounds write when copying channel properties	Pending ordered replay and semantic review after the SquashFS adaptation.
+c1ebdbe4ccf138f87c78f58931d74526a5d76bf8	-	pending	power: generic-adc-battery: check for duplicate properties copied from iio channels	Pending ordered replay and semantic review after the SquashFS adaptation.
+b8c0e15469bab732065e64f7dffadab0b7103990	-	pending	cdrom: Fix info leak/OOB read in cdrom_ioctl_drive_status	Pending ordered replay and semantic review after the SquashFS adaptation.
+3af20bddda6f24b5a1c0072f2f6e3bb3ed04bf78	-	pending	staging: android: ion: check for kref overflow	Pending ordered replay and semantic review after the SquashFS adaptation.
+9eabacaf4ce59a07baacac5f31586de4ae7e9194	-	pending	Linux 4.9.125	Pending ordered replay and semantic review after the SquashFS adaptation.
