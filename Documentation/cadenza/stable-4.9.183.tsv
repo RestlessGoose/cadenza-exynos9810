@@ -1,0 +1,119 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+506e0ced8dc3f2cccca5e72e9aeb572e0315c367	1ed32ffbdb75863481f473867013c8539fbaaeba	applied	rapidio: fix a NULL pointer dereference when create_workqueue() fails	-
+cc2df631124d0df171a3b405211920776db80052	4b35a19b6db84cfdf31848f9b3bbae66eb1029ca	applied	fs/fat/file.c: issue flush after the writeback of FAT	-
+726f69d32719db4543409b637bd163e30efe07e5	93fc6d65522fe62ab95211e99b724f03a178f821	applied	sysctl: return -EINVAL if val violates minmax	-
+7b5598c8ad118d0f9d3c6b3850e1f09c7d512487	c0c6fac51487487ce8b8aa3e82756e0340ed7f33	applied	ipc: prevent lockup on alloc_msg and free_msg	-
+98e17edae54b97132c9f21b2837dbb233c6dac1e	65fba736b07ef85e0a0f9d5b9a61c0074e90c106	applied	ARM: prevent tracing IPI_CPU_BACKTRACE	-
+4c2e04117d67fca72aeeda5e8037afdf612239ad	0123c266c1b251aa2120a125e3bc49a94431e96b	applied	hugetlbfs: on restore reserve error path retain subpool reservation	-
+121100e4798f7760747283259610829c2206ebd1	99838e33685e462173ac29d7b625e1a0d4e4140e	applied	mem-hotplug: fix node spanned pages when we have a node with only ZONE_MOVABLE	-
+8f759452ba7c8876d20f1bc4c3687f32bb1488f3	6d7d6168b6eee7475613493cb756726ce1c033e5	applied	mm/cma.c: fix crash on CMA allocation if bitmap allocation fails	-
+aab90fdbb31a616e69533521d45aa302fd275dd0	aa7fb4e02c8a8e9af5c50bfc0a119fcfb95eb5f0	applied	mm/cma_debug.c: fix the break condition in cma_maxchunk_get()	-
+5dd334518f438e7cd406820f77dafc096d8fd6fb	16ebb6b615982e3bc1786293b4872d0bd7fae982	applied	mm/slab.c: fix an infinite loop in leaks_show()	-
+e74cb9e009cf37a39b767f341365eb9548d8ba86	f1b0b5bc276848815f68297ad1606206926c820d	applied	kernel/sys.c: prctl: fix false positive in validate_prctl_map()	-
+bad5f0b76853dedc0ff46887d020a7d7a4350b08	b25f7f2eea5a53b9c179c90c4e6b1f1bacbb846c	applied	drivers: thermal: tsens: Don't print error message on -EPROBE_DEFER	-
+ef0bdc8d7b1c80040ec2ba9ada7c963655471590	cd9f07fce0c9346baaa75711e55a2d1831e7d7d8	applied	mfd: tps65912-spi: Add missing of table registration	-
+381a96852fedf7814746363e540f56678f34bea8	13792ede17a90782eb9dd14a37049f455f1ddfe1	applied	mfd: intel-lpss: Set the device in reset state when init	-
+59e1b23b064a770ec59247ed7ce5c7d66d2151f8	2adbd6a279715128db28d699febc8483a1de30dd	applied	mfd: twl6040: Fix device init errors for ACCCTL register	-
+35dd88b1510f63ba47e47ce130ec1aab19f5177f	fef93b6b1c345a6db980b80a1d35a83236357d4d	applied	perf/x86/intel: Allow PEBS multi-entry in watermark mode	-
+ad067e4fa39a12478e698d1bf62b746942259432	5bbaf6b7c4098ce5bdad3adf125cfe8398dd3da0	applied	drm/bridge: adv7511: Fix low refresh rate selection	-
+4ba76bf2137bfaff9a0e23317e27b0d66f7af01b	acbd146528851f4b9e86bb547543cd0b278752d6	applied	objtool: Don't use ignore flag for fake jumps	-
+d7541cb8df432cc60676f1be6d59044d944151e8	47c38931ae6cc8d063d07f056128d49736e6dfd7	applied	pwm: meson: Use the spin-lock only to protect register modifications	-
+5ab0886e03e48abe0ea0e8c9aabbd0ca533dafb3	1014ebfeb642e4196bde0a79eb9afb5ba28b8127	applied	ntp: Allow TAI-UTC offset to be set to zero	-
+3cdbcbefd1d09272a9d4de94d87f6c45b86b651c	ef544209794bfc05311769a0577bfda1c82c71cb	applied	f2fs: fix to avoid panic in do_recover_data()	-
+2b6531673a2c085f72842d798d88b009ba727f5a	f85a8eea0d8741b4abf576c6fb28c9a90999de96	applied	f2fs: fix to clear dirty inode in error path of f2fs_iget()	-
+dff15a2de0e09f18eff67a7e5ade19eb4fb00eaf	8b09ae47237dae44678079b4291519c069448b9d	applied	f2fs: fix to do sanity check on valid block count of segment	-
+a4681101c840f701fb5341eea038c43cc55bc8ef	9b977a42254ea4e62a890c81d3e0c64c910dfe3c	applied	configfs: fix possible use-after-free in configfs_register_group	-
+4aa215d0230222375c385559d98be8f119626a05	3d2744115faaa524bdb6f330ac556cf069207042	applied	uml: fix a boot splat wrt use of cpu_all_mask	-
+236048e53b5b21f38ae1ee3d2841a93c83205aba	dc92386b1fc8d0c514fb656962fe41e9e5228f30	applied	watchdog: imx2_wdt: Fix set_timeout for big timeout values	-
+5604d89545e7ceab1ae00f1f13b9317c9765d593	1b9e69e07c847a71860911636ee83b8bd2417471	applied	watchdog: fix compile time error of pretimeout governors	-
+ea091c8495fb2ef718437bc6a1069b943e50c891	441a2fcecec2bb0216ca8410da9aee66fd78e05a	applied	iommu/vt-d: Set intel_iommu_gfx_mapped correctly	-
+5844c4b20d5fab7f05b171e1a959e3c19355fa8b	e365f61c04e478dc9eb6bf5e4cb572632ef0cc77	applied	ALSA: hda - Register irq handler after the chip initialization	-
+faa4dc52b4b227344bd66ac0fda6475749263d8b	8aec7ff980266e51f16b1db5e4b2f2e2231506c1	applied	nvmem: core: fix read buffer in place	-
+4edf907dcd42d1d5790b54db472d08ee67c348a2	50448457b906a14cef0dbee8288b02f076e7ae4e	applied	fuse: retrieve: cap requested size to negotiated max_write	-
+101e808f7e75da2e0e9fb5aefc2bc3c92209eacd	f7be379976304fc7cb6b261edb4b74ef24e239a0	applied	nfsd: allow fh_want_write to be called twice	-
+f460e08e1c5ec5a355384107356d61c3cff328fd	1769ee58bda453bf36b4cf9d1b0eb81c11016163	applied	x86/PCI: Fix PCI IRQ routing table memory leak	-
+9823dc87a2e3b0d0310b83212259eba56a1efbd4	640b3c146d3595f78879745228be1b05a05edfe4	applied	platform/chrome: cros_ec_proto: check for NULL transfer function	-
+5a1de21ca49140ef8088bbb8d322c2ade58ccfac	38a2773c4178af0b5e02af1469b68f38825fde58	applied	soc: mediatek: pwrap: Zero initialize rdata in pwrap_init_cipher	-
+72a7c442bdf3598847dd12541ac25d719a83ec5b	52ac6c1b7e028a5580edee30707f6224ad5e8575	applied	"clk: rockchip: Turn on ""aclk_dmac1"" for suspend on rk3288"	-
+eaebc23308ea6c0e2ce4e6cb6f382a5ec29eb225	986cd30d9d0fdd31384437f8d465674cf247b8ae	applied	"ARM: dts: imx6sx: Specify IMX6SX_CLK_IPG as ""ahb"" clock to SDMA"	-
+92e28089c852343759ac1603ad479cb522430d4d	23510ae7e38b55061a290430377b3ff44f7b18b2	applied	"ARM: dts: imx7d: Specify IMX7D_CLK_IPG as ""ipg"" clock to SDMA"	-
+f95ee8880a39c016e2b5943df2c4ad31a7fcd582	1573a856fafa841422548a7bea45c790e6c8dc34	applied	"ARM: dts: imx6ul: Specify IMX6UL_CLK_IPG as ""ipg"" clock to SDMA"	-
+343ef407bee8f722aa28303a37f8753e41224991	33458bca6f94e07d5ed2dc672f423b9297e03e81	applied	"ARM: dts: imx6sx: Specify IMX6SX_CLK_IPG as ""ipg"" clock to SDMA"	-
+db2d470b5ede718309b8aa68999cf8462c827fc1	c3ae3498295531d64fd28fe2c17e02b3b56761a6	applied	"ARM: dts: imx6qdl: Specify IMX6QDL_CLK_IPG as ""ipg"" clock to SDMA"	-
+8b19d72a41c7a5e2738b93fbbc8113ea07abf0e5	a0e66f081464a5499b7f617bd06c343f014d711b	applied	PCI: rpadlpar: Fix leaked device_node references in add/remove paths	-
+7fddf0c44fb08778afe6fe24280232e8ba629e5f	ebe92a72d49654dfa1b22c1c0536823bb6bef91e	applied	platform/x86: intel_pmc_ipc: adding error handling	-
+fd2179349526a8ed9d588834b910c9fe9cde4afa	842ab4cf3f6091c53b6b7d850fc6477bebb8f19b	applied	PCI: rcar: Fix a potential NULL pointer dereference	-
+a0bb05936cd8d332b07669ad421693d0743f334a	72f5cb545196ca32a61931bfa4cd31420ef6f9b0	applied	PCI: rcar: Fix 64bit MSI message address handling	-
+b509b1c0ece2b166fb2400bd331068b9cbe4c2fe	44ff390a1006549709eb5625f51271b450d9a0e6	applied	video: hgafb: fix potential NULL pointer dereference	-
+9cc334c336c839e1a22ecfbd4e0a9463a5cb0f83	1c8c14ea292338e00bc53ab53e463080fcb3edce	applied	video: imsttfb: fix potential NULL pointer dereferences	-
+d73c419cc5c528df713f91a802c8ead538563e1b	a6252da054f053656864750a8c58b2ee7bada102	applied	PCI: xilinx: Check for __get_free_pages() failure	-
+fd8afa955da7c94785c8d7b0f64d04b1d99991c2	bdfd1f9c9a0a446500e8f922e12ccb682de8377c	applied	gpio: gpio-omap: add check for off wake capable gpios	-
+e09a5cb80b31b011bcc9748af04fb39e58af107d	8d68dfbe1c6ad7ed9ba01e6effd8820fac9f74bc	applied	dmaengine: idma64: Use actual device for DMA transfers	-
+2ed354026f0d262be9fb3d9042eef10daef3bf8f	d13e6b4bbea85f2d6ba816831de530eb88aac908	applied	pwm: tiehrpwm: Update shadow register for disabling PWMs	-
+dd22c1207ab145eb9e03aa772e299d120b2eea91	579dddfa8fe8822e23bf128c710fa7a918c54fa1	applied	ARM: dts: exynos: Always enable necessary APIO_1V8 and ABB_1V8 regulators on Arndale Octa	-
+d7650c74b6ef62186cf187e26ef77bcecb2d7a07	136e3d4ed0085cde2835e1eb2f3fb405a369f27f	applied	pwm: Fix deadlock warning when removing PWM device	-
+1beeb0459cb2145e1eb99b7f5751b29205a0205e	1dd07c544af93d955ff4d665e0df960f778275e2	applied	ARM: exynos: Fix undefined instruction during Exynos5422 resume	-
+5e0c41ca896aa2487112742a76142ab84e85dc9d	76ec25813b402d9e1da08236b17451c2e0d040c8	applied	"Revert ""Bluetooth: Align minimum encryption key size for LE and BR/EDR connections"""	-
+cb0c8bbd9df7d81c6b4aa5694aeb8bf0f479abd0	f32beb0653b54aac2eef8b02408c77980982d3b6	applied	ALSA: seq: Cover unsubscribe_port() in list_mutex	-
+d370caca5df97de4f111ba80048c29cd80e89833	3426b406cc71031d66542180fc8a8ea2c99b92bf	applied	ALSA: oxfw: allow PCM capture for Stanton SCS.1m	-
+f0d8639da780ceca37223fa89e2c8971664927a3	d993ba3be223be42e7f580f85d3bac58b383e7de	applied	libata: Extend quirks for the ST1000LM024 drives with NOLPM quirk	-
+1bf23a04c2e39677942e9274a168d1490c5006c7	410a83bca5743148d50c4eb47c196002382719f0	applied	mm/list_lru.c: fix memory leak in __memcg_init_list_lru_node	-
+d9d0c83c8d23ff93c5c72bff031c0d5ac1014a9f	08208aef216674b3c4dfcf8ea197f3aeb35510ee	applied	fs/ocfs2: fix race in ocfs2_dentry_attach_lock()	-
+2fc1de48326fd22b1e1be4fa050fb3a710fe2327	-	already-present	signal/ptrace: Don't leak unitialized kernel memory with PTRACE_PEEK_SIGINFO	OSRC already bounds arg.off, uses unsigned long traversal, and copies siginfo only after found is true in native and compat paths.
+122be5afdf7ba7afd60e65d9b781353da823088e	c37dad67d8efabf85bc49ca9e89f99797d24e456	applied	ptrace: restore smp_rmb() in __ptrace_may_access()	-
+607a79adcb46e31be2c7c810ac7c9df3bb040cb8	c56b30f53170268caf706f2d54528aa120b53503	applied	media: v4l2-ioctl: clear fields in s_parm	-
+6545c8a24d329e05624a7d323f04c93f0348b885	d7fde3d360faadb66a7cf8cc931467acf4eba606	applied	i2c: acorn: fix i2c warning	-
+4cf6bb23ac29912ff0bbb2c1ecc6dae37a8056d7	0a1a06ecc2a7ee8c8ecd9791724ed7bae1ef2d61	applied	bcache: fix stack corruption by PRECEDING_KEY()	-
+df260f7a037164aa1a617bb9728a7a6c44117e9e	c5dd5912333e74058553db35666394bb3bea3de5	applied	cgroup: Use css_tryget() instead of css_tryget_online() in task_get_css()	-
+0a95c142f86422ac13a6be373425f948432ccb7d	7711fbc5c6793a8a13701647e18bae0de29c40d5	applied	ASoC: cs42xx8: Add regcache mask dirty	-
+14f12a7280d58de6904d6680e7d1f73eb6c3cf28	613fa2389fd0ac4c4c7b4d5621aaf723b6dfcf44	applied	ASoC: fsl_asrc: Fix the issue about unsupported rate	-
+c9eb92de722ce8e2073ef4fb07484aab439c22da	c32caf41a1d3b71535aa719e20f9f459a26240f6	applied	x86/uaccess, kcov: Disable stack protector	-
+dcdbccdcbb13212f3cf6557db6c49a4782cbf5d2	fff6c9e6671fb25ccff51234044ca4314842b4d3	applied	ALSA: seq: Protect in-kernel ioctl calls with mutex	-
+8763ac70dd9f701380e87d527e63877229b9beda	bc8b188d6b09b0d9cfda3279f53a004d70681c06	applied	ALSA: seq: Fix race of get-subscription call vs port-delete ioctls	-
+881a09fbbe957eaff923270a17b15d20a852589b	2a892b5ae5c5a7cfee5591f10fc107b026b95fdd	applied	"Revert ""ALSA: seq: Protect in-kernel ioctl calls with mutex"""	-
+32f99125fe6227128ec4e8996884db74b9dc3062	594bdeae94af904f45eb5773cbc37bc82f5967fa	adapted	Drivers: misc: fix out-of-bounds access in function param_set_kgdbts_var	Preserve the const kernel-param signature while applying the size and empty-input guard.
+6eb60cfbd65bf82b43e6bf19aa1edb02503c343d	6835272f735e7daff9368902da74baf3518b2c38	applied	scsi: lpfc: add check for loss of ndlp when sending RRQ	-
+3acca2a1cbdfcc6064551b9502fe62be7cc23b6b	1fb9bdfcfa9c88b982e79edf0f90560f51d90f6a	applied	arm64/mm: Inhibit huge-vmap with ptdump	-
+8d9ab8b1865478709df3f390e321e81471d9e483	b734702bf7e0de72ee78477c0f5ca6eb6780458c	applied	scsi: bnx2fc: fix incorrect cast to u64 on shift operation	-
+4c3e2d74d3ff4b03d0a0f6843cb1ace40b64bda8	e6e2dca470b0a93e511e1d4ddac909afeeaca5e4	applied	selftests/timers: Add missing fflush(stdout) calls	-
+a667fc6f22deec640cb32a98ded51d27d811d38f	93011dd8bdbe0be9d4d211d67ca833ecb3fc2bc3	applied	usbnet: ipheth: fix racing condition	-
+438f4dc0a11995bf790c7c00fec9fd9f06cc33f0	93153a90aab9138e6eea92c332215896a9f1a882	applied	KVM: x86/pmu: do not mask the value that is written to fixed PMUs	-
+c867a67ca6473235b7e114ff2367f69d5c3a62bb	b789e3e9fddca82a5956bea25172755a1bbb9497	applied	KVM: s390: fix memory slot handling for KVM_SET_USER_MEMORY_REGION	-
+a47f9e9eccaec7110291ea993eccf9c8704275fb	2c49ce85772d2b6f71e1a373070846c2db4921ab	applied	drm/vmwgfx: integer underflow in vmw_cmd_dx_set_shader() leading to an invalid read	-
+36796bd8999aac9c83a8c9f7d3411a34a0768dd6	3cf5dff95842895353a8271d67d179cc2ca1d8f5	applied	drm/vmwgfx: NULL pointer dereference from vmw_cmd_dx_view_define()	-
+7d67e5668f1620475ef9d008a22f27350bef021c	8831944e81ed728d7bcbf167a4b17a629a0a682d	applied	usb: dwc2: Fix DMA cache alignment issues	-
+b1a0ee5e723e076460a30139ce5d5030261b7c0a	1ee16ee860b1a0afaf48509557da58f050fd3da9	applied	USB: Fix chipmunk-like voice when using Logitech C270 for recording audio.	-
+dece7534de60570c91e0c2d6cba04a1d7dbeb180	028ca58eaba26fee71ec73209b562e849b45bd85	applied	USB: usb-storage: Add new ID to ums-realtek	-
+1a771124200b3e8ceefed20e9e54820652ed4376	0ca488e750ceab4e10d11e7c43ee848e2c29dfa6	applied	USB: serial: pl2303: add Allied Telesis VT-Kit3	-
+88b6e9c52762149b6fd9852c64e6d944878b3faf	f2c857030f81bd168ffeaf701adaac215e05a176	applied	USB: serial: option: add support for Simcom SIM7500/SIM7600 RNDIS mode	-
+4e528bed1c6e766dd97032cfc8d10260c9bda4d4	a93c11e44e229991d506f13d4a5cf178e91b0cd4	applied	USB: serial: option: add Telit 0x1260 and 0x1261 compositions	-
+2eaaeb34fb17d3964b85febf1b7cf3b2eec947e1	83e0093fd27730c7521715236e5d0576375d2665	applied	rtc: pcf8523: don't return invalid date when battery is low	-
+e219236342f4645dfdedf541fdd7a8cce6ec94c7	4c19b00dcc6f81e909bf8adeaa7c04c13e5f3297	applied	ax25: fix inconsistent lock state in ax25_destroy_timer	-
+e6ac0cec5b03cdba63850ec384161212123bd3ce	ccfb79d61ce094f93d9ddf7259bdf6b4a3015905	applied	be2net: Fix number of Rx queues used for flow hashing	-
+90612f877ef40b86f6aa516827f6e7e1b41a99b2	dc371655c390ab77ed71ab602164c8de13cec823	applied	ipv6: flowlabel: fl6_sock_lookup() must use atomic_inc_not_zero	-
+3c77a1c6f6c2a69a42a24423d889bc8e662b97db	045ffd8e5b0375e172ccf17975a3ec4756e4de67	applied	lapb: fixed leak of control-blocks.	-
+c55ce1da3d25c851b878af036ac804a36a03061a	6d85b1de1869de058fb6ae34be670e4754060a1b	applied	neigh: fix use-after-free read in pneigh_get_next	-
+ce8bda09f597f964536c38392087702d8c9b451e	d0f8ce88502a15befd007173287fe5d51e102268	applied	sunhv: Fix device naming inconsistency between sunhv_console and sunhv_reg	-
+4d8d4137ccb1bf16f57cb26ee4e5c5368310758b	7bc7de15ffa117a1b8d475bce871171e7bdc8ff1	applied	"Revert ""staging: vc04_services: prevent integer overflow in create_pagelist()"""	-
+20850f886496ba496ea6687e8517d194f2e5b01e	1e3b7474c99082e160ee50c6048adb59bd49cc90	applied	perf/x86/intel/ds: Fix EVENT vs. UEVENT PEBS constraints	-
+b11278eb5a231cc4b2109170e5ec4e69e43ed3a0	228522197ad9b6704d9fae7ecfe41b645a941560	applied	selftests: netfilter: missing error check when setting up veth interface	-
+f13d6b305a5cf528580fb9b6b3e6221075be3ff2	509297aec1263e42963b98c06a3b2b42f86f6ed0	applied	mISDN: make sure device name is NUL terminated	-
+b28e79457666906c47ae8cbc3cae94ec272bca35	71d9cd348873ed09903a2e2a7d1ee270f0733212	applied	x86/CPU/AMD: Don't force the CPB cap when running under a hypervisor	-
+a446eb58bd570d4876dfaca0fe900fe31b8e7792	a53097b1daafb82f19402a4640d883321bb07c48	applied	perf/ring_buffer: Fix exposing a temporarily decreased data_head	-
+abfdce3894a7379477dbc2ca9060f2ecefb23efc	19026d8f237dbd6a91af4a931d79369091f7af75	applied	perf/ring_buffer: Add ordering to rb->nest increment	-
+246c1dd5fbe2644396b134c9ea1b31bfdb5281b8	4aa8210a89d3668e4d47463c8e43a84a092bb66d	applied	gpio: fix gpio-adp5588 build errors	-
+8dbd598836fca322226d5085030950990a5fd093	a5ea72d9e18efe92ba10bf15c2489f4393fbba93	applied	net: tulip: de4x5: Drop redundant MODULE_DEVICE_TABLE()	-
+8557793a2fea4f2b7006ea7b97d3f67532b2503d	86e21e82df4694bdfd9046b043671f2ea59460de	applied	i2c: dev: fix potential memory leak in i2cdev_ioctl_rdwr	-
+79cb505ab224564f335bb8e012d3afad7c726812	-	present-identical-change	configfs: Fix use-after-free when accessing sd->s_dentry	All original changes match the reverse patch in the Cadenza tree.
+5f64ee932e96ce23ed0752211c7ae1a2d82aff4d	2c962b2612500439c62f26f95b9653f831b58b5a	applied	perf data: Fix 'strncat may truncate' build failure with recent gcc	-
+38df6778442a5713b6d714b9085315c95ab8884e	20d9d892eae9076767147222b8efa06d8627f415	applied	perf record: Fix s390 missing module symbol and warning for non-root users	-
+83a91e47809798aa24b0d97f8b00012bf81a4b25	45e56ee5165c19af50134bb71721487aaaabfa37	applied	ia64: fix build errors by exporting paddr_to_nid()	-
+fffbde146c6d0bf1d57478f86431a6605cd61982	e8f3ec83956cfdafa83c82bd61d8bbd14987529a	applied	KVM: PPC: Book3S: Use new mutex to synchronize access to rtas token list	-
+5590c4921f2004faf1c128cb40a47fea61b236f1	39d7d37d4320bccbd5b411cf51bb342c66abc52d	applied	KVM: PPC: Book3S HV: Don't take kvm->lock around kvm_for_each_vcpu	-
+9b25b0c790c566275ac6fbeefd6d90c9a56f64ab	f958bd5fa05c5f58735783ce65e64fa2c35aaa81	applied	net: sh_eth: fix mdio access in sh_eth_close() for R-Car Gen2 and RZ/A1 SoCs	-
+1a0c974d23778001eb80debd49d8d0baedcf530f	4bf910cb87302c47c486192ea823390bfa36bc12	applied	scsi: libcxgbi: add a check for NULL pointer in cxgbi_check_route()	-
+20471399cedc640f49323f31b48241cdcfe998e5	5bbc7ec4162ae2b7a0de8fc6ed7d0081ea5fe7f8	applied	scsi: smartpqi: properly set both the DMA mask and the coherent DMA mask	-
+1d28cf14a89c400fa55f6f9a9a4ca3bc34094b34	40b32340846e555046841bd2418b9806a1e28212	applied	scsi: libsas: delete sas port if expander discover failed	-
+7219a58c57de1b5046154c2267ac70f9fcdee6f8	9e8fec399b985fc0bbda12cc8fd9d95f25a5de54	applied	mlxsw: spectrum: Prevent force of 56G	-
+77beb274790656702dbca6d1e698da522d56c069	c216a91f961b24974ac322f57fe222b43aabb438	applied	Abort file_remove_privs() for non-reg. files	-
+72f67fd749dba12f6412b8d57e680b435c3f284a	c2c052d3c0649efe42334073c5d52d8a3c710ade	applied	Linux 4.9.183	-
