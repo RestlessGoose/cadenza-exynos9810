@@ -1,0 +1,24 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+f5cecc055048208051cfd2db1793f923668f29b6	225c737aade8933b268956dc3eda4885dc7a922f	applied	block: break discard submissions into the user defined size	-
+5af2d106ca7b1777bbb4724521c6c130700ee7b8	4a7c6144078f2d06596c9d625f9157a99df21f64	applied	block: fix infinite loop if the device loses discard capability	-
+6f59058927cb1d654ccd2ac6b6c95b2c64ea9c3d	df2a1acba479c65eb438a8a2b3d6f7ce3fd19602	applied	ib_srpt: Fix a use-after-free in __srpt_close_all_ch()	-
+5501175cb1975239add62a521cfbedcf76b93d8d	c5c4fde169b551ed1a0208b779bfb7ba0fc71681	applied	USB: hso: Fix OOB memory access in hso_probe/hso_get_config_data	-
+e953031c6d837511b8316e9a979f872cc2509d38	3989f3402dddd1c891d1eea5ffba1dc2e3915f22	applied	xhci: Don't prevent USB2 bus suspend in state check intended for USB3 only	-
+a3c90858c1be3276582ee5f694a39b65025af1a4	2c986c0677368d2b8e33c2e17f9dbf276b58c51c	applied	USB: serial: option: add GosunCn ZTE WeLink ME3630	-
+673187ceced1beddeab9ccdbc73787cbccd241bb	ef329893af3a669e1d8cc5145248898f2785ad31	applied	USB: serial: option: add HP lt4132	-
+8284907c981ff74cfe0a320075dd8ebd1ff8242d	66f2851e203985c422cff31afe29366cc0695009	applied	USB: serial: option: add Simcom SIM7500/SIM7600 (MBIM mode)	-
+ce1e78c7b0fd889cfa31433ea86d05e01026bce9	9f2dcb9eae6d90d9b95255be62a0593ddb52ebe8	applied	USB: serial: option: add Fibocom NL668 series	-
+baecfd9178450a08b22622ae31d587d6adb98c4a	116c0c63f34b894f51d8c01d6552ab4027a4ae06	applied	USB: serial: option: add Telit LN940 series	-
+68f3ea1d87eb5e2096032e7d593d018f37f0778a	cacd86b8e4037e122745d6018fcc6b8352b2ff3a	applied	mmc: core: Reset HPI enabled state during re-init and in case of errors	-
+71383ffbf2e700a09a6435f929a1bf316eaa2863	fcaafd53cf94f84970ff120eeadda7be39f23a5a	applied	mmc: core: Allow BKOPS and CACHE ctrl even if no HPI support	-
+b102595e99dfe3faa38dab7e9afbd1ec5e72aaf7	6c118aa12e981df6731028331b5fd4ef530edda8	applied	mmc: core: Use a minimum 1600ms timeout when enabling CACHE ctrl	-
+78d2d2762c6f05b62db4a0ec5c458f7b6e8114db	8c7c613d3d94287ca4b0c2dd20e02ac4672da3d9	applied	mmc: omap_hsmmc: fix DMA API warning	-
+1d060fede295f772f82f338fe2dcfe7daf41b3d5	341c65ba230b30cf4a5196e39a423a29875de294	applied	gpio: max7301: fix driver for use with CONFIG_VMAP_STACK	-
+dac731412750b9f1a8abd2f7032ee0be841ed406	45b3c660beaced0d36149853a80378795fbded3b	applied	Drivers: hv: vmbus: Return -EINVAL for the sys files for unopened channels	-
+0d5fec5bda277187fc372fbd595cf78ec2345d15	9152ccaa1be36c3224a35f2af2e74b8cdc0d7c78	applied	x86/mtrr: Don't copy uninitialized gentry fields back to userspace	-
+d3741e0390287056011950493a641524f49fa05a	52ec28f427ad46bf45b6dc5980d4eaa53fa8e41d	applied	x86/fpu: Disable bottom halves while loading FPU registers	-
+3926df1fb56c9d876cdec91b68d74c12dcfc7099	91fcaf6da215210513b54e1744f1ee1260c287e1	applied	ubifs: Handle re-linking of inodes correctly while recovery	-
+6c976b42dc1540cf7cd0fc013928adf53b4f8791	8ecec71b3e7cddcebeed2abd9407d9e275bd7d6b	applied	panic: avoid deadlocks in re-entrant console drivers	-
+4d5741aa2aaa1fb41abeeb46b0699299eea82d49	6171c745173458bf8444da607b546e1ef898c23a	applied	proc/sysctl: don't return ENOMEM on lookup when a table is unregistering	-
+00279b505289f7529d9be2e78915d0483ffbd314	b3ade8a60ae0b26ea20bd29b99ad6dc5fbd0592b	applied	drm/ioctl: Fix Spectre v1 vulnerabilities	-
+d99748864fa96e3c9a8379a710eb628298a29b64	fc3694ca389a7d606ef116623945b92827078743	applied	Linux 4.9.148	-
