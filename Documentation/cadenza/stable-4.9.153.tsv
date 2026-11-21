@@ -1,0 +1,41 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+eb0e073f07bdb97226681e4e7e41457e72f2f4ae	62ad1587af540f03e7a4be6f7f5081105f51d9d8	applied	r8169: Add support for new Realtek Ethernet	-
+dbbbd01ea8aef42c26215f6c749955a006b9801b	407c85fd179049093ba906bc22e81a5f42cd4fdf	applied	ipv6: Consider sk_bound_dev_if when binding a socket to a v4 mapped address	-
+2af7450e84355619396a9c7c5c3caac2231d3565	374fb7efbe0d281f7224cf96b0377bf6520e405e	applied	ipv6: Take rcu_read_lock in __inet6_bind for mapped addresses	-
+dfc711a4483991e174f989711b869aaf5df93e8b	c3fc2b614fa7dd1c987c00b6553ae5f2493acaa3	applied	platform/x86: asus-wmi: Tell the EC the OS will handle the display off hotkey	-
+de390c264e9c31ab3b8c1be0e4db464c3da9a5c5	bdb22d1cea92efebb21c6dfd404a3a29767501ab	applied	e1000e: allow non-monotonic SYSTIM readings	-
+db16eb55395dc14da29a3e385140f195e57be546	f3940985456232cce118564578fcb6ba909ff6cc	applied	writeback: don't decrement wb->refcnt if !wb->bdi	-
+e97701602266079b8c99cf97c553790908d9c86a	eee50e3ad8850ef28705b129c3e9d286f24c1bba	applied	serial: set suppress_bind_attrs flag only if builtin	-
+1871002dd214db617f2e9db15224938130abb14a	673f65facdb27c44af616ce4019158541f2d75f1	applied	ALSA: oxfw: add support for APOGEE duet FireWire	-
+8ac4ad063e1a32e321a7a0e6ea9fd305a6ecd033	a69e64f62ff93bd6e7e1b8cb39b96ace486179fb	applied	MIPS: SiByte: Enable swiotlb for SWARM, LittleSur and BigSur	-
+bd37f21e9f85e598be452b4817292bbe601efcd0	92b1b728dedde647c5f2b82d511cd8df3df10372	applied	arm64: perf: set suppress_bind_attrs flag to true	-
+62044cba2acb26f13176434e554ef230976dbc08	00a37e2f4fa7067c490fb0cc44d49da315338b7d	adapted	selinux: always allow mounting submounts	Retain Samsung KDP validation and shared sdcardfs mutex cleanup around the upstream flag change.
+6b32535988df09ed4416a10c7b291b0f799c76a1	01418b44d6b44355f983ea589e32e03465ad53f7	applied	rxe: IB_WR_REG_MR does not capture MR's iova field	-
+93611460f355f43ddad0338c05c24b9f699832da	115fbc7db3366af42448a54162671de0bc8a1393	applied	jffs2: Fix use of uninitialized delayed_work, lockdep breakage	-
+fffdbf586866e9500b53c9d4b061d3983720375a	a78749445a997e2325ad3bd7ca18866d7b1bff89	applied	pstore/ram: Do not treat empty buffers as valid	-
+8117508a9c4b38c941c0fe0d2cdeacf54cd317c7	09555eaa4fd4df6aae9b0e2f7030f81f5c070b16	applied	powerpc/xmon: Fix invocation inside lock region	-
+dc21489da678693c44a7feb8978c19006da30d3b	6d2852dfd0b0f04719ac8e1f43e55dbc35e721de	applied	powerpc/pseries/cpuidle: Fix preempt warning	-
+bb457a479c9ba5b18828a56acaf6b617010bc138	49e41ad0c65e31a35d17c4c99c3c2590aeade2ec	applied	media: firewire: Fix app_info parameter type in avc_ca{,_app}_info	-
+6d814b145bdaf03b12585b96418561a2db3c32b4	7c68ef73de51cbf9b25297fa15dc781dfa6e4350	applied	net: call sk_dst_reset when set SO_DONTROUTE	-
+e562057290b8be55f4eb26ad3a44be3193985e10	47e4db188af0f2f13fa08bb47d8d023f5c68a519	applied	scsi: target: use consistent left-aligned ASCII INQUIRY data	-
+73319e8d4d1c18f0e38a7be3c2062d7e870278ac	f5c64f0d6ef1b49afa3cb858664e76940cad3832	applied	clk: imx6q: reset exclusive gates on init	-
+7ff335ee509d50a77a626aef22413d6b02994625	1746147244f8de6a663690d9b0fe3dfe4152deea	applied	kconfig: fix file name and line number of warn_ignored_character()	-
+4f67ca0965e62df8c8be9bf2893a43327a8b3f66	d9857f4fbfabb9ae92e6dd493961219df5b559dd	applied	kconfig: fix memory leak when EOF is encountered in quotation	-
+20f33f37b0b0a89bcc20f9c11cefbdf8e7db80ae	5b46f2bd840922c84d83a1e42b9fe47fadd6bf7c	applied	mmc: atmel-mci: do not assume idle after atmci_request_end	-
+80c8e52837206e5c61cffd35183798b64e659675	-	already-present	tty/serial: do not free trasnmit buffer page under port lock	Samsung startup allocates only when no transmit buffer exists under the per-port mutex. Shutdown detaches the buffer at the port spinlock and frees the four-page exact allocation after unlocking.
+9da7dfdb8d97ea40cb4db8f722a78d6db3dff34f	989619fb5fd8f85309d1dcbed05ccb4516e94b95	applied	"perf intel-pt: Fix error with config term ""pt=0"""	-
+f9e281df94bac2e6538d80c06b8bf01beb5759d7	583b00889ad052a0c7f7292b6d0ef4da363952b2	applied	perf svghelper: Fix unchecked usage of strncpy()	-
+8691aa52fd2c943437dbf959c6c992ca1b72ab15	91265640b917f4ebeeb77c2dce57fd1c97f57221	applied	perf parse-events: Fix unchecked usage of strncpy()	-
+e9566e9990414e73f5d875307286a75bb9838aa3	a5cd82146b6807575b4c2fc76dc9811c524f5a1f	applied	dm kcopyd: Fix bug causing workqueue stalls	-
+7a6da6292435a5245576a5304a3a30f28abd05ea	f814072d96168bf6bea5b8f83cd4d712219bcadc	applied	tools lib subcmd: Don't add the kernel sources to the include path	-
+69855b55f1ecd58140ed9d851c92e0c76c0345ea	7679d773e2e0fc435770968be124cea495a5ff49	applied	dm snapshot: Fix excessive memory usage and workqueue stalls	-
+d9c8a99f35c343b7ba7543ebe367df5f0b4e289f	80f339fc6adf191185f8e2c12d5fdb8223516fa1	applied	ALSA: bebob: fix model-id of unit for Apogee Ensemble	-
+54e6f64efc14213c2e76ea063645392a955b67e4	bed6cefadca0f35eb0163eb55864f17c25973d7b	applied	sysfs: Disable lockdep for driver bind/unbind files	-
+1da52f241f5251225f1594af2a2af3f3f792263d	715c8927dbca3d9db08481e2aaf6174156650334	applied	scsi: smartpqi: correct lun reset issues	-
+7e4c9c4738231f4b96e819e31c94b877d2cf5178	36625ac0d3bfe7e7c62e71bbf6cb5a34999a2ece	applied	scsi: megaraid: fix out-of-bound array accesses	-
+3cc44695613e98bbe3df60fc5297a3a9b55e45a4	6c8b9b01b6669b07f2a606de2ab23bf2139a871a	applied	ocfs2: fix panic due to unrecovered local alloc	-
+c6e4be626e83a3e61004c944bb5aa210ec3447cc	234e9133588e1d71a1bd76cd59f0b3d22f438e22	applied	mm/page-writeback.c: don't break integrity writeback on ->writepage() error	-
+28aeb4c95f8a8da9c65461979fbb8eddf7d4f56f	81fb86b7ef2626739cf0027527057533de93be45	adapted	mm, proc: be more verbose about unstable VMA flags in /proc/<pid>/smaps	Retain the existing userspace-named mapping documentation following the updated VMA notice.
+cac2590d2582c04f995c2b1cd2c30d8a0c11b36e	92a8a6e9ea0ddbd941521c7b2bd8b3ee2a5f7934	applied	ipmi:ssif: Fix handling of multi-part return messages	-
+4b527f25a4ac64c0d17c882cdf8322be66f31611	5c1988474a6859deafa70eca5f85eaaff7b1ab7f	applied	locking/qspinlock: Pull in asm/byteorder.h to ensure correct endianness	-
+189b75ad3fc2d4a0d40a818ca298526d254ccdc4	1e2938e504a23b55135ce89021670afd19e1e0b5	applied	Linux 4.9.153	-
