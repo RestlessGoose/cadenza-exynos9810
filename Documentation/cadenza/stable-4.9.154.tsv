@@ -1,0 +1,44 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+0ae4bffc96aa1a1dccba04bc39f72cffc5588afc	8b08266db7c8086f12eb1b099e39535cd619a827	applied	net: bridge: Fix ethernet header pointer before check skb forwardable	-
+04663e84f0429d3777ccb2c3f895fc8a37bddf31	394053613e9f4a6ad42ebc7b0dfc1ef68b5c0747	applied	net: Fix usage of pskb_trim_rcsum	-
+4b9245f2cd3042d799b76bde26fbef5026f5fbb5	8ce5f57753921a66425fd56a9244ead792b86644	applied	openvswitch: Avoid OOB read when parsing flow nlattrs	-
+b35efeb6b4ea3e27b88c48da78a3eb0703907447	d14af48d2e85b6e024554a3e08fb696106a09cc9	applied	vhost: log dirty page correctly	-
+bff74329bcc7c22b78b4cf59d42e2b4886db5a5c	1edda8441e9eb8be3bc380bc5a2420ece44f54b0	applied	net: ipv4: Fix memory leak in network namespace dismantle	-
+147bb6f52c5fd06ed9e21f9fa6faa3b5a635beb6	0975e1ebfbcfb49c36bbfbe611785cd35e9a685d	applied	net_sched: refetch skb protocol for each filter	-
+8c849652804b98ec332ff80287d0cc511983560a	1acfd95947a3b65f5f7b223c557576bebc10d186	applied	ipfrag: really prevent allocation on netns exit	-
+da0629385449dffc9996f197575c4a61edfef968	b390f5c695cce41330961afccf2051b10b577737	applied	USB: serial: simple: add Motorola Tetra TPG2200 device id	-
+efccd43d994a6450a25ab3c64c2b9f4327cc2657	566e6aca9703142bd0a7631a439fbc1b2a30f42a	applied	USB: serial: pl2303: add new PID to support PL2303TB	-
+3d963c98d796f4e065579b234597f838164b8003	f6d2292b20461c23832c0a104a30032029421979	applied	ASoC: atom: fix a missing check of snd_pcm_lib_malloc_pages	-
+9b65b52eb689b93f8c7ebe56d082073b8c3d32b4	f535e7e388640312af4524781a2cc9c435d7b9e9	applied	ASoC: rt5514-spi: Fix potential NULL pointer dereference	-
+5a026d14c5fe91349243819918007545198a22ee	6fd4097050d2eb545fd93ba0f9a74a12c47d7c07	applied	ARCv2: lib: memeset: fix doing prefetchw outside of buffer	-
+d894089996197bee258a6792da9f45af35dab099	faaed4468494a5bda3f5fc2ef1d6b9912b51f8c5	applied	ARC: perf: map generic branches to correct hardware condition	-
+17eb3c3efb0eb74eb7da71fc1e1eec99c1b7089c	0c652cff759d299c3ef4ebf3c64a8f766507d285	applied	s390/early: improve machine detection	-
+7ed458fd0b7eda471bb1cf20e4579f75711d4026	3ffb9f4705a1ae85d1414896f42d89ea76d67814	applied	s390/smp: fix CPU hotplug deadlock with CPU rescan	-
+08e4f6c4750c65f98912c40721f7fd10536e6286	ec0a476c84b833960aa31c894ed2beed87e8b451	applied	char/mwave: fix potential Spectre v1 vulnerability	-
+dff6b7b31d650424de0c9fb9038a20f37350a13f	24be316a9dece3fdb0e454c80037dc8fc5459663	applied	staging: rtl8188eu: Add device code for D-Link DWA-121 rev B1	-
+0609c03246ebb1b83a5b6c6eb3343fe9f08d8c7b	210d735deb92be7b0568abb2db6a9688970fb03b	applied	tty: Handle problem if line discipline does not have receive_buf	-
+b7bd4a2b4263853043ab2033cbc796da3d75f0f1	-	already-present	uart: Fix crash in uart_write and uart_put_char	Both entry points test the transmit buffer under uart_port_lock; 18412d6f69 established the locking in Cadenza, and 5f47eee66 preserves it.
+493f75839c1138c3c9c77dbed3178e8c39a44ed1	7fd29d489214ffba0e209dd5713d6014f230915a	applied	tty/n_hdlc: fix __might_sleep warning	-
+eb2fe47ca9809c16f9228cd6fa0e1bc11c914905	9af970556ab2716cbbca1412b427a7eacf8b17ce	applied	CIFS: Fix possible hang during async MTU reads and writes	-
+c4a8adc4ddafc6ff248415bcb55ac7e9b84a0ae9	b6c121959fb39485b8d4da7ea692f394dc71e2bc	applied	Input: xpad - add support for SteelSeries Stratus Duo	-
+1777fa9611fcf295e72f030ca4900c5356cb8bd3	b3d6136b1953f9b7a0686bcd1917a944088585d2	applied	compiler.h: enable builtin overflow checkers and add fallback code	-
+a3c841af7dee74107a9b6baf0af67457c075cdd2	aff9c869181ae2103ac8a1ed0fc9b202c31953bf	applied	Input: uinput - fix undefined behavior in uinput_validate_absinfo()	-
+17f69298472cb0682e7247dc265d6b4f4e4cd9ac	fcf533cc459926df43bd29de4352b71fae8052d3	applied	acpi/nfit: Block function zero DSMs	-
+e531b6550950b07b57b38933845ed23339480733	c511de01cd06feedf68516fc47a002a85f957c0d	adapted	acpi/nfit: Fix command-supported detection	Context adapted to 0a5d574f48, which made cmd_rc mandatory. Upstream command and DSM mask changes preserved.
+5675a52cf5e1b673da900e59f01bf959f158b64b	cebd69ac18b241ad7402e74f87967914df47b0f8	applied	dm thin: fix passdown_double_checking_shared_status()	-
+22c9bc0fc0e137d8e0902f72354d9d8232b6a2ed	5ad96f48a19d231d07f00953983d1807e1023465	applied	KVM: x86: Fix single-step debugging	-
+cc6455e97d8cba68b28762ee844c7c3db0f26865	3e0fdb137b5568fe066cde202459f984affcfe95	applied	x86/selftests/pkeys: Fork() to check for state being preserved	-
+3cfc8a2983a98c837cc7b7cad332434920ecfd8f	aa84ba243cc65fbb6dbcbcdff852d8fca9131076	applied	x86/kaslr: Fix incorrect i8254 outb() parameters	-
+69129bcefbf9172507b5d783645c35b442e1ceb8	a8fa2fa02dbdb12651b07898093cbcd6dd25613a	applied	can: dev: __can_get_echo_skb(): fix bogous check for non-existing skb by removing it	-
+30e7517e837aacfefc44193265d356dca507d6ea	faac25a4ed697efa92434bccb6dbe3a37179b800	applied	can: bcm: check timer values before ktime conversion	-
+c13c2a5b1906faab5f2ca318b4e4f9a3e0d4c8a7	2b878439bb3a694e0ec56a4a9af70aa22c7721f9	applied	vt: invoke notifier on screen size change	-
+2b0aa312513e4d891a755e19ece9a7a1ec4cb3dc	74079094a73e216b7809ee492cb2ac23f1af7d7c	applied	perf unwind: Unwind with libdw doesn't take symfs into account	-
+a9c87582ba82f2ec3889a975bd5e827d846676cd	f270adb9de7d90ccee5a381bc5d455e8bf399f76	applied	perf unwind: Take pgoff into account when reporting elf to libdwfl	-
+25043da99095e190975e725cfd3dae6257bf235b	dd174623583481261149586abb1ed888384bd3ed	applied	irqchip/gic-v3-its: Align PCI Multi-MSI allocation on their size	-
+59735968ad8ceb3688cb490ca0eecef6300d5a4e	ce8e5531cc8c4714abf73ecfe86c7c7f4ba88dcc	applied	s390/smp: Fix calling smp_call_ipl_cpu() from ipl CPU	-
+8d1ee2d54d41e9077405e2eac6abdbba0867562f	75a9c7d2aef99f6a76186e6621d9cf6b63fa64b5	applied	nvmet-rdma: Add unlikely for response allocated check	-
+f63ee3bb14a6aee5c1312ab716a72c2e37a42d2e	2fb5def10d39da89f25d6192a614fbd385eed7a1	applied	nvmet-rdma: fix null dereference under heavy load	-
+dff93bb9ecba53d59d77aee65b2ca67cfd02814c	db309da7d6d41bf863645cef2211a4e7fd93f982	adapted	f2fs: read page index before freeing	Snapshot the page index before the final put while retaining the Samsung truncate and accounting flow.
+c341208094546f2beae2c057144345b8205f749c	5a06c080806178ca37010e912ea6f8f1f396dfcb	applied	btrfs: fix error handling in btrfs_dev_replace_start	-
+6362aa508f82ee73018d75a2953bfbea57d62de8	35a482ef6880d8b540105e0445c369cc383843be	applied	btrfs: dev-replace: go back to suspended state if target device is missing	-
+a4d0a0910e693dafd83311994e12a0a8a0846694	d3f463754cd4243be51c8c20d10b9cb32a11cc40	applied	Linux 4.9.154	-
