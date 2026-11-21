@@ -1,0 +1,115 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+954e572ae2f26ec98a4d8c1c04ab91798ccace75	-	present-equivalent	ext4: fix check to prevent initializing reserved inodes	ext4 already checks group-zero reserved inodes and selects the first table lacking INODE_ZEROED.
+1d4167a818e6f4a749b5f6ce54f98176276ed85b	3886ecf60b1cbf41b1f6b86352c716162d7505f8	applied	tpm: fix race condition in tpm_common_write()	-
+5f394c9ef67234750fe277bb9bfdcf99ebee41d8	6f550f4fd3a6edf7f5e6b4b2b4396635e3738b23	applied	parisc: Enable CONFIG_MLONGCALLS by default	-
+2106b21a8a59acd74cf5e473f71e75fdf03e3b99	632aaeeedfd77b655850e16f2382b027b2dec441	applied	parisc: Define mb() and add memory barriers to assembler unlock sequences	-
+50bed434ad9c0d1d41a4b617935ac28c3fc778b8	42651a7f400abf3adca8947c7ebf274e7768ae11	adapted	kasan: add no_sanitize attribute for clang builds	Place the upstream Clang no_sanitize_address attribute after Samsung LTO and KASAN declarations, preserving both.
+fbf12e19c9f13374ded72893f34777c2fa41f75c	b0d3a749ed3829ad929397c028d569112f5f30e8	applied	Mark HI and TASKLET softirq synchronous	-
+af3bd8d6a9efcb782d44e537dc391970e0d70fc7	c3f5a51c0c53b196b21cc4e4a7fdfb84ffa43b87	applied	xen/netfront: don't cache skb_shinfo()	-
+51b3938e399bdf0cef090cea7b146c1ba9604ca2	7141f1f0c705fc4d608c475ad4760d172cc27813	applied	ACPI / LPSS: Add missing prv_offset setting for byt/cht PWM devices	-
+bcf447f808b5e054d529eea01dcbabe6a576666a	8495ec1f82e17efb85472275ea985c988f1e3cd9	applied	scsi: sr: Avoid that opening a CD-ROM hangs with runtime power management enabled	-
+6bb53ee170c45f44ac80ad8318f72feff9cdee1b	fcab334eec71845fcf22d8643d3352653f5cbf1d	applied	init: rename and re-order boot_cpu_state_init()	-
+cfac7df7dc10a1187176c19c4ba950b365d388b7	c8fbca2b5a998bc15d75235401ce6199a92db654	applied	root dentries need RCU-delayed freeing	-
+59199c04b746b87db92843f28364547cb7ca1764	b1a3b4439995d745d3adff1cbd73795788962e80	applied	make sure that __dentry_kill() always invalidates d_seq, unhashed or not	-
+87a2d84d2ff4aea2f9bc8c5801f5044024fac1c4	-	present-equivalent	fix mntput/mntput race	R00 uses READ_ONCE for mnt_ns and performs the detached-mount decrement under mount_lock. Samsung tracing and RKP checks remain.
+e31578c6fb0b89ceb8ef943528279571dfc0f8dc	-	present-identical-change	fix __legitimize_mnt()/mntput() race	Both barriers and the MNT_DOOMED rollback are already present.
+b96e215e539509cae8bfe468689b70661cf511b4	1ef9295085218a4b11a3f118cf550c68e4a6a46a	applied	proc/sysctl: prune stale dentries during unregistering	-
+631f93a6fe847d2d317010d5bbd7cb3bcc284336	f4a831cc9b88c2a39d321b9d164ce9243c1d78f9	applied	proc/sysctl: Don't grab i_lock under sysctl_lock.	-
+a3a7b992b240ba621a47ff2d3465fa4f0534e297	aaa4b6dbf10195d53515bd7f15ac01ac4fa2404f	applied	proc: Fix proc_sys_prune_dcache to hold a sb reference	-
+11410f99982cbc7ee71c58437d1f0cccd7bb5e96	a3e6ca406b8a4bed0e4aedec45ec9510b3edf286	applied	IB/core: Make testing MR flags for writability a static inline function	-
+e2ba7bf19727b67f0f3850c84829a19898401928	044a884546a3e864e6934ce15c152947bbb6d311	applied	IB/mlx4: Mark user MR as writable if actual virtual memory is writable	-
+5ee45fc998a3e45af45f8886fb13cc417c6f18d0	bf657fb6ee0f43b5ea4b5effbaae3f85a3c49d54	applied	mtd: nand: qcom: Add a NULL check for devm_kasprintf()	-
+27250cf83def3eeff4e438571a0aa9c18deb898f	ce6b220f23ae01f55ec8077ce5b3cbbf193068e8	applied	IB/ocrdma: fix out of bounds access to local buffer	-
+16aeb3f175a1b4d68dd68418230a1644de95fb6b	e3b8f2e2d355ee5dc6ca02312bbb7e23f268e8e9	applied	ARM: dts: imx6sx: fix irq for pcie bridge	-
+640fe070d801b91081b7c9e3575b1ed2f0018eeb	5188caedaa3fb96a81872df9ecc985f8411a1adc	applied	x86/paravirt: Fix spectre-v2 mitigations for paravirt guests	-
+6455f41db5206cf46b623be071a0aa308c183642	65a399f98aa88d812e8f53f7a986a9be46747139	applied	x86/speculation: Protect against userspace-userspace spectreRSB	-
+a92daabdfc87c320a626b2ad0318c2a0dee17a30	154d7e2b58098ef4933e663aecca7948857d02ac	applied	kprobes/x86: Fix %p uses in error messages	-
+329d815667373e858497b5947ad0484194d8c3e2	b766ce7a786fe5b0e83eb44e5a8fccebe3da76d7	applied	x86/irqflags: Provide a declaration for native_save_fl	-
+bbd07cbb1076de03d896c9c3787081b1080e8c99	05cba501e45d172d4f73febd821b13c9bcf36c0b	applied	x86/speculation/l1tf: Increase 32bit PAE __PHYSICAL_PAGE_SHIFT	-
+1a4922e0f01d08a4789b1e17b195bc30bf234a3b	b3adc98bbc6bdabc830de6605feb992f1c063baa	applied	mm: x86: move _PAGE_SWP_SOFT_DIRTY from bit 7 to bit 1	-
+2c9b57e4474d93222bcb6e7f901fd1e71ded699c	9628971198cfd4024727495b2584d23a968191ed	applied	x86/speculation/l1tf: Change order of offset/type in swap entry	-
+60712274887fcd4ad5eb8e01796022b6b202143c	e076861d762cda6717fe867da281ed6672a8ba6f	applied	x86/speculation/l1tf: Protect swap entries against L1TF	-
+33182fe97add6e83c195e9d0f7297a6499563b52	017d1132e89a22920d7df9112c8ea687c74e1348	applied	x86/speculation/l1tf: Protect PROT_NONE PTEs against speculation	-
+5b2ec92f70f6d4084d23bf42391fd27fa03e8c4c	689dc0e8488cb653796394bc9e6b7ddd280537a9	applied	x86/speculation/l1tf: Make sure the first page is always reserved	-
+432e99b34066099db62f87b2704654b1b23fd6be	c0dd59748f7d5c0148a53c67f27060db52c8f0a6	applied	x86/speculation/l1tf: Add sysfs reporting for l1tf	-
+7c5b42f82c13365b8284b5945f5ffa9f88380dd7	cbce244c0674f2e10b91b3f2061c47c769b87dd6	applied	x86/speculation/l1tf: Disallow non privileged high MMIO PROT_NONE mappings	-
+e3923475ebb1b503668dfdb3ba90e2ebd46931e6	c382cb9f7c579bbb99495f6da2fdb64b63bc841a	applied	x86/speculation/l1tf: Limit swap file size to MAX_PA/2	-
+1ac1dc14671f531134f29755f98386f8e168b810	b09b4037693017e0062b49faec437108c7d208bd	applied	x86/bugs: Move the l1tf function and define pr_fmt properly	-
+7b69a96e5a328f17fe33f3826d7e8349ab59015d	f6daf1cb55aaa35ce40171670886f82db8e37cbd	applied	x86/smp: Provide topology_is_primary_thread()	-
+16fd33cd353be2cb71f2431788e5b2ae02891a77	c86d7a89ce3bf9fa4bfe20a4239c2eee66aff63b	applied	x86/topology: Provide topology_smt_supported()	-
+9333575fc4a35dbeda5f75fb9cf72e899e569f00	8363ace1281310fc1ab705b176bfc4bcb755d48f	applied	cpu/hotplug: Make bringup/teardown of smp threads symmetric	-
+373b8def455ec80db7d951b20562a75ed2df2703	033331f13ccb9690fdddf898495cdcd6e12682bc	applied	cpu/hotplug: Split do_cpu_down()	-
+f37486c0a1d05f41e1d159a0798a19d5461c764a	6bc6c97c0baf4db7d15068c0c2af63d85ea96bb7	adapted	cpu/hotplug: Provide knobs to control SMT	Place the upstream SMT declarations before the include guard after Samsung idle and mitigation declarations. Retain the upstream HOTPLUG_SMT guards.
+e0439285c628dea71517a1e77cab805d9134f898	dd2750a4b68cabb82b525f52f59173141039c8e1	applied	x86/cpu: Remove the pointless CPU printout	-
+a6d2fa5dd70ad5caf47afce59ec468e176d026d0	f742fa1f4041eeb5fc98b60e7ab132cf2e18ad7a	applied	x86/cpu/AMD: Remove the pointless detect_ht() call	-
+691997bff5ff7e69b63c30ef36a29afc4a861c4e	a959fc968b4ed6dc44723293ad6c0191cefa8483	applied	x86/cpu/common: Provide detect_ht_early()	-
+3b4f20ad388755d8b049b6b7387cbb847d142af6	0b8ec165d9871a37adcdebf0dc2c660c20166299	applied	x86/cpu/topology: Provide detect_extended_topology_early()	-
+0ee6f3b23c04b41ea5cf415aa8a31ef56ab21da7	37be726068d30753e69064fea39985e4e3da2e00	applied	x86/cpu/intel: Evaluate smp_num_siblings early	-
+112d243045c2b18f56b37334ee0f7faa01edc205	6b17f95afb18ad31befe9b1ce6109ddf94f355d8	applied	x86/CPU/AMD: Do not check CPUID max ext level before parsing SMP info	-
+ae76eb1198fb9f90217d6f36072b780a250dda98	07562525234724ed932d53baef7648a2b19c4f57	applied	x86/cpu/AMD: Evaluate smp_num_siblings early	-
+4a818f2c354249439dcd9409dafbd95212c5cdb0	6000d4ff70b5bb490a90f1f786c9766dbd8fb5dc	applied	x86/apic: Ignore secondary threads if nosmt=force	-
+c4b998c88f86971400b556520ba55c8ca96fd8dc	6e46f0d133c63d9cbd7409933f56ee60e1dc7d51	applied	x86/speculation/l1tf: Extend 64bit swap file size limit	-
+a8358624a3ca9139b461c669231e5f474df8ccf1	06c35a012862561cb6f2c1692d09c5966fcfe52d	applied	x86/cpufeatures: Add detection of L1D cache flush support.	-
+250f0aebe2763df9e7ca8c9445d75fe5bbb3f970	064ccc90eacc2d4c56290ae77726635a3c0f69b5	applied	x86/CPU/AMD: Move TOPOEXT reenablement before reading smp_num_siblings	-
+53527af79dc940a225efa266f6320ae9e8dae5e3	e7671d7d6970dd1107f2113a59f7f4ee760e166a	applied	x86/speculation/l1tf: Protect PAE swap entries against L1TF	-
+3f0eb66f652ceb5985b9b619e33fc61519121045	d26730072382bf6e459d95c89e12f7eb1a8a58b4	applied	x86/speculation/l1tf: Fix up pte->pfn conversion for PAE	-
+fe2a955476f9d9a00d09840b5642d963893abebb	e3e02f7f96a291e0e019152249dfe3ef3fe7c109	applied	Revert "x86/apic: Ignore secondary threads if nosmt=force"	-
+8438e49bcac479213ada6a29595adfd2e3d99460	6fc5959c2d621a9ee64d8eb3480b4abddad123bc	applied-context-review	cpu/hotplug: Boot HT siblings at least once	-
+a0695af3406ae2a08184bd47a9e948fe6f9858b9	a50db78df53a25ff73cdf902a532fdf58f313aff	applied	x86/KVM: Warn user if KVM is loaded SMT and L1TF CPU bug being present	-
+af6ce92977a25540e5d6e0cf90ca187178b0ff9f	5049e2be1799263293d17070751c7e89cc5d34c9	applied	x86/KVM/VMX: Add module argument for L1TF mitigation	-
+b3d648aefab5265a566d6616de0e3a6b0aa2334b	afd4d75e0660805acd1dd90e364853aa2970114a	applied	x86/KVM/VMX: Add L1D flush algorithm	-
+acca8a70a5f6179007e1148a62b8bef12b212d9b	654488d0f30d7c5480fa67c296aededad492f9bb	applied	x86/KVM/VMX: Add L1D MSR based flush	-
+b3dc63c4f43e57d73d769ad0d3f34eae74cb68a8	d8997545209e63aaacfc90bfe559db52dbadcb4b	applied	x86/KVM/VMX: Add L1D flush logic	-
+69c2525237979d595bf0db29b84cc79b222e25c7	fea73bba6e5ae2e737375875c672f850e6523d7c	applied	kvm: nVMX: Update MSR load counts on a VMCS switch	-
+57e3ada3e552dcd2de7e22acfb6eac2000f98868	f5b3fd8a32f6568cd2093c3c177af3bebd5d88b2	applied	x86/KVM/VMX: Split the VMX MSR LOAD structures to have an host/guest numbers	-
+1555f9e8ed973df3e4a5aecc37cdb6d48469d366	7b99f6282c4556ed63b4e7415fa4d5585af9ed24	applied	x86/KVM/VMX: Add find_msr() helper function	-
+5d3eaa2d3935e9a5be2dd7186962e72e475d5966	7404e5331143503f5ef6a6b0588da90ab550b076	applied	x86/KVM/VMX: Separate the VMX AUTOLOAD guest/host number accounting	-
+c45ff817e91bef4cbb36944b0c723a42c4c920d2	9cae11b71969f593b8a6ef9c6139061059ec39c0	applied	x86/KVM/VMX: Extend add_atomic_switch_msr() to allow VMENTER only MSRs	-
+a8c14676a93da6b3ef6610b37ef84e7d89f9f3a2	bd81d754c4b428dad965ee97420556d46f930316	applied	x86/KVM/VMX: Use MSR save list for IA32_FLUSH_CMD if required	-
+e7cda2ffe1279bcf63f1dd8bbc3c7b818a9ba457	31fc9144fc4f01193ef76ddd95c295857433301b	applied	cpu/hotplug: Online siblings when SMT control is turned on	-
+80e55b5ea4e9dbc049594bf357b1a9b0347bb584	ea832b4682b93f5cc88fab3dfcec5b126f8bb3cc	applied	x86/litf: Introduce vmx status variable	-
+31282cf43b9d4fd950d8879af081771c0ff04f5f	1ba8bac735464a6a622f9d1cb844ea73b05d4b49	applied	x86/kvm: Drop L1TF MSR list approach	-
+4186ae815556590798de371e0d6ed85fc3682534	78bca3c23cfef4f73d711ce2c08d369ae0adb436	applied	x86/l1tf: Handle EPT disabled state proper	-
+641a211704f630a3cc0c9ad1a7d922baf9432f11	4c3f234665245bbeb988d5f4f6105dc6a53c001f	applied	x86/kvm: Move l1tf setup function	-
+dff0982c5719eaedff58c026be9871ea63af992c	bef60cf6122ab931f8932ea18c9bd6a261ec85dd	applied	x86/kvm: Add static key for flush always	-
+6ccf633238db85cbadd3fa0830eab88fe949dd67	9326441b1f6f1c3a89047909c6a97a04ac0cff0b	applied	x86/kvm: Serialize L1D flush parameter setter	-
+4797c2f3791e58d21e82bf0948483ae9b639286b	925960c8ca3aeb760df68a0cf97d04bd474c653c	applied	x86/kvm: Allow runtime control of L1D flush	-
+a69c5e0706dc6783e11830bccafe34c0b7f0a979	0fabc934c164a50afbca1d8120fece2cc5692a87	applied	cpu/hotplug: Expose SMT control init function	-
+929d3b2e9b130f238a8eb206bdc3f063ca68438f	73396b9843b79b9382b49fc5c6e6fb33b8216c82	applied	cpu/hotplug: Set CPU_SMT_NOT_SUPPORTED early	-
+2decbf5264ea6175c6fca28ba2b5c0c683facf27	04b3618e4b092bd6ca62aa61196517c325010574	applied	x86/bugs, kvm: Introduce boot-time control of L1TF mitigations	-
+93aed2469df1fdef8ed97d6cbb6dd042181fe46e	164f889393fb8d5ab4fd888f0f47583f623abd6a	applied	Documentation: Add section about CPU vulnerabilities	-
+587d499c8bd203f6158779b5782a07fe7a5bcea8	de196f6fb57531950d28bd7a9a54c296dafa5727	applied	x86/KVM/VMX: Initialize the vmx_l1d_flush_pages' content	-
+03b3614d4d6febe96117b9e5edc4941a8265e844	6c8ffb176de9759e4f9a9dbdda630756d4912e72	applied	Documentation/l1tf: Fix typos	-
+8b1969db5567d49dd32c1f93fa9d7295a2c238a0	20598d4f8b40ddb867603cc04bd8b0cff69e4466	applied	cpu/hotplug: detect SMT disabled by BIOS	-
+698ac1bc17c413fd340c243d64fb15cbaadf7178	8fbcfd3b48606b359414add67b70593f2041e796	applied	x86/KVM/VMX: Don't set l1tf_flush_l1d to true from vmx_l1d_flush()	-
+936f566260c2ae883e41301edafa1afb2ba11241	f602f5598d8da258bb921508a5a5912914d7386b	applied	x86/KVM/VMX: Replace 'vmx_l1d_flush_always' with 'vmx_l1d_flush_cond'	-
+90bc306b76b8923e365b8e59ddc6968441594970	14333b77cd1042312346c5b6c6a359d91c8fc874	applied	x86/KVM/VMX: Move the l1tf_flush_l1d test to vmx_l1d_flush()	-
+5766dc12985ca8fdba999d7b5d35035f252b27cf	1bfbcd3a8a3f7e2c42454a8f99ea3c7c76a999df	applied	x86/irq: Demote irq_cpustat_t::__softirq_pending to u16	-
+e371c92e168df9c0713bd4085fbb8501d88b297a	9a8a7628f17fe2851b8ed2329b818aa5c1c0ee9e	applied	x86/KVM/VMX: Introduce per-host-cpu analogue of l1tf_flush_l1d	-
+8574df1a8741f6cce1f2fbdd921b07adeec8d932	2e3cfc336e43e3af3655776fcdef90ee97aaf739	applied	x86: Don't include linux/irq.h from asm/hardirq.h	-
+2c5a3a05474011cb84a1b6c45543d56c324cadca	da32285ac618c5b6ffbaede4fcb8ee259458da54	applied	x86/irq: Let interrupt handlers set kvm_cpu_l1tf_flush_l1d	-
+77a83b3a622a0fbdcb7c0d81c853649dbc0eb7a2	a8476e12768a260ca11b015a06c69db8944aafe6	applied	x86/KVM/VMX: Don't set l1tf_flush_l1d from vmx_handle_external_intr()	-
+d9f378f64c0ae3d76c1828742557c6c0ccc9e977	c1c02e760adfcadcb9343f07f474c5d72529a3b8	applied	Documentation/l1tf: Remove Yonah processors from not vulnerable list	-
+62d88fc0fb6bc888d30a5bd074afd5a0ae59a1af	0a495b1fb263971904f34a04ccd07b036d7dc6ff	applied	KVM: x86: Add a framework for supporting MSR-based features	-
+1a155ef3c958b4916594eca132472c9af1c642f7	a80b432c27d182e2ef2fc2985f8d1670edbe6cae	applied	KVM: SVM: Add MSR-based feature support for serializing LFENCE	-
+8a01dd38e5e1b06f9be73eb5eb80b267a236f29d	0ed288d40df91254448eef5ddaa9f39a31a6c4ed	applied	KVM: X86: Introduce kvm_get_msr_feature()	-
+7a1eac80b5127b20abfcaaf92062c236078f812a	ee78812503ff29af5079724ae88ad51b37ef0fe2	applied	KVM: X86: Allow userspace to define the microcode version	-
+ce2c755166f9503b1671bd2822d04939afce5b34	8ae1ec9b1e683dd9b6fb8619beaf2f03874b007b	applied	KVM: VMX: support MSR_IA32_ARCH_CAPABILITIES as a feature MSR	-
+ee782edd87b482e66cc283cc23d1e984792874e8	988984d015de9f6ebde5680643ba5516591b5e1e	applied	x86/speculation: Simplify sysfs report of VMX L1TF vulnerability	-
+383f160027af7f3e3c32c2988980652e708a2119	c0710eb0a31a9f6f82c5924182118a2c788b9598	applied	x86/speculation: Use ARCH_CAPABILITIES to skip L1D flush on vmentry	-
+f56c8ee659c926bdba42c0d45405433e1a00eb2e	3c198e5758a086d51553690e686962f801a47188	applied	KVM: VMX: Tell the nested hypervisor to skip L1D flush on vmentry	-
+c504b9fce7ba7a2ff96f857d609c69e291553ef0	c7ab1d89f39a35897c30c43703eb01649df2b851	adapted	cpu/hotplug: Fix SMT supported evaluation	Run late SMT topology detection after the complete Samsung secondary-CPU loop and before smp_announce(). Preserve sec_cpumask and early_cpu_mask handling.
+4656dfb6b5ddb2c7e6120b8a8d0b144445bf5914	07471692096bf4dcd5188841535f556bc0818884	applied	x86/speculation/l1tf: Invert all not present mappings	-
+5ebf3f8d5b56412973ca3f2363dae52f795c6700	3bc5ec22748da637a9e1ee34afe388d0dfc7010a	applied	x86/speculation/l1tf: Make pmd/pud_mknotpresent() invert	-
+7e464373357dd6ff33a1a7373d5e596ed1dbb219	396e8dec97a0efc2acfa8a08aae947272342b4a8	applied	x86/mm/pat: Make set_memory_np() L1TF safe	-
+e79d049743f1466084df5708cd0e052b0d586548	64289e4c0f3dce71235866120d25a6d1503e352d	applied	x86/mm/kmmio: Make the tracer robust against L1TF	-
+d21c27185b6f2c32d4b029d1b5c0661702099baf	38be22609c91b213e30ec5be59f90c5d529492cd	applied	tools headers: Synchronise x86 cpufeatures.h for L1TF additions	-
+760f9488c13b7d2da69b152a55069e0267ca1477	4a65c05bafeabdbdfb2251a50e7e2383e6b25732	applied	x86/microcode: Do not upload microcode if CPUs are offline	-
+da540c063b06b18f77168c8a52ee5a9c783a7481	2726f21c1dac971ab3eb42a56bc33470feccb1ad	applied	x86/microcode: Allow late microcode loading with SMT disabled	-
+59a6e1f27602b24f7919e188ff54561e0653620b	749c8e78831126b0c996548816e6002ac561c632	applied	x86/smp: fix non-SMP broken build due to redefinition of apic_id_is_primary_thread	-
+aee0861fbe95f2311c81b8162bbd1eb196cdf5f2	46dc366444c70c4025404f0b13da2287cc75be79	applied	cpu/hotplug: Non-SMP machines do not make use of booted_once	-
+16848eb10e9e0989e5898dec204f0967c483f044	bb0262bf126f4175cc743cc3c541e9e40f12ba8c	applied	x86/init: fix build with CONFIG_SWAP=n	-
+b4f17de89e7aaecfc67a173ca8607899ee8707c3	496427583b251101bda961b68c740e9da9d842d9	applied	x86/speculation/l1tf: Unbreak !__HAVE_ARCH_PFN_MODIFY_ALLOWED architectures	-
+4edf4ad2e7ee7d527fd8288c22d6ee608eae705c	61880b2a36a40e9f69ab31d5899839000ed2851e	applied	x86/cpu/amd: Limit cpu_core_id fixup to families older than F17h	-
+7f5d090ffe9e7603265e7991aacec64d86cf70ab	c1ee008f83ebf6350968d8ee06386bee2d8c7e03	applied	x86/CPU/AMD: Have smp_num_siblings and cpu_llc_id always be present	-
+93e02ae4200184bab43ce29966e895826a756a37	2427bfe4b3a272cb4e33ba7c7f9662a541aa8510	applied	Linux 4.9.120	-
