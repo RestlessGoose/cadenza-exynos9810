@@ -1,0 +1,32 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+90a7b84679dedb23660ed46976b964b8bf7f3a55	2ae9bf35c5d9daaff7910b1642be51d8cf183993	applied	"Fix ""net: ipv4: do not handle duplicate fragments as overlapping"""	-
+c5cc933badef6ccf224723a2d5281ea6c3fdfbc6	699af029051609431ee9379e4263e9e3a2900dee	applied	fs: add the fsnotify call to vfs_iter_write	-
+16a2595d4c11229f0275a82a6d72f0925ce218bf	5acd7ee00bf60814908c8aa4dd19a7b2653c5c1d	applied	ipv6: Consider sk_bound_dev_if when binding a socket to an address	-
+d1ab05e48257728d21b36f73e9c1221341801eba	e24410040701327a176524fe6a0381826cc2654f	applied	l2tp: copy 4 more bytes to linear part if necessary	-
+024dcf5f6943b48f6b29538487cb0f656de784e7	e052c5fad9a6d251f860142ebd5f68e480458ca6	applied	net/mlx4_core: Add masking for a few queries on HCA caps	-
+baa9e32336bf6d0d74a7c3486d2a27feaf57cd5f	5e99563e931be2c424ae6031559a79e5e9d28cc3	applied	netrom: switch to sock timer API	-
+5d16d812d92337fddc1fd2e9c79ec26d7cd3bbdd	26db73eb1e621a3769ff3aae78cf93e4fde41bd8	applied	net/rose: fix NULL ax25_cb kernel panic	-
+dc0fb8cceee31ff5bb356509d7ca46417709742a	8fc231078bed3425ba12bbb37a3ae25eadaae932	applied	ucc_geth: Reset BQL queue when stopping device	-
+bd6afb69dc86efbc8014c9ed6c30ac32572ad86b	da71ca0e7522633fef3453bebd0ef5314aaa4061	applied	net/mlx5e: Allow MAC invalidation while spoofchk is ON	-
+592bde86496e328360ab672f7558d0a37408b7ca	e107708b43c055f7b2009a4a046e46f2e10fd4f1	applied	l2tp: remove l2specific_len dependency in l2tp_core	-
+63f7ee6d8a78e156e0d10d67e8465085b84f0b78	bc8df410f3153158a034c535b4f6c06e4857ed66	applied	l2tp: fix reading optional fields of L2TPv3	-
+c574feb8a2cbb40f56a2b2fdb28fb892d97f44d5	ecb0603c2137bd1f98a0f84b8e1d39c2637acebf	applied	ipvlan, l3mdev: fix broken l3s mode wrt local routes	-
+9033b4f2bc6f139f119d79d1145fa36d0d1d1517	be02f2ff0a7870628b4e953477f1ec5a3dbf485e	applied	CIFS: Do not count -ENODATA as failure for query directory	-
+92744323a4d5c196fc868ec0a9f444827406e707	851829975552abc208cce3ffc87de8198ee8725e	applied	fs/dcache: Fix incorrect nr_dentry_unused accounting in shrink_dcache_sb()	-
+d5adbc7a1b30c3e8e9fef69cbe95969b46cef8a4	4adecc10b4ed6d809931aef201074f9efb8478e1	applied	ARM: cns3xxx: Fix writing to wrong PCI config registers after alignment	-
+62d1d2b720db405c94d85191083bb2eb218a55c0	29c0f404e104f269abd00663eeb3e2f227c09b7c	applied	arm64: kaslr: ensure randomized quantities are clean also when kaslr is off	-
+c5edde98996581443f7f5735b545f65ec050e4ec	e84d85426343a55c544f6c24530d9930eb5fff46	adapted	arm64: hyp-stub: Forbid kprobing of the hyp-stub	Retain the Samsung JOPP VECTOR_ENTRY and vector layout in the upstream protected hypervisor text range.
+828316e65c09dfdb6338d151b52f165f723b1d6f	2b970f75f84deb786bad7fdc1baeca7716523101	applied	arm64: hibernate: Clean the __hyp_text to PoC after resume	-
+83466a5fd3aec53b4b6e8dd412c6ec4cc57ba67f	3b843dfde91d4d1c42d4d71f1c461bde77a52517	applied	"gfs2: Revert ""Fix loop in gfs2_rbm_find"""	-
+c4819f02e3147676b821b2c599bef92173efb308	8575264c10f0108cc005487c675fa042b682c0e7	applied	platform/x86: asus-nb-wmi: Map 0x35 to KEY_SCREENLOCK	-
+3003149c6552bfdca41854854918927eeac19e43	ca011470f6496b1d63db33d3eb9d7df72ad5d4e7	applied	platform/x86: asus-nb-wmi: Drop mapping of 0x33 and 0x34 scan codes	-
+686ef4545a8427e040a2719485c8854e25430a0e	72bf4c778bc75c3292cf5a7d7e98ab1242fda8bb	applied	mmc: sdhci-iproc: handle mmc_of_parse() errors during probe	-
+44ccc0cce1e1250a11474acda2870c39cafa2b67	70dceaec96b104ece70d83c96076f75af9651cd9	applied	kernel/exit.c: release ptraced tasks before zap_pid_ns_processes	-
+274be582b7a9fd5bf6a882d184fe6811aa99f6be	8d40133ba1fcfc0405bb6440c5adfcfe2e054bf7	applied	mm, oom: fix use-after-free in oom_kill_process	-
+5a3c49bb6127ac0d3deab44d7eac6f0d7b98efbe	4fc674f7e64961fa36419d92015a8c6161c1eabd	applied	mm: hwpoison: use do_send_sig_info() instead of force_sig()	-
+d2de58eb6eb921a0042470fb9467708aa3e09cbd	47fc8877b27fc45093d330a36bf12392aae31632	applied	mm: migrate: don't rely on __PageMovable() of newpage after unlocking it	-
+fb713a1737fbb75a5d24bd4663d34e3a2bf105b4	aa3689af6b9bc0c95fd55179b5901cd4333681db	applied	cifs: Always resolve hostname before reconnecting	-
+50091945a65f3cb5388e4809cf822708014322a0	2f2e8f4f1be0d9589429a262b137ff2291cb3ccd	applied	drivers: core: Remove glue dirs from sysfs earlier	-
+d6f62ecb9e6daa5cea86a0146259effd51fa8930	20ca71afa49636c6b380e51585277cd89f3eef33	applied	fs: don't scan the inode cache before SB_BORN is set	-
+987d8ff3a2d8fa5caf998b068347ec0a3d2e2300	6cd5b77293a7310b9897b30703262c93c968bbc7	applied	fanotify: fix handling of events on child sub-directory	-
+6ebe34c1da893f1705452ab6a352dfeec548dafe	a3707eeda8c0ec54569847ba7d8beb4d896b395d	applied	Linux 4.9.155	-
