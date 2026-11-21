@@ -1,0 +1,19 @@
+Source: Cadenza/Product/boot-cadenza-system-vendor-odm-wait.img
+SHA-256: 5f66c0781f66d4aad7802843121687ea1d7169b60d56aec5a8b9cacfe39d36db
+Kernel in the source image: 4.9.118-g5bfd493d-dirty, build #3
+
+This is the latest local Cadenza boot image identified for the successful
+AlexisROM test. Its boot header and compressed ramdisk were copied directly from the
+image. The kernel is supplied by Kbuild.
+
+split_img/boot.img-ramdisk.cpio.gz is authoritative. AIK repacks with
+--original so CPIO metadata, compression and contents survive byte for
+byte. ramdisk/ retains the extracted fstab for inspection. The archive includes
+Samsung-supplied binaries and is needed for an exact local repack. Review
+redistribution rights before publishing this archive.
+
+cadenza.sh generates a single-entry DTBH from the selected Kbuild DTB. The N960F target covers hardware revisions 26 through 255.
+
+The ramdisk declares /data as ext4 with check and forceencrypt=footer.
+The successful phone may have separate vendor fstab changes for its F2FS
+userdata. This template covers the boot partition only.
