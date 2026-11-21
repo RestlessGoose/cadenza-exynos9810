@@ -1,0 +1,18 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+dfce2067bfa67ae5f7ed0fdf929993a17f8a6125	10b0b17be8042b0aa49eef54d19c53a1033f9d0c	applied	ALSA: hda/realtek - Disable headset Mic VREF for headset mode of ALC225	-
+cf5ff10d75f6c8f08d98f0efc0a582f26a4454ba	3294e6494c1f36b8837d53f7fa45d1ca75e340be	applied	CIFS: Do not hide EINTR after sending network packets	-
+baf6b1921da38ee9549e80511a9c8b9b0542f127	a1deda511babec6b14a9e6b881625caf1d4af152	applied	cifs: Fix potential OOB access of lock element array	-
+6fffa14699e77020ca5635a36a3b37357a44c123	b3bd21cf72c3e1384219ebeca24e03c74fbf7e17	applied	usb: cdc-acm: send ZLP for Telit 3G Intel based modems	-
+18689321172289a979ae4d293b761ac73fe16c9b	31a06c82d3549de5a38e884cc1e5067c1e16be2b	applied	USB: storage: don't insert sane sense for SPC3+ when bad sense specified	-
+b6fe06ee625a29920f914c4adcdd674c058bff60	288c86099df59c97815891934c856ea868f324ca	applied	USB: storage: add quirk for SMI SM3350	-
+95130c8a4ffc67e2e0a3066ff7b39ff12c07ffc7	c21411f5bd63db6f1c956ade450fce089c8a8212	applied	USB: Add USB_QUIRK_DELAY_CTRL_MSG quirk for Corsair K70 RGB	-
+cab42485971c38b1b1739918f526bb5935980abc	6e3ad6a6db8f38126b863f7ea4c257956a788283	applied	slab: alien caches must not be initialized if the allocation of the alien cache failed	-
+be22579ac9fde58215cfe72f72d4a01f8e4d1423	5787d8382a0fd6e37eebd88a965cfd4efcc50664	applied	mm: page_mapped: don't assume compound page is huge or THP	-
+dff14f70dc0625eddb2dc76ff71e9044548a0457	89dd7b249ed5e1c07e884c7972e95e20f34bf4dc	applied	ACPI: power: Skip duplicate power resource references in _PRx	-
+57cd3fad7644a22f7b0fab8e3e5670c3424852fb	-	present-identical-change	i2c: dev: prevent adapter retries and timeout being set as minus value	All original changes match the reverse patch in the Cadenza tree.
+f710ce8ad2f8e4167769b595f60b6ec92f6d7029	335207875cb39ea04ed71a00989e9041f19daa07	applied	rbd: don't return 0 on unmap if RBD_DEV_FLAG_REMOVING is set	-
+d1cfd9cba0cbc6638137b577ee09ee334701c827	39bdb3173c0352949aa3128638a5f9bf034d2af1	applied	ext4: make sure enough credits are reserved for dioread_nolock writes	-
+eb24a3b6bb4f11e7dec1000cb3c08d6371d23181	e2bf0961f8b520098af723e41cb902d8a479b35b	applied	ext4: fix a potential fiemap/page fault deadlock w/ inline_data	-
+c173c38416335aa8d82ae1dc2454672f3551d875	122e093a2c95ba1c9a029769d51727eeff08e63a	applied	ext4: avoid kernel warning when writing the superblock to a dead device	-
+37c791a031ece3afeb9c8b023397473a5349f171	e79102b404f2e8534d349ae18c2c92b54732cd07	applied	sunrpc: use-after-free in svc_process_common()	-
+008bfb9312968bc6af54e47746a9d9f66c8388c0	28496e42a22e2bc6eaa83235517e813fa77c5b87	applied	Linux 4.9.151	-
