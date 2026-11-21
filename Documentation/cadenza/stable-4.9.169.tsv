@@ -1,0 +1,79 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+57578e52610a65386aade4db21059604537f4ed0	52f73b48a8341f5bd3b90515e5b2e8ffca4e3764	applied	x86/power: Fix some ordering bugs in __restore_processor_context()	-
+61f1e184f2a9fe0df7ba491734f7dcba0a384db0	7bd7b83884a9ee3e53b66adbc2690b84d666dbdc	applied	x86/power/64: Use struct desc_ptr for the IDT in struct saved_context	-
+d72b48521648fc9ffc7c1299da519e905f83aab2	b9378edb623509d8baf533f7b3057cd06cd73b40	applied	x86/power/32: Move SYSENTER MSR restoration to fix_processor_context()	-
+39dbf53c9bb89bebae8aac458eaa806e578d267c	5b54d80d36481c878d70165293b5302b7a569bf5	applied	x86/power: Make restore_processor_context() sane	-
+4d8b1fd22eacd0ba4ae9a9c547094690b4487b65	7ba46fbed9e0fb5e330a04475aa9385f10f0a54e	applied	powerpc/tm: Limit TM code inside PPC_TRANSACTIONAL_MEM	-
+1347aa2a4d9a5ebd6b4fb7720c43e5e5be68c198	8f61d5f827f507ffe12489855917981dd3a276d4	adapted	kbuild: clang: choose GCC_TOOLCHAIN_DIR not on LD	Keep CLANG_TRIPLE override while applying the GNU toolchain discovery change.
+94c0c4f033eee2304a98cf30a141f9dae35d3a62	a1cc474181294e83d762319071c0688829897651	adapted	x86: vdso: Use $LD instead of $CC to link	Direct LD invocation removes compiler-driver-only Android target and toolchain arguments.,
+408d67a0fecf4cfe7869f518211ae278ee44376e	3709cfb6e53cc7b261d9f464ed1c7f4361ecde3b	applied	x86/vdso: Drop implicit common-page-size linker flag	-
+7eceaf5bbfc0ecc0efc89b1f7318e44ea87391cc	1d4d85c45a9c613f08da7383b6b643a617522f2f	applied	lib/string.c: implement a basic bcmp	-
+10f1dea70f7ed207b5f0f05416bcae2eaf4672ef	d10b4fb5bd7a5efe80ff3efcda17b81f9868d3bb	applied	powerpc: Fix invalid use of register expressions	-
+4314e774ce40e08e763996fc6f6220a1ef1dbc2c	f37ddee4bbd5511f557913fb4b19b2ef9e0e739c	applied	powerpc/64s: Add barrier_nospec	-
+f3286f1a71e3ccb80c53add0e6b322fc73544b77	23fba5a68ba20701b3fb0fe664ae38d92515e28b	applied	powerpc/64s: Add support for ori barrier_nospec patching	-
+1c38a84d45862be06ac418618981631eddbda741	3b6c9379b3e9ebba535b1ea4de2fa8acff811a55	applied	powerpc: Avoid code patching freed init sections	-
+73b0f626499c15b268f7d49d6871d49508edaa56	a1e106338bf2d90c8830476394c9a30edb7f7ad3	applied	powerpc/64s: Patch barrier_nospec in modules	-
+e1217b4a5acec3da22eee7088b2649bc827eb14e	617936b154568c711a0371ec631a12c780d887ac	applied	powerpc/64s: Enable barrier_nospec based on firmware settings	-
+86341b2fea2cae64807135859fa499537d5ddede	94b712bc5a0163bb0bdec0662094aa3454f32baf	applied	powerpc: Use barrier_nospec in copy_from_user()	-
+86dfa514c79cf1779a932256e78ce3e055ee58b0	cff914869852bf499e5343c3578788c6f17391fa	applied	powerpc/64: Use barrier_nospec in syscall entry	-
+f7493c9818df017a945621ea9b57ae54801fb9b7	d9d922e963317cb32feaca0dfaceb813530a2188	applied	powerpc/64s: Enhance the information in cpu_show_spectre_v1()	-
+ee617f5807c7a3722c2b9c19ab227deb7a0ff3c0	ad40d1435b2eacd336746ef5a7d240190629a9d6	applied	powerpc64s: Show ori31 availability in spectre_v1 sysfs file not v2	-
+78749d1a7a08c21510d457fe27d5a14b1181a85b	2a2cc017be29a766d7d09d3bd0b84dd1c1832f2d	applied	powerpc/64: Disable the speculation barrier from the command line	-
+1ec00d224fb3931bfbb6e57473aeadee5d7455d4	9ea50d0b59622e8ff1c3c00acbb8f9d2cda1ccb2	applied	powerpc/64: Make stf barrier PPC_BOOK3S_64 specific.	-
+2f8703f281e114cfab0856024f54dc1ff3ef1f36	d9e9eceb5dfdf98b6d656a98772049365f0ac227	applied	powerpc/64: Add CONFIG_PPC_BARRIER_NOSPEC	-
+37336b688f91a2010418c3c0158ae3dc74ce3ac2	d9923ce4239a1a77a88c390ba8e7fab8d3f02577	applied	powerpc/64: Call setup_barrier_nospec() from setup_arch()	-
+a96e47d164fc386cafbc2344d2833980ca9fa04e	9b5f09132628bfc2e034e4c0dff29a763846c552	applied	powerpc/64: Make meltdown reporting Book3S 64 specific	-
+a299c074951665af5c20b3650a343722bbb70f5b	30f5d660dc44b93b68563a13e24582fd113e3da0	applied	powerpc/fsl: Add barrier_nospec implementation for NXP PowerPC Book3E	-
+25ea29564244de9271db9359b4190adf76822998	2d54396bb3966f1586cfde2eeca3b91a464bc8d4	applied	powerpc/fsl: Sanitize the syscall table for NXP PowerPC 32 bit platforms	-
+6482f0d6af10262ca6586327090a47f2feaf0fea	fbf183bdda0b908428448ace26ce73b94bdc48bf	applied	powerpc/asm: Add a patch_site macro & helpers for patching instructions	-
+2f4fed0185515cc6da36ac718969fa12537a6868	29fb70d0b51393b98dfdd8951cca7cfc7e97ee80	applied	powerpc/64s: Add new security feature flags for count cache flush	-
+98f6dedbcb1fe30ee9e7eeafd220269ae75b8afd	83a6707e8c2f04e4dbca4e1a205b6f1741ac5558	applied	powerpc/64s: Add support for software count cache flush	-
+e745d1518d7a3766841d06f7846d4217253817ed	14e8688a2142620f93b5896adb7628aca169fe88	applied	powerpc/pseries: Query hypervisor for count cache flush settings	-
+ae361096d6857727275631d1d64bcd8fec2d8f25	50331dae7b23f8ca92c24c234f67d14f7d86a4aa	applied	powerpc/powernv: Query firmware for count cache flush settings	-
+d91460f2d0efc0fe6a197fc739e30edab6070456	57a59ed27db58620b8902392523a1a9e578e9bb7	applied	powerpc/fsl: Add infrastructure to fixup branch predictor flush	-
+5188172929d63775332476e32be735ca1416a8af	8aac9e0a1829071912f644730959e68507123396	applied	powerpc/fsl: Add macro to flush the branch predictor	-
+1eb1ddbdf5c019d90c690495dc545696c86ed3ce	8696cc00b11454e307ee39b7c670017d396d45f6	applied	powerpc/fsl: Fix spectre_v2 mitigations reporting	-
+a1101a6297c97c126c485d2f5209547bbbb8b332	4db3661882b7693114a94c119dbebb05a3c21f1e	applied	powerpc/fsl: Emulate SPRN_BUCSR register	-
+7133df4c86d9e853e12469a3a5c363fb75981429	10176d599845aa720c8342e29421416785da945d	applied	powerpc/fsl: Add nospectre_v2 command line argument	-
+dd8bf94d03d1f35c8792760d9d67428f2abc3fb1	84a809e903e116eb977b7a925a2cb95950eb8b13	applied	powerpc/fsl: Flush the branch predictor at each kernel entry (64bit)	-
+e1152947cea025cc832df454be283f5cb99baa81	c1962940feb330df37b8420331f121918fe7b380	applied	powerpc/fsl: Flush the branch predictor at each kernel entry (32 bit)	-
+5b0392afd333e0dc78f9a0b50951b5a5e1b74e02	05cfc590136b13c64e694bf7753832a441a06909	applied	powerpc/fsl: Flush branch predictor when entering KVM	-
+487bea70ea9886d7860af15e8d413d8d5c9873e7	8fd0dd75558cc207e8fe7aa93f352e2eaab86bbf	applied	powerpc/fsl: Enable runtime patching if nospectre_v2 boot arg is used	-
+0ac0d2b12434c7a0069f051f5000833ec2c88e90	69632d3d55bb8a66e5824a14d9692880ad54cc56	applied	powerpc/fsl: Update Spectre v2 reporting	-
+38f573eec26fa4d07a2f1732bc0636bcd4f4d962	b0c5e7d2b697cef51157f71450cfd97e8e1dbe0c	applied	powerpc/fsl: Fixed warning: orphan section `__btb_flush_fixup'	-
+012c2776114436b5a18a5fdd8ca342c148e8117f	ac536eb44fa8d31656d168242716dbbec1c4e2eb	applied	powerpc/fsl: Fix the flush of branch predictor.	-
+91f69a3c910f97215e8f49207497084c472d1fa3	e18694ed7568b1452eb26cfa600cb2affb3172e7	applied	powerpc/security: Fix spectre_v2 reporting	-
+da6c4933cd5795e115124e50f93bc5426dec19a0	0b9fabe74bcdb25c7eebc0b9a9db214d46d59d35	applied	arm64: kaslr: Reserve size of ARM64_MEMSTART_ALIGN in linear region	-
+942ddc0de8efb52c43250033c7c6091f15e191f5	0ae3722c240e15bc3cff1c4ad8a8aa7007727c65	applied	tty: mark Siemens R3964 line discipline as BROKEN	-
+9b7984e8ff3b2c9e8685ffee04097ba927347f39	855c0924dc2912d369badde2b48ee5ce8e0b8eaa	applied	tty: ldisc: add sysctl to prevent autoloading of ldiscs	-
+e33684f9bc4c2bf01c4b6e63048e79b830cacbe1	cb30366cf3bbf8394400cf0943af6ef46fef1777	applied	ipv6: Fix dangling pointer when ipv6 fragment	-
+2164e967d85e708efd769b5d432445046711cfb0	a0c09eaafd0907bd830655ab96e19f62e62a15aa	applied	ipv6: sit: reset ip header pointer in ipip6_rcv	-
+b09d697afce2e42f8850be647c7645045b546e7d	e39ffde741d9c8f22ef21578b153e170736af4e8	applied	kcm: switch order of device registration to fix a crash	-
+a1aa69beac4d88dfb892a95ee04fe6f932803952	ca83754db53b614330a935512816f80e2d0f7263	applied	net: rds: force to destroy connection if t_sock is NULL in rds_tcp_kill_sock().	-
+12ff23da758517d5c618b6f59f5818e9ad6d8542	f7d6714ee461e05e3271001853d715548ab6d517	applied	openvswitch: fix flow actions reallocation	-
+6f8b25866727c2ea72e5b2ee4e00276e671a7512	7e8f44188d133d2f31b002086d205a7a08558831	applied	qmi_wwan: add Olicard 600	-
+57601d32dece9d91a6219818c6c66576f817ac7a	a7114a37d4f92a109816977b17f7069884e3af9f	applied	sctp: initialize _pad of sockaddr_in before copying to user memory	-
+051ca6a515a8cfd2b88b0b7f53a1ecb60e0881a6	5dc5874b31b1f201c927d548e3148b01cc115e39	applied	tcp: Ensure DCTCP reacts to losses	-
+5f5d628adc1dd5542f7d1a08b2bbd808c1186c7e	5776ec8ed28b3333ab3550acba3fde55553cda85	applied	vrf: check accept_source_route on the original netdevice	-
+ebd153c6835cd8e3b4ab4eccf0042655f1d3ebb1	52fd5263dcc35e4f8a0921e030df2eb322cf53d0	applied	bnxt_en: Reset device on RX buffer errors.	-
+8e302e8e10b05165ed21273539a1e6a83ab93e9e	cad10f2a10090692a58bea54af699b38d2351f80	applied	bnxt_en: Improve RX consumer index validity check.	-
+9a739f1ad0b12f73afc176b2788c6d0f4e9cc739	5265b9b3c86f62e2f3996807f07f50e662d54b67	applied	net/mlx5e: Add a lock on tir list	-
+6996763856e1fb27ccae260e41fd73a3fff56678	1a5382cca2032f590c086e1d76facae80fb8bd9b	applied	netns: provide pure entropy for net_hash_mix()	-
+77b924d94dd7a7719933ba9d97a7ba4d19d09d00	df3f45a59b998d2be1b025c8afae490700beeb8b	applied	net: ethtool: not call vzalloc for zero sized memory request	-
+a3320acb47874c0977dd49d8adc19d5047f52f1a	a04d92eb2470f8fbabb43c70d375e30f0c1d98e9	applied	ip6_tunnel: Match to ARPHRD_TUNNEL6 for dev type	-
+c35bf96aba0ca6bd6c7e5e180bc43d1a0f0c43f7	103dabd0918f43b12d1a0e8f1619f0c88d504d24	applied	ALSA: seq: Fix OOB-reads from strlcpy	-
+a957aa573c1e8c4e2bed1fa253b70ec6008fbde8	ccc95f8a0cf84afe66e2c21090a49ff9c833ea25	applied	parisc: Detect QEMU earlier in boot process	-
+a25d4ede3f6fc3b35da90c2ac22a5081c25a75d8	ac6c31d22a6e3bcb3893dcf2c348d91141d7a65d	applied	include/linux/bitrev.h: fix constant bitrev	-
+f4a40058ac9e6447a05626a0ba51ffc58a834f7b	8b84435393b5ede9acbb3059014f1784debc5cd1	applied	ASoC: fsl_esai: fix channel swap issue when stream starts	-
+1ac411b49fd636a53d3c117caa71af44a604859d	2c6958b3bc0876fd568b3dee56aa0914d6fd4dca	applied	Btrfs: do not allow trimming when a fs is mounted with the nologreplay option	-
+056066d8a769aa87f280f00c6c2d802ecc2c7a6b	c24e8c1e1f95fc4f8890f61cdbe2e4d775ce21aa	applied	block: do not leak memory in bio_copy_user_iov()	-
+97491c03592c3e6586172b40982e581ed7ede3c3	2b345dccd481b1fecc32f50904ea039037364ce4	applied	genirq: Respect IRQCHIP_SKIP_SET_WAKE in irq_chip_set_wake_parent()	-
+208d25a7ae49746d7ff08efcea6cc4e190fa6cfb	b3cbc115f8f07539d9fe0850a8a51270d7f36f14	applied	virtio: Honour 'may_reduce_num' in vring_create_virtqueue	-
+ff7a56ee2e86f4af65f1390877a6c9c8777db83a	0e771077e0f161ed4be4c707edae30beb1e9bc6e	applied	ARM: dts: at91: Fix typo in ISC_D0 on PC9	-
+32810f94a69cc7b4bd3f3f7d1ca3a27248961bb7	5785c9175add79b699850fdd786e3a42a7af3ba5	applied	arm64: futex: Fix FUTEX_WAKE_OP atomic ops with non-zero result value	-
+79bedcb095bdc5c83db65180b414a8b0ac89b91d	69aee9af9f39a0702bbd1b3cb4bdd43621c10632	applied	parisc: Use cr16 interval timers unconditionally on qemu	-
+356bcb7b4eaa2fb92332344b5d1c1e47103b6999	50fa9924dd20a82d8fa4873edbc669fec12d8663	applied	xen: Prevent buffer overflow in privcmd ioctl	-
+6d1e1da10c3a77e0f3f33c6f6649f75be9b3db5d	21ced2eea6b194424d33b7cf2255346f4c579147	applied	sched/fair: Do not re-read ->h_load_next during hierarchical load calculation	-
+aea59964f5bb0092e15ee2a86bc2b0c1551a2589	f2eb1cd9da64009219c76a1cdaee5c5128db13aa	applied	xtensa: fix return_address	-
+5b86e010f02bba2ef344422bc945e7f46d14e126	8c9e6e9c4dd3bb3610bc5083e484e249d7e3158d	applied	PCI: Add function 1 DMA alias quirk for Marvell 9170 SATA controller	-
+df62169c33a1d06fbe8d0a411c250f230e64b44c	abe206129abd9d089383814b52f3ec653be533d9	applied	Linux 4.9.169	-
