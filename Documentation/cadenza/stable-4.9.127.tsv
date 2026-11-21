@@ -1,0 +1,80 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+bc71f393d31c68d3173381aab8f8b3bfdc43bbb9	7fd42a21494990a3a1dde9828250b9db82e26a10	applied	x86/speculation/l1tf: Fix up pte->pfn conversion for PAE	-
+4fb15ff15b2c196b0e0a1df160181545c7b1d527	1a709e060c5438eb10065eee162e4a41f1cdd312	applied	act_ife: fix a potential use-after-free	-
+e801b695c3e749ab02ff06274ec1cd06369342ca	c16e2a10166c2be9220ab2586a41edda527df8ac	applied	ipv4: tcp: send zero IPID for RST and ACK sent in SYN-RECV and TIME-WAIT state	-
+89550ec53fce04edc5de7570449cf9e140b0424a	a30f4addc5892614989a26128a970dd7aecd322f	applied	net: bcmgenet: use MAC link status for fixed phy	-
+214339f16c3afe5e56961b925e47a3b7ca2c86f0	fd9c875602fc7fd988f3debb91326f51e474e687	applied	net: sched: Fix memory exposure from short TCA_U32_SEL	-
+142e7b5832c3e41705b8723faa6692b5e016549d	6786ef32145571d35924bc0aa65860f9398c2e5a	applied	qlge: Fix netdev features configuration.	-
+35a90212011a3344a5a91e153e393652b481995d	ba9955d3586d7f436eff4ba7d3aa6c3c1d7f7418	applied	r8169: add support for NCube 8168 network card	-
+fe55bef40cd7652cfd665167c745bc9127cd2a66	f1451d51412fd22738de59c5cc5b7ea57a1de9bd	applied	tcp: do not restart timewait timer on rst reception	-
+d669bd62756ff89c3d49fc9e23973087ea27dfdd	ab8be54fe47b9267c19c1260643ac17ab0d3babb	applied	vti6: remove !skb->ignore_df check from vti6_xmit()	-
+36bf8bc54a59c14ce9b27283ff9f2225908fce1f	cad8e7366a0591651877f6691eaa47c40072b161	applied	sctp: hold transport before accessing its asoc in sctp_transport_get_next	-
+a21a39a9c37b8f629633d22a29cab69bbce38261	15538c97ddd8ecbe3d6a1c4e72c08bff928b7691	applied	vhost: correctly check the iova range when waking virtqueue	-
+dfb2b5b8ed4ffdc23c473e44c6e154297c7bc552	b1af97f51ce35170ab6f1bd1a72bc972cf6d9b59	applied	hv_netvsc: ignore devices that are not PCI	-
+c892575c97268007a56c2b94df8651e9d08c650b	10e3a43ec4865c401e7d2d4238263bf03ed7cf7e	applied	act_ife: move tcfa_lock down to where necessary	-
+a93288c512cd92e2452f585e551279c776ff16af	00b970da6655d3b6c991efef539358aed76a4534	applied	act_ife: fix a potential deadlock	-
+947c262a14951b9c99abe72499fda2331f542f2b	70f73762ead6ebabf3d2fed97e22eab7d6401b1d	applied	net: sched: action_ife: take reference to meta module	-
+f440ea422c263d788001dfa9a2890909fe60b63d	b005cdfe41cf53a0a16e87f816662f5af1792f1b	applied	cifs: check if SMB2 PDU size has been padded and suppress the warning	-
+b570baff463ab7a358757b4a572ee1fd258ebfcd	d0668bc674a2ab190f60328c9d09e1fe80cfe46b	applied	hfsplus: don't return 0 when fill_super() failed	-
+a9d3f38e1da185a21cc8c998514be51b9725a32f	a2f39ac02ca410e22e9c9605be6656cf78127349	applied	hfs: prevent crash on exit from failed search	-
+e9ec9111582ccef7c51c0e6c966a44bcd0293ac9	e007dc8861d9b9d0f9b3dee1fdfc9cdf0e822058	applied	sunrpc: Don't use stack buffer with scatterlist	-
+015fd7e0a66f615ade1ec8cf789a79a29b3ffde1	5a442bbb8533876ad27d9267b29253f88d885846	applied	fork: don't copy inconsistent signal handler state to child	-
+b631562275be9dab2d80e50e311b6dd3a36d59ec	10c97d4e5539cd38eb2e7a11bb67ab6cdebed905	applied	reiserfs: change j_timestamp type to time64_t	-
+1cedd72d0f688b9c169836649ac9ec07a3c601d6	f3042c9aa2add7a2f9b76c36e58390d3aaa3b69e	applied	hfsplus: fix NULL dereference in hfsplus_lookup()	-
+b6e77fa4a741e56256510621f4821a6337298cd5	4431b20e7a900fad0ad26b737806c5ca2becbe1f	applied	fat: validate ->i_start before using	-
+94279fa683e9984261701b5a42160c258b61d3e9	31d835fe375cf71c0b4f83885ee51bcce01513e3	applied	scripts: modpost: check memory allocation results	-
+904728d7601ed5586461e6fe15601704e6d1bb90	c6d7ea216d699254fecbdff9b84712abecaf8d24	applied	virtio: pci-legacy: Validate queue pfn	-
+c5804ddfc3d3b08b2d3f616b245312f694123f88	15049c722281746585510d8e001a4df285a207c0	applied	mm/fadvise.c: fix signed overflow UBSAN complaint	-
+fc2afa8065098d4a691c6d7684156dcd4f650dc1	5154eca31fb4c0e37f6bdbdfdc014fb1682caaa8	applied	fs/dcache.c: fix kmemcheck splat at take_dentry_name_snapshot()	-
+2efb5989dd72b8e4348876ee6ab9d7422f5de530	cce40cf3c35a166849d559f0562887889e2c581e	applied	platform/x86: intel_punit_ipc: fix build errors	-
+74bc618db41cb5344c86870e26830df5eb91889c	e3de74ba796f74d4e46a592b620bf0f36478e00b	applied	s390/kdump: Fix memleak in nt_vmcoreinfo	-
+a3db0342deb9eec25623a46fd4bdc5808479e692	f6d886602e95151fce91793fe589edde4de63f26	applied	ipvs: fix race between ip_vs_conn_new() and ip_vs_del_dest()	-
+e11e70c5089205ce3468e1d4423b8946ecaa34b8	b8d1d555e921216cc09280eae3e88c3d51ab65c7	applied	mfd: sm501: Set coherent_dma_mask when creating subdevices	-
+345afadf16eb84f71f7678a7fb2ceec715fea998	db3be9985777c9a7306858b773b7abf2ebbea1fa	applied	platform/x86: asus-nb-wmi: Add keymap entry for lid flip action on UX360	-
+070492dd2053be06709b42ba42cb0aebf4bf556e	473fc30cc24a97b77df7292a7d0c5c031397405f	applied	RDMA/hns: Fix usage of bitmap allocation functions return values	-
+a8e5ec201e3ab74a8afda07338e9fd8d0fccb5bb	6cd6ba7f31503eac60787d2a57eb1bd26c0dc152	applied	irqchip/bcm7038-l1: Hide cpu offline callback when building for !SMP	-
+eb1ca07f4343b4e58b97e792a85d5ba1ba103f5d	ac2de95ce93a10b8396b0a7f57521dfe3546b99c	applied	net/9p/trans_fd.c: fix race by holding the lock	-
+45b7e1d5f20692864a073fae23bb03cec626edfa	f33599cdc8867a6d073ca2bdda8dcd25162e95fd	applied	net/9p: fix error path of p9_virtio_probe	-
+c80c4c93e47ede426bd4ba6ba6ee242862dbdc49	8e2950698a6045e6d8da2ae191a458e42578dade	applied	powerpc: Fix size calculation using resource_size()	-
+6841830ae6e924a66bbe24d0e3c01a21ba4757d8	c5e2d6d325947b1ffdf7c9f64be80c514931330e	applied	perf probe powerpc: Fix trace event post-processing	-
+bbab86e8918c7211d32f18de7e0bcb0c52403621	1ee4b87e8d7b9d0683d5b7338bbd389668ee1352	applied	block: bvec_nr_vecs() returns value for wrong slab	-
+0eee05ce4372de16952bfcacca77d64783c6374f	922303ebdf812a011305c8933c13389132383eef	applied	s390/dasd: fix hanging offline processing due to canceled worker	-
+b84452f38e79b76e423598eaf6a297c92be5bb09	a0afd849e46fc6a19eb668a8e6a2090f6e97ac14	applied	s390/dasd: fix panic for failed online processing	-
+51c849246ff75469fd3e3f82a6ecbd39100869a5	27a2a090b18f99860172b14fef33a8852a80b7a7	applied	ACPI / scan: Initialize status to ACPI_STA_DEFAULT	-
+c2842d10e7d274a67d12c3f2f19ce062467d4d62	5d7d02912b28c4f27db50e21a2b2be6077ea4829	applied	scsi: aic94xx: fix an error code in aic94xx_init()	-
+e93d8210c7769e4cac59f2430ba81589a76ca5e5	15d9b7b5ce72f1a512ac4fbce7971f4f4f327fbe	applied	PCI: mvebu: Fix I/O space end address calculation	-
+c2910ee6e72ff5075326146b8727cb2c54741aa7	1703a2dceb2f246c1848c61ffa2c074ab1a9ea86	applied	dm kcopyd: avoid softlockup in run_complete_job	-
+50f8c8e401f027ac650bd9441603cb51c3388801	a793928926e4e4224c5ef1953ac2bed07fd6dfde	applied	staging: comedi: ni_mio_common: fix subdevice flags for PFI subdevice	-
+82e1e872273b584a6850365f4eaa0e3a72b4880d	5318b86b4beedbd0d5f8424aff7ac8df4d5a8f9d	applied	selftests/powerpc: Kill child processes on SIGINT	-
+fdb52b4f48f12565e8985b13d88a0dce16adccd4	8d30d30d5fc7f814a54f460acbde498341cb8a81	applied	RDS: IB: fix 'passing zero to ERR_PTR()' warning	-
+0da6c7d59a6ff8bbc4843ac2eb2d671efd8376ac	c5828fc3da2d8675c641ad9850ec5d061baadcfd	applied	smb3: fix reset of bytes read and written stats	-
+7aed5a52b85f345370501b95ec44ebab5b40f043	30818f0f72ee18686637609ba4fb4d26cd6cb1a6	applied	SMB3: Number of requests sent should be displayed for SMB3 not just CIFS	-
+5cb808572c23db828f2ac35c0c1e7088aef5ec03	79c66e3cc2bfbde821119c3d8042f2b442235aa3	applied	powerpc/pseries: Avoid using the size greater than RTAS_ERROR_LOG_MAX.	-
+4678c00e9dd5f246ea1078912e9564b9e938400a	6eb944f83be6d0955a8c5b9293aaf7f97d897d3d	applied	clk: rockchip: Add pclk_rkpwm_pmu to PMU critical clocks in rk3399	-
+e22b36a336fa637efb8f2d52fe1a8ebbd2cb1f57	74a8519cdc753eb759177f38e12cd312eace27ee	applied	btrfs: replace: Reset on-disk dev stats value after replace	-
+93d960de56cef4582088dfc0ba9494143351772f	d213b6f727f97a550a725d68421b9770897b8cf4	applied	btrfs: relocation: Only remove reloc rb_trees if reloc control has been initialized	-
+1249b611523658f12f0fbb72e324f56e4bb51a69	1d96efe4ecfafeb371e30a0fa65bb472566e5cb1	applied	btrfs: Don't remove block group that still has pinned down bytes	-
+04a24a7d6a8af5e607f69b0c384700624fffeaf0	25d2416897c4a282e9d041fced716870f8a5801a	applied	arm64: rockchip: Force CONFIG_PM on Rockchip systems	-
+36a7f0ad9405853a862c139638f93e5a6370e3d2	11ff007d5a701db93473f732a9860f23e4189a22	applied	ARM: rockchip: Force CONFIG_PM on Rockchip systems	-
+ee45a6792b26134b9b31f0048db3f5b99dc229d3	85710c47d63bca61a73ec4315cc42f92d9ef90b1	applied	drm/edid: Add 6 bpc quirk for SDC panel in Lenovo B50-80	-
+33d2811df75e94d34a098907ca9cfb138b85cd31	1b2846667e1c7c110dc2dbfff986756773252708	applied	"tcp: Revert ""tcp: tcp_probe: use spin_lock_bh()"""	-
+414bd73f37bd3306506ad53f94be6dbdef327a01	-	present-equivalent	debugobjects: Make stack check warning more informative	Both warning paths already print the object address and current task stack page with %p.
+f3913ee267da0722c3731997545a6c4747323779	f50881e7c5487ae6824c5e1501b6b35b208fca4d	applied	x86/pae: use 64 bit atomic xchg function in native_ptep_get_and_clear	-
+a75228044ef6f99b057784d46b98df0cd0dd8a5b	e8570fcc4a378c9c407351ecbeeef01549a5dbf9	applied	kbuild: make missing $DEPMOD a Warning instead of an Error	-
+ce54bf4aec595c479b462180d682783b3776fb80	bb83b0eac14d31ada98620e2a73a75b3cbb4b477	applied	irda: Fix memory leak caused by repeated binds of irda socket	-
+18d94895f505d6eef2da8868e87a403cde1d9ef0	02c05a0418d717c9269ac94b23546f7a0e4a6606	applied	irda: Only insert new objects into the global database via setsockopt	-
+55c6de19ec2369dfb8b1c04471e4247666b97b1c	dad987647d361673fdc7a8cd8a18b3d9dfe5dce3	applied	"Revert ""ARM: imx_v6_v7_defconfig: Select ULPI support"""	-
+4438e9db9574040e583574fd69da1ce0ff99cb86	259cd6669cab6add4aa38e73d1b7d65ef20c14f6	applied	enic: do not call enic_change_mtu in enic_probe	-
+77d1a435f8c635038198ff0b962bfde83dd88764	c82d3c56ee27116ad34374ce6eda4b2356b61446	applied	"Fixes: Commit 2aa6d036b716 (""mm: numa: avoid waiting on freed migrated pages"")"	-
+951104e4805f9eeb236edf02f31096c43d68f6b8	7fa481d5fd7552c92517363c6709a49402320698	applied	sch_htb: fix crash on init failure	-
+9db519dc793994d702876c815f1d903c29280ab5	d8b21d929365adb1ebc43dc9841c19816b76a540	applied	sch_multiq: fix double free on init failure	-
+bafe019d5ff66db88a7547b5a41592146966bb1d	e72ebf1967353f9941650fba28d4d80e9da89072	applied	sch_hhf: fix null pointer dereference on init failure	-
+977f75d5c361cce54b42c5e60c5ec4dc8bf034f3	2ea4d10664429ba77542d715f62f085d8222c26e	applied	sch_netem: avoid null pointer deref on init failure	-
+3d343258091119b53792beed2082bc87340ab5de	ad5f72e7aec0cb043b2e9cb3d6e42f589c89045d	applied	sch_tbf: fix two null pointer dereferences on init failure	-
+c0b809985a7a418fcc3361c239ae79250245282d	c59b0371ee6a772cdfaf77588ac2e0e5aa257216	applied	mei: me: allow runtime pm for platform with D0i3	-
+9e9792d3ffc813a6aef88a06891fbc13c96b979a	281d1fbee6f3111ceaa65d0f66d9e1f6c81c1066	applied	s390/lib: use expoline for all bcr instructions	-
+d1f7cdc0db808f16e5ac43a454affc8e6a5ebc2e	e1230585fb7859d00de9b6f5d7e4b7be67080d51	applied	ASoC: wm8994: Fix missing break in switch	-
+d92fa5e18a42ef9d88473ff7fd99dce68b808a6c	2975eddb4d941a9ee58415d55f8ec72e080b84da	applied	btrfs: use correct compare function of dirty_metadata_bytes	-
+a6830095680b0161a0dc47c67d14160f79479ed3	-	present-equivalent	arm64: Fix mismatched cache line size detection	The strict DminLine and IminLine feature descriptors use the same shifts and the separate line-size capability already compares only their mask.
+67badb25211c374d5c5bbac5f72678c9410dcfd1	-	present-equivalent	arm64: Handle mismatched cache type	Samsung has both CTR_EL0 mismatch capabilities, the same strict-mask XOR and the UCT trap callback registered for each.
+927556eb3a72306db1ba5ab8b9bb9914433302ba	e5e2758277967d77c7e925d3a4e3c41f66425e45	applied	Linux 4.9.127	-
