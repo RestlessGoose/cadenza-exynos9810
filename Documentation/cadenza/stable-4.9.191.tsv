@@ -1,0 +1,85 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+18e5fad4787ec6c2a6632a8993a6fed63e4399e3	54ffb874ba5c65040243f8c5583eab41269d456e	applied	HID: Add 044f:b320 ThrustMaster, Inc. 2 in 1 DT	-
+6f2a9a26761a7352335d53cbe00b9b36429492b2	734766263c0ff072171196cd15931fa88a524616	applied	MIPS: kernel: only use i8253 clocksource with periodic clockevent	-
+c2ccc347e521ce7232d97c237c1fde8fd7556795	5c80083cf0e1a23c8ce6deecec139f52b857e46e	applied	netfilter: ebtables: fix a memory leak bug in compat	-
+156a434fc9e2fa820b2f4f776bdc2d211ccdd610	d6906dd88df08fc5466fc789d32a46af2fa52c5c	applied	ASoC: dapm: Fix handling of custom_stop_condition on DAPM graph walks	-
+31ab0498dd1bb0e0d7669fe945a5ef932a203762	6153591017aa741a6aa640a1fa475c5537566cd5	applied	bonding: Force slave speed check after link state recovery for 802.3ad	-
+400fc13eb06830885fa0d8427cc335840e5510b0	e5f7bba7074630b03686c6dbc1efe41f6ab022ce	applied	can: dev: call netif_carrier_off() in register_candev()	-
+69f0dd8bc10f14dbfb76bc54e7dac9daab548a98	495fcc070d7ce7df8d01c8a4941022d3e076cad8	applied	st21nfca_connectivity_event_received: null check the allocation	-
+65d02dfa34bf1be620c42dd0faf011a2bf91e20f	38e4bd5c0815cc35ee97bf50f8f4b8d89f9b4f59	applied	st_nci_hci_connectivity_event_received: null check the allocation	-
+5102d6494f7440aee9820ae12086378ac316fb9b	91b56e89fb35ab7b3741d6d7943885db40b85b86	applied	ASoC: ti: davinci-mcasp: Correct slot_width posed constraint	-
+bbed0360e4ac4eabc882999f4836df6cb0d0c13c	00ca1aa70ee57c987a3bdd8de136632746bab05c	applied	net: usb: qmi_wwan: Add the BroadMobi BM818 card	-
+2270c887deeaf4181d87a348abb3d9c05c48d3f2	a4b3db37a0fa065d19141c4f5caee2e1695150f3	applied	isdn: mISDN: hfcsusb: Fix possible null-pointer dereferences in start_isoc_chain()	-
+f67cdc613c5ca67269c027ca68b842e31c5f25bc	a4a700e1325c5f75871061e23afb8c9361051bb1	applied	isdn: hfcsusb: Fix mISDN driver crash caused by transfer buffer on the stack	-
+47544863647fffad373a9b89505b448753ae6248	c1df03987d906a5b69575d80906e2de54ec8b02a	applied	perf bench numa: Fix cpu0 binding	-
+3d4e0946979c7bdbb0bb6dcb8493cea09435fd19	4b0034de1a63e30e35e7bfa9caa323650b6ad6e6	applied	can: sja1000: force the string buffer NULL-terminated	-
+49a4fda42e1ec2a14acb36c5456039dc51b67efa	7eeb63c9c0aee69ab81e3db1308e8cc9fc9146f1	applied	can: peak_usb: force the string buffer NULL-terminated	-
+46888ce5dcac182248ed2e445ef0320c0634964b	2468a8fb355315404ed3a86a087f9b60240a151d	applied	NFSv4: Fix a potential sleep while atomic in nfs4_do_reclaim()	-
+6779b7638f04e5384ca95b7e4ee8edb30801ddc3	b80834d3f27d5965e80998691e5294781785e83d	applied	HID: input: fix a4tech horizontal wheel custom usage	-
+36425c894dc3ca8c7067e9a9eb3d352f895395db	1d53369ad5de0ff66108ffed8ddf1afefd58c776	applied	net: cxgb3_main: Fix a resource leak in a error path in 'init_one()'	-
+8695cfa1dd9c4959b56a53fcb1cae2451148d445	38ac1404a93f8e2d57ade56d04bb60187a2c5b0d	applied	net: hisilicon: make hip04_tx_reclaim non-reentrant	-
+90a540d14bec0139c75e7eef9a660b2092fddee5	58a4b868e39ce45d5f14711c893f02ed48a6c81c	applied	net: hisilicon: fix hip04-xmit never return TX_BUSY	-
+34e7dd9e9f3ff8edadfd19eba7833de62287de93	7cd80a8b82dfebf174e3dd8312356e61a6ab74d0	applied	net: hisilicon: Fix dma_map_single failed on arm64	-
+071434c30d6882ab447a417b2cc4692c26525df9	2be717a4987c2f0caddc2c13387b42ed9ca3528c	applied	libata: add SG safety checks in SFF pio transfers	-
+e2f888bc18ed4684d9c8738b5aaa7716df52653b	776967c6276bde8b80161132ffadd8f5a98e6e87	applied	x86/lib/cpu: Address missing prototypes warning	-
+72cbaa5ba88a91f9fea0132293b81ade3e527ca2	fabc1c64ca2074a55a70bed6998127b63dcbffa3	applied	drm/vmwgfx: fix memory leak when too many retries have occurred	-
+eee03869e4f367692ece2b6aedbe170c4e609abe	57a1272f073dbf6e904919a4cf61f331db9ddbfc	applied	"perf pmu-events: Fix missing ""cpu_clk_unhalted.core"" event"	-
+10fe806ceee0b058508b6a97b5793f5d60621a85	81359a54fac06f155958b348de9e7da927dc5e19	applied	selftests: kvm: Adding config fragments	-
+af00cc24f21bee2589e3cd4f90485b281b211bfe	9ca393dfd417c0e0dfaec2902f3a31706fecec8d	applied	HID: wacom: correct misreported EKR ring values	-
+50a583b3c219ba85662356207580157a3384cc6d	b048b8d0fa7b096b0ee5dda89a2b1d7fd451e73d	applied	HID: wacom: Correct distance scale for 2nd-gen Intuos devices	-
+b90594573b3748ec57b2767ed3a786038323eb51	618ef428c61d24e4fd09fe63914f570c87efe639	applied	"Revert ""dm bufio: fix deadlock with loop device"""	-
+640d77c1d0a02834299f13b45b3ae0550df85c1f	c280be6927c9d7f1b16ee73ae6a8adb91d2bc81d	applied	gpiolib: never report open-drain/source lines as 'input' to user-space	-
+88bc983a61914105301c0cde3cb23255c56c5db0	4623e423cbb140fe9da06ad20fac90b991302ee9	adapted	userfaultfd_release: always remove uffd flags and clear vm_userfaultfd_ctx	Always detach closing userfaultfd contexts under mmap_sem during core dumps, while skipping VMA merges and preserving Android anonymous VMA names for normal merges.
+44b79b408cb6702d87c80588deb3675ae16f6bfd	e8531b68838789b0626da8a2d3aca21ecf58766b	applied	x86/retpoline: Don't clobber RFLAGS during CALL_NOSPEC on i386	-
+c81846bbb6f85b7da0eeed3cd6b59a651052e4ae	f7b035c619cf971125e0155b6b0589de28d10ebf	applied	x86/apic: Handle missing global clockevent gracefully	-
+4e478cb2ccdd42788e617461524739e450e7aedc	244fde878e987a5d2ff091ef40bca366ad708109	applied	x86/boot: Save fields explicitly, zero out everything else	-
+e183249c717174cbd4aae5009cef291907f4e2a3	2b171218ba85d617118e5ca64b53a67bb1a8ad09	applied	x86/boot: Fix boot regression caused by bootparam sanitizing	-
+efe36a42564abec5584d961145900461fd99400c	bbcfa2786800598dd0c9ff2e35ea824a8402b4f0	applied	dm btree: fix order of block initialization in btree_split_beneath	-
+f4f7e6d57b9970881a7afbeb70f2dc24ea0e6630	94d435459a618e99e645cf1ebcef62ae7e2b6bfb	applied	dm space map metadata: fix missing store of apply_bops() return value	-
+190db74e145f6e3ed700d85ce73866cce064cd4c	ab00947e4a64670af3407c66c7b0034a00f22cae	applied	dm table: fix invalid memory accesses with too high sector number	-
+8421928b368d62b89cc74b56005259eaeba54e13	89639202a9a1a5cbc13b1be2d71dd2ee4132efd4	applied	genirq: Properly pair kobject_del() with kobject_add()	-
+ba37a9401e76bbb47bcad1c3421e834874e1c1b4	699f392b49490d99086d43ccc28af02b09bdd057	applied	mm, page_owner: handle THP splits correctly	-
+2929516c3f391d6396dd8b11146fbb94d174db6a	2963341f301d1d0da7fb02a0d2323521d0a66997	applied	mm/zsmalloc.c: migration can leave pages in ZS_EMPTY indefinitely	-
+4862942c590646fe46e33ce4a6d35da4d8ee188e	97d7cb7d9ce1ed0b57d77ae1db09a5e90953b048	applied	xfs: fix missing ILOCK unlock when xfs_setattr_nonsize fails due to EDQUOT	-
+041de0e9f05965e629601c492b9ca5e5562cdcfc	49536c39bf2286dc89fb3592db6c2f860338f66c	applied	"Revert ""perf test 6: Fix missing kvm module load for s390"""	-
+9272c2573462046edc551a22cf9d56636c03235b	7dab28be584b001eb585e964c77b60bc10a62c00	applied	x86/CPU/AMD: Clear RDRAND CPUID bit on AMD family 15h/16h	-
+7900374c9a93f515f2ff9826bee02dd533c334e5	48c7f9beaa6ba3bfde7d9a649507cd3991c3e225	applied	dmaengine: ste_dma40: fix unneeded variable warning	-
+10f13d9804080db737f0b5678ac202fcbbf8e1be	9d4593891b124fc1f984f29892c990c29de76b96	applied	iommu/dma: Handle SG length overflow better	-
+d023765893154158b590ca94f5f5e11df857c9a7	8530cbf4f79408b480be524067bd9019e20d8f99	applied	"usb: gadget: composite: Clear ""suspended"" on reset/disconnect"	-
+f5679e5a00f5ac37eb0c5e6cbb455de0aabc0ee6	c5b13df4bc14e98cfa92d98cfec0687fa867ca3e	applied	xen/blkback: fix memory leaks	-
+1fe671b62a33ada57a7c586fd9e0184e4d6fc443	90a69b13727063dca0a7afca9abbfa2168f91792	applied	i2c: emev2: avoid race when unregistering slave client	-
+25b0bb7eeef867551bbaf933b0f6f546356ce4d9	f4894c188fb15d093ec2906a60f8103dfe14853d	applied	usb: host: fotg2: restart hcd after port reset	-
+47a2cf61fe090bdf3ac659b64ed58f7fadd39f04	c7140cd1c677ba1de34c59b58cff43b8e4dab7d3	applied	tools: hv: fix KVP and VSS daemons exit code	-
+7f41ef84e7a3d80d146ec1e86efc0faf676e117f	d2769514f34d4680fd1091d6565deb634db5455f	applied	watchdog: bcm2835_wdt: Fix module autoload	-
+85f7feb11cfc3a21dd43176c2711c4393bf2a7c1	73069b1b00e1f5198f1a0e7f3576aab59646f54e	applied	scsi: ufs: Fix RX_TERMINATION_FORCE_ENABLE define value	-
+669a50559acf0f6c47a3f61d627c81758358e29f	-	present-identical-change	tcp: fix tcp_rtx_queue_tail in case of empty retransmit queue	All original changes match the reverse patch in the Cadenza tree.
+2bac3a35488148f066d355ebfe44a872aa9a7546	1026ad703d8568ccfe6e74aca990ab7b86ef0732	applied	ALSA: usb-audio: Fix a stack buffer overflow bug in check_input_term	-
+53856af73d8577a4017b9762d7406f47df192bed	7c81624b797f181e6968f779929115176e8ac113	applied	ALSA: usb-audio: Fix an OOB bug in parse_audio_mixer_unit	-
+fda2092976b38e238b338bf717744faab89c6883	d1cc86091af1d11bcb404ef05043f4fbffcad72d	applied	tcp: make sure EPOLLOUT wont be missed	-
+f595a1260357480136375b19ca7cb8f494b57ad9	baadb543b49a0388983c94862529b37317986985	applied	ALSA: line6: Fix memory leak at line6_init_pcm() error path	-
+104c5131890f7e4a7b69eea9646425a606867685	8b9746968b36e7bf1135e8a46a90f5f4939eec93	applied	ALSA: seq: Fix potential concurrent access to the deleted pool	-
+8ec1280666886831748f427008ab3134963308cd	01e811d3bdaf01bd71b485eabcedc407703c7f63	applied	KVM: x86: Don't update RIP or do single-step on faulting emulation	-
+20e0e489bbc98dd481fa5652b95e372c861806f6	03db0b739221f34bc1d1ffdbb66a90d2154910d3	applied	x86/apic: Do not initialize LDR and DFR for bigsmp	-
+aaa0776d0e56e009ff1f1bf25b34c08f10e87ec7	22e4539c6c2f46bbeb8c333c4478a9bf0b77dec4	applied	x86/apic: Include the LDR when clearing out APIC registers	-
+0e7e2730da7c84db40ced70b9dc72038d63098c9	f5694507a51eb454fca5366e4ab45b6f6e084746	adapted	mm/zsmalloc.c: fix race condition in zs_destroy_pool	Retain Samsung include context. Include same-release CONFIG_COMPACTION guard and the targeted upstream memory barrier for the wait/wake handshake.
+eec87271805e8fbec2fa7cec61499ce3760442d2	715e27d52d7549a7b13fc1dbdc1be9896e223ae2	applied	usb-storage: Add new JMS567 revision to unusual_devs	-
+7189b43f9280cdfa015f8f26b2c5cab89ffd9e4b	3156195711b9e11a152155daa6b9b3eb5d3240f3	applied	USB: cdc-wdm: fix race between write and disconnect due to flag abuse	-
+169710b075a914071860d8c235e45d81b390c429	a2f1ec9cea8f1655b4b46220bb24cd53d9ac93fa	applied	usb: chipidea: udc: don't do hardware access if gadget has stopped	-
+fcbc427e6fbd3a50f6df02db13862dbd24e5f7c6	b300d47c1a01219967591993009c83b5cdd41779	applied	usb: host: ohci: fix a race condition between shutdown and irq	-
+abd4c15a40471e7d41c7448b13ad4f0bc4dacd1a	d565703a654ee924950d2a0b2e915cddab3c7351	applied	usb: host: xhci: rcar: Fix typo in compatible string matching	-
+1424ff0ae16844e2e0aa78d3166915c030cd2e0f	316e7a3cd93923ca7a3f76225cc6eaaf465290b5	applied	USB: storage: ums-realtek: Update module parameter description for auto_delink_en	-
+5326bec9940a02a14fe5a81a54068859fd1d6572	29ba925010e34eec40cdea7be3d3f83f707e45df	applied	USB: storage: ums-realtek: Whitelist auto-delink support	-
+3bf1c9c0c5543149e82f9c1816c31f1ccfbc5dd2	eb01a30184188de109f465ca921376d00f03e780	applied	ptrace,x86: Make user_64bit_mode() available to 32-bit builds	-
+b0e1bae3113b6e2c69fb9d6487a0b29ab11cbd51	4551e88f10902529c3e180ba41c2fe9eca7e67ec	applied	uprobes/x86: Fix detection of 32-bit user mode	-
+f0d3242a1211c2f12a6da93c97e6b2c4861aba88	725dc010cb2f92d4f9e32d07be30503bc42f1766	applied	mmc: sdhci-of-at91: add quirk for broken HS200	-
+c7ed5c02e4101faef5e9d542aa3da4c4d63acaae	fb903ae8723dac09cfd8c764e58bb701a22637f4	applied	mmc: core: Fix init of SD cards reporting an invalid VDD range	-
+dfc3195f6600c3fdca4416cea8fe8fb8894015b5	730d6266431e1fdaa5413f4f7bbd4035a8c52b3c	applied	stm class: Fix a double free of stm_source_device	-
+925bf2d80f8374b5080b764461da6b885a0317d7	cbc5cac571a46bded3d8e1ba1ecacb895233642b	applied	VMCI: Release resource if the work is already queued	-
+ac8c76776ece285c98ac6ce4b317132ab37c8da5	0dc10c3450fbac320c3211591bc5ce18ec6cfb86	applied	"Revert ""cfg80211: fix processing world regdomain when non modular"""	-
+c251d5c53246042dacf485340cb244af92f1f78c	e1a16a30824821ac11079875b505eb25be1a9331	applied	mac80211: fix possible sta leak	-
+f35eb8a3aa3b492489116965558c3f2f7d641f31	eb77e17a02c60d90339543dc13bd95d3ea0cea25	applied	KVM: arm/arm64: vgic: Fix potential deadlock when ap_list is long	-
+a3a71b1e91614538eeb199c0a47ba4d0e7d8b8bf	58fd512bb74973c5b3d9c19682b2de370e9a7dbf	applied	KVM: arm/arm64: vgic-v2: Handle SGI bits in GICD_I{S,C}PENDR0 as WI	-
+625ee1ab12d3746d32c9a9c6cfdd2b8995981719	9ff0ecf1f9dd43d76bfabef02b7b950f31ea3fd2	applied	i2c: piix4: Fix port selection for AMD Family 16h Model 30h	-
+69f692bb7e684592aaba779299bc576626d414b4	6fed0cd5d0bdcad462c690fc4553b775d0df60d9	applied	x86/ptrace: fix up botched merge of spectrev1 fix	-
+9ae4611431af5efa334e1256de88f32b5dff6538	-	present-identical-change	mm/zsmalloc.c: fix build when CONFIG_COMPACTION=n	All original changes match the reverse patch in the Cadenza tree.
+bf489db05ebf7106dd77f79e6edabc45fc318416	b326fdfefa9545b32a7de137e83f9cbfe762b070	applied	Linux 4.9.191	-
