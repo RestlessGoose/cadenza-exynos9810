@@ -8373,6 +8373,7 @@ ufshcd_exit_latency_hist(struct ufs_hba *hba)
  */
 void ufshcd_remove(struct ufs_hba *hba)
 {
+	device_remove_file(hba->dev, &hba->monitor.attrs);
 	scsi_remove_host(hba->host);
 	/* disable interrupts */
 	ufshcd_disable_intr(hba, hba->intr_mask);
@@ -8387,6 +8388,7 @@ void ufshcd_remove(struct ufs_hba *hba)
 		devfreq_remove_device(hba->devfreq);
 #endif
 	ufshcd_hba_exit(hba);
+	dev_set_drvdata(hba->dev, NULL);
 	scsi_host_put(hba->host);
 }
 EXPORT_SYMBOL_GPL(ufshcd_remove);
@@ -8949,8 +8951,8 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
 	/* Initialize device management tag acquire wait queue */
 	init_waitqueue_head(&hba->dev_cmd.tag_wq);
 
-	/* Initialize monitor */
-	ufshcd_init_monitor(hba);
+	/* Clock gating and devfreq callbacks look up hba through dev. */
+	dev_set_drvdata(dev, hba);
 
 	err = ufshcd_init_clk_gating(hba);
 	if (err) {
@@ -9014,6 +9016,7 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
 	/* Hold auto suspend until async scan completes */
 	pm_runtime_get_sync(dev);
 
+	ufshcd_init_monitor(hba);
 	ufshcd_init_latency_hist(hba);
 
 	/*
@@ -9040,6 +9043,7 @@ exit_gating:
 out_disable:
 	ufshcd_hba_exit(hba);
 out_error:
+	dev_set_drvdata(dev, NULL);
 	return err;
 }
 EXPORT_SYMBOL_GPL(ufshcd_init);
