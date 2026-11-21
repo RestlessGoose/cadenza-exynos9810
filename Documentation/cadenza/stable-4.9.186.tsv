@@ -1,0 +1,56 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+0aefa74846043d7a7ff761ed0b65fd17ebe5e0b4	b0c043c8f434cd9c3c2a97ec20bf5f89f44bee19	applied	crypto: talitos - rename alternative AEAD algos.	-
+f36d287a761cd19825ba3b581d797e30e6572909	8ef85535b5c84bdf9015a44ce248d5f8038e7e17	applied	Input: elantech - enable middle button support on 2 ThinkPads	-
+95a21e78295beed805a037669bcb20489cf14109	aaa01673537dd668907bc3a7d31c3835728ff966	applied	samples, bpf: fix to change the buffer size for read()	-
+04c3ad7b1a7ae3a66733ec93ce1a3272b3c3e5f2	fdcc18584559fee2d4815dcfd747be6049312b5b	applied	staging:iio:ad7150: fix threshold mode config bit	-
+606b65ebed2df8b4940bb69b9c36b0e99186b238	ef7f522c0a701ead5856a55df648e14384aee65e	applied	mac80211: mesh: fix RCU warning	-
+2bf0723fbf03d38db7cbe1ad16d0a26f5929f216	963841d8973a58e3bab765b2b02f6ea2f485a6f1	applied	mac80211: free peer keys before vif down in mesh	-
+58ec3690a908494f7a7c3e8a302eb491bef9d979	8b6120d3ac17f92f3a0c317650260947ad7f1ef7	applied	mwifiex: Fix possible buffer overflows at parsing bss descriptor	-
+87a3cb06055668cde432d6d0350ebfc3384b5077	be7962c5f7228b88f70616d131f5332547f26939	applied	netfilter: ipv6: nf_defrag: fix leakage of unqueued fragments	-
+ac1cd6c960bf60799a72ac23644ff5fd95b4021f	416831851158c5d9265951a47228b6765277b026	applied	netfilter: ipv6: nf_defrag: accept duplicate fragments again	-
+38012853a52f127d65f30a209c4e2e0f4ed41904	7ecdac0ebdcb8d77ae195b343834fbc317a87c47	applied	dt-bindings: can: mcp251x: add mcp25625 support	-
+a4bd79096c85c73cfab20d104ab607488220333b	133e4922ca4d030cbe739cab3e495bf2669eb1c1	applied	can: mcp251x: add support for mcp25625	-
+a31d4c8b2ba6e33a70ff462189b92a5808ea6b49	689e948d0dd727bc64065934010098cf1bc3cae8	applied	Input: imx_keypad - make sure keyboard can always wake up system	-
+866e8eb5ad1813113030a98e31714e707e03954b	829e17210ba6a0031b2ffbed2c50d6ff07a784ae	applied	KVM: arm/arm64: vgic: Fix kvm_device leak in vgic_its_destroy	-
+fb0ddae4cda490f73d76c4cc6afd6c946e7ab143	64a80407c466e94346a8617e21a6b7e63b6ef65a	applied	mlxsw: spectrum: Disallow prio-tagged packets when PVID is removed	-
+a815a475ae6006d53ecd57a9b0d10b82e3bf1ca2	7aced801f03e5604eea67d6d352c62c14f54ad92	applied	ARM: davinci: da850-evm: call regulator_has_full_constraints()	-
+23a9000f0799bf3f40bff826532109435ca371bc	25d7c45bb35116e43294d3d87d6229aee07d4785	applied	ARM: davinci: da8xx: specify dma_coherent_mask for lcdc	-
+e221ce0dc5785c01079886e5d4db63a56521d07d	b4049d305ed9f0ad7a19e39863db4b0f061b9b4d	applied	mac80211: only warn once on chanctx_conf being NULL	-
+4f7347010e1a3a7d6429ccb6ca3231728857fa02	22829b1e1dccf6e624e6c065a65d29e7b5cbd4a3	applied	md: fix for divide error in status_resync	-
+4fd07ae0f7764138328a8ad5d974e6abc69aa010	bf7209d13f05b3b79be5eac747474cb4d7e74717	applied	bnx2x: Check if transceiver implements DDM before access	-
+3b2f8a66ae6034e9f32d6baeae517ad3400161a3	96857578c0b61c2659be008286d50690aaa2b284	applied	ip6_tunnel: allow not to count pkts on tstats by passing dev as NULL	-
+ed574f702748dd5a5b4d8192e9dbf03344ab5734	3df80d5064f781f0774e596c8413fb016a7cb772	applied	net :sunrpc :clnt :Fix xps refcount imbalance on the error path	-
+9be0a1a30e51c029a0a3ca553b9e501bd52a221e	ab07d20eddb3a79c105cfd47a4dc453fdfd0151d	applied	udf: Fix incorrect final NOT_ALLOCATED (hole) extent length	-
+bbc8031356e96b5ded5557800927adeeabb1602d	e04243e519c04069828677f96a3702802500b2f3	applied	x86/ptrace: Fix possible spectre-v1 in ptrace_get_debugreg()	-
+0ad94dc664e66a4b94e238595276dfde1005cc61	f5fdc86efb76c8b625fc443bdf1bf370a3f3125f	applied	x86/tls: Fix possible spectre-v1 in do_get_thread_area()	-
+21a88663a65665b28d8e9d4e83bbf9af7a0ff89b	3a152efe1ee3187aa78531951aab204ee7e7f6be	applied	mwifiex: Abort at too short BSS descriptor element	-
+f70d411e2ecd1f8297e1fd7e91108ca220986784	c7ba302d7ec3b0f1eee334687aa0f4cdfc65a802	applied	mwifiex: Fix heap overflow in mwifiex_uap_parse_tail_ies()	-
+e722fb795fdfbda94edc62e750685592c36abd10	9311ec2422f89de8d7497f22ebdcd7321a917e1d	adapted	fscrypt: don't set policy for a dead directory	Reject new encryption contexts on dead directories under inode_lock in the newer fscrypt ioctl implementation.
+052020f72aa103b9a4bff36c13eeeb387ad7cfc0	3ea0d879d5ef78fec3bd3a813a1bee0e87f26633	applied	mwifiex: Don't abort on small, spec-compliant vendor IEs	-
+f271b7529cd5c94d32e4c90c0f7c4dde268d4ff8	72aee31f47cae377a3b10121534421a82b1fd40f	applied	USB: serial: ftdi_sio: add ID for isodebug v1	-
+072d6445110e375b78995e3c78ac6800d3419053	7639362f95f2de1861f32bd9caafec0781419e02	applied	USB: serial: option: add support for GosunCn ME3630 RNDIS mode	-
+012611e87fedfaa2fed2c8941014e0f3173baf72	f4c5925c53cf8dedb311ad574261b5b9b7409cc1	applied	"Revert ""serial: 8250: Don't service RX FIFO if interrupts are disabled"""	-
+feca0ce34518f69447d0d13cd431d0eef647a794	76610abd361c0f5679bd8a40f202093623153758	applied	p54usb: Fix race between disconnect and firmware loading	-
+f1052d05ec5ae9cb1138d43b447c2937adae56d3	5c433a0ca52be89f2e5b158f1beaae5f19ecf466	adapted	usb: gadget: ether: Fix race between gether_disconnect and rx_submit	Hold the port lock through all RX sizing reads, including Samsung header length and multipacket sizing, and release it before allocation and queueing.
+0ad8d7733bb15d145f5cf5789c8e53c94a0f6151	1f97e55f0cf1ee8cc09afc0f56d262f8d9452003	applied	usb: renesas_usbhs: add a workaround for a race condition of workqueue	-
+2727adfb64a087a06f57d4b804c5f47fe81f5ec0	c17509717686fd7d72bbd11d38e814a5c94ed50d	applied	staging: comedi: dt282x: fix a null pointer deref on interrupt	-
+594fb6bd2e0ee2bdadc5c181e191f0fede01db3f	7136682a1b3d8d67798c250cd14ddb5b5d9299ab	applied	staging: comedi: amplc_pci230: fix null pointer deref on interrupt	-
+eea15538d96700b70b07f5725c11a4a92fc2c4a8	2b9fe78bbb486cf5bf545b3346c78d911683b2bb	applied	carl9170: fix misuse of device driver API	-
+6f56992a4e66b699f072459e3333946078f6cc83	664f9f5890f48540cd0e55c4e8ec8cc101946fb1	applied	VMCI: Fix integer overflow in VMCI handle arrays	-
+21b25375a86d5c32b27be4489051dcc0d22d140e	24a5df14748a1514db9188d08aebf8fdfe3fe853	applied	MIPS: Remove superfluous check for __linux__	-
+a6abcd179e303987ace685e98c6f69117ed16afd	71cb6be833d321d7ccbb79fd69a909abeb268086	applied	"Revert ""e1000e: fix cyclic resets at link up with active tx"""	-
+66eab69c92351a269d13163393cce4295a7287bb	f63cb8a388cdded03431acc3b4ee7bca2f4e4627	applied	e1000e: start network tx queue only when link is up	-
+4bc014488921c1ba0a47d9d55772cbed0489ca20	cc5d33d80ab710f37c4c2560e6b1ede150752a48	applied	nilfs2: do not use unexported cpu_to_le32()/le32_to_cpu() in uapi header	-
+a855817f56e159050571c8439b0864fbbe911a35	5535d1d091f1a441178981b31438c8c109ee6dee	applied	arm64: crypto: remove accidentally backported files	-
+b32df66680923454b03a7b74b0bd8df917f4197c	b0b70d7eab963e5f06fe41cafd90cfd37d511e9a	applied	perf/core: Fix perf_sample_regs_user() mm check	-
+d2921e316908b83ce7af45e9f01599beb139d18d	356013724e32d28970169adec35ecbdba1d5e83d	applied	ARM: omap2: remove incorrect __init annotation	-
+79568282985283f21b5597fa2aef3bde5cbf1f6a	64ce2f3a3c88e2e385a21e755a40831ba4ea6169	applied	be2net: fix link failure after ethtool offline test	-
+a31ba8ec66cca7fe08f6f4a0d5e63eb36b503664	20989ecd14e9f0fad146f5ae868324f1428a3eaa	applied	ppp: mppe: Add softdep to arc4	-
+338d1d62fcb4aa48575e20243aa7eff528a0ee78	462a9fd05910862c9d25d9705d880a8454536c73	applied	sis900: fix TX completion	-
+65b8d1872e2eeb889c1e5ae221ae11a2c6ece383	02ac88a78c8c33967a02c6542d31c8594f071591	applied	ARM: dts: imx6ul: fix PWM[1-4] interrupts	-
+7357febe9ec5a854f59dd6e6df50e279e54a8e5a	d93d051e558716a519005442facc65d177fddf87	applied	dm verity: use message limit for data block corruption message	-
+59f32fb7740889d16281e0900931d8216e62b37f	3eff9ee938412ccc48fad292cc15c9a282e0e275	applied	ARC: hide unused function unw_hdr_alloc	-
+6c016de667d828cf3d9b72be152c8118545bfd67	c87419b9933e656c95103340eec875e234d5d3db	applied	s390: fix stfle zero padding	-
+355dbc42bfb47a9033d740b69c1ea4dcfbe009f8	bd4b735041681b72c432440c29109b739c645ac4	applied	s390/qdio: (re-)initialize tiqdio list entries	-
+2aa57f707fe9f187bd731475c1ec85147afc5bdb	ec5253afe32c0422a7eed56e208bb2ec872fe29d	applied	s390/qdio: don't touch the dsci in tiqdio_add_input_queues()	-
+35c308d7828de5c5784bb75efcf848996b3a82d1	11a23c0239eebe5f674266596a109245fbf71eb3	applied	Linux 4.9.186	-
