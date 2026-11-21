@@ -1,0 +1,36 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+7c9a83360f1cb89de7a7f801685edfd351eea07e	0d1fe67db3056c6a529050943f5ea04f5346d15f	applied	media: af9035: prevent buffer overflow on write	-
+92017857d65625fec7a816127eee65e766a6ee5a	576b4bd58c4aef720500fb9011ed545ccef56f05	applied	batman-adv: Fix segfault when writing to throughput_override	-
+78364cd96c84e333f64e7a981b7f232cdc28ce88	5b2f43bc48b293c33984edbde27515a562ef5d3b	applied	batman-adv: Fix segfault when writing to sysfs elp_interval	-
+2231ff0dcb30ac7b8ca96bece238bb488110b9b0	dcba188f5750029f7f013471d54070ac6d2ae02e	applied	batman-adv: Prevent duplicated nc_node entry	-
+49580031565ecde9433bab43776ddf4573b69614	791b57226ddbddb128de218722c84cec559ddb89	applied	batman-adv: Prevent duplicated softif_vlan entry	-
+8b7a4dffc2cb61ad533de10cffd154df8bc1f557	cba2e6d9fda00e5d81d2c5a961531b45ac483ef0	applied	batman-adv: Prevent duplicated global TT entry	-
+450db3d8652e41dc8d211b401e52f01d0857c76b	6186aecbb13cddecad39463cfb7e71ca1bf02e35	applied	batman-adv: Prevent duplicated tvlv handler	-
+0b296f3d042a0b013aee31ea2e3254c8c1e2e0bd	1c3019684eaec1c57966df20c61932cbeae14010	applied	batman-adv: fix backbone_gw refcount on queue_work() failure	-
+e7d7586381175c057124708585a3a2f1de6a5404	bcd46983c4788a65f9a8d254146a0ac9ce02c770	applied	batman-adv: fix hardif_neigh refcount on queue_work() failure	-
+8c15d1a5f9094bf8c68435fdb31a0cabba8f1deb	9ad19ee47984834431f2b8f5f590e0fdf41d9694	applied	clocksource/drivers/ti-32k: Add CLOCK_SOURCE_SUSPEND_NONSTOP flag for non-am43 SoCs	-
+83ab0f02992aa0e6d600024438de279722910492	610febcd59f0600ddcc3eb00b82fc07bf66dc70a	applied	scsi: ibmvscsis: Fix a stringop-overflow warning	-
+89c3a401791ecc27aa3f6f3b982415afbd95ee08	cc13263fb18dd7deaba0c9d3d9df76df775a908a	applied	scsi: ibmvscsis: Ensure partition name is properly NUL terminated	-
+aedfb5c77e84bd4d8d6750568470453d58699d90	44f7719053115f3d3615573353dfbc991a484d43	applied	Input: atakbd - fix Atari keymap	-
+e6c1b1555f98d402f2b12c3d6506f32ac2301fab	9a8ffbb916ce78f18047457e506693f60c415539	applied	Input: atakbd - fix Atari CapsLock behaviour	-
+51ddce702e50ec859be0d8b4ed5eaaea66e98cf4	5b74676f35d13c83f89411c0227442fee3caf135	applied	ravb: do not write 1 to reserved bits	-
+c4cd341ac13b1b21aba00dfcc51527423b98e013	50634430ed07d38b1738b3a126a3e24af154f7af	applied	drm: mali-dp: Call drm_crtc_vblank_reset on device init	-
+0c3973c7ca22aa719cb088660bfdab0d9ec837b6	b8a08912e31430a20d7ba29b9cf957989764851d	applied	scsi: sd: don't crash the host on invalid commands	-
+39f289c179b42e8152a5fb29b494a95a952e5fc1	e37441fbb31e7ace5d17d639e27ef9673c96fbf3	applied	net/mlx4: Use cpumask_available for eq->affinity_mask	-
+42c08c3675b0b671f386d0168f3441f55dacb24a	ba551e9a51bd33e1344178a2066d4806bfe1654b	applied	powerpc/tm: Fix userspace r13 corruption	-
+16b07d3af6402ede0ab3dbcf342a99e972fce8bc	6225e884348c561220694b51b2fe271ecde33b9a	applied	powerpc/tm: Avoid possible userspace r1 corruption on reclaim	-
+792a9648aebf685073348ba556cf6c5e809b47ca	cbed2602247f2a0b01cb02397de7ac997cb16ef0	applied	iommu/amd: Return devid as alias for ACPI HID devices	-
+e34bd9a96704f7089ccad61b6e01ea985fa54dd6	-	present-identical-change	mremap: properly flush TLB before releasing the page	All original changes match the reverse patch in the Cadenza tree.
+3309ad2e08a575aa50133ff533d8c9b08e8af03e	ac886e949884aaaa604548b2d0f4839cce055921	applied	mm: Preserve _PAGE_DEVMAP across mprotect() calls	-
+dc3f9ba43933d3a3291f0aea434b0276c9930386	5304f3d75d6076731888be672b9b6758f3b590d7	applied	netfilter: check for seqadj ext existence before adding it in nf_nat_setup_info	-
+e4450e391ae3fc706f0910cefae0904f75f7595c	-	present-identical-change	ARC: build: Get rid of toolchain check	All original changes match the reverse patch in the Cadenza tree.
+5d4c6663ebf6988bdb67676436234041ba715585	-	present-identical-change	ARC: build: Don't set CROSS_COMPILE in arch's Makefile	The ARC Kbuild file already leaves CROSS_COMPILE to the caller and determines LIBGCC with deferred expansion.
+f01e8fee66fd4cb10407ac68e52b579c9b65ee20	2dbc3faf7abb1b971b50335f7505c468bf817028	applied	HID: quirks: fix support for Apple Magic Keyboards	-
+92811e27679945a0cef78288e3d45bc22f3ff86f	21a98b3ed2a057b2409dbbaca82f549e56300238	applied	usb: gadget: serial: fix oops when data rx'd after close	-
+dbf9a0532e028aacfed113995f32d93d4a388f04	c4617156b4295bee6dc2d4dc81d2ffb0e80c8e01	adapted	sched/cputime: Convert kcpustat to nsecs	Convert vendor SEC debug, MPSD and hotplug counters, PowerPC running-clock reads and /proc/stat while retaining LOD filtering and userspace time units.
+74d6f8eac6eaf486b0bd6c1f30bd33fff43808c1	da51ccc2c252fc8e7af7b92ceb06556133d99764	applied	macintosh/rack-meter: Convert cputime64_t use to u64	-
+034cd8a20fac15adb526234b61218bbae0b94406	70d84847af88bd4f6268bd073af1691b9a34c0a2	adapted	sched/cputime: Increment kcpustat directly on irqtime account	Retain the optional WALT callback after charging the generic IRQ counters, with the original classification and timestamp.
+aee0c9e837c2d33cb072cbea01511fb77edc7ff8	c98499f52819310ac9f72dcfc4816f31aa126899	adapted	sched/cputime: Fix ksoftirqd cputime accounting regression	Adopt the stable irqtime helper and total while retaining WALT timing and interrupt classification.
+7dd55897f23c4e3e3a864c5c72722f7e412138e9	-	present-identical-change	ext4: avoid running out of journal credits when appending to an inline file	All original changes match the reverse patch in the Cadenza tree.
+68747bc054d3a30141aba12082a33cddce9b54ec	cc8455da36036765664927ecee7a2d3bd730d668	applied	HV: properly delay KVP packets when negotiation is in progress	-
+b24c9962b179803dc1d51f17cf1acc58be8bbb2e	ba4439f1254358592fbabae0851f7dddf466a8b9	applied	Linux 4.9.135	-
