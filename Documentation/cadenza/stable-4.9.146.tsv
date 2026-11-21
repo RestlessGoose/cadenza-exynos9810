@@ -1,0 +1,52 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+901936a1eab8575f94f2ee1a18fad83fa0546735	550c09a3594551369e78a5e39f3bc69c2220f53f	applied	ipv6: Check available headroom in ip6_xmit() even without options	-
+25a445d3292b3783c106985e63b594c7368d6a03	d38152369468ad18327cee2eadc8cfbe3f04c7b3	applied	net: 8139cp: fix a BUG triggered by changing mtu with network traffic	-
+5765610c932df91cc3b93f8e069a02e946fa44bd	da13d73881422e89ee99a16d0d279d0a67740b8e	applied	net/mlx4_core: Correctly set PFC param if global pause is turned off.	-
+4f384d9427385d42a97200fbb22998bfffb2ad10	3e0e921dad2821ba0fd6d68d68c4d7600927076d	applied	net: phy: don't allow __set_phy_supported to add unsupported modes	-
+8dd57cc3007ae71f8bd5cd2030718856e0043f38	52f18152db7a0684184320bc4a8dee6bd6768238	applied	net: Prevent invalid access to skb->prev in __qdisc_drop_all	-
+fe25279da73b084eeaf243c71d3e161172f902a2	147244ca888fb3e71815b2503588d42603acf41c	applied	rtnetlink: ndo_dflt_fdb_dump() only work for ARPHRD_ETHER devices	-
+bd3fa7e1a6032de0cb59a1532f4da8c385660824	ec1471756e5ec0629f2a19dd9996aa2084fcc3de	applied	tcp: fix NULL ref in tail loss probe	-
+b28c2c74a50374a5e8a4fbe605f6095adebbe252	8a60d6ed827da4b0c44d5fc145f862637ae9be97	applied	tun: forbid iface creation with rtnl ops	-
+5873b2c7b5e354e7b15c6255629df0240a34d6ee	6e01663e827c6eaade8a0328b5da4900101d7def	applied	neighbour: Avoid writing before skb->head in neigh_hh_output()	-
+e6b4f360d2fce962f8f0323c4fa3512752118777	f7e5b7e6173ec53d0e12b43e9017206731309f63	applied	ARM: OMAP2+: prm44xx: Fix section annotation on omap44xx_prm_enable_io_wakeup	-
+2e6ef7e360b00152d59a38d206f50d91933b1ffb	a3ccc34329a26510c66ff37cfe8159d71776941f	applied	ARM: dts: logicpd-somlv: Fix interrupt on mmc3_dat1	-
+e0242093e59a57e965e9649089274ebed04a52cd	172541d6f089668f7a9c8642813fa22f49fc1a88	applied	ARM: OMAP1: ams-delta: Fix possible use of uninitialized field	-
+c36dff34c4ee2faddce25fde00ba9c63a6b4b228	e8203587706dca8bfcddbd2f8477d2910c239163	applied	sysv: return 'err' instead of 0 in __sysv_write_inode	-
+fc000b5374db0fce7b8faabb373a05fa11cbee98	471c359670eba726f10f7271d63582cc092b6fbf	applied	selftests: add script to stress-test nft packet path vs. control plane	-
+696c3ede894e5842ce681b92dbe918e60a9bae98	89273d6a2939c67b1a881bd233983de1b6c58ed3	applied	s390/cpum_cf: Reject request for sampling in event initialization	-
+526bbd2c6a18548076cf0b14ac2003f02e24166e	1c41c2d2da885caaf9a5bef0ea7a0281a75bf7b0	applied	hwmon: (ina2xx) Fix current value calculation	-
+fd92adfbfdcd96d691930366d0c0c4eeb096ef77	2331d86c666993c33e826be30664532daa96b41e	applied	ASoC: omap-abe-twl6040: Fix missing audio card caused by deferred probing	-
+4c4ab8d5fa2e71cb80160c06d6a0bb28ca393e5e	7a0acb6b9370e2afdc35c7cd9f9780c0b9f4482d	applied	ASoC: dapm: Recalculate audio map forcely when card instantiated	-
+da7e373e0478eafa049379f33640ca2cdf508820	cb051369ebed2048e0a7688294a4690f06f1e2db	applied	hwmon: (w83795) temp4_type has writable permission	-
+63bc6364fb5730ed4ace8886697d92b186a5eb64	a11326939d97b1b6afa0a2d843e395fb24ab5fa8	applied	objtool: Fix double-free in .cold detection error path	-
+779f4eecbcecc941cfa93d135570eb45c61ee7e6	08eae2a50be7495833a30d7852e68bf538cd88f2	applied	objtool: Fix segfault in .cold detection with -ffunction-sections	-
+aeda9163eb665bba0657db7695b1cd71ec2bff85	cd15711b97be2f1f748af6d23befee82854e6660	applied	Btrfs: send, fix infinite loop due to directory rename dependencies	-
+454892c34bb833097a21dbb693757765d1d1bb40	e4bb07afa6c0fda727b1d231213c9e15444b5f0e	applied	RDMA/mlx5: Fix fence type for IB_WR_LOCAL_INV WR	-
+0dbabe0fb231df1e213fa02d07d604ebf3ecb78a	994fc576ab8b196ff8b69ad8ed0ff8088b2f855b	applied	ASoC: omap-mcpdm: Add pm_qos handling to avoid under/overruns with CPU_IDLE	-
+476a607331b7cc51a5283e344b11b19ac04ef72f	2e66f387d690d02a9b1e8abc4780ef41ca90ac91	applied	ASoC: omap-dmic: Add pm_qos handling to avoid overruns with CPU_IDLE	-
+d2139ee71c89345e946f4df175d87bfce3dbe363	a7ac4f4967607b1199875c5c2f4dc59089239a29	applied	exportfs: do not read dentry after free	-
+98547af247681d9c6ae354a75e8839b1ef88abc1	3c017f6984fb5e3cd90bae59f09ced633b319aaf	applied	bpf: fix check of allowed specifiers in bpf_trace_printk	-
+3d7eec166f65282c625d95289cb04ee61407ebfe	f6326dabf186c02a026cbad2680a3df11a691cfb	applied	ipvs: call ip_vs_dst_notifier earlier than ipv6_dev_notf	-
+2c37b2f49ba7225785a066fa5a477faf7d3fc530	9b9f4df93479c60b8ac43f72fb7dbc641bb5a72f	applied	USB: omap_udc: use devm_request_irq()	-
+a2aa761a5cd6a91f5886b83bc441d661c6a8e0b6	79487036aa84008675b2db9e3040af9e9f1e63b9	applied	USB: omap_udc: fix crashes on probe error and module removal	-
+42aea74fcc4d8fcc60982bb83077f1cc33cf4668	af3196bdab5cf990aa6f8469dd0c3df3f5c2494d	applied	USB: omap_udc: fix omap_udc_start() on 15xx machines	-
+def38db5290b708cd36da475d5ee2ac9bebd027a	a1c183e2a4f0fb00193023a700cd93e4b646ea26	applied	USB: omap_udc: fix USB gadget functionality on Palm Tungsten E	-
+eadd535720603c208bf7fdc9526975f8f796cf62	691a046a385fad3d7d032d10ee586d3a7404b4f5	applied	KVM: x86: fix empty-body warnings	-
+0c4d57aa1869d89c918f1d4ab9ee700732b521c4	3b51fdaf0ee0f6698384dab5b1be9a874dfc4879	applied	x86/kvm/vmx: fix old-style function declaration	-
+f05ca3e46f0ece702b7dda2c6a90b54b1e21e164	f90e99cd359c653e4fbe0ccf124d401ac4d4d758	applied	net: thunderx: fix NULL pointer dereference in nic_remove	-
+5e3cd966e61e8cda21ae7feb157d15b3513f42f4	47eaa1ea43fe7d8915b62958041cb5af918ee800	applied	cachefiles: Fix page leak in cachefiles_read_backing_file while vmscan is active	-
+f30f32d609b5938832e24dbb089edc9f90855bea	37485814c16c1b5b186ed28e5f05cac6f484ab1e	applied	igb: fix uninitialized variables	-
+992963c693c56bef8c08e400f52cfdeda53f79af	2207f5902e7c114ea95e78e1a62038e358588b52	applied	ixgbe: recognize 1000BaseLX SFP modules as 1Gbps	-
+1bb6e0ccbc4d42280d997b1e4a527e59bc14904f	db0ca20fb10f1c07f0ffac10e5024a8191df5e56	applied	net: hisilicon: remove unexpected free_netdev	-
+9e5c74f0c372fbf306f5c6a34746d170b513fcd9	25626e475f4a171d7900577e503e1145872d2b9a	applied	drm/ast: fixed reading monitor EDID not stable issue	-
+c5ca49a59f62a5b7535adb7f620f4d7d44f0a90f	80acd890b5acbad37daca53a58858ed3f4bae43b	applied	xen: xlate_mmu: add missing header to fix 'W=1' warning	-
+7a821a9a2f86796157ce3a04fe8135cc82b8bfcc	30cc713e7e99f0e4723c24860470fbb1e2c3a918	applied	fscache: fix race between enablement and dropping of object	-
+f23fc42a3d4c416411b155f6d678a9a07db418b9	1f7d9e5b86c5ac49ccccf0caf9b5ca90cc83be5b	applied	fscache, cachefiles: remove redundant variable 'cache'	-
+12daef1de3584e4dd1f6785202dbb441afb48bf8	5527977c5d10166dcacc9923f88ad8762999d9a2	applied	ocfs2: fix deadlock caused by ocfs2_defrag_extent()	-
+5cf41549e60a458b72295715de6f3ed5b9216361	7a2b00f0b54e9938a05d5318b5f17f81cfeee78d	applied	hfs: do not free node before using	-
+7f0a62fb6ee30def068a91faae290fc2bcc772cb	c86977a0308a5f2b8aea0fc2ab207e78ee0dba47	applied	hfsplus: do not free node before using	-
+f4d2afe28f53f68c069afc8a7b42ecda003ac7af	404bb134f3d6f270f4c8d37ccaefefa457a67d9f	applied	debugobjects: avoid recursive calls with kmemleak	-
+1b5620ca618f02319a26fec8cebd4e337c3f7d48	5d89ebca59fa176854ff15e8fe6456fe71ae6202	applied	ocfs2: fix potential use after free	-
+5c35dc008c6bf990f18226c4a1a455ec98d4cc43	1b4182b2a845bba2f02da63be5875285e8e8545e	applied	pstore: Convert console write to use ->write_buf	-
+df62280ba8ac8d2d66e5d93ab76c8cbc9c1a319f	ef603b414818bf506bc1b8164957ef2ef766c8b9	applied	staging: speakup: Replace strncpy with memcpy	-
+0cff89461d557239296735d18b5a144c8f4b151b	502bbc906b510c9162b14c05620e219f81681696	applied	Linux 4.9.146	-
