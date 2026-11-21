@@ -1,0 +1,44 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+790fc2d3f1258c99b9c2bbfee9eab21074d23d30	db034a57169bf704b73599035bd50349c6c6757f	applied	ARM: riscpc: fix DMA	-
+1078e302b947cdabcf2027c7e8fc30e6c77cb9a2	8b0342e8b993d914d438c64bba93cf09b1a2b39d	applied	ARM: dts: rockchip: Make rk3288-veyron-minnie run at hs200	-
+2b0a7453ea0e59e45791a975df768d3928ad1649	b76e3279981a8601edbe6e23bd2f775ddecc930f	applied	ARM: dts: rockchip: Make rk3288-veyron-mickey's emmc work again	-
+614e14d68edf596fddbd935c3848dc1ebc46448b	a7dcf110c35190c918bd650c51b4b68da1cbd511	applied	ARM: dts: rockchip: Mark that the rk3288 timer might stop in suspend	-
+81c09bab09d3b3dd1940280b618c83f9db25c1ff	1d64ebb309602321684c9c055addc8702dae05c0	applied	ftrace: Enable trampoline when rec count returns back to one	-
+104307692801868ce85751f0393a0072745406d6	9bcc82f515a6249d385b1cdb975f369f0e95faa6	applied	kernel/module.c: Only return -EEXIST for modules that have finished loading	-
+f1741424feee85d5583948ab100e045bf5155d67	de607c4005e8bb50023c520a54ae581912b34395	applied	MIPS: lantiq: Fix bitfield masking	-
+1235f5e013d6d3267204cff4a350184c13039c94	a521a68bcc7cc47cda47a9e55c473061c68a087f	applied	dmaengine: rcar-dmac: Reject zero-length slave DMA requests	-
+820402d2fc3f6cf888809783e8e735786b130bb1	be863883264a0992b28baa95fb79cca6d8a497f2	applied	fs/adfs: super: fix use-after-free bug	-
+44f7521a23f58e5d970112c3040fffc4a4dd964f	e81d877f5ec4a67048d25388780fd4eb519d59ba	applied	btrfs: fix minimum number of chunk errors for DUP	-
+4e064062d391df79d62eb8a0309c94636e303ccd	aef764e25eea11428f13279eaa0d5bedc3f05e83	applied	ceph: fix improper use of smp_mb__before_atomic()	-
+679ff6a3e4ccb02efabf6f8564d11a3681a8c150	421ebe281d310c9455e75899361410fb3a4e07d9	applied	ceph: return -ERANGE if virtual xattr value didn't fit in buffer	-
+a0e456f0427cfb47760f6098dc8d748aa16aa10a	70e359ccc2ce630222fefc1439092715b8559952	applied	scsi: zfcp: fix GCC compiler warning emitted with -Wmaybe-uninitialized	-
+0153dbcbd4c842c38955b7d80a4708bb012052a7	74e174d2e849691568bbc7a179ba4184141c4bed	applied	ACPI: fix false-positive -Wuninitialized warning	-
+0b4f4a4b18dd104b9ddb13e02e90679c04825fb9	1aa88f411d2d57f08a589519204404debf692f15	applied	be2net: Signal that the device cannot transmit during reconfiguration	-
+d4ce30c91b9ddc446439187a24ddd47dcee04377	5d4a5c815dfb8c3d9807753ef2e307f5004d1f01	applied	x86/apic: Silence -Wtype-limits compiler warnings	-
+bf4e8f2a81d128077e4cfa6253d2189778f11923	9c2657f5fbe6b55d84576d63a930873d0ca61b32	applied	x86: math-emu: Hide clang warnings for 16-bit overflow	-
+ad2041109001a00175ad19fa0b1f8f9b4aebaeb4	7e34f3023b86819610f8fdf853e51f0363afbee9	applied	mm/cma.c: fail if fixed declaration can't be honored	-
+ca62806b39552cfcf62db15bdc7247d464fe0023	ac762b6dae06b8f1848d4497f9f4a3d3fd2cb9d0	applied	coda: add error handling for fget	-
+90320a506cbe57a339c59fce30eea003f28f0354	665c833db39d55f388a1c55531dfaa5e610e9418	applied	coda: fix build using bare-metal toolchain	-
+317fc4dd5212208734d99ae87bdbb84aa0a7bcec	41cf50db5160e19317556ddf8680db5dabd106fa	applied	uapi linux/coda_psdev.h: move upc_req definition from uapi to kernel side headers	-
+bcebb4419ec723f3ffc29f8560f0b4c0d0910ff3	317624d7dfdb033feca142798735f70b412f7d9a	applied	drivers/rapidio/devices/rio_mport_cdev.c: NUL terminate some strings	-
+62369d5c014f611490bad4bad6b74ce2181858d6	10a40715e4e1a3719df5e10ac90020deb9ddc858	applied	ipc/mqueue.c: only perform resource calculation if user valid	-
+4d2bf5798ebf009fa1c82aeb87986da7fc10efe0	cf8832cc7dbe83b0e9395caf4eaa333b059a7ed1	applied	x86/kvm: Don't call kvm_spurious_fault() from .fixup	-
+b2ca435ce65e5f1016d5ae698cb71c9c436ea3fb	9528d173841bd3a4fc36e76434b41bb42a21d29e	applied	x86, boot: Remove multiple copy of static function sanitize_boot_params()	-
+757ee02703cda68a0f1d56746e5c0292e975c319	cf39e327868535a2b4918ada4b5664b8a956bb7e	adapted	kbuild: initialize CLANG_FLAGS correctly in the top Makefile	Initialize CLANG_FLAGS before appending while retaining Android CLANG_TRIPLE override and the Samsung GCC path.
+09c63dcc30402c03f10c128ecd6ccf776ca174b1	a0e530bb9b3d6803106007243a5904b9f70d94ca	applied	Btrfs: fix incremental send failure after deduplication	-
+9d06bfcb68c09ba87d15c439a673b4c26ea0f0db	d35c12a6f84c6cefdb03d665348babe8291af03d	adapted	mmc: dw_mmc: Fix occasional hang after tuning on eMMC	Let data commands with non-timeout response errors enter the normal transfer state. Retain Samsung FIFO reset and STOP on timeout, data-state logging, and the request watchdog.
+7b18585947c305e254429fc85db4d37890c58c97	2dfabfa26a6c003bca75558756b63c850f842d29	applied	gpiolib: fix incorrect IRQ requesting of an active-low lineevent	-
+ae190f04359d04333d7c4ff24673f1b76e974260	0f97a5569c2fbef24aae99645800b9ab6c8c81f7	applied	selinux: fix memory leak in policydb_init()	-
+0a87819292e88db7717a5d52f268a47563c53f19	af8eccf6d9b11293e21b6a9612bd2cad295a2813	applied	s390/dasd: fix endless loop after read unit address configuration	-
+9224305cc02b5012496f530e6468a3e06a7f6618	8051c6e82b66a6f5faa5b7587c407490c9d2f966	applied	drivers/perf: arm_pmu: Fix failure path in PM notifier	-
+436cd8a992c3c66b3d80d7842f9f65d8f0d2a7f4	b950ca0bbb1d674e6154a1a9d36eee9d72475e42	applied	xen/swiotlb: fix condition for calling xen_destroy_contiguous_region()	-
+ed56c2497a3ecdf7ff0e0ff33a2bb80f74ebbc56	f87fe84add60730afa444528856307f5b5a84e76	applied	IB/mlx5: Fix RSS Toeplitz setup to be aligned with the HW specification	-
+16903f1a5ba7707c051edfdfa457620bba45e2c9	3e8f16098255800d9b499f978dd81982597b4469	adapted	coredump: fix race condition between mmget_not_zero()/get_task_mm() and core dumping	Apply the coredump guard in binder_alloc.c following ACK 3042d20c3a8b. The release path already branches before taking an mm reference, so only the allocate path needs the new guard with existing unlock and mmput.
+91c3a6ce3a0a652921cc3f9feaaf2ab7cecbea96	dba1871af56b26a749413ea31f551ebd37344737	applied	infiniband: fix race condition between infiniband mlx4, mlx5 driver and core dumping	-
+d4fc64c92713f6962672439739d0f0dc4117cb5b	ef7f6e8027c728ac66d1d6284d330aed259f95cf	applied	coredump: fix race condition between collapse_huge_page() and core dumping	-
+0b326994892a2f8ed76cd4867c3aebcec9e6b54d	83bc7daad6023ec361824079686d0db57b7e0205	applied	eeprom: at24: make spd world-readable again	-
+fe5844365ec6c4d61838f289926f4d55da94d2fb	3569308d69306b0a75cff0108a603c7497e6195a	applied	Backport minimal compiler_attributes.h to support GCC 9	-
+2c34c215c1028f971af7cf8189c4f6237afdb90b	36f36de541e88870cda15690a92c278fbda6ecbe	applied	include/linux/module.h: copy __init/__exit attrs to init/cleanup_module	-
+410b20dd6f219d4fc3ac2c48705fc0f4025e2078	4929d814697a283a030bd6ed2bd0165b803c5e1d	applied	objtool: Support GCC 9 cold subfunction naming scheme	-
+d73af79742e708a171c1a224759fb0661ed6fcac	9c6b0c0be95c6085b8ef31d8a88ecefe060e10a9	applied	x86, mm, gup: prevent get_page() race with munmap in paravirt guest	-
+fa897d17313ce94d8d368d29900455e2ce941106	aa6bacb9ed4e9682783779c2c48e19fe76de4267	applied	Linux 4.9.188	-
