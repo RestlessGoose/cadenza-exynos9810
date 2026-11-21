@@ -1,0 +1,26 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+6d31200e0c9be406f50d63b47464cc6bc73705c8	7828562b8fdbecf0139cd0275adf044fe1781037	applied	mtd: rawnand: gpmi: fix MX28 bus master lockup problem	-
+80aec980a73f608448980417f4d5ef203469987c	2912799df48832778ae19b4ab23194d4c22827e5	applied	iio: chemical: atlas-ph-sensor: correct IIO_TEMP values to millicelsius	-
+39beaea03e0bf4e3eb05779a4e640554f5ecc79d	bf3ff586deb12e2b793e72696822f78884b39b30	applied	signal: Always notice exiting tasks	-
+181f1f0db85f29c67c5c26b316f3dd11dbef2940	f30a422e2d8c29132e958d06aa9157b657d3f503	applied	signal: Better detection of synchronous signals	-
+c0b3665009aa52c91829804ee997c563ad60340f	badd16e677e72c45c4463a1b19cdcd2d0f3d2a4b	applied	misc: vexpress: Off by one in vexpress_syscfg_exec()	-
+1c33604eb0d2a7efe801393c6d3dcd85a1ec0553	cfeb0ccb9f16ee10fab1bca298753fc92ab6fac3	applied	samples: mei: use /dev/mei0 instead of /dev/mei	-
+b01311758a1d845399f13c008f818ed66fa3dcaf	529aa31e6b37966434df82a0efe34792850af67a	applied	debugfs: fix debugfs_rename parameter checking	-
+88f4d261ce6a8d30f203edfcef8faac8165d1901	058410b62ee29cd8873f2778368001a339d4e8f5	applied	mips: cm: reprime error cause	-
+2b3836e420fc44352d9e3b8362860c2b168347c8	7e8d56fd3ec76bf83e271511d0e6cee1dda70018	applied	MIPS: OCTEON: don't set octeon_dma_bar_type if PCI is disabled	-
+f16d21d81263facf926eafb0e536209fca4a2907	60240f4e4da1164f2fb7e24600f1927322536777	applied	MIPS: VDSO: Include $(ccflags-vdso) in o32,n32 .lds builds	-
+2e4d7b6eb0452f9d4005a9299bf769b32d2a2e49	c9694acb5c2d71cce63b00a119e10d6b64915eab	applied	ARM: iop32x/n2100: fix PCI IRQ mapping	-
+215821b4d4496f7b789f420cc2a96cd4b6653301	addeb4e007fc551ee70bd5b12c2c55be23bb4236	applied	ARM: tango: Improve ARCH_MULTIPLATFORM compatibility	-
+0bf7aef10298b9db5882bd300beabce8859475f0	0a706ec3da51c5ee106e7c8fb455feba9a5c2bb2	applied	mac80211: ensure that mgmt tx skbs have tailroom for encryption	-
+716d3ddd0d50767d3c5cd2de845572922edfe700	4bd719e851b4da0b8fae73201bb63c4d8c31a99d	applied	drm/modes: Prevent division by zero htotal	-
+f3009c4a951249069977d269c3ac33c7d0bf5f8d	cb774bb9cc0247ce2a266db69a46d79dee34e0bf	applied	drm/vmwgfx: Fix setting of dma masks	-
+f3ced0ff7ec99b661466b7725bb98e2a618bc5c5	7d29b228206d04e6df67fae189f69cc63c427c0f	applied	drm/vmwgfx: Return error code from vmw_execbuf_copy_fence_user	-
+f92c45b79824435ef7e2884222122a90908f2374	9b5abe70a4cc8c2908e18a49c61d1f58fde49e56	applied	nfsd4: fix cached replies to solo SEQUENCE compounds	-
+877362fd15f050a0ca063e5759acafd69b6bdb66	f8097ce5b18411a9d505fc2c80c4d67c914f8f93	applied	nfsd4: catch some false session retries	-
+64a9f5f2e45b7241bd753b6cd57a8249a7e52639	fad8b7da4f2dddb1bd22146fe8293b3fb117709f	applied	HID: debug: fix the ring buffer implementation	-
+80000148ea5862674bcd7002c12e6066f497babe	e2648531785981987fbd17fa2a9307641d6c9698	applied	"Revert ""cifs: In Kconfig CONFIG_CIFS_POSIX needs depends on legacy (insecure cifs)"""	-
+f3f0a9d17f2a6ed44e0813084efecfd9afdcb90e	b7e59f2b5fc3eee824d9857eb6251e8421126bc9	applied	libceph: avoid KEEPALIVE_PENDING races in ceph_con_keepalive()	-
+a19fd85be28ed815e0e0226e3e3735965f219b6c	c38528d0bb40d5c4dd45461e9b26e06c894ac798	applied	xfrm: refine validation of template and selector families	-
+a5a1ce4c3f088d13178a029327a1eb3452298957	89ae9f8605e2245e5e21456938e4e54d34b15fc8	applied	batman-adv: Avoid WARN on net_device without parent in netns	-
+1474d65b85cfdb60aed3fdf095887f9d8232f121	872bdf721de75f627c2ce2bc8a526e109204563b	applied	batman-adv: Force mac header to start of data on xmit	-
+b7ec3f91215a87cbb2fdbbf58e301a5db9cbbc9f	e37fc95d282d98e5293a5042464a4ab54f4a83ae	applied	Linux 4.9.157	-
