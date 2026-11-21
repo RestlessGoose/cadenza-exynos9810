@@ -1,0 +1,17 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+61341a364d5594352f6e11b2254cb2e540d0c476	b38fdd728081f26fa6ad4a1007da5b16bb8eb58b	applied	x86/l1tf: Fix build error seen if CONFIG_KVM_INTEL is disabled	-
+cc83ba490ddae49dc2c8ccdf2f32ae2ac4aeb562	7acc623f5f92b0d1581c8916b0c983b9541111aa	applied	x86: i8259: Add missing include file	-
+2130e543ff1aa0885ac4fc5f4ecd98cfccdeed00	89d8e9b1e6001bb36fd78ab36dd8369898f6fc76	applied	x86/mm: Disable ioremap free page handling on x86-PAE	-
+76b6f30f9443f57683d2bf428e5cba54ce9b1267	ead552b3bfbd683850c7f7bf25f67625ba05e8a0	adapted	kasan: don't emit builtin calls when sanitization is off	Set the upstream KASAN opt-out flag alongside Samsung compiler flags and preserve the existing CRLF file format in Makefile.lib.
+52b9b51a5f4f55d80ef7ccb4558520464d7be076	2b5fec58737df5e8b96b33c9dfdbe80e75ae884a	applied	i2c: ismt: fix wrong device address when unmap the data buffer	-
+2d43ff0ffcf4b4c6587f292fbda4b27786e5e8ba	3bab29bf97a07a2cbc2433ae28663b8bdfa9c1c4	applied	kbuild: verify that $DEPMOD is installed	-
+e87485a5542882280ce06c6aac1970a8c4881d73	f211385fc2b7edbfdeff9ba79b0576a6959c39dc	applied	crypto: x86/sha256-mb - fix digest copy in sha256_mb_mgr_get_comp_job_avx2()	Verified the forward patch changes the completed-job function. The reverse check matches the similar sequence in the preceding flush function.
+371c35cb8c77578528cad01f0e0c6dd369dbc730	16244f188631570421de9ae08d8e2c09d10d786f	applied	crypto: vmac - require a block cipher with 128-bit block size	-
+81ad8a8e866755385a216cebbb9ae54ad0b31ea2	6320e04e62f60d15cb8b400bdd641c382c572d0d	applied-context-review	crypto: vmac - separate tfm and request context	-
+afd5c42dea3f17932059471ce80cfd6d8fa93dfb	456c675861ad68b4900f87ada67a9fefc6955f5b	adapted	crypto: blkcipher - fix crash flushing dcache in error path	Keep Samsung’s early FIPS error return before the stable scatterwalk error handling.
+b7c2b69911f84b6819d300c8b2849c04a1b782f0	99e38104507fbeedaa849373620b8345bb5c5238	adapted	crypto: ablkcipher - fix crash flushing dcache in error path	Keep Samsung’s early FIPS error return before the stable scatterwalk error handling.
+5daf24711f653f695352c3f916b70fa227bf9a78	15e2ba6b09e0b09f8a31eae5ad0a7931050e65b2	applied	ASoC: Intel: cht_bsw_max98090_ti: Fix jack initialization	-
+7c7940ffbaefdbb189f78a48b4e64b6f268b1dbf	-	present-identical-change	Bluetooth: hidp: buffer overflow in hidp_process_report	R00 already declares the HIDP report length as unsigned int and retains its upper bound check.
+6e6b637779d78fd7d32e4e19d59cfe815e68857c	c8c16bbd77a8d87025b0ea35355664c326ac4fcf	applied	ioremap: Update pgtable free interfaces with addr	-
+e853786d3c72e1e1445cfd144f44fb9ba3b211f4	1e20504ff8dbbbebc3413b9e5eb73d5cda14f8aa	applied	x86/mm: Add TLB purge to free pmd/pte page interfaces	-
+d0e3227f31c5cf6d063f956f37d8948959b60d08	edd2522bedbcc5b13c50ef25be0bbe0d308f7805	applied	Linux 4.9.121	-
