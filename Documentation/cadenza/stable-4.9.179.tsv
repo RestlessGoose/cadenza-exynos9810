@@ -1,0 +1,56 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+350d6591c9670767e1002919dc866c83dddfc806	f514fc08c8486445003d5126fdc2d53c10b8cbea	applied	net: avoid weird emergency message	-
+c1398d3f83a35723d0ce62a19be21e703e267082	d42bd498c661a60ec1430566ea6b73465685d3c9	applied	net/mlx4_core: Change the error print to info print	-
+dcdc0a49a5cbf2b8607a8a154d870242bf0c2f76	e0f2852882e41d9411268dc0a5b20850aa6f02ee	applied	ppp: deflate: Fix possible crash in deflate_init	-
+a336df52d00791b90970a419c5458068ff4e3c26	7a49d7768805d5b7d90372df13fb99b9c9bf2a33	applied	tipc: switch order of device registration to fix a crash	-
+4ea082cd3c400cd5bb36a7beb7e441bf3e29350d	1e05ea1ff744efe1c9a497432e3367aa4de980d1	applied	vsock/virtio: free packets during the socket release	-
+03baf38f7840f72e5761e0de0ab7773f34fb8329	bf0e13bb07bbf64afffe30d52cc9bb7a8e63bc1c	applied	tipc: fix modprobe tipc failed after switch order of device registration	-
+4cc4c5925f488d053efbb6d84cfddf7a0b65e13a	c93c140d5d7d93628ef5424e4241d78dc79cf93c	applied	vsock/virtio: Initialize core virtio vsock before registering the driver	-
+1bef3a661cc35ad96bdebe360e38fdc89802ab46	34955fd06daa06c804d72ea0b8994971e1b9e74b	applied	parisc: Export running_on_qemu symbol for modules	-
+1f620942221cc1d5a7d1989fe45f8e9ce165985a	873cc34f4a45de1a40a698c1c28ca30c5ab2c8a1	applied	parisc: Skip registering LED when running in QEMU	-
+bd7df892bb1ccae8e913af3826b2b2e8bb7fb285	c89e81199d20d046d1f7893f5a27f688570b81ef	applied	parisc: Rename LEVEL to PA_ASM_LEVEL to avoid name clash with DRBD code	-
+9110fd8ba026471e7d7ee425e812f8c66107ebd4	702de3866cef775598b5e62e9cf0209be81fdcca	applied	stm class: Fix channel free in stm output free path	-
+cd72ddca405a6399778dc275466997ea29198bae	81d9b8d7cf3a5fa95cde1c1c6620770b2dc2c00d	applied	md: add mddev->pers to avoid potential NULL pointer dereference	-
+09abe5a6bfedbfd44950f524d7e8690e683ddedc	ffc08185d145dc1cabed38368d302e173b3f3112	applied	intel_th: msu: Fix single mode with IOMMU	-
+224354c0a492fac1ecb01a685b139417ab242ca3	e1f1a7f153b38d9ea20ca559755b5376cba9aa0a	applied	p54: drop device reference count if fails to enable device	-
+8f358d63bffe3d457a5fb1c485eb5e964d2b6fed	3773f24e6cc67b0b678789559c0d6ec92270f3d6	applied	of: fix clang -Wunsequenced for be32_to_cpu()	-
+5a3e18dce86c18bd90504f362c46d67589c36ac3	4e3fc11b7ebeb057c74f4a8bc72547196fd290d4	applied	cifs: fix strcat buffer overflow and reduce raciness in smb21_set_oplock_level()	-
+48f0cdf0257228bbe748d6e0d5699bd240accb33	04bf23520c35c5343cb70ff402e32e29c0c0753b	applied	media: ov6650: Fix sensor possibly not detected on probe	-
+d4b79dbdc607c22f72ba56d19b94b51175eac709	c231fd7d28af066063b2453abd4eaa4d741751e9	applied	NFS4: Fix v4.0 client state corruption when mount	-
+a8ae32e0c9146dad51acc8c8830c46beafe31dd9	ea81ab8d728c94f402b3b2dd429e2e7c9b0bdf64	applied	clk: tegra: Fix PLLM programming on Tegra124+ when PMC overrides divider	-
+3a78b1fb91dee049f522bdd177148f70e83b9799	a05755e2e4446db1c40bc9b743157afa1818bc84	applied	fuse: fix writepages on 32bit	-
+eb6079678c879de329aef0b524e2af2c48548939	627cd2eff7b2325c4c2b416a00c5593dbd6cc9f0	applied	fuse: honor RLIMIT_FSIZE in fuse_file_fallocate	-
+202494a960bd8f1ef74379f82087e0ea61e1390e	2440be0b1bfd4a586c3ce023b9757c32eb226be9	applied	iommu/tegra-smmu: Fix invalid ASID bits on Tegra30/114	-
+304902e1f77dcd78bbe6f8fdaa1e68121e186f50	9e4b3e2701364cb3be20aaa7c1332e5e4f25a5bb	applied	ceph: flush dirty inodes before proceeding with remount	-
+17fe9003ffccd0f7b26f9935cc1d60d0bf2bdc12	0bf552ca19eef013dec6dfdb6f04b8a18594a2dd	applied	tracing: Fix partial reading of trace event's id file	-
+6f0d9b0b5ec1076be6c70878500a316ddcdb0a14	e5a5513d77b19bcd2296a9bf635c0602e789ae5c	applied	memory: tegra: Fix integer overflow on tick value calculation	-
+af13796f2ddf8fdc15a80566c4ad8ff62243790a	d98dacfac26b07570c248f17cb32882b31e00a6f	applied	perf intel-pt: Fix instructions sampling rate	-
+8a566f7cc4ea99a978bd24fcfd5f4ba39368f29a	22f098952ca839316ee6e6bb0fa52aa7d5427fcd	applied	perf intel-pt: Fix improved sample timestamp	-
+7c24650445ac534e6e400df3599bdcc13e0a0dfe	ce2be53f383d3a10b602d994036515975996e4a2	applied	perf intel-pt: Fix sample timestamp wrt non-taken branches	-
+2bfc2e362328c95eea2bd925f42fbb80b5d2561a	ef490815dbb773d63b06f2927e0c89dd08c90c65	applied	objtool: Allow AR to be overridden with HOSTAR	-
+066009cf68fdb202ba582c64c33fad3418b9325a	2e64b80416fcb61be28a6db889b11f0c41f0b1a2	applied	fbdev: sm712fb: fix brightness control on reboot, don't set SR30	-
+263903a78ebb6a34433e7c26b918492c523a81ab	e19ba2b7cb6e1508062af7066b84ae793607053c	applied	fbdev: sm712fb: fix VRAM detection, don't set SR70/71/74/75	-
+bd2d04b1298c4cf3420850dce7514765268b918d	b6958b23fd8134cb1f8a3c745f3f0cc92b9bb5de	applied	fbdev: sm712fb: fix white screen of death on reboot, don't set CR3B-CR3F	-
+40e3990757fb1617ad1807e1b36ba48ed2d3a384	bbc4ae21d6d969fe31fd53f31ed913b8256815bb	applied	fbdev: sm712fb: fix boot screen glitch when sm712fb replaces VGA	-
+1feae99b6cf2aac7df833d13e44cb82ab1cc4a91	64ba51ade8c821cef21dbcd94c9dbe8cf5324ba4	applied	fbdev: sm712fb: fix crashes during framebuffer writes by correctly mapping VRAM	-
+e5165ce34fe48c733fd451a2e15fb528ec4ed712	ca65048230b3449fe6c83db301205d8cd31143b3	applied	fbdev: sm712fb: fix support for 1024x768-16 mode	-
+e15fc94335573557990f67a1e7b86804bb4354e4	a60091f262b9759b835b1f23200d706f868bf649	applied	fbdev: sm712fb: use 1024x768 by default on non-MIPS, fix garbled display	-
+cda9edefa4e24117172da7c7bcbd71c8d866a42e	56d419a38c4efd3b957258a25d5311e356451b75	applied	fbdev: sm712fb: fix crashes and garbled display during DPMS modesetting	-
+0e21ba0f991378773b0e194c63d9703c25d5d470	875f61ad9cfb6bd1745ce3e7427d1d0baa7d090c	applied	PCI: Mark Atheros AR9462 to avoid bus reset	-
+1c38a7b6845ed04e2fb0cf08d70c1a12ab753c41	77001bfed72623bfe8e69d4bc8da619b04c854e0	applied	PCI: Factor out pcie_retrain_link() function	-
+d0a3f25d63855d37d453ca009483aeae08b1c1dc	1f6952b201c8086400d6f07c4980fc8122f1118a	applied	PCI: Work around Pericom PCIe-to-PCI bridge Retrain Link erratum	-
+1f4195f9e78f452cf042844bc5a14174347185a9	0c8d2ec38b09ce54ced7edf7a22847c5430fdaa8	applied	dm delay: fix a crash when invalid device is specified	-
+7c96721f56b02fdf7b191aee0d39690ab4f40dc5	068a036ca8c1f0d08ade68c915a1cf351831d97d	applied	xfrm: policy: Fix out-of-bound array accesses in __xfrm_policy_unlink	-
+eaa8cf570008043c6f093d7f1ec102f78b9d3c69	2f1e926bff4e33210e336fd7fffe25dbe0e53734	applied	xfrm6_tunnel: Fix potential panic when unloading xfrm6_tunnel module	-
+eb490b3100b158356500c4d276b28a89f20bb7f0	80d14b3a3ecfdf6a6242a802d8cd17bbf8001799	applied	vti4: ipip tunnel deregistration fixes.	-
+5b28db54bf2497a4b77f61d96b8cff553387a798	1d541cef88193287eb04fa92b3bbfdf0e53fa569	applied	xfrm4: Fix uninitialized memory read in _decode_session4	-
+72d00b6e9a74534fb5e872eea6c46c77ec8e3746	0bdaa7a4e95fb7c4926d618b942988742a3c0a0c	applied	mac80211: Fix kernel panic due to use of txq after free	-
+9c905e1ac461bfaf970fca750c46de34734e70cb	8d4bc7b7b93563b65d8760de32805d1723495f5b	applied	KVM: arm/arm64: Ensure vcpu target is unset on reset failure	-
+5e593636921f8cc1366eb7ec1ad8a75ccc52748d	905775ca8004c77a71f649f0ca7b7c26ae5d6271	applied	power: supply: sysfs: prevent endless uevent loop with CONFIG_POWER_SUPPLY_DEBUG	-
+2871ffa4d5294910aad133cc84f4d6214d633d72	572bb1c0cff0335abef051430aa7eacd05426003	applied	ufs: fix braino in ufs_get_inode_gid() for solaris UFS flavour	-
+9f5f0d81df6b1b93c52149bfe931b203b032b598	0c5006beb7648133199a9a4f8da07413c08481e3	applied	perf bench numa: Add define for RUSAGE_THREAD if not present	-
+3ece5c49ccaa827491bbff04904a362f8bf0a620	ee9599e006bcb345f8be55e2d78c158d81936f46	applied	"Revert ""Don't jump to compute_result state from check_result state"""	-
+4354c04c957add79df5e2296f88ebac0f28c030e	d76739c7e846660e90f88e2b1e44f33c92ba4b35	applied	md/raid: raid5 preserve the writeback action after the parity check	-
+038ec2c13e0d1f7b9d45a081786f18f75b65f11b	500e344263897593d4ec2d1afcdcb15c15609862	applied	btrfs: Honour FITRIM range constraints during free space trim	-
+9adc440e305126c1555e84bde38249b0d1437c39	731bd3c7068ad60abb45f45a9241fb090d8e8f3b	applied	fbdev: sm712fb: fix memory frequency by avoiding a switch/case fallthrough	-
+2584e66ffbf0fceb85c2d2f9179b6954720ec55d	a4d40d030210df464b2dcd88cdd9bc48fc4adb0f	applied	Linux 4.9.179	-
