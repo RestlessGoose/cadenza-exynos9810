@@ -1,0 +1,66 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+609a4c7977ff44269a04a2b71ad991c2feb9f849	59acf682d188c782495588f264833d3d35a99737	applied	pinctrl: meson: fix pull enable register calculation	-
+1837a06a163b6a2254bf6df8e1c82f5c49b45daf	eb68bf8124e77310eab1439b1e51795996045470	applied	powerpc: Fix COFF zImage booting on old powermacs	-
+559ddc885a5ec7a690868d97c86ff61e3d01d02a	cea7e402d472867cdf9885bae1697c0a31314749	applied	ARM: imx: update the cpu power up timing setting on i.mx6sx	-
+752d39ee1bef8d25202b36585f7848b3198e796f	87db58abb3698a5eb324e253b8288cf58cfbf7b9	applied	ARM: dts: imx7d-nitrogen7: Fix the description of the Wifi clock	-
+e34040279333d2582db5287899e2d6908ec57184	971f4dfdeb4c315cdf2d50e2cda2f62d91aa0c9d	applied	Input: restore EV_ABS ABS_RESERVED	-
+38886b1d0592f1acf41e76df27bdaf27dd3b8854	4efb89348c4e9a2137621b1e534aab0a680284f5	applied	checkstack.pl: fix for aarch64	-
+bcbc7da1e37208c3c602702886cf39e26444ae38	c18d7a9a99e55cb61393f1b69eeffd188e1a424b	applied	xfrm: Fix bucket count reported to userspace	-
+d013a1cd9c1d1a4d6ed0377ff328e0b633ab6387	9a442092662f11d2efa26de20c4a04e4957fcc8e	applied	netfilter: seqadj: re-load tcp header pointer after possible head reallocation	-
+627fdfac7808fffdeb64e4d08fa9c74e4acd5d10	52b497cd4fd5576d711b20fffb45bb7f1a59eed4	applied	scsi: bnx2fc: Fix NULL dereference in error handling	-
+48a732cbd425eca878e7482e0478fbf685d7ab55	7c1b4f2ca684666ddf58caa5069f432fc892bcfe	applied	Input: omap-keypad - fix idle configuration to not block SoC idle states	-
+1231e259d43a85f61bde30fe6548346f961eddc5	884a890b2c7297012bc0212ec6faebdd55141899	applied	netfilter: ipset: do not call ipset_nest_end after nla_nest_cancel	-
+40790571fbc57e9cfd2c220c49e8ebef07086519	7148535502cbe0f6b2c3f4d6c4b9a59b719a8822	applied	bnx2x: Clear fip MAC when fcoe offload support is disabled	-
+e7c8e00eb776198266d92ee5eb34db7af3bf40ca	46e4adf587818f3652f96205075de02914a3db3f	applied	bnx2x: Remove configured vlans as part of unload sequence.	-
+0c8afaa83988de5fa6ec2b2003055f21cc25555b	b4426e10e3bf0fa975bbb1699702693d14112e08	applied	bnx2x: Send update-svid ramrod with retry/poll flags enabled	-
+8323aafe67b31c7f73d18747604ba1cc6c3e4f3a	76063c18244dc43c934dd508b5cd353fd99b129c	applied	scsi: target: iscsi: cxgbit: fix csk leak	-
+eb7bd2fdb6b0b160c1c91cec828efd0c7d115985	cb0867a64c2a551aba90231dd77342873899f5c9	applied	scsi: target: iscsi: cxgbit: add missing spin_lock_init()	-
+ec3947acec298aecb4a4e8f61ab00d35d33ddb2a	57c5b1f8b86483b4b5fbee1a108b6a8f6dbd700b	applied	drivers: net: xgene: Remove unnecessary forward declarations	-
+225219d7edf8dbdac1b9a1daac5c06550f1dc7e7	9143a16116c7ee426a18449bb67524f4478bea29	applied	w90p910_ether: remove incorrect __init annotation	-
+c4cb69d23c2777c46999dcf2af7ac75718584e96	56c112af8448dda82744489e0456c44afcaff405	applied	net: hns: Incorrect offset address used for some registers.	-
+f079768d690c966800a4fa40e7f5becd0b0fb184	d20fa7c521ee0185bbda6cd87efeb852cf66f118	applied	net: hns: All ports can not work when insmod hns ko after rmmod.	-
+bf27509b03d957a6228719abd362b482089ea31d	9837adce6f734c18299859c453086e121046aa23	applied	net: hns: Some registers use wrong address according to the datasheet.	-
+1d6bde50667d655601d915a9ec534b7694e566bd	ee279b48a5bfe0260f51012452f4c6b48dfbe8f4	applied	net: hns: Fixed bug that netdev was opened twice	-
+c2a11c3dc459e5940eed4f2691b90bd9276051cf	402cc7cb3b41d8146159edb0c9b8c13bc953a9b8	applied	net: hns: Clean rx fbd when ae stopped.	-
+03b2d56bda1eaee55fd8f80e4308eb7f6a29b49d	c654129ee4f4b4e4aca4988d8c4c6d7482332162	applied	net: hns: Free irq when exit from abnormal branch	-
+2f603000560ef599e31dd2ffb5cfeb706f8b9388	f2c29434317d57afbb0dead86bb2e94e97825fcf	applied	net: hns: Avoid net reset caused by pause frames storm	-
+c3c9031136837178875f05d55760e1a71a62b965	36675309550bb70aeeba167bb733b8c4a4ad2125	applied	net: hns: Fix ntuple-filters status error.	-
+3f2c31043c4400bebce2f418771bc8384fe6da03	d7e938ef265eca822785c0e601f1a76cdda7a63e	applied	net: hns: Add mac pcs config when enable|disable mac	-
+6b464ecc3eeab0b6932cec9b8cc5f7778ace52ba	dff41992b377351b84fc699ce37b938dcff9d302	applied	SUNRPC: Fix a race with XPRT_CONNECTING	-
+253b944c159828045aa9d290a4a72da3c81b173f	da4326e30deb16c7da16ef2bb8a48be3543657b0	applied	lan78xx: Resolve issue with changing MAC address	-
+5d036c3ad4bcb100b98640e78ee2fd5f9ec634f0	6f0be22125472ec5f4c2506452a1c67b9a77dea7	applied	vxge: ensure data0 is initialized in when fetching firmware version information	-
+154b7716f9aaf55a8307e464069d25cf5830f6e3	a5ed1f52227162048749469d15c80336d197fe8e	applied	net: netxen: fix a missing check and an uninitialized use	-
+8ebaa4f2e66b2570276a83fc990a728dc6a4621e	2093509962c5d55d4b4c6439d86c65f6cfdf53e7	applied	serial/sunsu: fix refcount leak	-
+5d1a7cebad586a3194b1e32240c280769d9494ed	2f20a12f996680b1f45cc47067e9f6b419e5c118	applied	scsi: zfcp: fix posting too many status read buffers leading to adapter shutdown	-
+90b7f94812437be10cc3e81bfa10e6c9b6a2e5e2	deca2edaf10fb40a9b851e0a39061365cbd740e1	applied	libceph: fix CEPH_FEATURE_CEPHX_V2 check in calc_signature()	-
+0ea6030b555803b9c565e0471c94648fe2a4bda7	1c85a21ab4e4c5dc88e23467dccc0d28a9c07d58	applied	fork: record start_time late	-
+cb1206e85df291fefde27401190329e26996c54c	51f1ea6299c39455225177d703e774c5ac2ef680	applied	hwpoison, memory_hotplug: allow hwpoisoned pages to be offlined	-
+8f62cf80a309fd7aa0d6bfe90157ecbf12cd060b	023115501aaa4e0bb132a1eac9ceabbab700899d	applied	mm, devm_memremap_pages: mark devm_memremap_pages() EXPORT_SYMBOL_GPL	-
+298cf9b3308cfc6f3ab6c7a29b2d3df9e85cfe91	328284a99bf25760e4b0780087d3e0f769a42ff3	applied	"mm, devm_memremap_pages: kill mapping ""System RAM"" support"	-
+9369b7dd1019a5904978227e51cd4c78b01a92c8	39a0a02fbae9c93ba36126aa59845d8164904a1c	applied	sunrpc: fix cache_head leak due to queued request	-
+4faef7aee9a922be4f6c871a6afcf6f5ea886542	0752fe1d95354c41805b1c0db79be0b8ef34f8ca	applied	sunrpc: use SVC_NET() in svcauth_gss_* functions	-
+f12e01b3c64d89b86714d7f591b8e45dc47192af	6022ce9977e7a8f7b21e17a4a819f7bff74b874d	applied	MIPS: math-emu: Write-protect delay slot emulation pages	-
+ce8ca305b49b3e6f3c495c3fbc31665f4eb0b9fd	91717306438b44f42f05247b78f0cf6900285efc	applied	crypto: x86/chacha20 - avoid sleeping with preemption disabled	-
+258d8549b55e2cd5d73d9ff3d18b39aeeab08e1f	f968abd896153e42f0b228d7ca6df4610f1553b1	applied	vhost/vsock: fix uninitialized vhost_vsock->guest_cid	-
+dbf1c67c19b589312e5d91a549c5ef347e1112fa	7896951446c277f25aad34067425623409cac18d	applied	IB/hfi1: Incorrect sizing of sge for PIO will OOPs	-
+4cdad05eb6f773be68ae6b2686f933033b80f5a4	c6fc59b2c83f2f776d8a51599fe26e5018279298	applied	ALSA: cs46xx: Potential NULL dereference in probe	-
+beab6f305f4f271caa500170d7fed1d2bda6ea88	de30694a5864464ac7d50beacf59688132bb0a94	applied	ALSA: usb-audio: Avoid access before bLength check in build_audio_procunit()	-
+46f5376ca672326bd088149ffaff256c5354b09c	5df291c32a6e9225c72937cb2b9c19f8617b864a	applied	ALSA: usb-audio: Fix an out-of-bound read in create_composite_quirks	-
+5dbe8ebf8a9c7b0014e1bfcc1a2159b212767ff5	7913d45bd644b7a6fa1070d7c888bacf8d6bd382	applied	dlm: fixed memory leaks after failed ls_remove_names allocation	-
+4e28e1e18dbdcb3e351962f0c09c03e2a58dba44	46d084c45ddfcbdf5373d2bf4aa8c731aa784ee8	applied	dlm: possible memory leak on error path in create_lkb()	-
+0f090eb97008318eb3dbf53aa4cde990f547ac69	3d228d379668ebd62d06a3a9b4ce1778f19a87fb	applied	dlm: lost put_lkb on error path in receive_convert() and receive_unlock()	-
+579d0aacc4f58a8aa83d5762895ed80dc6775bfc	750f0de455e27738ed7659521b3fa8fa3d183923	applied	dlm: memory leaks on error path in dlm_user_request()	-
+02b03b2c3059483156ecaa0393f040cdbe8bb1ac	206eeac4798a75438976d8916f0871a64922ba0b	applied	gfs2: Get rid of potential double-freeing in gfs2_create_inode	-
+b854c7b3c683bbf60a0ff6a5d950e89d416d07ae	82edff0ded499321212e25a1ec56cdcaa20935dd	applied	gfs2: Fix loop in gfs2_rbm_find	-
+0e36c79c6c008971f4ad73034f3f5e39d5e9482a	29742dfea73ff2dd8e28595c9fba229ba4e053df	applied	b43: Fix error in cordic routine	-
+49edda5952ae2ba72a78dbfd24946f0d91370ccd	ea6bf6cf8c3129ee3b5112658fd7bb458a9e35d3	applied	powerpc/tm: Set MSR[TS] just prior to recheckpoint	-
+00f0194cfeb90e5c16500bfe4b37f40cbc085e3e	fcc666feb32291b3a71397deb7ecc1232da3cfcb	applied	9p/net: put a lower bound on msize	-
+093392ecdb5ace49d26a9174ca6e8efeec1cb4bc	0ad2935b20e41bdb6510b25ee04034acca12fc8b	applied	rxe: fix error completion wr_id and qp_num	-
+da4b7ae4caff1cba6a1d40e99f34ab9955270068	e760487528d6273c1ae2b031e7ca0582375a0e3f	applied	iommu/vt-d: Handle domain agaw being less than iommu agaw	-
+6fa22a7d5ef95048c90f6cd5f9ad7168cf976458	5f25aa8099f81743831b69e76f2b733c56697c2a	applied	ceph: don't update importing cap's mseq when handing cap export	-
+49edc8313def93b56395caf09ddd56dac5843b39	30f72d458fc432384ece9a03ccd12b2dbdd58f98	applied	genwqe: Fix size check	-
+8fcfb8fc0f7cabdeca8e1c6cb2773e1dc2e66039	ee36a491f23cc9194d048d70c5b2f0f1cfaf3a54	applied	intel_th: msu: Fix an off-by-one in attribute store	-
+8abd786766ffae89c3a1436ba302c58dc4df41b0	cbafa0214a1495ac1cc39c9010413ddeb043aa5b	applied	power: supply: olpc_battery: correct the temperature units	-
+484cb974027ad7738cd222f82ebb7e526a5f6e1f	b02094e75bac03103debfa8c31f26dd6ee45a920	applied	drm/vc4: Set ->is_yuv to false when num_planes == 1	-
+b54c67cec5fa47a442bdfd5d38f67afd17f11eea	c42bb8bab1e56a5c8504153adbf88398974a4670	applied	bnx2x: Fix NULL pointer dereference in bnx2x_del_all_vlans() on some hw	-
+df6062688e387419f0e10ee1bef2e9cfd7795399	c47a072fd3692666e60027aa144e834a52e8f2a9	applied	Linux 4.9.150	-
