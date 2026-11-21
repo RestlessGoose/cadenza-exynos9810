@@ -1,0 +1,46 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+fc7fab70541f70d214448e3f41c9ea2e9854f0f5	6555c8d66608e204641577645457c7ba0e6ed7d3	applied	net: core: another layer of lists, around PF_MEMALLOC skb handling	-
+e85fab7c4b4a3a3bb54d1294b437326f4288156e	dcb63d90b19e645a7019455fb2680373c7255085	applied	locking/rwsem: Prevent decrement of reader count before increment	-
+7227474b11fcb8e6f2e6061f261446af84a0709b	49aa92e000457ba2c1a559d0a6cc3e0bb884cdd8	applied	PCI: hv: Fix a memory leak in hv_eject_device_work()	-
+f7154aa582a6a26fab8ba8b54054c610cfee10f3	e443d470591884016294d00eb21c044583a6b9d8	applied	x86/speculation/mds: Revert CPU buffer clear on double fault exit	-
+2f27bfffb469bd42c8ec07659d846e7e36a0f54c	6a8df15803521cb58587a14c41dace01fd750830	applied	x86/speculation/mds: Improve CPU buffer clear documentation	-
+15e6da9ae57165505b78d25d2a46df3516171c55	d23fa5990e54beacd5a0f431e2ef4aa20c946eb9	applied	objtool: Fix function fallthrough detection	-
+f8646ad101e0dff3aa950743152417e54517e9a2	4ff2909eaa86265374170c65ef1730a1a83ad1f3	applied	ARM: exynos: Fix a leaked reference by adding missing of_node_put	-
+4bae1935546a935ee11a9f4da2610d6226970f41	d9eca0bc7ccd0998a5560adaf4d3d6b2f044eb76	applied	power: supply: axp288_charger: Fix unchecked return value	-
+20230611cef66f08dd4c47f20a3cc6db6380f840	b21299adad4b043a5b1880a8a11d2a316079b818	applied	arm64: compat: Reduce address limit	-
+621881dfdad1e64705ab17987802f1bba47c575f	f20a6f0a2559959a34c6d4b8ab6737f99cc1b0d5	applied	arm64: Clear OSDLR_EL1 on CPU boot	-
+45fe6deee2f2b8889368c5fa5ac832b571c6ea52	a90efdc2da8c9bbb1dc53d72bc3ebb0292c1d456	applied	sched/x86: Save [ER]FLAGS on context switch	-
+fa2876c482820314e26655769d92c67ec87cbdb9	c11e240dd62f2afc9dc82eef7f063d717b433293	applied	crypto: chacha20poly1305 - set cra_name correctly	-
+e8de7b8ec204bd59868ac51f2c0024dfd02f5a22	ddf71e706b93a879cdab653943f11a26bb0d3aa2	applied	crypto: vmx - fix copy-paste error in CTR mode	-
+ccb5b8fee774cb5f419adbdd30c5a9bdfd2470e4	d439e872987a21f8c3ef31a1c1465d5a44086a90	applied	crypto: crct10dif-generic - fix use via crypto_shash_digest()	-
+ec51ec92987763ed69ed162d5ee0c4fb8aa25afc	c8f8226d95ad3ea5fc183fba11e728e499c9c84a	applied	crypto: x86/crct10dif-pcl - fix use via crypto_shash_digest()	-
+f934bf3f57769282c371c978eb9bbe3930f6ed35	411d125dd97ec6f98444b63c3b68fdc9d5c86369	applied	ALSA: usb-audio: Fix a memory leak bug	-
+5c767fc6a9623f97c141b8e164bafc0dfe8c13e3	0dcf96a0e0241a4d2656467dc892bdc0b80d8aee	applied	ALSA: hda/hdmi - Read the pin sense from register when repolling	-
+72cd3810e52c606595f9e1a2d442a4cc6e6a3551	f9354496f4bd1814e83f7412de49a575ca764c14	applied	ALSA: hda/hdmi - Consider eld_valid when reporting jack event	-
+595a6a53c790a798d7ad61339487177d2a3de86a	c0526eb8c6367c71df7a46db0f626c3e448fe161	applied	ALSA: hda/realtek - EAPD turn on later	-
+cfdfd0e9a3a4f819d06650dc7b438dd268783c94	847c065bb1cb71c9a4742dfff2712f8957e6617b	applied	ASoC: max98090: Fix restore of DAPM Muxes	-
+63a3811e274ec1763a9c93797189ee7ba4905322	0e7f4e9b64fa8dd85d643f0be65c81da9775450c	applied	ASoC: RT5677-SPI: Disable 16Bit SPI Transfers	-
+fef85fb00224cb22f9efec262e9ffe8970e555ee	-	present-identical-change	mm/mincore.c: make mincore() more conservative	All original changes match the reverse patch in the Cadenza tree.
+a11b4df7f604c1da4b45a2afe12ab9b0f72560be	45a463447586ed0a405ca1c6f6c79a45fae1ec7a	applied	ocfs2: fix ocfs2 read inode data panic in ocfs2_iget	-
+56c8a5d5ec6f28440cb3291978264ec08f8da2ff	35917359a726cfbb164366f148372d2e6607c34b	applied	mfd: da9063: Fix OTP control register names to match datasheets for DA9063/63L	-
+db4a55c04efea7d7770fde40d8b86b330f79dc70	a58f656cf3b13350c7530ce88cd7f141db59b17b	applied	mfd: max77620: Fix swapped FPS_PERIOD_MAX_US values	-
+948c9cec0457f27e7810a88493e6292178c331a8	b7bddf68133244e36817535ba786052b9d31fa87	applied	tty/vt: fix write/write race in ioctl(KDSKBSENT) handler	-
+bd8f3bc216023ea9e99e7971addcc90651eee251	2db22427e5599be37cc4ceb1dd9cd15774c0f31c	applied	jbd2: check superblock mapped prior to committing	-
+083b19c7dddef7504346c4ae233ce3ea43ebf60f	6962ebe83b59b38e42b82e17fddc41426242f73b	applied	ext4: actually request zeroing of inode table after grow	-
+d5258b8a233350bc6cdfd2113d53cf0f1fb3cc1c	54ecc5c55c186414ae1b5bb2687eb570ec08370b	applied	ext4: fix ext4_show_options for file systems w/o journal	-
+c44e237ea9e883729cf5c28f457a06178eaf279a	9325cbac05472c4937c0575296ee1a9b288632e0	applied	Btrfs: do not start a transaction at iterate_extent_inodes()	-
+3946cbbed014e994d9a91c2e586dbc23b762a35f	4658dae07d397495a979944c88eabee0df1e1ef9	applied	bcache: fix a race between cache register and cacheset unregister	-
+7366d0cd181ab6093f5758dc724bc9eeecca7d88	e9b7feee04bbca66cb871edf3dab163bca25ca5e	applied	bcache: never set KEY_PTRS of journal key to 0 in journal_reclaim()	-
+a2a2a146ec882912dae3e0e3864c60105220532d	eb08b9b9483b63105539050e1dc9ab0897244650	applied	ipmi:ssif: compare block number correctly for multi-part return messages	-
+2f95ee0b226814cf7ed0fc1b9895f88f617e2097	28d30997f2ad7b901ea13ce83ffb9cbe34af8494	applied	crypto: gcm - Fix error return code in crypto_gcm_create_common()	-
+62d629a5a9577546ce74db68de69863f04b99f3a	670f0a8bd683766b878daf9fb566888c24083039	applied	"crypto: gcm - fix incompatibility between ""gcm"" and ""gcm_base"""	-
+91078439cc1c5c2f061cf7bac465ccf203933e84	010daa09c44cb8952ad1d948a3afd31d250a9430	applied	crypto: salsa20 - don't access already-freed walk.iv	-
+7f9290f72168ad4179bfbf03b9e26d9c75bfc446	b7af44a88ca08c0bbb94179529343c6f009fa2f6	applied	crypto: arm/aes-neonbs - don't access already-freed walk.iv	-
+d5c71a7c533e88a9fcc74fe1b5c25743868fa300	-	already-present	"fib_rules: fix error in backport of e9919a24d302 (""fib_rules: return 0..."")"	Explicit err = 0 was integrated with 1fff19a925e5 after UID-range setup (local 82fdc58da).
+1cfaba5b49a5e9133b28da6d1a459240c1f61993	c43b95c621b43ae5eeb22daa3cc8c8d791617ff0	applied	writeback: synchronize sync(2) against cgroup writeback membership switches	-
+54e35658dd06e3768b19b6e0f81bea362f3ae3fa	dc62614c1c3a86a4aa599fdd10687e2981925366	applied	fs/writeback.c: use rcu_barrier() to wait for inflight wb switches going into workqueue when umount	-
+ab6d14e83db6e08c39a867a4cba378f7a774d273	-	present-identical-change	ext4: zero out the unused memory region in the extent tree block	All original changes match the reverse patch in the Cadenza tree.
+fa0897757db7e75dd60b63871249d9e34936f885	276f302637ab2590112b04e97aa61f56b0b7e5c1	applied	ext4: fix data corruption caused by overlapping unaligned and aligned IO	-
+51776204959bd7c1db0f76b8d1a3bccf9411abc1	6acd19b060a1b02f5ea4461884ff2008a28e17af	applied	ALSA: hda/realtek - Fix for Lenovo B50-70 inverted internal microphone bug	-
+0dd8bef58e0bd262962d9a2f4d42f670d64f9e44	39731b91a220738a574a49db85f5ae644a3e0386	applied	KVM: x86: Skip EFER vs. guest CPUID checks for host-initiated writes	-
+a5f56b52c878585b12b8bc37f737dcce4a660c64	647b1d7010f163495dcd3ab18250e51d318e4241	applied	Linux 4.9.178	-
