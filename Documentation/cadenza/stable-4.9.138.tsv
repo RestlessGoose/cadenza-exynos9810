@@ -75,7 +75,7 @@ d180feedae04deda20380e4af7eba94e6b416f3c	ada1e5874588f6f8e28fa74a73f73996717c068
 8f1756ad8ba4881c9d8c263718c9e220e00e3e01	4eddf7f687cdf71f51237a25b41948d8c5400cc3	applied	configfs: replace strncpy with memcpy	-
 e133c33edf3b63193fceb58a5d5249eed63cb572	48df5a21ebc69afd20545d360529272e13273ec0	applied	lib/ubsan.c: don't mark __ubsan_handle_builtin_unreachable as noreturn	-
 f8d4c943f2cf3bc0346b70bd599050c4db920703	bd2e8d01f956f2c544a8a241014ac534768c90a8	applied	hugetlbfs: fix kernel BUG at fs/hugetlbfs/inode.c:444!	-
-9c34ad0ce3b31aedf2134d3b28eab59f6e860ef3	b0c44c50f90244150ec588f916e20b9dfc0a488f	adapted	mm: migration: fix migration of huge PMD shared pages	Apply the huge-PMD notifier/unsharing fix and retain all Samsung RKP DMap hooks when the PTE itself is changed.
+9c34ad0ce3b31aedf2134d3b28eab59f6e860ef3	b0c44c50f90244150ec588f916e20b9dfc0a488f	adapted	mm: migration: fix migration of huge PMD shared pages	Apply the huge-PMD notifier/unsharing fix and retain all Samsung RKP DMap hooks when the PTE itself is changed. The follow-up restores exact hook placement in the migration and swap branches.
 fd2038380e2d3e5e5fd280abb2896f58e27e0591	c26444b6a6dcfa29b5cbc4abe26851f15d348d8b	applied	drm/rockchip: Allow driver to be shutdown on reboot/kexec	-
 9c926f10eaabd60a35eece8c769ed40cab304a20	708b77366cf6f0b2233c44ab4aeacc9ffe1c46bd	applied	drm/dp_mst: Check if primary mstb is null	-
 232ed06fd179b1be758dfbc53a491df5aeb374f7	fbb22c5cde56c9ef99e96fe4b5cdcef06dcaf97a	applied	drm/i915/hdmi: Add HDMI 2.0 audio clock recovery N values	-
