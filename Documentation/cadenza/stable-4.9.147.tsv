@@ -1,0 +1,63 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+1e7066a4540b39d475782122db60cf93633dca48	8fd4e7c484dcb7f7377d8fd0319dfb884f6e6b89	applied	signal: Introduce COMPAT_SIGMINSTKSZ for use in compat_sys_sigaltstack	Exact upstream logic with whitespace normalized on the native minimum-size argument.
+c114bdd5842b05f1d1079927074645b79edb6fc1	bfe8214ca77c319720c6fd62c2e7e19aa1fe196a	applied	lib/interval_tree_test.c: make test options module parameters	-
+5e03c490303c03a4f35e72f2209a79a19d954454	9ab722eb028f34d7c1a7ad94202231656d09424a	applied	lib/interval_tree_test.c: allow full tree search	-
+b7d8b9cb820e74fe466ff0108893c08f28f3ebc1	a6e87338500bc8eaa885bbd7e63f2083b83d4f25	applied	lib/rbtree_test.c: make input module parameters	-
+c07f4060708d136071aeac63b8dd898233694812	1681c8bdfd25fc884a7993fad084f5bb7759672f	applied	lib/rbtree-test: lower default params	-
+36c9eca096a72ba02df39d653ae7005825dce65a	d2208442f6479d0dc89cf7e08fd6914937ee680d	applied	lib/interval_tree_test.c: allow users to limit scope of endpoint	-
+1098aad93c4a05a0165fd008e13be99201a9e621	58a1bea94cc1e014d8c6d3dfe597d70faeb16eda	applied	timer/debug: Change /proc/timer_list from 0444 to 0400	-
+4cf3b84a10eae6d6d9b6bd369b6906ae7532abd1	c946c78b353fb94a0df82e0985dfe0b6246c5006	applied	pinctrl: sunxi: a83t: Fix IRQ offset typo for PH11	-
+3a7bac902691cd92cb69f95d98dc675dea8b3228	1819b0af43f383e49b39fc4214b4b32490351323	applied	aio: fix spectre gadget in lookup_ioctx	-
+5c2590dc3e2520157ebb6e84a372578bc80118f7	dd56cb66b47121c6308868db1fa9a0c1281f91fb	applied	MMC: OMAP: fix broken MMC on OMAP15XX/OMAP5910/OMAP310	-
+6c4fbbd96b3daa4fb9d3eef0cf8b22336c8739f9	d2454e2fa8168f798871021e3c9b130ceee3f21b	applied	ARM: mmp/mmp2: fix cpu_is_mmp2() on mmp2-dt	-
+5e8e777a42e8ec993afc8cfd3464dee6a1fb1ced	93a4d6774e525112eb326cbe206af17f458f2eb3	applied	tracing: Fix memory leak in set_trigger_filter()	-
+326c9e17c1202e820f221946e07d13cbf8c9f964	f87b527605910bc7730e3284249006cf593809c6	applied	tracing: Fix memory leak of instance function hash filters	-
+b0daf4e6324f5164f91d8b9fcb4530e2928faf00	eed5d6f19542574bc7f2fabdd192389306d9576a	applied	powerpc/msi: Fix NULL pointer access in teardown code	-
+af20483dbd7c2a01f7874191524fc0397b9d3bec	2a9771c8a930d5547d9db6dbf4117e15924311ed	applied	"Revert ""drm/rockchip: Allow driver to be shutdown on reboot/kexec"""	-
+02366eccf81feeeaf329bbfda3dcce86468566fd	8849e2f991623236e9e1214bd57a0dca86a55023	applied	drm/i915/execlists: Apply a full mb before execution for Braswell	-
+7a4b56ae85f67f749df6c8d7a8f92d2cab880904	0c38923d777ceaef2fdd6d05ba5cf0d5068ca90e	applied	mac80211: don't WARN on bad WMM parameters from buggy APs	-
+0715895a55b42f6218f194ce174efa72e34484d6	4c51ada12ce84f8204f607264fa216d211327d24	applied	mac80211: Fix condition validating WMM IE	-
+d395117fac7943da6966ccbac3b95651f5581f15	27c382a87f72194c9582db9d7a2e09f87039f3ba	applied	IB/hfi1: Remove race conditions in user_sdma send path	-
+c3b6e79fbf295c9cda4dd1828a8f0593cad53d48	7c580ed696d170d7ca9a8a0364cdf388a5f90a00	applied	locking: Remove smp_read_barrier_depends() from queued_spin_lock_slowpath()	-
+48c42d4dfec408760d15acc334d91208a6b2262e	6fed972d73157e2124d8a3901fe97d14e2f89842	applied	locking/qspinlock: Ensure node is initialised before updating prev->next	-
+8e5b3bcc5291092aaac4cadc0b5fb46182172ed3	cecfdf0f00ec9c821e58b29c883f2d21fbf86812	applied	locking/qspinlock: Bound spinning on pending->locked transition in slowpath	-
+60668f3cddf1b25a954b198cade0ce726a6853ab	0e5df57dfb5e2bcbeb64d66a73977cfaefe7c5c3	applied	locking/qspinlock: Merge 'struct __qspinlock' into 'struct qspinlock'	-
+9b5884372c792b0dade0cf22390a9516c870b7d7	7759eb384ea401dc8e4ea6e3623c661d4090f28d	applied	locking/qspinlock: Remove unbounded cmpxchg() loop from locking slowpath	-
+0f28d5f4ce393354e50de2da743dc04e7bcd8667	cdb87fb75e4282f73d193baf5ffcf1882db37418	applied	locking/qspinlock: Remove duplicate clear_pending() function from PV code	-
+0952e8f0e62456d7b6eb0abb3f71213b7630cf0f	be264cee09ad546c49cde616d15bacf83364e9e3	applied	locking/qspinlock: Kill cmpxchg() loop when claiming lock from head of queue	-
+f650bdcabf560f530b74a2266a17549fdf084161	d37ceb24482be1701ea3e21c4a67918acf68bc13	applied	locking/qspinlock: Re-order code	-
+8ae5642df23de3d2fce8f176943c0739abbeb9da	1d9514e92aaad421df6b3b62c50d54932afc9d3d	applied	locking/qspinlock/x86: Increase _Q_PENDING_LOOPS upper bound	-
+88ce30fb88a192d8bf3b789122030a85e6c3ce5a	3f7bc10d71b8b38f434db62baff3cef11fc60362	applied	locking/qspinlock, x86: Provide liveness guarantee	-
+c6bcf40f769294a80c64213f9175ccd408d64532	daa1eda5f8f5dccc4b17310efc6103c6e766cfe2	applied	locking/qspinlock: Fix build for anonymous union in older GCC compilers	-
+3e5d4c14a7427dc2a24737c8dcc61688870d737a	24d29f7d10218eba8353ca5153e693abdfcf825e	applied	mac80211_hwsim: fix module init error paths for netlink	-
+2ee718b1c537c597be502fcd85810b99ff7f4ff9	cf54d13d32ef339fc13daaa0a446b02c79adf62c	applied	scsi: libiscsi: Fix NULL pointer dereference in iscsi_eh_session_reset	-
+7f928ef277bbafdf3d970502799cad70c3d870f5	e7bb13334300d5507295666d01db7da3b3c576e1	applied	scsi: vmw_pscsi: Rearrange code to avoid multiple calls to free_irq during unload	-
+01edb9812380b6f9f321523fbb4e09377a2af208	c6da5f289298a3c1647a518ec7410c91d00e4039	applied	x86/earlyprintk/efi: Fix infinite loop on some screen widths	-
+945d5195c61222c4cfb222c076309f04464df81c	2bba7a109faa719fb977adbe580e003cbf763676	applied	drm/msm: Grab a vblank reference when waiting for commit_done	-
+beab9a76d4916e7477dc5f288ffb4149813c56be	99317d6255f24b559c012dd6ba8b282f72168e12	applied	ARC: io.h: Implement reads{x}()/writes{x}()	-
+2eb7e6fd37fb99c2476f2c6299efaaecbc19f2c5	9562d5f67562a30e67763f93a62cf75f029b5e75	applied	bonding: fix 802.3ad state sent to partner when unbinding slave	-
+de42cd219802457caa61c001776281fe42deae9d	9a3f95cba7c2b38e3deef85709fc2210be562469	applied	nfs: don't dirty kernel pages read by direct-io	-
+5ba8d8b5a27c3d50f6544d1ce8c6732c8b36aedc	f71827b38f25d9dc4bfe5258be9207b0b1607b57	applied	SUNRPC: Fix a potential race in xprt_connect()	-
+38d3f5fb60cecc34e8b7906d73dde635b14ed6de	ed08e6249732cd6e2ff23901fbb60b0003b6dbc8	applied	sbus: char: add of_node_put()	-
+076bb557eeacb0366dd079bbab72acc0a6de2175	aa8895c6e8b105094ea6f21859950b948864657b	applied	drivers/sbus/char: add of_node_put()	-
+f969b24ec770d40270ae43dfc0ac68c96db56f55	4fdb1d4180f2613a5930e1753f33659e15d4068c	applied	drivers/tty: add missing of_node_put()	-
+6ecd4ae6760c043afb9b1920c45fca2906e7ffb0	3fba0b91282c0d3c9848aa3ae1f0918c78ab7102	applied	ide: pmac: add of_node_put()	-
+38391d6b11449ee86e3f6af003e4218ab95d3bec	37a0ba1820aeae31b7bfd3188413bdcbb4f96b4a	applied	clk: mvebu: Off by one bugs in cp110_of_clk_get()	-
+4ff9a2f211eade1f706a522285646ec5cfdd217e	2d85829e556d08246e90a9605d394031b2e0924c	applied	clk: mmp: Off by one in mmp_clk_add()	-
+6ceb38129394c1a577dc02c4bc99993fa06d7ed2	ea59e93e050d55d9a149d6eca792a31b6178b3a9	applied	Input: omap-keypad - fix keyboard debounce configuration	-
+6705f748b0a2efe6352460e551398e13b8e68bef	c969f6cf60f96421536afe23ec3491347829daac	applied	libata: whitelist all SAMSUNG MZ7KM* solid-state disks	-
+24ed8c5302581cd70fe62533fb2969b7665e9ff1	beedf43463417524b8fd671cbf198b85a03791c8	applied	mv88e6060: disable hardware level MAC learning	-
+2b8b723ccf94371347346a7c247b708d0c8c9613	0d2a1b1773a52ab83072a27181510ddae06de6c5	applied	net/mlx4_en: Fix build break when CONFIG_INET is off	-
+ae30c98dcffd62635a86b967d75eabb07b53fed4	-	present-identical-change	bpf: check pending signals while verifying programs	All original changes match the reverse patch in the Cadenza tree.
+c711ec9a0f721b3d3a09bf1d3cc1fa23fa0cda04	1bc31e1dae37e392e2ea73bae932333f16691c8a	applied	ARM: 8814/1: mm: improve/fix ARM v7_dma_inv_range() unaligned address handling	-
+493a06d37a28137b82e9d1cc380fe7ed0cae5030	9f9b8f1f476582611c29aa0b03c5411fe54a8129	applied	ARM: 8815/1: V7M: align v7m_dma_inv_range() with v7 counterpart	-
+2198eb1229c245ee3eb2ae11877dc06c3777c279	5a3b7d65f1f0693e3e5cf7b199f6eb20a5b0a74e	applied	ethernet: fman: fix wrong of_node_put() in probe function	-
+ba89274f0ec3656e11d0ffd0890480e2fcc3ca3b	7a1e4e5c7bd1b489e94d2335c416e5583fd7807a	applied	drm/ast: Fix connector leak during driver unload	-
+4cd376638c893cf5bf1072eeaac884f62b7ac71e	5222bf99aa59b7c34f75d45a374dc6cae20b807c	applied	cifs: In Kconfig CONFIG_CIFS_POSIX needs depends on legacy (insecure cifs)	-
+06ec6679fe12cacafce68ab7b509586482a2ae1b	57485449f8e01b0c93d296f9ade66d4244b95cd8	applied	vhost/vsock: fix reset orphans race with close timeout	-
+ebf838c7a160484e99b9e43203359815cde45809	bd1b96d6852e6ab0ebb2341c9ef880df9c107100	applied	i2c: axxia: properly handle master timeout	-
+89efcfc544ee1d9d4e68ec44d3932db3f3feb3b8	a7d412594c6026f8cfc1ab88a848cfc3dcbac92f	applied	i2c: scmi: Fix probe error on devices with an empty SMB0001 ACPI device node	-
+36764b4a4363ef6dc5a6335acd3157c9dc94ebe4	64dae6b1ef6e71b83f40ae5a6e449a6ca9b7ab61	applied	nvmet-rdma: fix response use after free	-
+54dbda74475e4e6fa8fd353c2cc599bda51fc5cc	a5bceae1785d1e2cbba188c526ca601c3ebec3a2	applied	rtc: snvs: add a missing write sync	-
+1228a3336d90e2e3572ebaf1d959e3f51a10ea46	37e9996c438cf234f86ee91c34d9d48afb6447e3	applied	rtc: snvs: Add timeouts to avoid kernel lockups	-
+bbfc30f29cb328111fec12975ded8223ecc8e1a5	8cfb107fe3cbdbd361538a458884258c1eab1252	applied	Linux 4.9.147	-
