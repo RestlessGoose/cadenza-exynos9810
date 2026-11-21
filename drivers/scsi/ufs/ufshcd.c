@@ -1130,6 +1130,15 @@ wait_for_ungate:
 			break;
 		}
 
+		/*
+		 * The ungate worker can issue UIC commands from the Exynos
+		 * post-Hibern8 callback before it marks the link active. Its
+		 * clocks are already on, so it must not wait for itself.
+		 */
+		if (hba->clk_gating.state == CLKS_ON &&
+		    current_work() == &hba->clk_gating.ungate_work)
+			break;
+
 		spin_unlock_irqrestore(hba->host->host_lock, flags);
 		flush_work(&hba->clk_gating.ungate_work);
 		/* Make sure state is CLKS_ON before returning */
