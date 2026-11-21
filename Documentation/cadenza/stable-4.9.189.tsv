@@ -1,0 +1,34 @@
+upstream_commit	cadenza_commit	disposition	subject	notes
+792f95e79a75ea8195236631bb59dd51389d87ce	887e95aff0ad63ab97aca9a9c425b3fc4a3e11f9	applied	scsi: fcoe: Embed fc_rport_priv in fcoe_rport structure	-
+5770e6960c1e354f84ef08ab358c62679c6d3b3e	cc5324b5a8def779064fbfa3428c459e7db87f18	applied	ARM: dts: Add pinmuxing for i2c2 and i2c3 for LogicPD SOM-LV	-
+7fc1e8a058002a94c45a22e040dc39b2ed8aaf9a	8d16723f39b85f3aa86b5390b2827f4c04f63a80	applied	ARM: dts: Add pinmuxing for i2c2 and i2c3 for LogicPD torpedo	-
+5f085ef8cf66463aa3b56b36c9574dde3166c23c	5c1576d6988afd86e34c6eca476d0ee3645bdc3c	applied	ARM: dts: logicpd-som-lv: Fix Audio Mute	-
+e364e9a22b4513c9bd01a4106501774e833490b4	e81dd9356a0f4b4808fd618569fb81d7e6917f72	applied	arm64: cpufeature: Fix CTR_EL0 field definitions	-
+3c5dbb95a8fe384f3a3fd5480372ceb3de643a56	8f93ea5c3808895152a5809277b48562b3161e44	adapted	arm64: cpufeature: Fix feature comparison for CTR_EL0.{CWG,ERG}	Retain Samsung FTR_STRICT_WITH and apply the stable CTR_EL0 CWG/ERG zero-or-higher comparison.
+06fac08201a7166b2defa85635db40c4a2483c7d	8e542800f8a66200bf0cb96696764c5b628e68cc	adapted	tcp: be more careful in tcp_fragment()	Matched local helper layout and included 669a50559acf early to make tcp_rtx_queue_tail safe on an empty retransmit queue.
+0cb65f3a0d18f45d93199c4cf653940354d9d2fa	a6ad437d1c1ceae6594d4b4348e509821a2587c0	applied	HID: wacom: fix bit shift for Cintiq Companion 2	-
+41052c98e41f8b5f31425919284ec36996ad895b	87d13ababa8dea842c8b7d219badeaad7fde731f	applied	HID: Add quirk for HP X1200 PIXART OEM mouse	-
+7d5750c0edfe886dbdee189f0c86e95c68147781	54711fe8519b745e68c5288d4fc813aae7c4ea7a	applied	RDMA: Directly cast the sockaddr union to sockaddr	-
+d41d78cc1245f64fa2eaf728d6c3c26b7f25aadb	e6fdfc5513baa604e0af1d452cda713f9900c7d6	applied	IB: directly cast the sockaddr union to aockaddr	-
+495dace544bcf0a036187bc5b78a5fab6425f375	f2cabbd60b2b16d0c8826cede1e334e984417b07	applied	objtool: Add machine_real_restart() to the noreturn list	-
+180019b00c3c0f062efa6fd21ef6d06269a0322c	ac81180bde9e95b5496362f5df04d12017d21854	applied	objtool: Add rewind_stack_do_exit() to the noreturn list	-
+22395a3e46d611644fdd7b25c521a040dc2e8b51	18534f386e9b0a99a15e60e457a2238822fe9ebd	applied	libceph: use kbasename() and kill ceph_file_part()	-
+b5641e517bd2a44842472424897352b4ae667075	f634bf5e98f48e269feda9aeb60b1d905f990fe2	applied	atm: iphase: Fix Spectre v1 vulnerability	-
+0e08ee5760f8c08d87cfec71fd09d5d0c8887584	3b187a50a8f04970fe6d4e4a6a1ff9563d887879	applied	net: bridge: delete local fdb on device init failure	-
+6d9235bd12cde3a9f9020249c2038aef1dac0233	b03017166d599b7820ce6ab7124e24ee15c1e82b	applied	net: bridge: mcast: don't delete permanent entries when fast leave is enabled	-
+78922ae6f6661b66c173fcdae47f794e668ca3d5	d700096a6f8e0288e72b22d99292621a75d242fe	applied	net: fix ifindex collision during namespace removal	-
+03eb042dec2d3689095c2fb557237889f3ab0bf1	e1c689737ceef039f78a72f65a8e4753b386ba85	applied	net/mlx5: Use reversed order when unregister devices	-
+4c6f0d6ba0736667baf1ec8c676ebbd1f988b77c	22c32fc3682c6fd56d3a34c484fb5f3607998a06	applied	net: sched: Fix a possible null-pointer dereference in dequeue_func()	-
+695074c7f4d4270867be2fc31f31db2021877542	0ee3a4b7ab7ce682b5fde621378abde98fbf5b23	applied	tipc: compat: allow tipc commands without arguments	-
+00a8794f636b83eec31eee0d4ab27923b48506d8	b9fc4e34f242dadaa913ce2eeaab0b2501c69582	applied	compat_ioctl: pppoe: fix PPPOEIOCSFWD handling	-
+dfb98836f9a3feb4be8128521d1f4809814b092c	dce2431cec557191752d24220ef14d2b96c182e9	adapted	ip6_tunnel: fix possible use-after-free on xmit	Keep the vendor flow UID assignment and consume both inner IP ECN fields before the offload path can replace skb storage.
+264e020e262fdb23c3a9c16e8965785daec802f0	b66cbf68db705dcbb3759e5c5b6077f802a6b3ae	applied	ife: error out when nla attributes are empty	-
+7c4653274b7d254d2d6114e7eb7a5ffe6e5ad0c1	e55846bfd78b78a0f700cdac8ddaa5ddd69aebe7	applied	bnx2x: Disable multi-cos feature.	-
+c19199167c87841006350cc7c0a59881416e8748	-	present-identical-change	block: blk_init_allocated_queue() set q->fq as NULL in the fail case	All original changes match the reverse patch in the Cadenza tree.
+a89b44e461a504c4808a3d686d256e926d9f483c	689a10a3ab0d32fa84c99724582f7d94963c486b	applied	spi: bcm2835: Fix 3-wire mode if DMA is enabled	-
+7092a21c757c35d1f924da06092dbed7c113f79a	b82cafd8124e64ad77c59ae26f3edfa50f8db8b0	applied	x86: cpufeatures: Sort feature word 7	-
+e90ec5e2b679fd882a0f59eb1bf155d96b34b29c	4245a5515bb4ccdb043e23b7a92557d97472a8b8	applied	x86/speculation: Prepare entry code for Spectre v1 swapgs mitigations	-
+90d45f0856f3479a742ae29d5150c59116d3f34a	27e33e2667b8663b9047cf6b8c2e063bd9d1139a	applied	x86/speculation: Enable Spectre v1 swapgs mitigations	-
+6583ecced632cf7f92ff8313d9a6d168df291124	75adea3e7650ccd5a845a77efd94bc99c73d6539	applied	x86/entry/64: Use JMP instead of JMPQ	-
+2224e89446b6095988606ffee3c040e6a7a2c049	f8704354a7bdb6a3ddc87864dc4d40d20afc979e	applied	x86/speculation/swapgs: Exclude ATOMs from speculation through SWAPGS	-
+4bd718dba6581ebd392539ad659642552fb5826c	d5e3d5a32cca19614de189472fdb65e498cebf79	applied	Linux 4.9.189	-
