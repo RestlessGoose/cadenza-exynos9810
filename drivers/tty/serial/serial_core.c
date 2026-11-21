@@ -574,9 +574,9 @@ static int uart_write(struct tty_struct *tty,
 
 	circ = &state->xmit;
 	port = uart_port_lock(state, flags);
-	if (!circ->buf)
+	if (!port || !circ->buf)
 		goto unlock;
-	while (port) {
+	for (;;) {
 		c = CIRC_SPACE_TO_END(circ->head, circ->tail, UART_XMIT_SIZE);
 		if (count < c)
 			c = count;
