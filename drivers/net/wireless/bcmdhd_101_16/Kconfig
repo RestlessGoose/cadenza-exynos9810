@@ -20,7 +20,7 @@
 #
 config BROADCOM_WIFI
 	bool "Broadcom WiFi Driver"
-	depends on WLAN && BCM_DHD_WLAN
+	depends on WLAN && WLAN_VENDOR_BROADCOM
 	default y
 	---help---
 	  This is a configuration for Broadcom WLAN driver.
@@ -97,7 +97,8 @@ config BCM4359
 
 config BCM4361
 	tristate "Broadcom 4361 wireless cards support"
-	depends on BROADCOM_WIFI
+	depends on BROADCOM_WIFI && CFG80211
+	select FW_LOADER
 	---help---
 	  This module adds support for wireless adapters based on
 	  Broadcom 4361 chipset.
