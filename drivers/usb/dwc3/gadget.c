@@ -40,7 +40,6 @@
 
 #include "debug.h"
 #include "core.h"
-#include "diag.h"
 #include "otg.h"
 #include "gadget.h"
 #include "io.h"
@@ -2713,8 +2712,6 @@ static void dwc3_disconnect_gadget(struct dwc3 *dwc)
 static void dwc3_suspend_gadget(struct dwc3 *dwc)
 {
 	if (dwc->gadget_driver && dwc->gadget_driver->suspend) {
-		dwc3_diag(dwc->dev, "gadget bus suspend state=%d link=%d\n",
-			  dwc->gadget.state, dwc->link_state);
 		spin_unlock(&dwc->lock);
 		dwc->gadget_driver->suspend(&dwc->gadget);
 		spin_lock(&dwc->lock);
@@ -2724,8 +2721,6 @@ static void dwc3_suspend_gadget(struct dwc3 *dwc)
 static void dwc3_resume_gadget(struct dwc3 *dwc)
 {
 	if (dwc->gadget_driver && dwc->gadget_driver->resume) {
-		dwc3_diag(dwc->dev, "gadget bus resume state=%d link=%d\n",
-			  dwc->gadget.state, dwc->link_state);
 		spin_unlock(&dwc->lock);
 		dwc->gadget_driver->resume(&dwc->gadget);
 		spin_lock(&dwc->lock);
@@ -2846,8 +2841,6 @@ static void dwc3_gadget_disconnect_interrupt(struct dwc3 *dwc)
 {
 	int			reg;
 
-	dwc3_diag(dwc->dev, "gadget disconnect irq state=%d link=%d\n",
-		  dwc->gadget.state, dwc->link_state);
 	reg = dwc3_readl(dwc->regs, DWC3_DCTL);
 	reg &= ~DWC3_DCTL_INITU1ENA;
 	dwc3_writel(dwc->regs, DWC3_DCTL, reg);
@@ -2881,9 +2874,6 @@ static void dwc3_gadget_reset_interrupt(struct dwc3 *dwc)
 {
 	u32			reg;
 	ktime_t current_time;
-
-	dwc3_diag(dwc->dev, "gadget reset state=%d speed=%d\n",
-		  dwc->gadget.state, dwc->gadget.speed);
 	dwc->connected = true;
 
 	/*
@@ -3110,8 +3100,6 @@ static void dwc3_gadget_conndone_interrupt(struct dwc3 *dwc)
 
 static void dwc3_gadget_wakeup_interrupt(struct dwc3 *dwc)
 {
-	dwc3_diag(dwc->dev, "gadget bus wake irq state=%d link=%d\n",
-		  dwc->gadget.state, dwc->link_state);
 	if (dwc->is_not_vbus_pad) {
 		phy_set(dwc->usb2_generic_phy, SET_DPPULLUP_DISABLE, NULL);
 		phy_set(dwc->usb3_generic_phy, SET_DPPULLUP_DISABLE, NULL);
@@ -3746,7 +3734,6 @@ void dwc3_gadget_disconnect_proc(struct dwc3 *dwc)
 {
 	int			reg;
 
-	dwc3_diag(dwc->dev, "gadget software disconnect enter\n");
 	reg = dwc3_readl(dwc->regs, DWC3_DCTL);
 	reg &= ~DWC3_DCTL_INITU1ENA;
 	dwc3_writel(dwc->regs, DWC3_DCTL, reg);
@@ -3762,7 +3749,6 @@ void dwc3_gadget_disconnect_proc(struct dwc3 *dwc)
 	dwc->gadget.speed = USB_SPEED_UNKNOWN;
 	dwc->setup_packet_pending = false;
 
-	dwc3_diag(dwc->dev, "gadget software disconnect signal completion\n");
 	complete(&dwc->disconnect);
 }
 
