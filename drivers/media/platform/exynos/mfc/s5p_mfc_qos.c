@@ -699,10 +699,20 @@ static unsigned long mfc_qos_get_fps_by_timestamp(struct s5p_mfc_ctx *ctx, struc
 
 void s5p_mfc_qos_update_framerate(struct s5p_mfc_ctx *ctx)
 {
-	if (ctx->last_framerate != 0 && ctx->last_framerate != ctx->framerate) {
+	unsigned long operating_framerate = READ_ONCE(ctx->operating_framerate);
+	unsigned long framerate = ctx->last_framerate;
+
+	if (operating_framerate) {
+		/* Keep the current estimate until the timestamp history is ready. */
+		if (!ctx->ts_is_full)
+			framerate = ctx->framerate;
+		framerate = max(framerate, operating_framerate);
+	}
+
+	if (framerate && framerate != ctx->framerate) {
 		mfc_debug(2, "fps changed: %ld -> %ld\n",
-				ctx->framerate, ctx->last_framerate);
-		ctx->framerate = ctx->last_framerate;
+				ctx->framerate, framerate);
+		ctx->framerate = framerate;
 		s5p_mfc_qos_on(ctx);
 	}
 }

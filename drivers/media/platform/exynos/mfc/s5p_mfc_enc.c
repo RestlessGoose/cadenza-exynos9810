@@ -793,6 +793,8 @@ static int mfc_enc_ext_info(struct s5p_mfc_ctx *ctx)
 	if (FW_HAS_ENC_STATIC_INFO(dev))
 		val |= ENC_SET_STATIC_INFO;
 
+	val |= ENC_SET_OPERATING_FPS;
+
 	return val;
 }
 
@@ -860,6 +862,9 @@ static int mfc_enc_get_ctrl_val(struct s5p_mfc_ctx *ctx, struct v4l2_control *ct
 		break;
 	case V4L2_CID_MPEG_VIDEO_QOS_RATIO:
 		ctrl->value = ctx->qos_ratio;
+		break;
+	case V4L2_CID_MPEG_MFC51_VIDEO_FRAME_RATE:
+		ctrl->value = s5p_mfc_qos_get_framerate(ctx);
 		break;
 	case V4L2_CID_MPEG_MFC_GET_EXT_INFO:
 		ctrl->value = mfc_enc_ext_info(ctx);
@@ -1649,6 +1654,10 @@ static int mfc_enc_set_param(struct s5p_mfc_ctx *ctx, struct v4l2_control *ctrl)
 		break;
 	case V4L2_CID_MPEG_VIDEO_SEI_DISPLAY_PRIMARIES_2:
 		p->display_primaries_2 = ctrl->value;
+		break;
+	case V4L2_CID_MPEG_MFC51_VIDEO_FRAME_RATE:
+		WRITE_ONCE(ctx->operating_framerate,
+			   min_t(unsigned long, ctrl->value, MFC_MAX_FPS));
 		break;
 	default:
 		mfc_err_ctx("Invalid control: 0x%08x\n", ctrl->id);

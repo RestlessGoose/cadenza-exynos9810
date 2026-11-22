@@ -1373,6 +1373,7 @@ struct s5p_mfc_ctx {
 	unsigned int qos_ratio;
 	unsigned long framerate;
 	unsigned long last_framerate;
+	unsigned long operating_framerate;
 
 	struct mfc_timestamp ts_array[MFC_TIME_INDEX];
 	struct list_head ts_list;
