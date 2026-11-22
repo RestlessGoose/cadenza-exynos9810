@@ -70,7 +70,7 @@ void gpex_cmar_boost_set_thread_priority(struct platform_context *pctx)
 		struct sched_param param = { .sched_priority = 1 };
 		int ret = 0;
 
-		ret = sched_setscheduler_nocheck(current, SCHED_FIFO, &param);
+		ret = sched_setscheduler(current, SCHED_FIFO, &param);
 		if (ret) {
 			pctx->cmar_boost = CMAR_BOOST_DEFAULT;
 
@@ -88,7 +88,7 @@ void gpex_cmar_boost_set_thread_priority(struct platform_context *pctx)
 		struct sched_param param = { .sched_priority = 0 };
 		int ret = 0;
 
-		ret = sched_setscheduler_nocheck(current, SCHED_NORMAL, &param);
+		ret = sched_setscheduler(current, SCHED_NORMAL, &param);
 		if (ret) {
 			GPU_LOG(MALI_EXYNOS_WARNING,
 				"failed to set default SCHED_CLASS cmar-backend\n");

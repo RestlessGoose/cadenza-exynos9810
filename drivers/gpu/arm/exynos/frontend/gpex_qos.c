@@ -132,6 +132,8 @@ int gpex_qos_init()
 
 	qos_info.qos_table_size = dt->gpu_dvfs_table_size.row;
 	qos_table = kcalloc(qos_info.qos_table_size, sizeof(*qos_table), GFP_KERNEL);
+	if (!qos_table)
+		return -ENOMEM;
 
 	for (i = 0; i < qos_info.qos_table_size; i++) {
 		qos_table[i].gpu_clock = dt->gpu_dvfs_table[i].clock;
@@ -152,6 +154,11 @@ int gpex_qos_init()
 
 	qos_info.clqos_table_size = dt->gpu_cl_pmqos_table_size.row;
 	clqos_table = kcalloc(qos_info.clqos_table_size, sizeof(*clqos_table), GFP_KERNEL);
+	if (!clqos_table) {
+		kfree(qos_table);
+		qos_table = NULL;
+		return -ENOMEM;
+	}
 
 	for (i = 0; i < qos_info.clqos_table_size; i++) {
 		clqos_table[i].gpu_clock = dt->gpu_cl_pmqos_table[i].clock;

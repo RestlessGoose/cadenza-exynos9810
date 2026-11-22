@@ -58,7 +58,7 @@ struct protected_mode_ops *gpexbe_secure_get_protected_mode_ops()
 	return &exynos_protected_ops;
 }
 
-static void kbasep_js_cacheclean(struct kbase_device *kbdev)
+static int kbasep_js_cacheclean(struct kbase_device *kbdev)
 {
 	/* Limit the number of loops to avoid a hang if the interrupt is missed */
 	u32 max_loops = KBASE_CLEAN_CACHE_MAX_LOOPS;
@@ -72,36 +72,46 @@ static void kbasep_js_cacheclean(struct kbase_device *kbdev)
 			       CLEAN_CACHES_COMPLETED) == 0)
 		;
 
+	if (!max_loops)
+		return -ETIMEDOUT;
+
 	/* clear the CLEAN_CACHES_COMPLETED irq */
 	kbase_reg_write(kbdev, GPU_CONTROL_REG(GPU_IRQ_CLEAR), CLEAN_CACHES_COMPLETED);
+	return 0;
 }
 
 int gpexbe_secure_legacy_jm_enter_protected_mode(struct kbase_device *kbdev)
 {
+	int err;
+
 	if (!kbdev)
 		return -EINVAL;
 
 	if (kbase_gpu_atoms_submitted_any(kbdev))
 		return -EAGAIN;
 
-	if (kbdev->protected_ops) {
-		int err = 0;
+	if (!kbdev->protected_ops)
+		return -EOPNOTSUPP;
 
-		/* Switch GPU to protected mode */
-		kbasep_js_cacheclean(kbdev);
-		err = exynos_secure_mode_enable(kbdev->protected_dev);
+	err = kbasep_js_cacheclean(kbdev);
+	if (err)
+		return err;
 
-		if (err)
-			dev_warn(kbdev->dev, "Failed to enable protected mode: %d\n", err);
-		else
-			kbdev->protected_mode = true;
+	err = exynos_secure_mode_enable(kbdev->protected_dev);
+	if (err) {
+		dev_warn(kbdev->dev, "Failed to enable protected mode: %d\n", err);
+		/* Kbase reserves -ENOSYS for the generic transition path. */
+		return -EIO;
 	}
+	kbdev->protected_mode = true;
 
 	return 0;
 }
 
 int gpexbe_secure_legacy_jm_exit_protected_mode(struct kbase_device *kbdev)
 {
+	int err;
+
 	if (!kbdev)
 		return -EINVAL;
 
@@ -111,18 +121,20 @@ int gpexbe_secure_legacy_jm_exit_protected_mode(struct kbase_device *kbdev)
 	if (kbase_gpu_atoms_submitted_any(kbdev))
 		return -EAGAIN;
 
-	if (kbdev->protected_ops) {
-		int err = 0;
+	if (!kbdev->protected_ops)
+		return -EOPNOTSUPP;
 
-		/* Switch GPU to protected mode */
-		kbasep_js_cacheclean(kbdev);
-		err = exynos_secure_mode_disable(kbdev->protected_dev);
+	err = kbasep_js_cacheclean(kbdev);
+	if (err)
+		return err;
 
-		if (err)
-			dev_warn(kbdev->dev, "Failed to disable protected mode: %d\n", err);
-		else
-			kbdev->protected_mode = false;
+	err = exynos_secure_mode_disable(kbdev->protected_dev);
+	if (err) {
+		dev_warn(kbdev->dev, "Failed to disable protected mode: %d\n", err);
+		/* Kbase reserves -ENOSYS for the generic transition path. */
+		return -EIO;
 	}
+	kbdev->protected_mode = false;
 
 	return 0;
 }

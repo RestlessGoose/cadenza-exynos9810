@@ -18,12 +18,13 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
-#include <errno.h>
+#include <linux/errno.h>
 
 /* TODO: separate cal-if and pmu-if dependent stuff */
 #include <soc/samsung/cal-if.h>
 #include <soc/samsung/exynos-pd.h>
 #include <linux/of.h>
+#include <linux/of_platform.h>
 
 #if IS_ENABLED(CONFIG_EXYNOS_PMU)
 #include <soc/samsung/exynos-pmu.h>
@@ -38,32 +39,9 @@
 #include <gpexbe_pm.h>
 
 static struct exynos_pm_domain *exynos_pm_domain;
+static struct platform_device *domain_pdev;
 static unsigned int gpu_pmu_status_reg_offset;
 static unsigned int gpu_pmu_status_local_pwr_mask;
-
-static struct exynos_pm_domain *gpu_get_pm_domain(const char *g3d_genpd_name)
-{
-	struct platform_device *pdev = NULL;
-	struct device_node *np = NULL;
-	struct exynos_pm_domain *pd_temp, *pd = NULL;
-
-	for_each_compatible_node (np, NULL, "samsung,exynos-pd") {
-		if (!of_device_is_available(np))
-			continue;
-
-		pdev = of_find_device_by_node(np);
-		pd_temp = (struct exynos_pm_domain *)platform_get_drvdata(pdev);
-		if (!strcmp(g3d_genpd_name, (const char *)(pd_temp->genpd.name))) {
-			pd = pd_temp;
-			break;
-		}
-	}
-
-	if (pd == NULL)
-		GPU_LOG(MALI_EXYNOS_ERROR, "%s: g3d pm_domain is null\n", __func__);
-
-	return pd;
-}
 
 int gpexbe_pm_get_status()
 {
@@ -142,16 +120,30 @@ int gpexbe_pm_pd_control_down()
 
 int gpexbe_pm_init()
 {
-	const char *g3d_genpd_name;
+	struct device *dev = gpexbe_devicetree_get_gpu_dt()->dev;
+	struct device_node *np;
+	struct platform_device *pdev;
+	struct exynos_pm_domain *pd;
 
-	g3d_genpd_name = gpexbe_devicetree_get_str(g3d_genpd_name);
-	exynos_pm_domain = gpu_get_pm_domain(g3d_genpd_name);
+	/* Use the same provider as the Samsung genpd attachment path. */
+	np = of_parse_phandle(dev->of_node, "samsung,power-domain", 0);
+	if (!np)
+		return -EINVAL;
+	pdev = of_find_device_by_node(np);
+	of_node_put(np);
+	if (!pdev)
+		return -EPROBE_DEFER;
+
+	pd = platform_get_drvdata(pdev);
+	if (!pd) {
+		put_device(&pdev->dev);
+		return -EPROBE_DEFER;
+	}
+	exynos_pm_domain = pd;
+	domain_pdev = pdev;
 
 	gpu_pmu_status_reg_offset = gpexbe_devicetree_get_int(gpu_pmu_status_reg_offset);
 	gpu_pmu_status_local_pwr_mask = gpexbe_devicetree_get_int(gpu_pmu_status_local_pwr_mask);
-
-	if (!exynos_pm_domain)
-		return -EINVAL;
 
 	return 0;
 }
@@ -159,4 +151,6 @@ int gpexbe_pm_init()
 void gpexbe_pm_term()
 {
 	exynos_pm_domain = NULL;
+	put_device(&domain_pdev->dev);
+	domain_pdev = NULL;
 }

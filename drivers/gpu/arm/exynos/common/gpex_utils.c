@@ -177,6 +177,10 @@ int gpex_utils_sysfs_kobject_files_create(void)
 		.attrs = attrs,
 	};
 
+	if (!external_kobj)
+		return -ENOMEM;
+
+	attrs[kobj_last_attr_idx] = NULL;
 	err = sysfs_create_group(external_kobj, &attr_group);
 
 	return err;
@@ -184,8 +188,11 @@ int gpex_utils_sysfs_kobject_files_create(void)
 
 static void gpex_utils_sysfs_kobject_term(void)
 {
-	if (external_kobj)
+	if (external_kobj) {
+		kobject_del(external_kobj);
 		kobject_put(external_kobj);
+		external_kobj = NULL;
+	}
 }
 
 /************************************************************************
@@ -299,10 +306,16 @@ int gpex_utils_init(struct device **dev)
 	return 0;
 }
 
-void gpex_utils_term(void)
+void gpex_utils_sysfs_term(void)
 {
 	gpex_utils_sysfs_kobject_term();
 	gpex_utils_sysfs_device_term();
+	device_last_attr_idx = 0;
+}
+
+void gpex_utils_term(void)
+{
+	gpex_utils_sysfs_term();
 	utils_info.dev = NULL;
 	utils_info.show_gpu_model_cb = NULL;
 

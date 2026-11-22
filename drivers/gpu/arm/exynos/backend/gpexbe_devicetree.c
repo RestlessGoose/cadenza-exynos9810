@@ -21,6 +21,7 @@
 #include <linux/device.h>
 #include <linux/of.h>
 #include <linux/sysfs.h>
+#include <linux/overflow.h>
 #include <linux/slab.h>
 
 #include <gpex_utils.h>
@@ -108,23 +109,34 @@ static int read_interactive_info_array(void)
 
 static int build_clk_table(void)
 {
-	int array_size = dt_info.gpu_dvfs_table_size.row * dt_info.gpu_dvfs_table_size.col;
+	u32 rows = dt_info.gpu_dvfs_table_size.row;
+	u32 cols = dt_info.gpu_dvfs_table_size.col;
+	u32 clusters = dt_info.gpu_pmqos_cpu_cluster_num;
+	u32 array_size;
 	u32 *raw_table;
-	int row = 0;
+	int ret, row;
 
-	if (array_size <= 0) {
-		/* TODO: print error message */
+	if ((clusters != 2 && clusters != 3) ||
+	    cols != 5 + clusters + IS_ENABLED(CONFIG_SOC_EXYNOS2100) ||
+	    !rows || check_mul_overflow(rows, cols, &array_size) ||
+	    array_size > INT_MAX ||
+	    of_property_count_u32_elems(dt_info.dev->of_node, "gpu_dvfs_table") != array_size)
 		return -EINVAL;
-	}
 
 	raw_table = kcalloc(array_size, sizeof(*raw_table), GFP_KERNEL);
 
 	if (!raw_table)
 		return -ENOMEM;
 
-	gpexbe_devicetree_read_u32_array("gpu_dvfs_table", raw_table, array_size);
+	ret = gpexbe_devicetree_read_u32_array("gpu_dvfs_table", raw_table, array_size);
+	if (ret)
+		goto out;
 
-	clock_table = kcalloc(dt_info.gpu_dvfs_table_size.row, sizeof(*clock_table), GFP_KERNEL);
+	clock_table = kcalloc(rows, sizeof(*clock_table), GFP_KERNEL);
+	if (!clock_table) {
+		ret = -ENOMEM;
+		goto out;
+	}
 
 	for (row = 0; row < dt_info.gpu_dvfs_table_size.row; row++) {
 		int table_idx = row * dt_info.gpu_dvfs_table_size.col;
@@ -166,23 +178,25 @@ static int build_clk_table(void)
 #endif
 	}
 
-	//	GPU_LOG(MALI_EXYNOS_WARNING, "G3D %7dKhz ASV is %duV\n", cal_freq, cal_vol);
-
+out:
 	kfree(raw_table);
-
-	return 0;
+	return ret;
 }
 
 static int build_cl_pmqos_table(void)
 {
-	int array_size = dt_info.gpu_cl_pmqos_table_size.row * dt_info.gpu_cl_pmqos_table_size.col;
+	u32 rows = dt_info.gpu_cl_pmqos_table_size.row;
+	u32 cols = dt_info.gpu_cl_pmqos_table_size.col;
+	u32 array_size;
 	u32 *raw_table;
-	int row = 0;
+	int ret, row;
 
-	if (array_size <= 0) {
+	if (!rows && !cols) {
 		int num_rows = dt_info.gpu_dvfs_table_size.row;
 
 		clqos_table = kcalloc(num_rows, sizeof(*clqos_table), GFP_KERNEL);
+		if (!clqos_table)
+			return -ENOMEM;
 
 		for (row = 0; row < num_rows; row++)
 			clqos_table[row].clock = clock_table[row].clock;
@@ -193,15 +207,24 @@ static int build_cl_pmqos_table(void)
 		return 0;
 	}
 
-	raw_table = kcalloc(array_size, sizeof(*raw_table), GFP_KERNEL);
+	if (!rows || cols < 5 || check_mul_overflow(rows, cols, &array_size) ||
+	    array_size > INT_MAX ||
+	    of_property_count_u32_elems(dt_info.dev->of_node, "gpu_cl_pmqos_table") != array_size)
+		return -EINVAL;
 
+	raw_table = kcalloc(array_size, sizeof(*raw_table), GFP_KERNEL);
 	if (!raw_table)
 		return -ENOMEM;
 
-	gpexbe_devicetree_read_u32_array("gpu_cl_pmqos_table", raw_table, array_size);
+	ret = gpexbe_devicetree_read_u32_array("gpu_cl_pmqos_table", raw_table, array_size);
+	if (ret)
+		goto out;
 
-	clqos_table =
-		kcalloc(dt_info.gpu_cl_pmqos_table_size.row, sizeof(*clqos_table), GFP_KERNEL);
+	clqos_table = kcalloc(rows, sizeof(*clqos_table), GFP_KERNEL);
+	if (!clqos_table) {
+		ret = -ENOMEM;
+		goto out;
+	}
 
 	for (row = 0; row < dt_info.gpu_cl_pmqos_table_size.row; row++) {
 		int table_idx = row * dt_info.gpu_cl_pmqos_table_size.col;
@@ -213,9 +236,9 @@ static int build_cl_pmqos_table(void)
 		clqos_table[row].big_max = raw_table[table_idx + 4];
 	}
 
+out:
 	kfree(raw_table);
-
-	return 0;
+	return ret;
 }
 
 static void read_from_dt(void)
@@ -310,18 +333,27 @@ gpu_dt *gpexbe_devicetree_get_gpu_dt(void)
 
 int gpexbe_devicetree_init(struct device *dev)
 {
+	int ret;
+
 	dt_info.dev = dev;
 	read_from_dt();
-	build_clk_table();
-	build_cl_pmqos_table();
+	ret = build_clk_table();
+	if (ret)
+		goto err;
+	ret = build_cl_pmqos_table();
+	if (ret)
+		goto err;
 	read_interactive_info_array();
 
 	dt_info.gpu_dvfs_table = clock_table;
 	dt_info.gpu_cl_pmqos_table = clqos_table;
 
 	dt_info.initialized = 1;
-
 	return 0;
+
+err:
+	gpexbe_devicetree_term();
+	return ret;
 }
 
 void gpexbe_devicetree_term(void)

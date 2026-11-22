@@ -69,6 +69,7 @@ struct dvfs_info {
 	gpu_dvfs_env_data env_data;
 
 	struct mutex handler_lock;
+	struct mutex timer_lock;
 
 	struct delayed_work dvfs_work;
 	struct workqueue_struct *dvfs_wq;

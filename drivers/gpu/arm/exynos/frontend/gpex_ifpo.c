@@ -18,7 +18,7 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
-#include <errno.h>
+#include <linux/errno.h>
 
 #include <gpex_ifpo.h>
 #include <gpex_clock.h>
@@ -89,11 +89,8 @@ ifpo_mode gpex_ifpo_get_mode()
 
 int gpex_ifpo_init()
 {
-	ifpo.mode = (ifpo_mode)gpexbe_devicetree_get_int(gpu_inter_frame_pm);
-
-	/* TODO: delete this line! This is to force enable IFPO regardless of the DT value */
-	/* TODO: Or maybe remove inter_frame_pm from DT and let kconfig decide IFPO enable/disable? */
-	ifpo.mode = IFPO_ENABLED;
+	ifpo.mode = gpexbe_devicetree_get_int(gpu_inter_frame_pm) ?
+		IFPO_ENABLED : IFPO_DISABLED;
 	ifpo.status = IFPO_POWER_UP;
 
 	return 0;
@@ -101,11 +98,7 @@ int gpex_ifpo_init()
 
 void gpex_ifpo_term()
 {
-	ifpo.mode = IFPO_DISABLED;
-
-	/* TODO: power up if in power down state? */
 	if (ifpo.status == IFPO_POWER_DOWN)
 		gpex_ifpo_power_up();
-
-	return;
+	ifpo.mode = IFPO_DISABLED;
 }

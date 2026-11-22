@@ -450,7 +450,10 @@ void mali_exynos_debug_print_info(struct kbase_device *kbdev)
 
 static int mali_exynos_kbase_entrypoint_init(struct kbase_device *kbdev)
 {
-	gpex_platform_init(&kbdev->dev);
+	int ret = gpex_platform_init(&kbdev->dev);
+
+	if (ret)
+		return ret;
 	kbdev->platform_context = (void *)gpex_utils_get_exynos_context();
 
 	return 0;
@@ -466,6 +469,9 @@ static int mali_exynos_kbase_context_init(struct kbase_context *kctx)
 {
 	struct platform_context *pctx = kcalloc(1, sizeof(struct platform_context), GFP_KERNEL);
 	char current_name[sizeof(current->comm)];
+
+	if (!pctx)
+		return -ENOMEM;
 
 	pctx->cmar_boost = CMAR_BOOST_DEFAULT;
 	pctx->pid = kctx->pid;

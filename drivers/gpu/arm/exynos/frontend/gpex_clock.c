@@ -92,15 +92,22 @@ static int gpex_clock_update_config_data_from_dt()
 	clk_info.table_size = gpexbe_devicetree_get_int(gpu_dvfs_table_size.row);
 	clk_info.table = kcalloc(clk_info.table_size, sizeof(gpu_clock_info), GFP_KERNEL);
 
+	if (!clk_info.table)
+		return -ENOMEM;
+
 	asv_lv_num = gpexbe_clock_get_level_num();
+	if (asv_lv_num <= 0)
+		return -EINVAL;
 	fv_array = kcalloc(asv_lv_num, sizeof(*fv_array), GFP_KERNEL);
 
 	if (!fv_array)
 		return -ENOMEM;
 
 	ret = gpexbe_clock_get_rate_asv_table(fv_array, asv_lv_num);
-	if (!ret)
-		GPU_LOG(MALI_EXYNOS_ERROR, "Failed to get G3D ASV table from CAL IF\n");
+	if (ret < asv_lv_num) {
+		kfree(fv_array);
+		return -EINVAL;
+	}
 
 	for (i = 0; i < asv_lv_num; i++) {
 		int cal_freq = fv_array[i].freq;
@@ -118,6 +125,10 @@ static int gpex_clock_update_config_data_from_dt()
 	}
 
 	kfree(fv_array);
+
+	for (j = 0; j < clk_info.table_size; j++)
+		if (!clk_info.table[j].clock || !clk_info.table[j].voltage)
+			return -EINVAL;
 
 	return 0;
 }
@@ -270,6 +281,9 @@ int gpex_clock_init_time_in_state(void)
 	int max_clk_idx = gpex_clock_get_table_idx(clk_info.gpu_max_clock);
 	int min_clk_idx = gpex_clock_get_table_idx(clk_info.gpu_min_clock);
 
+	if (max_clk_idx < 0 || min_clk_idx < max_clk_idx)
+		return -EINVAL;
+
 	for (i = max_clk_idx; i <= min_clk_idx; i++) {
 		clk_info.table[i].time = 0;
 		clk_info.table[i].time_busy = 0;
@@ -309,7 +323,7 @@ static int gpu_check_target_clock(int clock)
  ******************************************************/
 int gpex_clock_init(struct device **dev)
 {
-	int i = 0;
+	int i, ret;
 
 	mutex_init(&clk_info.clock_lock);
 	clk_info.kbdev = container_of(dev, struct kbase_device, dev);
@@ -321,20 +335,27 @@ int gpex_clock_init(struct device **dev)
 		clk_info.user_min_lock[i] = 0;
 	}
 
-	gpex_clock_update_config_data_from_dt();
-	gpex_clock_init_time_in_state();
+	ret = gpex_clock_update_config_data_from_dt();
+	if (ret)
+		goto err;
+	ret = gpex_clock_init_time_in_state();
+	if (ret)
+		goto err;
 	gpex_clock_sysfs_init(&clk_info);
 
 	gpex_utils_get_exynos_context()->clk_info = &clk_info;
 
-	/* TODO: return proper error when error */
 	return 0;
+
+err:
+	gpex_clock_term();
+	return ret;
 }
 
 void gpex_clock_term()
 {
-	/* TODO: reset other clk_info variables too */
-	clk_info.kbdev = NULL;
+	kfree(clk_info.table);
+	memset(&clk_info, 0, sizeof(clk_info));
 }
 
 int gpex_clock_get_table_idx(int clock)

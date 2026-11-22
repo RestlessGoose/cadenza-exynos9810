@@ -239,6 +239,8 @@ int gpex_utils_init(struct device **dev);
  */
 void gpex_utils_term(void);
 
+void gpex_utils_sysfs_term(void);
+
 /**
  * gpex_utils_sysfs_device_file_add() - add a sysfs node to "to create" list
  * @name: name of the sysfs node
