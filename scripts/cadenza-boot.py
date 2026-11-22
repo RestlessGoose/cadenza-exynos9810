@@ -67,7 +67,7 @@ def pack_dtbh(args):
     check_dtb(dtb, args.dtc, revision)
     size = align(len(dtb))
     entry = DTBH_ENTRY.pack(CHIP, PLATFORM, SUBTYPE, *revision, PAGE_SIZE, size, 0x20)
-    # The zero-filled header page also contains CrownTrail's end-of-table marker.
+    # The zero-filled Samsung header page includes the end-of-table marker.
     table = (DTBH_HEADER.pack(b'DTBH', 2, 1) + entry).ljust(PAGE_SIZE, b'\0')
     table += dtb.ljust(size, b'\0')
     require(dtbh_payload(table, revision) == dtb, 'DTBH does not match the compiled DTB')
