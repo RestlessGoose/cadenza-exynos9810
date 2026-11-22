@@ -1071,6 +1071,10 @@ static int selinux_set_mnt_opts(struct super_block *sb,
 	}
 
 out_set_opts:
+	/* Policies without bpffs genfs contexts keep their mount-wide label. */
+	if (sbsec->behavior == SECURITY_FS_USE_GENFS && !strcmp(name, "bpf"))
+		sbsec->flags |= SE_SBGENFS;
+
 	rc = sb_finish_set_opts(sb);
 out:
 	mutex_unlock(&sbsec->lock);
