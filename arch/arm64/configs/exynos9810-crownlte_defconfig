@@ -4477,7 +4477,7 @@ CONFIG_SEC_DEBUG_SUPPORT_FORCE_UPLOAD=y
 # Samsung TN option for VTS test
 #
 # CONFIG_SEC_VTS_TEST is not set
-CONFIG_VNSWAP=y
+# CONFIG_VNSWAP is not set
 CONFIG_SEC_STI=y
 
 #
