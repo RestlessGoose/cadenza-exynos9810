@@ -90,7 +90,7 @@ static int gpex_dvfs_context_init(struct device **dev)
 	return 0;
 }
 
-static int gpu_dvfs_calculate_env_data()
+static int gpu_dvfs_calculate_env_data(void)
 {
 	unsigned long flags;
 	static int polling_period;
@@ -240,7 +240,7 @@ int gpex_dvfs_disable()
 	return gpu_dvfs_on_off(false);
 }
 
-static int gpu_dvfs_handler_init()
+static int gpu_dvfs_handler_init(void)
 {
 	if (!dvfs.status)
 		dvfs.status = true;
@@ -251,7 +251,7 @@ static int gpu_dvfs_handler_init()
 	return 0;
 }
 
-static int gpu_dvfs_handler_deinit()
+static int gpu_dvfs_handler_deinit(void)
 {
 	if (dvfs.status)
 		dvfs.status = false;
@@ -260,14 +260,14 @@ static int gpu_dvfs_handler_deinit()
 	return 0;
 }
 
-static int gpu_pm_metrics_init()
+static int gpu_pm_metrics_init(void)
 {
 	INIT_DELAYED_WORK(&dvfs.dvfs_work, dvfs_callback);
 	dvfs.dvfs_wq = create_workqueue("g3d_dvfs");
 	return dvfs.dvfs_wq ? 0 : -ENOMEM;
 }
 
-static void gpu_pm_metrics_term()
+static void gpu_pm_metrics_term(void)
 {
 	gpex_dvfs_stop();
 	destroy_workqueue(dvfs.dvfs_wq);
