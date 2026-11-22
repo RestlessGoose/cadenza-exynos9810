@@ -28,6 +28,7 @@
 #include <soc/samsung/exynos-pm.h>
 
 #include "core.h"
+#include "diag.h"
 #include "otg.h"
 #include "io.h"
 #if defined(CONFIG_CCIC_MAX77705)
@@ -38,6 +39,7 @@
 int otg_connection;
 static int dwc3_otg_statemachine(struct otg_fsm *fsm)
 {
+	struct dwc3_otg *dotg = container_of(fsm, struct dwc3_otg, fsm);
 	struct usb_otg *otg = fsm->otg;
 	enum usb_otg_state prev_state = otg->state;
 	int ret = 0;
@@ -111,6 +113,13 @@ static int dwc3_otg_statemachine(struct otg_fsm *fsm)
 exit:
 	if (!ret)
 		ret = (otg->state != prev_state);
+
+	if (ret)
+		dwc3_diag(dotg->dwc->dev,
+			  "otg state %s -> %s id=%d vbus=%d ret=%d\n",
+			  usb_otg_state_string(prev_state),
+			  usb_otg_state_string(otg->state),
+			  READ_ONCE(fsm->id), READ_ONCE(fsm->b_sess_vld), ret);
 
 	pr_debug("OTG SM: %s => %s\n", usb_otg_state_string(prev_state),
 		(ret > 0) ? usb_otg_state_string(otg->state) : "(no change)");
@@ -355,10 +364,16 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 	struct dwc3_otg	*dotg = container_of(otg, struct dwc3_otg, otg);
 	struct dwc3	*dwc = dotg->dwc;
 	struct device	*dev = dotg->dwc->dev;
+	const char *op = on ? "start" : "stop";
+	int pm_ret;
 	int ret = 0;
 
+	dwc3_diag(dev, "otg gadget %s enter usage=%d\n",
+		  op, dwc3_diag_pm_usage(dev));
 	if (!otg->gadget) {
 		dev_err(dev, "%s does not have any gadget\n", __func__);
+		dwc3_diag(dev, "otg gadget %s exit ret=%d missing_gadget=1\n",
+			  op, -EINVAL);
 		return -EINVAL;
 	}
 
@@ -369,17 +384,21 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 		wake_lock(&dotg->wakelock);
 		if (dotg->ldo_manual_control == 1)
 			dwc3_otg_ldo_control(fsm, 1);
-		pm_runtime_get_sync(dev);
+		pm_ret = pm_runtime_get_sync(dev);
+		dwc3_diag(dev, "otg pm get ret=%d usage=%d\n",
+			  pm_ret, dwc3_diag_pm_usage(dev));
 		ret = dwc3_phy_setup(dwc);
 		if (ret) {
 			dev_err(dwc->dev, "%s: failed to setup phy\n",
 					__func__);
+			dwc3_diag(dev, "otg phy setup failed ret=%d\n", ret);
 			goto err1;
 		}
 		ret = dwc3_core_init(dwc);
 		if (ret) {
 			dev_err(dwc->dev, "%s: failed to reinitialize core\n",
 					__func__);
+			dwc3_diag(dev, "otg core reinit failed ret=%d\n", ret);
 			goto err1;
 		}
 		dwc3_otg_set_peripheral_mode(dotg);
@@ -396,9 +415,14 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 		/* avoid missing disconnect interrupt */
 		ret = wait_for_completion_timeout(&dwc->disconnect,
 				msecs_to_jiffies(200));
+		dwc3_diag(dev, "otg disconnect wait remaining_jiffies=%d\n",
+			  ret);
 		if (!ret) {
 			dev_err(dwc->dev, "%s: disconnect completion timeout\n",
 					__func__);
+			dwc3_diag(dev,
+				  "otg gadget stop exit ret=%d cleanup=skipped usage=%d\n",
+				  ret, dwc3_diag_pm_usage(dev));
 			return ret;
 		}
 		ret = usb_gadget_vbus_disconnect(otg->gadget);
@@ -408,12 +432,16 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 err2:
 		dwc3_core_exit(dwc);
 err1:
-		pm_runtime_put_sync(dev);
+		pm_ret = pm_runtime_put_sync(dev);
+		dwc3_diag(dev, "otg pm put ret=%d usage=%d\n",
+			  pm_ret, dwc3_diag_pm_usage(dev));
 		if (dotg->ldo_manual_control == 1)
 			dwc3_otg_ldo_control(fsm, 0);
 		wake_unlock(&dotg->wakelock);
 	}
 
+	dwc3_diag(dev, "otg gadget %s exit ret=%d usage=%d\n",
+		  op, ret, dwc3_diag_pm_usage(dev));
 	return ret;
 }
 

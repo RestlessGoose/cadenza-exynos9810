@@ -31,6 +31,7 @@
 #include <linux/usb/composite.h>
 
 #include "core.h"
+#include "diag.h"
 #include "debug.h"
 #include "gadget.h"
 #include "io.h"
@@ -163,6 +164,7 @@ static int __dwc3_gadget_ep0_queue(struct dwc3_ep *dep,
 		direction = !dwc->ep0_expect_in;
 		dwc->delayed_status = false;
 		usb_gadget_set_state(&dwc->gadget, USB_STATE_CONFIGURED);
+		dwc3_diag(dwc->dev, "gadget delayed configuration complete\n");
 
 		if (dwc->ep0state == EP0_STATUS_PHASE)
 			__dwc3_ep0_do_control_status(dwc, dwc->eps[direction]);
@@ -601,7 +603,8 @@ static int dwc3_ep0_set_config(struct dwc3 *dwc, struct usb_ctrlrequest *ctrl)
 
 	switch (state) {
 	case USB_STATE_DEFAULT:
-		return -EINVAL;
+		ret = -EINVAL;
+		break;
 
 	case USB_STATE_ADDRESS:
 		ret = dwc3_ep0_delegate_req(dwc, ctrl);
@@ -653,6 +656,8 @@ static int dwc3_ep0_set_config(struct dwc3 *dwc, struct usb_ctrlrequest *ctrl)
 	default:
 		ret = -EINVAL;
 	}
+	dwc3_diag(dwc->dev, "gadget set configuration=%u ret=%d state=%d\n",
+		  cfg, ret, dwc->gadget.state);
 	return ret;
 }
 

@@ -42,6 +42,7 @@
 #include <linux/usb/otg.h>
 
 #include "core.h"
+#include "diag.h"
 #include "otg.h"
 #include "gadget.h"
 #include "io.h"
@@ -267,6 +268,12 @@ u32 dwc3_core_fifo_space(struct dwc3_ep *dep, u8 type)
 	return DWC3_GDBGFIFOSPACE_SPACE_AVAILABLE(reg);
 }
 
+static void dwc3_diag_phy_result(struct dwc3 *dwc, const char *op, int ret)
+{
+	if (ret < 0)
+		dwc3_diag(dwc->dev, "phy %s failed ret=%d\n", op, ret);
+}
+
 /**
  * dwc3_core_soft_reset - Issues core soft reset and PHY reset
  * @dwc: pointer to our context structure
@@ -278,20 +285,24 @@ static int dwc3_core_soft_reset(struct dwc3 *dwc)
 	int		ret;
 
 	ret = phy_power_on(dwc->usb3_generic_phy);
+	dwc3_diag_phy_result(dwc, "usb3 power-on", ret);
 	if (ret < 0)
 	    return ret;
 
 	ret = phy_power_on(dwc->usb2_generic_phy);
+	dwc3_diag_phy_result(dwc, "usb2 power-on", ret);
 	if (ret < 0)
 	    goto err_usb3phy_power;
 
 	usb_phy_init(dwc->usb2_phy);
 	usb_phy_init(dwc->usb3_phy);
 	ret = phy_init(dwc->usb2_generic_phy);
+	dwc3_diag_phy_result(dwc, "usb2 init", ret);
 	if (ret < 0)
 		goto err_usb2phy_power;
 
 	ret = phy_init(dwc->usb3_generic_phy);
+	dwc3_diag_phy_result(dwc, "usb3 init", ret);
 	if (ret < 0)
 		goto err_usb2phy_init;
 
@@ -315,6 +326,7 @@ static int dwc3_core_soft_reset(struct dwc3 *dwc)
 		udelay(1);
 	} while (--retries);
 
+	dwc3_diag(dwc->dev, "core soft reset timed out\n");
 	phy_exit(dwc->usb3_generic_phy);
 	phy_exit(dwc->usb2_generic_phy);
 
@@ -773,17 +785,26 @@ int dwc3_phy_setup(struct dwc3 *dwc)
 
 void dwc3_core_exit(struct dwc3 *dwc)
 {
+	int ret;
+
+	dwc3_diag(dwc->dev, "core exit mode=%d\n", dwc->dr_mode);
 	dwc3_event_buffers_cleanup(dwc);
 
 	usb_phy_shutdown(dwc->usb2_phy);
 	usb_phy_shutdown(dwc->usb3_phy);
-	phy_exit(dwc->usb2_generic_phy);
-	phy_exit(dwc->usb3_generic_phy);
+	ret = phy_exit(dwc->usb2_generic_phy);
+	dwc3_diag_phy_result(dwc, "usb2 exit", ret);
+	ret = phy_exit(dwc->usb3_generic_phy);
+	dwc3_diag_phy_result(dwc, "usb3 exit", ret);
 
-	usb_phy_set_suspend(dwc->usb2_phy, 1);
-	usb_phy_set_suspend(dwc->usb3_phy, 1);
-	phy_power_off(dwc->usb2_generic_phy);
-	phy_power_off(dwc->usb3_generic_phy);
+	ret = usb_phy_set_suspend(dwc->usb2_phy, 1);
+	dwc3_diag_phy_result(dwc, "usb2 legacy suspend", ret);
+	ret = usb_phy_set_suspend(dwc->usb3_phy, 1);
+	dwc3_diag_phy_result(dwc, "usb3 legacy suspend", ret);
+	ret = phy_power_off(dwc->usb2_generic_phy);
+	dwc3_diag_phy_result(dwc, "usb2 power-off", ret);
+	ret = phy_power_off(dwc->usb3_generic_phy);
+	dwc3_diag_phy_result(dwc, "usb3 power-off", ret);
 }
 
 /**
@@ -1495,9 +1516,12 @@ static int dwc3_remove(struct platform_device *pdev)
 static int dwc3_suspend_common(struct dwc3 *dwc)
 {
 	unsigned long	flags;
+	int pm_ret;
 
 	/* bring to full power */
-	pm_runtime_get_sync(dwc->dev);
+	pm_ret = pm_runtime_get_sync(dwc->dev);
+	dwc3_diag(dwc->dev, "core system suspend pm get ret=%d usage=%d\n",
+		  pm_ret, dwc3_diag_pm_usage(dwc->dev));
 
 	switch (dwc->dr_mode) {
 	case USB_DR_MODE_PERIPHERAL:
@@ -1558,36 +1582,44 @@ static int dwc3_suspend(struct device *dev)
 	struct dwc3	*dwc = dev_get_drvdata(dev);
 	int		ret;
 
-	pr_info("[%s]\n", __func__);
+	dwc3_diag(dev, "core system suspend enter mode=%d usage=%d\n",
+		  dwc->dr_mode, dwc3_diag_pm_usage(dev));
 	ret = dwc3_suspend_common(dwc);
-	if (ret)
-		return ret;
+	if (!ret)
+		pinctrl_pm_select_sleep_state(dev);
 
-	pinctrl_pm_select_sleep_state(dev);
-
-	return 0;
+	dwc3_diag(dev, "core system suspend exit ret=%d usage=%d\n",
+		  ret, dwc3_diag_pm_usage(dev));
+	return ret;
 }
 
 static int dwc3_resume(struct device *dev)
 {
 	struct dwc3	*dwc = dev_get_drvdata(dev);
 	int		ret;
+	int		pm_ret;
 
-	pr_info("[%s]\n", __func__);
+	dwc3_diag(dev, "core system resume enter mode=%d usage=%d\n",
+		  dwc->dr_mode, dwc3_diag_pm_usage(dev));
 	pinctrl_pm_select_default_state(dev);
 
 	ret = dwc3_resume_common(dwc);
 	if (ret)
-		return ret;
+		goto out;
 
 	pm_runtime_disable(dev);
 	pm_runtime_set_active(dev);
 	pm_runtime_enable(dev);
 
 	/* Compensate usage count incremented during prepare */
-	pm_runtime_put_sync(dev);
+	pm_ret = pm_runtime_put_sync(dev);
+	dwc3_diag(dev, "core system resume pm put ret=%d usage=%d\n",
+		  pm_ret, dwc3_diag_pm_usage(dev));
 
-	return 0;
+out:
+	dwc3_diag(dev, "core system resume exit ret=%d usage=%d\n",
+		  ret, dwc3_diag_pm_usage(dev));
+	return ret;
 }
 #endif /* CONFIG_PM_SLEEP */
 

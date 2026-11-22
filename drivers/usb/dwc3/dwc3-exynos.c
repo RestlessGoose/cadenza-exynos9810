@@ -36,6 +36,8 @@
 
 #include <soc/samsung/exynos-powermode.h>
 
+#include "diag.h"
+
 /* -------------------------------------------------------------------------- */
 
 struct dwc3_exynos_rsw {
@@ -166,6 +168,8 @@ static int dwc3_exynos_clk_enable(struct dwc3_exynos *exynos)
 
 err:
 	dev_err(exynos->dev, "couldn't enable clock[%d]\n", i);
+	dwc3_diag(exynos->dev, "exynos clock enable failed index=%d ret=%d\n",
+		  i, ret);
 
 	/* roll back */
 	for (i = i - 1; i >= 0; i--)
@@ -317,7 +321,7 @@ int dwc3_exynos_vbus_event(struct device *dev, bool vbus_active)
 	struct dwc3_exynos_rsw	*rsw;
 	struct otg_fsm		*fsm;
 
-	dev_dbg(dev, "EVENT: VBUS: %sactive\n", vbus_active ? "" : "in");
+	dwc3_diag(dev, "exynos vbus notify active=%d\n", vbus_active);
 
 	exynos = dev_get_drvdata(dev);
 	if (!exynos)
@@ -623,13 +627,16 @@ static int dwc3_exynos_runtime_suspend(struct device *dev)
 {
 	struct dwc3_exynos *exynos = dev_get_drvdata(dev);
 
-	dev_dbg(dev, "%s\n", __func__);
+	dwc3_diag(dev, "exynos runtime suspend enter usage=%d\n",
+		  dwc3_diag_pm_usage(dev));
 
 	dwc3_exynos_clk_disable(exynos);
 
 	/* inform what USB state is idle to IDLE_IP */
 	exynos_update_ip_idle_status(exynos->idle_ip_index, 1);
 
+	dwc3_diag(dev, "exynos runtime suspend exit ret=0 usage=%d\n",
+		  dwc3_diag_pm_usage(dev));
 	return 0;
 }
 
@@ -638,18 +645,19 @@ static int dwc3_exynos_runtime_resume(struct device *dev)
 	struct dwc3_exynos *exynos = dev_get_drvdata(dev);
 	int ret = 0;
 
-	dev_dbg(dev, "%s\n", __func__);
+	dwc3_diag(dev, "exynos runtime resume enter usage=%d\n",
+		  dwc3_diag_pm_usage(dev));
 
 	/* inform what USB state is not idle to IDLE_IP */
 	exynos_update_ip_idle_status(exynos->idle_ip_index, 0);
 
 	ret = dwc3_exynos_clk_enable(exynos);
-	if (ret) {
+	if (ret)
 		dev_err(dev, "%s: clk_enable failed\n", __func__);
-		return ret;
-	}
 
-	return 0;
+	dwc3_diag(dev, "exynos runtime resume exit ret=%d usage=%d\n",
+		  ret, dwc3_diag_pm_usage(dev));
+	return ret;
 }
 #endif
 
@@ -657,19 +665,27 @@ static int dwc3_exynos_runtime_resume(struct device *dev)
 static int dwc3_exynos_suspend(struct device *dev)
 {
 	struct dwc3_exynos *exynos = dev_get_drvdata(dev);
+	int vdd33_ret = 0, vdd10_ret = 0;
 
-	dev_dbg(dev, "%s\n", __func__);
+	dwc3_diag(dev, "exynos system suspend enter usage=%d\n",
+		  dwc3_diag_pm_usage(dev));
 
-	if (pm_runtime_suspended(dev))
+	if (pm_runtime_suspended(dev)) {
+		dwc3_diag(dev,
+			  "exynos system suspend exit ret=0 runtime_suspended=1\n");
 		return 0;
+	}
 
 	dwc3_exynos_clk_disable(exynos);
 
 	if (exynos->vdd33)
-		regulator_disable(exynos->vdd33);
+		vdd33_ret = regulator_disable(exynos->vdd33);
 	if (exynos->vdd10)
-		regulator_disable(exynos->vdd10);
+		vdd10_ret = regulator_disable(exynos->vdd10);
 
+	dwc3_diag(dev,
+		  "exynos system suspend exit ret=0 vdd33_off_ret=%d vdd10_off_ret=%d usage=%d\n",
+		  vdd33_ret, vdd10_ret, dwc3_diag_pm_usage(dev));
 	return 0;
 }
 
@@ -678,13 +694,14 @@ static int dwc3_exynos_resume(struct device *dev)
 	struct dwc3_exynos *exynos = dev_get_drvdata(dev);
 	int ret;
 
-	dev_dbg(dev, "%s\n", __func__);
+	dwc3_diag(dev, "exynos system resume enter usage=%d\n",
+		  dwc3_diag_pm_usage(dev));
 
 	if (exynos->vdd33) {
 		ret = regulator_enable(exynos->vdd33);
 		if (ret) {
 			dev_err(dev, "Failed to enable VDD33 supply\n");
-			return ret;
+			goto out;
 		}
 	}
 	if (exynos->vdd10) {
@@ -693,14 +710,14 @@ static int dwc3_exynos_resume(struct device *dev)
 			if (exynos->vdd33)
 				regulator_disable(exynos->vdd33);
 			dev_err(dev, "Failed to enable VDD10 supply\n");
-			return ret;
+			goto out;
 		}
 	}
 
 	ret = dwc3_exynos_clk_enable(exynos);
 	if (ret) {
 		dev_err(dev, "%s: clk_enable failed\n", __func__);
-		return ret;
+		goto out;
 	}
 
 	/* runtime set active to reflect active state. */
@@ -708,7 +725,10 @@ static int dwc3_exynos_resume(struct device *dev)
 	pm_runtime_set_active(dev);
 	pm_runtime_enable(dev);
 
-	return 0;
+out:
+	dwc3_diag(dev, "exynos system resume exit ret=%d usage=%d\n",
+		  ret, dwc3_diag_pm_usage(dev));
+	return ret;
 }
 
 static const struct dev_pm_ops dwc3_exynos_dev_pm_ops = {
