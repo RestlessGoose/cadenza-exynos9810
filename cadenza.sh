@@ -14,14 +14,11 @@ publish_dir=
 
 usage() {
     cat <<'EOF'
-Usage: ./cadenza.sh [-c|--clean] [--floydrom PATH]
-       ./cadenza.sh --help
+Usage: ./cadenza.sh [-c|--clean|--help]
 
 Build the Cadenza Note9 kernel and package a boot image under Cadenza/Product.
 The default is incremental. -c and --clean run Kbuild mrproper in out first.
 Set JOBS to override the number of parallel build jobs.
---floydrom PATH opts into Build 22 packaging using the installer ZIP or its
-original floyd/device/kernel/ramdisk.img. The default uses the Android 10 template.
 EOF
 }
 
@@ -60,20 +57,13 @@ check_inputs() {
         [[ -x $toolchain$suffix ]] || die "missing toolchain executable: $toolchain$suffix"
     done
     "${toolchain}gcc" --version >/dev/null || die "Samsung compiler wrapper failed to run"
-    for path in "$out" "$out/init" "$root/Cadenza" "$product"; do
-        [[ ! -L $path ]] || die "expected a real directory: $path"
-    done
-    [[ -s $root/init/uh.8g.elf && -s $root/init/uh.elf ]] || die "Samsung UH payloads are missing"
-    if [[ -n $floydrom_source ]]; then
-        python3 "$boot_tool" check-floydrom "$floydrom_source"
-        return
-    fi
-
-    for path in "$aik" "$template" "$template/ramdisk" "$template/split_img"; do
+    for path in "$out" "$out/init" "$root/Cadenza" "$aik" "$template" "$product" \
+                "$template/ramdisk" "$template/split_img"; do
         [[ ! -L $path ]] || die "expected a real directory: $path"
     done
     [[ -x $aik/repackimg.sh && -x $aik/bin/linux/$(uname -m)/mkbootimg ]] ||
         die "AIK and its Linux host mkbootimg are required"
+    [[ -s $root/init/uh.8g.elf && -s $root/init/uh.elf ]] || die "Samsung UH payloads are missing"
     [[ -d $template/ramdisk && -d $template/split_img ]] || die "missing Template staging directories"
     [[ -s $template/boot-header.bin ]] || die "missing reference boot header"
     for suffix in base board cmdline dttype hashtype imgtype kernel_offset os_patch_level os_version \
@@ -143,19 +133,8 @@ compile() {
         die "Image does not contain the configured kernel release"
 }
 
-stage_dtbh() {
-    python3 "$boot_tool" pack-dtbh "$out/arch/arm64/boot/dts/$DTB_TARGET" \
-        "$out/scripts/dtc/dtc" "$DTB_HW_REV_START" "$DTB_HW_REV_END" "$1"
-}
-
 stage_image() {
     stage=staging
-    if [[ -n $floydrom_source ]]; then
-        scratch=$(mktemp -d "$product/.cadenza-repack.XXXXXXXX")
-        stage_dtbh "$scratch/boot.img-dt"
-        return
-    fi
-
     scratch=$(mktemp -d "$aik/.cadenza-repack.XXXXXXXX")
     mkdir "$scratch/ramdisk" "$scratch/split_img"
     cp -a -- "$template/ramdisk/." "$scratch/ramdisk/"
@@ -164,7 +143,8 @@ stage_image() {
         [[ ${file##*/} != boot.img-dt ]] || continue
         cp -a -- "$file" "$split/"
     done
-    stage_dtbh "$split/boot.img-dt"
+    python3 "$boot_tool" pack-dtbh "$out/arch/arm64/boot/dts/$DTB_TARGET" \
+        "$out/scripts/dtc/dtc" "$DTB_HW_REV_START" "$DTB_HW_REV_END" "$split/boot.img-dt"
     cp -- "$image" "$split/boot.img-kernel"
     rm -rf -- "$aik/ramdisk" "$aik/split_img"
     mv -T -- "$scratch/ramdisk" "$aik/ramdisk"
@@ -175,24 +155,18 @@ stage_image() {
 
 package_image() {
     stage=packaging
-    local candidate=$scratch/image-new.img split=$aik/split_img suffix=
-    if [[ -n $floydrom_source ]]; then
-        log "Packaging with the original FloydROM Build 22 ramdisk"
-        python3 "$boot_tool" pack-floydrom "$floydrom_source" "$image" \
-            "$scratch/boot.img-dt" "$candidate"
-        [[ -s $candidate ]] || die "FloydROM packer did not create an image"
-        suffix=-floydrom-b22
-    else
-        log "Repacking with the template ramdisk and newly built kernel and DTBs"
-        # AIK writes image-new.img in this fresh working directory.
-        (cd "$scratch" && TERM="${TERM:-dumb}" "$aik/repackimg.sh" --local --original)
-        [[ -s $candidate ]] || die "AIK did not create an image"
-        stage=validation
-        python3 "$boot_tool" validate-boot "$candidate" "$template/boot-header.bin" \
-            "$image" "$split/boot.img-ramdisk.cpio.gz" "$split/boot.img-dt"
-    fi
+    log "Repacking with the template ramdisk and newly built kernel and DTBs"
+    # AIK writes image-new.img in this fresh working directory.
+    (cd "$scratch" && TERM="${TERM:-dumb}" "$aik/repackimg.sh" --local --original)
+    local candidate=$scratch/image-new.img split=$aik/split_img
+    [[ -s $candidate ]] || die "AIK did not create an image"
+
+    stage=validation
+    python3 "$boot_tool" validate-boot "$candidate" "$template/boot-header.bin" \
+        "$image" "$split/boot.img-ramdisk.cpio.gz" "$split/boot.img-dt"
+
     stage=publishing
-    local destination=$product/$version-$build_time$suffix.img
+    local destination=$product/$version-$build_time.img
     publish_dir=$(mktemp -d "$product/.cadenza-publish.XXXXXXXX")
     cp -- "$candidate" "$publish_dir/image"
     # A hard link publishes the already validated image atomically and rejects collisions.
@@ -204,26 +178,13 @@ package_image() {
 
 main() {
     clean=false
-    floydrom_source=
-    if [[ $# == 1 && $1 == --help ]]; then
-        usage
-        return
-    fi
-    while [[ $# -gt 0 ]]; do
-        case $1 in
-            -c|--clean)
-                [[ $clean == false ]] || die "clean option specified twice"
-                clean=true ;;
-            --floydrom)
-                [[ -z $floydrom_source && $# -ge 2 && -n $2 && $2 != -* ]] ||
-                    die "--floydrom requires one Build 22 source path"
-                floydrom_source=$2
-                [[ $floydrom_source == /* ]] || floydrom_source=$PWD/$floydrom_source
-                shift ;;
-            *) die "unknown option: $1 (see --help)" ;;
-        esac
-        shift
-    done
+    case ${1:-} in
+        '') [[ $# == 0 ]] || die "unexpected empty argument" ;;
+        -c|--clean) clean=true ;;
+        --help) [[ $# == 1 ]] || die "unexpected arguments"; usage; return ;;
+        *) die "unknown option: $1 (see --help)" ;;
+    esac
+    [[ $# -le 1 ]] || die "unexpected arguments (see --help)"
     trap 'printf "Cadenza (%s): command failed at line %s\n" "$stage" "$LINENO" >&2' ERR
     trap cleanup EXIT
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
