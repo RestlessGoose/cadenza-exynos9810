@@ -2343,6 +2343,7 @@ static void decon_update_regs_handler(struct kthread_work *work)
 		decon_hiber_unblock(decon);
 		if (!decon->up_list_saved) {
 			list_del(&data->list);
+			atomic_dec(&decon->up.remaining_frames);
 			decon_systrace(decon, 'C',
 							"update_regs_list", 0);
 			kfree(data);
@@ -2518,8 +2519,36 @@ static int decon_prepare_win_config(struct decon_device *decon,
 	return ret;
 }
 
-static int decon_set_win_config(struct decon_device *decon,
+struct decon_android13_result {
+	struct file *fence_file;
+	int remained_frames;
+};
+
+static int decon_reserve_android13_release_fences(
 		struct decon_win_config_data *win_data)
+{
+#if defined(CONFIG_DPU_2_0_RELEASE_FENCES)
+	int i;
+
+	for (i = 0; i < MAX_DECON_WIN; i++) {
+		struct decon_win_config *config = &win_data->config[i];
+		int fd;
+
+		if (config->state != DECON_WIN_STATE_BUFFER)
+			continue;
+
+		fd = decon_get_valid_fd();
+		if (fd < 0)
+			return fd;
+		config->rel_fence = fd;
+	}
+#endif
+	return 0;
+}
+
+static int decon_set_win_config(struct decon_device *decon,
+		struct decon_win_config_data *win_data,
+		struct decon_android13_result *result)
 {
 	int num_of_window = 0;
 	struct decon_reg_data *regs;
@@ -2545,9 +2574,15 @@ static int decon_set_win_config(struct decon_device *decon,
 #endif
 #endif
 		win_data->retire_fence = decon_create_fence(decon, &sync_file);
-		if (win_data->retire_fence < 0)
+		if (win_data->retire_fence < 0) {
+			if (result)
+				ret = win_data->retire_fence;
 			goto err;
-		fd_install(win_data->retire_fence, sync_file->file);
+		}
+		if (result)
+			result->fence_file = sync_file->file;
+		else
+			fd_install(win_data->retire_fence, sync_file->file);
 		decon_signal_fence(decon);
 		goto err;
 	}
@@ -2566,11 +2601,11 @@ static int decon_set_win_config(struct decon_device *decon,
 	}
 #endif
 	num_of_window = decon_get_active_win_count(decon, win_data);
-	if (num_of_window) {
+	if (!result && num_of_window) {
 		win_data->retire_fence = decon_create_fence(decon, &sync_file);
 		if (win_data->retire_fence < 0)
 			goto err_prepare;
-	} else {
+	} else if (!result) {
 		decon->timeline_max++;
 		win_data->retire_fence = -1;
 	}
@@ -2581,6 +2616,23 @@ static int decon_set_win_config(struct decon_device *decon,
 	if (ret)
 		goto err_prepare;
 
+	if (result) {
+		if (num_of_window) {
+			ret = decon_reserve_android13_release_fences(win_data);
+			if (ret)
+				goto err_prepare;
+
+			ret = decon_create_fence(decon, &sync_file);
+			if (ret < 0)
+				goto err_prepare;
+			win_data->retire_fence = ret;
+			result->fence_file = sync_file->file;
+			ret = 0;
+		} else {
+			decon->timeline_max++;
+		}
+	}
+
 	/*
 	 * If dpu_prepare_win_update_config returns error, prev_up_region is
 	 * updated but that partial size is not applied to HW in previous code.
@@ -2589,11 +2641,10 @@ static int decon_set_win_config(struct decon_device *decon,
 	memcpy(&decon->win_up.prev_up_region, &regs->up_region,
 			sizeof(struct decon_rect));
 
-	if (num_of_window) {
 #if defined(CONFIG_DPU_2_0_RELEASE_FENCES)
+	if (!result && num_of_window)
 		decon_create_release_fences(decon, win_data, sync_file);
 #endif
-	}
 
 	decon_hiber_block(decon);
 
@@ -2601,23 +2652,22 @@ static int decon_set_win_config(struct decon_device *decon,
 	if (decon->dt.out_type == DECON_OUT_DP)
 		decon2_event_count++;
 	list_add_tail(&regs->list, &decon->up.list);
+	i = atomic_inc_return(&decon->up.remaining_frames);
+	if (result)
+		result->remained_frames = i;
 	mutex_unlock(&decon->up.lock);
 	kthread_queue_work(&decon->up.worker, &decon->up.work);
 
 	/*
-	 * The code is moved here because the DPU driver may get a wrong fd
-	 * through the released file pointer,
-	 * if the user(HWC) closes the fd and releases the file pointer.
-	 *
-	 * Since the user land can use fd from this point/time,
-	 * it can be guaranteed to use an unreleased file pointer
-	 * when creating a rel_fence in decon_create_release_fences(...)
+	 * The original ABI installs the retire fence after creating the
+	 * release fences. The Android 13 ABI publishes both after usercopy.
 	 */
-	if (num_of_window)
-			fd_install(win_data->retire_fence, sync_file->file);
+	if (!result && num_of_window)
+		fd_install(win_data->retire_fence, sync_file->file);
 
 	mutex_unlock(&decon->lock);
-	decon_systrace(decon, 'C', "decon_win_config", 0);
+	if (!result)
+		decon_systrace(decon, 'C', "decon_win_config", 0);
 
 	decon_dbg("%s -\n", __func__);
 
@@ -2696,6 +2746,163 @@ static int decon_get_hdr_capa_info(struct decon_device *decon,
 
 }
 
+static bool decon_frame_fits(const struct decon_frame *frame, u32 w, u32 h)
+{
+	return frame->x >= 0 && frame->y >= 0 && frame->w && frame->h &&
+	       (u32)frame->x < w && (u32)frame->y < h &&
+	       frame->w <= w - frame->x && frame->h <= h - frame->y;
+}
+
+static int decon_translate_android13(struct decon_device *decon,
+		const struct decon_win_config_data_android13 *request,
+		struct decon_win_config_data *win_data)
+{
+	const struct decon_win_config *update =
+		&request->config[DECON_WIN_UPDATE_IDX];
+	int i;
+
+	if (decon->dt.max_win > MAX_DECON_WIN)
+		return -EINVAL;
+
+	memset(win_data, 0, sizeof(*win_data));
+	win_data->retire_fence = -1;
+	win_data->fd_odma = request->fd_odma;
+
+	for (i = 0; i < MAX_DECON_WIN; i++) {
+		const struct decon_win_config *config = &request->config[i];
+		struct decon_win_config *target = &win_data->config[i];
+
+		switch (config->state) {
+		case DECON_WIN_STATE_DISABLED:
+			break;
+		case DECON_WIN_STATE_COLOR:
+		case DECON_WIN_STATE_BUFFER:
+		case DECON_WIN_STATE_CURSOR:
+			if (i >= decon->dt.max_win ||
+			    !decon_frame_fits(&config->dst, INT_MAX, INT_MAX) ||
+			    (u64)config->dst.w * config->dst.h > U32_MAX)
+				return -EINVAL;
+
+			if (config->state != DECON_WIN_STATE_COLOR &&
+			    (!decon_frame_fits(&config->src, config->src.f_w,
+					       config->src.f_h) ||
+			     !decon_frame_fits(&config->dst, config->dst.f_w,
+					       config->dst.f_h) ||
+			     (u64)config->src.f_w * config->src.f_h >
+						U32_MAX / 4 ||
+			     config->dpp_parm.rot > DPP_ROT_270 ||
+			     config->dpp_parm.hdr_std > DPP_HDR_HLG ||
+			     config->dpp_parm.comp_src > DPP_COMP_SRC_GPU ||
+			     *(const u8 *)&config->protection > 1 ||
+			     *(const u8 *)&config->compression > 1))
+				return -EINVAL;
+
+			*target = *config;
+			if (config->state != DECON_WIN_STATE_COLOR &&
+			    decon_check_limitation(decon, i, target))
+				return -EINVAL;
+			memset(target->dpp_parm.addr, 0,
+			       sizeof(target->dpp_parm.addr));
+			break;
+		default:
+			return -EINVAL;
+		}
+		target->rel_fence = -1;
+	}
+
+	switch (update->state) {
+	case DECON_WIN_STATE_DISABLED:
+		break;
+	case DECON_WIN_STATE_UPDATE:
+		if (!decon_frame_fits(&update->dst, decon->lcd_info->xres,
+				     decon->lcd_info->yres))
+			return -EINVAL;
+		win_data->config[DECON_WIN_UPDATE_IDX].state =
+			DECON_WIN_STATE_UPDATE;
+		win_data->config[DECON_WIN_UPDATE_IDX].dst = update->dst;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static void decon_finish_android13_fences(
+		struct decon_win_config_data *win_data, struct file *file,
+		bool publish)
+{
+	int i;
+
+	for (i = 0; i < MAX_DECON_WIN; i++) {
+		int fd = win_data->config[i].rel_fence;
+
+		if (fd < 0)
+			continue;
+		if (publish)
+			fd_install(fd, get_file(file));
+		else
+			put_unused_fd(fd);
+	}
+
+	if (win_data->retire_fence < 0)
+		return;
+	if (publish) {
+		fd_install(win_data->retire_fence, file);
+	} else {
+		put_unused_fd(win_data->retire_fence);
+		fput(file);
+	}
+}
+
+static int decon_ioctl_win_config_android13(struct decon_device *decon,
+		void __user *arg, struct decon_win_config_data *win_data)
+{
+	struct decon_win_config_data_android13 *request;
+	struct decon_android13_result result = { .remained_frames = -1 };
+	int i, ret;
+
+	BUILD_BUG_ON(sizeof(struct decon_win_config) != 200);
+	BUILD_BUG_ON(offsetof(struct decon_win_config_data_android13, extra)
+		     != 1408);
+	BUILD_BUG_ON(S3CFB_WIN_CONFIG_ANDROID13 != 0x45a046d1);
+#ifdef CONFIG_SUPPORT_DSU
+	BUILD_BUG_ON(S3CFB_WIN_CONFIG != 0x464846d1);
+	BUILD_BUG_ON(S3CFB_WIN_CONFIG_OLD != 0x458046d1);
+#endif
+
+	request = memdup_user(arg, sizeof(*request));
+	if (IS_ERR(request))
+		return PTR_ERR(request);
+
+	ret = decon_translate_android13(decon, request, win_data);
+	if (ret)
+		goto out;
+
+	DPU_EVENT_LOG(DPU_EVT_WIN_CONFIG, &decon->sd, ktime_set(0, 0));
+	decon_systrace(decon, 'C', "decon_win_config", 1);
+	ret = decon_set_win_config(decon, win_data, &result);
+	decon_systrace(decon, 'C', "decon_win_config", 0);
+	if (!ret) {
+		/* Return outputs without copying back kernel DMA addresses. */
+		request->retire_fence = win_data->retire_fence;
+		for (i = 0; i < MAX_DECON_WIN; i++)
+			request->config[i].rel_fence =
+				win_data->config[i].rel_fence;
+		request->extra.remained_frames = result.remained_frames;
+		memset(request->extra.reserved, 0,
+		       sizeof(request->extra.reserved));
+		if (copy_to_user(arg, request, sizeof(*request)))
+			ret = -EFAULT;
+	}
+
+	/* Queued work owns its buffers even when the response faults. */
+	decon_finish_android13_fences(win_data, result.fence_file, !ret);
+out:
+	kfree(request);
+	return ret;
+}
+
 static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 			unsigned long arg)
 {
@@ -2744,6 +2951,12 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 		ret = decon_set_vsync_int(info, active);
 		break;
 
+	case S3CFB_WIN_CONFIG_ANDROID13:
+		ret = decon_ioctl_win_config_android13(decon,
+						     (void __user *)arg,
+						     &win_data);
+		break;
+
 #ifdef CONFIG_SUPPORT_DSU
 	case S3CFB_WIN_CONFIG_OLD:
 		memset(&win_data, 0, sizeof(struct decon_win_config_data));
@@ -2760,7 +2973,7 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 			break;
 		}
 
-		ret = decon_set_win_config(decon, &win_data);
+		ret = decon_set_win_config(decon, &win_data, NULL);
 		if (ret) {
 			decon_err("DECON:ERR:%s:failed to set win config\n", __func__);
 			break;
@@ -3916,6 +4129,7 @@ static int decon_probe(struct platform_device *pdev)
 	mutex_init(&decon->lock);
 	mutex_init(&decon->pm_lock);
 	mutex_init(&decon->up.lock);
+	atomic_set(&decon->up.remaining_frames, 0);
 	mutex_init(&decon->cursor.lock);
 
 	decon_enter_shutdown_reset(decon);

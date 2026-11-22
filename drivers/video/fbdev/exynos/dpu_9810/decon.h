@@ -660,6 +660,17 @@ struct decon_win_config_data {
 #endif
 };
 
+/* Samsung Android 13 ABI without the Note9 DSU slot. */
+struct decon_win_config_data_android13 {
+	int	retire_fence;
+	int	fd_odma;
+	struct decon_win_config config[MAX_DECON_WIN + 1];
+	struct {
+		int remained_frames;
+		u32 reserved[7];
+	} extra;
+};
+
 enum hwc_ver {
 	HWC_INIT = 0,
 	HWC_1_0 = 1,
@@ -988,6 +999,7 @@ struct decon_update_regs {
 	struct mutex lock;
 	struct list_head list;
 	struct list_head saved_list;
+	atomic_t remaining_frames;
 	struct task_struct *thread;
 	struct kthread_worker worker;
 	struct kthread_work work;
@@ -1595,6 +1607,7 @@ void decon_dump(struct decon_device *decon, int dsi_dump);
 void decon_to_psr_info(struct decon_device *decon, struct decon_mode_info *psr);
 void decon_to_init_param(struct decon_device *decon, struct decon_param *p);
 void decon_create_timeline(struct decon_device *decon, char *name);
+int decon_get_valid_fd(void);
 #if defined(CONFIG_DPU_2_0_RELEASE_FENCES)
 void decon_create_release_fences(struct decon_device *decon,
 		struct decon_win_config_data *win_data,
@@ -1659,6 +1672,8 @@ void decon_reg_set_dsu(u32 id, enum decon_dsi_mode dsi_mode, struct decon_param 
 #endif
 #define S3CFB_WIN_CONFIG		_IOW('F', 209, \
 						struct decon_win_config_data)
+#define S3CFB_WIN_CONFIG_ANDROID13 \
+	_IOW('F', 209, struct decon_win_config_data_android13)
 #define EXYNOS_DISP_INFO		_IOW('F', 260, \
 						struct decon_disp_info)
 
