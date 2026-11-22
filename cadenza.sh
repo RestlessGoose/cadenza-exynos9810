@@ -209,7 +209,9 @@ main() {
 
     # Keep implicit make flags and a caller's Kbuild paths out of this build.
     unset MAKEFLAGS MFLAGS GNUMAKEFLAGS KBUILD_SRC KBUILD_EXTMOD KERNELRELEASE KCONFIG_ALLCONFIG
-    kmake=(make O=out ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=10 ANDROID_VERSION=100000
+    # This tree uses the q sdcardfs sources. Kbuild derives the C macros
+    # ANDROID_VERSION and ANDROID_MAJOR_VERSION from PLATFORM_VERSION.
+    kmake=(make O=out ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=13
            CROSS_COMPILE="$toolchain" KCFLAGS="-I$root" HOSTCFLAGS="$HOST_FLAGS"
            KCONFIG_CONFIG=.config LOCALVERSION="-$version")
     configure
