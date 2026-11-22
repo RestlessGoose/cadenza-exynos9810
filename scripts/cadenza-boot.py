@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble the Cadenza DTBH v2 table and check the legacy Android boot image."""
+"""Assemble and validate Cadenza's Samsung legacy boot payloads."""
 
 import argparse
 import hashlib
@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import zipfile
 
 PAGE_SIZE = 2048
 DTBH_HEADER = struct.Struct('<4sII')
@@ -15,6 +16,9 @@ CHIP = 0x2652
 PLATFORM = 0x50a6
 SUBTYPE = 0x217584da
 FOOTER = b'SEANDROIDENFORCE'
+FLOYDROM_STAGE = 'floyd/device/kernel/ramdisk.img'
+FLOYDROM_STAGE_SIZE = 1009680
+FLOYDROM_STAGE_SHA256 = 'fd76521e973e32da513afd0517cef037c604d8bf88b6c8749bdcf63dfda8366a'
 
 
 def require(condition, message):
@@ -74,9 +78,15 @@ def pack_dtbh(args):
     args.output.write_bytes(table)
 
 
-def validate_boot(args):
-    image = args.image.read_bytes()
-    header = args.header.read_bytes()
+def boot_id(components):
+    digest = hashlib.sha1()
+    for data in components:
+        digest.update(data)
+        digest.update(struct.pack('<I', len(data)))
+    return digest.digest()
+
+
+def validate_boot_image(image, header, components):
     require(len(header) == PAGE_SIZE and image[:8] == header[:8] == b'ANDROID!',
             'expected legacy Android boot image')
     sizes_and_params = struct.unpack_from('<10I', image, 8)
@@ -87,17 +97,65 @@ def validate_boot(args):
         require(image[start:end] == header[start:end], 'Android boot header metadata changed')
 
     offset = page
-    digest = hashlib.sha1()
-    components = [(kernel, args.kernel), (ramdisk, args.ramdisk), (second, None), (dtbh, args.dtbh)]
-    for size, path in components:
-        data = image[offset:offset + size]
-        expected = path.read_bytes() if path else b''
-        require(size == len(expected) and data == expected, f'boot component differs from {path}')
-        digest.update(data)
-        digest.update(struct.pack('<I', size))
+    for name, size, expected in zip(('kernel', 'ramdisk', 'second stage', 'DTBH'),
+                                    (kernel, ramdisk, second, dtbh), components):
+        require(size == len(expected) and image[offset:offset + size] == expected,
+                f'boot {name} differs from the input')
         offset += align(size, page)
     require(image[offset:] == FOOTER, 'Samsung SEANDROIDENFORCE trailer missing or altered')
-    require(image[576:596] == digest.digest(), 'Android boot image ID mismatch')
+    require(image[576:596] == boot_id(components), 'Android boot image ID mismatch')
+
+
+def validate_boot(args):
+    validate_boot_image(args.image.read_bytes(), args.header.read_bytes(),
+                        (args.kernel.read_bytes(), args.ramdisk.read_bytes(), b'',
+                         args.dtbh.read_bytes()))
+
+
+def read_floydrom(source):
+    with source.open('rb') as stream:
+        if stream.read(8) == b'ANDROID!':
+            stream.seek(0)
+            image = stream.read(FLOYDROM_STAGE_SIZE + 1)
+        else:
+            with zipfile.ZipFile(stream) as archive:
+                try:
+                    member = archive.getinfo(FLOYDROM_STAGE)
+                except KeyError:
+                    raise ValueError(f'Build 22 ZIP is missing {FLOYDROM_STAGE}') from None
+                require(member.file_size == FLOYDROM_STAGE_SIZE, 'unexpected staged image size')
+                image = archive.read(member)
+    require(len(image) == FLOYDROM_STAGE_SIZE and
+            hashlib.sha256(image).hexdigest() == FLOYDROM_STAGE_SHA256,
+            'expected the original FloydROM Build 22 staged image')
+
+    header = image[:PAGE_SIZE]
+    ramdisk_size = struct.unpack_from('<I', header, 16)[0]
+    ramdisk = image[PAGE_SIZE:PAGE_SIZE + ramdisk_size]
+    # The verified staged container has no kernel or second-stage payload.
+    dtbh = image[PAGE_SIZE + align(ramdisk_size):-len(FOOTER)]
+    validate_boot_image(image, header, (b'', ramdisk, b'', dtbh))
+    dtbh_payload(dtbh, (26, 255))
+    return header, ramdisk
+
+
+def pack_floydrom(args):
+    header, ramdisk = read_floydrom(args.source)
+    kernel = args.kernel.read_bytes()
+    dtbh = args.dtbh.read_bytes()
+    require(kernel, 'missing kernel payload')
+    dtbh_payload(dtbh, (26, 255))
+    components = (kernel, ramdisk, b'', dtbh)
+
+    new_header = bytearray(header)
+    struct.pack_into('<I', new_header, 8, len(kernel))
+    struct.pack_into('<I', new_header, 40, len(dtbh))
+    new_header[576:596] = boot_id(components)
+    image = b''.join((new_header, *(data.ljust(align(len(data)), b'\0')
+                                    for data in components), FOOTER))
+    validate_boot_image(image, header, components)
+    with args.output.open('xb') as output:
+        output.write(image)
 
 
 def main():
@@ -112,15 +170,24 @@ def main():
     validate = commands.add_parser('validate-boot')
     for name in ('image', 'header', 'kernel', 'ramdisk', 'dtbh'):
         validate.add_argument(name, type=Path)
+    check_floyd = commands.add_parser('check-floydrom')
+    check_floyd.add_argument('source', type=Path)
+    floyd = commands.add_parser('pack-floydrom')
+    for name in ('source', 'kernel', 'dtbh', 'output'):
+        floyd.add_argument(name, type=Path)
     args = parser.parse_args()
     try:
         if args.command == 'pack-dtbh':
             pack_dtbh(args)
+        elif args.command == 'check-floydrom':
+            read_floydrom(args.source)
+        elif args.command == 'pack-floydrom':
+            pack_floydrom(args)
         else:
             validate_boot(args)
     except subprocess.CalledProcessError as exc:
         parser.exit(1, f'Cadenza boot image: DTC failed: {exc.stderr.decode().strip()}\n')
-    except (OSError, ValueError, struct.error) as exc:
+    except (OSError, ValueError, struct.error, zipfile.BadZipFile, RuntimeError) as exc:
         parser.exit(1, f'Cadenza boot image: {exc}\n')
 
 
