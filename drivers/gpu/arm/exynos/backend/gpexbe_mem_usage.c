@@ -93,18 +93,19 @@ static int mali_used_size_notifier(struct notifier_block *nb,
 		unsigned long action, void *data)
 {
 	struct seq_file *s;
+	unsigned long used_kib;
 	int used_pages = gpu_memory_status_dump(false);
 
 	if (used_pages < 0)
 		return 0;
 
-	used_pages = (used_pages << (PAGE_SHIFT - 10));
+	used_kib = (unsigned long)used_pages << (PAGE_SHIFT - 10);
 
 	s = (struct seq_file *)data;
 	if (s != NULL)
-		seq_printf(s, "mali:           %8lu kB\n", used_pages);
+		seq_printf(s, "mali:           %8lu kB\n", used_kib);
 	else
-		pr_cont("mali:%lukB ", used_pages);
+		pr_cont("mali:%lukB ", used_kib);
 
 	return 0;
 }
