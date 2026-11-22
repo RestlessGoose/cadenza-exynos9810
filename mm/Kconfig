@@ -577,6 +577,18 @@ config ZSWAP
 	  they have not be fully explored on the large set of potential
 	  configurations and workloads that exist.
 
+config ZSWAP_DEFAULT_ON
+	bool "Enable zswap by default"
+	depends on ZSWAP
+	default y
+	help
+	  Start with the zswap compressed cache enabled so swap pages can
+	  be compressed before they reach the backing swap device. Leave
+	  this off when using zram to avoid two layers of compression.
+
+	  The zswap.enabled boot parameter overrides this setting.
+	  Userspace can also change it through the enabled parameter in sysfs.
+
 config ZSWAP_MIGRATION_SUPPORT
 	bool "Support the migration of zsmalloc pages used by zswap"
 	depends on ZSWAP && ZSMALLOC && COMPACTION

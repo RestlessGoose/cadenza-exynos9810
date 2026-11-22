@@ -1152,11 +1152,11 @@ static ssize_t reset_store(struct device *dev,
 	fsync_bdev(bdev);
 	zram_reset_device(zram);
 	zram_revalidate_disk(zram);
-	bdput(bdev);
 
 	mutex_lock(&bdev->bd_mutex);
 	zram->claim = false;
 	mutex_unlock(&bdev->bd_mutex);
+	bdput(bdev);
 
 	return len;
 }
