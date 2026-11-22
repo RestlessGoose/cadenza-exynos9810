@@ -252,7 +252,9 @@ naming_info_t bcm4361_naming_table[] = {
 	{ {"r020_1qw_b2"}, {"_r020_b2"}, {"_b2"} },
 	{ {"r021_1qw_b2"}, {"_r021_b2"}, {"_b2"} },
 	{ {"r022_1qw_b2"}, {"_r022_b2"}, {"_b2"} },
-	{ {"r031_1qw_b2"}, {"_r031_b2"}, {"_b2"} }
+	{ {"r031_1qw_b2"}, {"_r031_b2"}, {"_b2"} },
+	{ {"r032_1qw_b2"}, {"_r032_b2"}, {"_b2"} },
+	{ {"r041_1qw_b2"}, {"_r041_b2"}, {"_b2"} }
 };
 
 naming_info_t bcm4375_naming_table[] = {
@@ -345,17 +347,17 @@ dhd_find_naming_info(dhd_pub_t *dhdp, char *module_type)
 		return NULL;
 	}
 
-	if (module_type && strlen(module_type) > 0) {
-		for (i = 1, info++; i < table_size; info++, i++) {
-			DHD_INFO(("%s : info %p, %d, info->cid_ext : %s\n",
-				__FUNCTION__, info, i, info->cid_ext));
-			if (!strncmp(info->cid_ext, module_type, strlen(info->cid_ext))) {
-				break;
-			}
-		}
+	if (!module_type || !*module_type)
+		return info;
+
+	for (i = 1, info++; i < table_size; info++, i++) {
+		DHD_INFO(("%s : info %p, %d, info->cid_ext : %s\n",
+			__FUNCTION__, info, i, info->cid_ext));
+		if (!strncmp(info->cid_ext, module_type, strlen(info->cid_ext)))
+			return info;
 	}
 
-	return info;
+	return NULL;
 }
 
 static naming_info_t *
@@ -383,12 +385,11 @@ dhd_find_naming_info_by_cid(dhd_pub_t *dhdp, char *cid_info)
 	for (i = 1, info++; i < table_size && ptr; info++, i++) {
 		DHD_INFO(("%s : info %p, %d, info->cid_ext : %s\n",
 				__FUNCTION__, info, i, info->cid_ext));
-		if (!strncmp(info->cid_ext, ptr, strlen(info->cid_ext))) {
-			break;
-		}
+		if (!strncmp(info->cid_ext, ptr, strlen(info->cid_ext)))
+			return info;
 	}
 
-	return info;
+	return NULL;
 }
 
 naming_info_t *
@@ -1600,6 +1601,8 @@ vid_info_t vid_info[] = {
 	{ 3, { 0x51, 0x22, }, { "murata_mur_r021_1qw_b2" } },
 	{ 3, { 0x52, 0x22, }, { "murata_mur_r022_1qw_b2" } },
 	{ 3, { 0x61, 0x22, }, { "murata_mur_r031_1qw_b2" } },
+	{ 3, { 0x62, 0x22, }, { "murata_mur_r032_1qw_b2" } },
+	{ 3, { 0x71, 0x22, }, { "murata_mur_r041_1qw_b2" } },
 	{ 0, { 0x00, }, { "samsung" } }           /* Default: Not specified yet */
 #endif /* SUPPORT_MIXED_MODULES */
 };
