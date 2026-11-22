@@ -5,14 +5,12 @@
  */
 
 #include <linux/export.h>
-#include <linux/atomic.h>
 #include <linux/mm.h>
 #include <linux/errno.h>
 #include <linux/file.h>
 #include <linux/highuid.h>
 #include <linux/fs.h>
 #include <linux/namei.h>
-#include <linux/sched.h>
 #include <linux/security.h>
 #include <linux/syscalls.h>
 #include <linux/pagemap.h>
@@ -290,30 +288,6 @@ SYSCALL_DEFINE2(newlstat, const char __user *, filename,
 }
 
 #if !defined(__ARCH_WANT_STAT64) || defined(__ARCH_WANT_SYS_NEWFSTATAT)
-/* Temporary diagnostic for early init's sysfs mount-property lookup. */
-static void init_sysfs_stat_error(const char __user *filename, int error,
-				 const char *stage)
-{
-	static const char prefix[] = "/sys/block/";
-	static atomic_t reports = ATOMIC_INIT(0);
-	char path[256];
-	long len;
-
-	if (error >= 0 || error == -ENOENT || error == -ENOTDIR ||
-	    task_pid_nr(current) != 1 || atomic_read(&reports) >= 4)
-		return;
-
-	/* Re-read the user argument for logging only, after the syscall work. */
-	len = strncpy_from_user(path, filename, sizeof(path));
-	if (len < (long)sizeof(prefix) - 1 || len >= (long)sizeof(path) ||
-	    memcmp(path, prefix, sizeof(prefix) - 1))
-		return;
-
-	if (atomic_add_unless(&reports, 1, 4))
-		pr_err("CADENZA_DIAG: init newfstatat stage=%s errno=%d path=%*pE\n",
-		       stage, -error, (int)len, path);
-}
-
 SYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,
 		struct stat __user *, statbuf, int, flag)
 {
@@ -321,14 +295,9 @@ SYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,
 	int error;
 
 	error = vfs_fstatat(dfd, filename, &stat, flag);
-	if (error) {
-		init_sysfs_stat_error(filename, error, "vfs");
-		return error;
-	}
-	error = cp_new_stat(&stat, statbuf);
 	if (error)
-		init_sysfs_stat_error(filename, error, "copyout");
-	return error;
+		return error;
+	return cp_new_stat(&stat, statbuf);
 }
 #endif
 
