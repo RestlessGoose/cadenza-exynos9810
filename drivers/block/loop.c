@@ -561,6 +561,13 @@ static inline void loop_update_dio(struct loop_device *lo)
 			lo->use_dio);
 }
 
+static void loop_set_queue_block_size(struct loop_device *lo, unsigned int size)
+{
+	blk_queue_logical_block_size(lo->lo_queue, size);
+	blk_queue_physical_block_size(lo->lo_queue, size);
+	blk_queue_io_min(lo->lo_queue, size);
+}
+
 /*
  * Do the actual switch; called from the BIO completion routine
  */
@@ -1059,6 +1066,7 @@ static int loop_clr_fd(struct loop_device *lo)
 	memset(lo->lo_encrypt_key, 0, LO_KEY_SIZE);
 	memset(lo->lo_crypt_name, 0, LO_NAME_SIZE);
 	memset(lo->lo_file_name, 0, LO_NAME_SIZE);
+	loop_set_queue_block_size(lo, 512);
 	if (bdev) {
 		bdput(bdev);
 		invalidate_bdev(bdev);
@@ -1344,11 +1352,69 @@ static int loop_set_dio(struct loop_device *lo, unsigned long arg)
 	return error;
 }
 
+static int loop_set_block_size(struct loop_device *lo,
+			       struct block_device *bdev, fmode_t mode,
+			       unsigned long size)
+{
+	struct block_device *claim = NULL;
+	int err;
+
+	if (!(mode & FMODE_WRITE) && !capable(CAP_SYS_ADMIN))
+		return -EPERM;
+	if (bdev != bdev->bd_contains)
+		return -EINVAL;
+
+	/* Follow the block layer lock order by claiming before lo_ctl_mutex. */
+	if (!(mode & FMODE_EXCL)) {
+		claim = bd_start_claiming(bdev, &claim);
+		if (IS_ERR(claim))
+			return PTR_ERR(claim);
+	}
+
+	mutex_lock_nested(&lo->lo_ctl_mutex, 1);
+	err = -ENXIO;
+	if (lo->lo_state != Lo_bound)
+		goto out_unlock;
+
+	err = -EINVAL;
+	if (bdev != lo->lo_device || size < 512 || size > PAGE_SIZE ||
+	    size > USHRT_MAX || !is_power_of_2(size))
+		goto out_unlock;
+
+	err = 0;
+	if (queue_logical_block_size(lo->lo_queue) == size)
+		goto out_unlock;
+
+	err = sync_blockdev(bdev);
+	if (err)
+		goto out_unlock;
+	invalidate_bdev(bdev);
+
+	blk_mq_freeze_queue(lo->lo_queue);
+	/* Cached pages may still describe the old geometry. */
+	if (READ_ONCE(bdev->bd_inode->i_mapping->nrpages)) {
+		err = -EAGAIN;
+	} else {
+		loop_set_queue_block_size(lo, size);
+		loop_update_dio(lo);
+	}
+	blk_mq_unfreeze_queue(lo->lo_queue);
+
+out_unlock:
+	mutex_unlock(&lo->lo_ctl_mutex);
+	if (claim)
+		bd_abort_claiming(claim, &claim);
+	return err;
+}
+
 static int lo_ioctl(struct block_device *bdev, fmode_t mode,
 	unsigned int cmd, unsigned long arg)
 {
 	struct loop_device *lo = bdev->bd_disk->private_data;
 	int err;
+
+	if (cmd == LOOP_SET_BLOCK_SIZE)
+		return loop_set_block_size(lo, bdev, mode, arg);
 
 	mutex_lock_nested(&lo->lo_ctl_mutex, 1);
 	switch (cmd) {
@@ -1548,6 +1614,8 @@ static int lo_compat_ioctl(struct block_device *bdev, fmode_t mode,
 	case LOOP_CHANGE_FD:
 		err = lo_ioctl(bdev, mode, cmd, arg);
 		break;
+	case LOOP_SET_BLOCK_SIZE:
+		return lo_ioctl(bdev, mode, cmd, arg);
 	default:
 		err = -ENOIOCTLCMD;
 		break;

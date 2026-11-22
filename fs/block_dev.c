@@ -908,9 +908,8 @@ retry:
  *
  * @bdev is about to be opened exclusively.  Check @bdev can be opened
  * exclusively and mark that an exclusive open is in progress.  Each
- * successful call to this function must be matched with a call to
- * either bd_finish_claiming() or bd_abort_claiming() (which do not
- * fail).
+ * successful call to this function must be matched by finishing the
+ * claim in blkdev_get() or by calling bd_abort_claiming().
  *
  * This function is used to gain exclusive access to the block device
  * without actually causing other exclusive open attempts to fail. It
@@ -924,8 +923,7 @@ retry:
  * Pointer to the block device containing @bdev on success, ERR_PTR()
  * value on failure.
  */
-static struct block_device *bd_start_claiming(struct block_device *bdev,
-					      void *holder)
+struct block_device *bd_start_claiming(struct block_device *bdev, void *holder)
 {
 	struct gendisk *disk;
 	struct block_device *whole;
@@ -973,6 +971,20 @@ static struct block_device *bd_start_claiming(struct block_device *bdev,
 		return ERR_PTR(err);
 	}
 }
+EXPORT_SYMBOL_GPL(bd_start_claiming);
+
+/* Release a pending claim and the whole-device reference it holds. */
+void bd_abort_claiming(struct block_device *whole, void *holder)
+{
+	spin_lock(&bdev_lock);
+	if (!WARN_ON_ONCE(whole->bd_claiming != holder)) {
+		whole->bd_claiming = NULL;
+		wake_up_bit(&whole->bd_claiming, 0);
+	}
+	spin_unlock(&bdev_lock);
+	bdput(whole);
+}
+EXPORT_SYMBOL_GPL(bd_abort_claiming);
 
 #ifdef CONFIG_SYSFS
 struct bd_holder_disk {
