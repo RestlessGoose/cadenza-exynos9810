@@ -9,6 +9,8 @@
 #ifndef __DEFEX_SIGN_H
 #define __DEFEX_SIGN_H
 
+#define DEFEX_SIGNATURE_SIZE	256
+
 #ifdef DEFEX_DEBUG_ENABLE
 #define PR_HEX(X) (int)sizeof(size_t), X
 void __init blob(const char *buffer, const size_t bufLen, const int lineSize);

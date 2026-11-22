@@ -517,8 +517,15 @@ do_exit:
 __visible_for_testing int __init do_load_rules(void)
 {
 	struct file *f;
-	int res = -1, rc, data_size, rules_size;
-	unsigned char *data_buff;
+	int res = -1, rc, bytes_read = 0;
+	loff_t data_size, min_size = 1, max_size = sizeof(defex_packed_rules);
+	unsigned int rules_size;
+	unsigned char *data_buff = NULL;
+
+#ifdef DEFEX_SIGN_ENABLE
+	min_size += DEFEX_SIGNATURE_SIZE;
+	max_size += DEFEX_SIGNATURE_SIZE;
+#endif
 
 	memset(defex_packed_rules, 0, sizeof(defex_packed_rules));
 	printk(KERN_INFO "[DEFEX] Load rules file: %s.\n", DEFEX_RULES_FILE);
@@ -534,16 +541,30 @@ __visible_for_testing int __init do_load_rules(void)
 	}
 
 	data_size = i_size_read(file_inode(f));
-	if (data_size <= 0)
-		return res;
+	if (data_size < min_size || data_size > max_size ||
+	    data_size > INT_MAX) {
+		res = -EINVAL;
+		goto close_file;
+	}
 	data_buff = kmalloc(data_size, GFP_KERNEL);
-	if (!data_buff)
-		return res;
+	if (!data_buff) {
+		res = -ENOMEM;
+		goto close_file;
+	}
 
-	rules_size = local_fread(f, 0, data_buff, data_size);
-	printk(KERN_INFO "[DEFEX] Read %d bytes.\n", rules_size);
+	bytes_read = local_fread(f, 0, data_buff, data_size);
+	printk(KERN_INFO "[DEFEX] Read %d bytes.\n", bytes_read);
+	if (bytes_read == data_size)
+		res = 0;
+	else
+		res = bytes_read < 0 ? bytes_read : -EIO;
+
+close_file:
 	filp_close(f, NULL);
+	if (res)
+		goto free_buffer;
 
+	rules_size = bytes_read;
 #ifdef DEFEX_SIGN_ENABLE
 	res = defex_rules_signature_check(data_buff, rules_size, &rules_size);
 	if (!res && rules_size > sizeof(defex_packed_rules))
@@ -553,13 +574,10 @@ __visible_for_testing int __init do_load_rules(void)
 		printk("[DEFEX] Rules signature verified successfully.\n");
 	else
 		pr_err("[DEFEX] Rules signature incorrect!!!\n");
-#else
-	res = 0;
 #endif
 
 	if (!res)
 		memcpy(defex_packed_rules, data_buff, rules_size);
-	kfree(data_buff);
 
 #ifdef DEFEX_KERNEL_ONLY
 	if (is_recovery && res != 0) {
@@ -568,6 +586,8 @@ __visible_for_testing int __init do_load_rules(void)
 	}
 #endif
 
+free_buffer:
+	kfree(data_buff);
 	return res;
 }
 

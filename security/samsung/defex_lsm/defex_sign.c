@@ -22,7 +22,6 @@
 #include <kunit/mock.h>
 #endif
 
-#define SIGN_SIZE		256
 #define SHA256_DIGEST_SIZE	32
 #define MAX_DATA_LEN		300
 
@@ -124,7 +123,7 @@ __visible_for_testing int __init defex_public_key_verify_signature(unsigned char
 #endif
 	pks.pkey_hash_algo = HASH_ALGO_SHA256;
 	pks.nr_mpi = 1;
-	pks.rsa.s = mpi_read_raw_data(signature, SIGN_SIZE);
+	pks.rsa.s = mpi_read_raw_data(signature, DEFEX_SIGNATURE_SIZE);
 	if (pks.rsa.s)
 		ret = verify_signature(key, &pks);
 	mpi_free(pks.rsa.s);
@@ -135,7 +134,7 @@ __visible_for_testing int __init defex_public_key_verify_signature(unsigned char
 	pks.encoding = "pkcs1";
 #endif
 	pks.s = signature;
-	pks.s_size = SIGN_SIZE;
+	pks.s_size = DEFEX_SIGNATURE_SIZE;
 	ret = verify_signature(key, &pks);
 #endif
 	key_ref_put(key_ref);
@@ -231,6 +230,11 @@ int __init defex_rules_signature_check(const char *rules_buffer, unsigned int ru
 	unsigned char *hash_sha256_first;
 	unsigned char *signature;
 	unsigned char *pub_key;
+	unsigned int payload_size;
+
+	if (rules_data_size <= DEFEX_SIGNATURE_SIZE)
+		return -EINVAL;
+	payload_size = rules_data_size - DEFEX_SIGNATURE_SIZE;
 
 	hash_sha256_first = kmalloc(SHA256_DIGEST_SIZE, GFP_KERNEL);
 	if (!hash_sha256_first)
@@ -238,7 +242,7 @@ int __init defex_rules_signature_check(const char *rules_buffer, unsigned int ru
 	hash_sha256 = kmalloc(SHA256_DIGEST_SIZE, GFP_KERNEL);
 	if (!hash_sha256)
 		goto clean_hash_sha256_first;
-	signature = kmalloc(SIGN_SIZE, GFP_KERNEL);
+	signature = kmalloc(DEFEX_SIGNATURE_SIZE, GFP_KERNEL);
 	if (!signature)
 		goto clean_hash_sha256;
 	pub_key = kmalloc(defex_public_key_size, GFP_KERNEL);
@@ -246,14 +250,14 @@ int __init defex_rules_signature_check(const char *rules_buffer, unsigned int ru
 		goto clean_signature;
 
 	memcpy(pub_key, defex_public_key_start, defex_public_key_size);
-	memcpy(signature, (u8*)(rules_buffer + rules_data_size - SIGN_SIZE), SIGN_SIZE);
+	memcpy(signature, rules_buffer + payload_size, DEFEX_SIGNATURE_SIZE);
 
-	defex_calc_hash(rules_buffer, rules_data_size - SIGN_SIZE, hash_sha256_first);
+	defex_calc_hash(rules_buffer, payload_size, hash_sha256_first);
 	defex_calc_hash(hash_sha256_first, SHA256_DIGEST_SIZE, hash_sha256);
 
 #ifdef DEFEX_DEBUG_ENABLE
-	printk("[DEFEX] Rules signature size = %d\n", SIGN_SIZE);
-	blob(signature, SIGN_SIZE, 16);
+	printk("[DEFEX] Rules signature size = %d\n", DEFEX_SIGNATURE_SIZE);
+	blob(signature, DEFEX_SIGNATURE_SIZE, 16);
 	printk("[DEFEX] Key size = %d\n", defex_public_key_size);
 	blob(pub_key, defex_public_key_size, 16);
 	printk("[DEFEX] Final Hash:\n");
@@ -262,7 +266,7 @@ int __init defex_rules_signature_check(const char *rules_buffer, unsigned int ru
 
 	res = defex_public_key_verify_signature(pub_key, defex_public_key_size, signature, hash_sha256);
 	if (rules_size && !res)
-		*rules_size = rules_data_size - SIGN_SIZE;
+		*rules_size = payload_size;
 	kfree(pub_key);
 clean_signature:
 	kfree(signature);
