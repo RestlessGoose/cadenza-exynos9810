@@ -186,6 +186,15 @@ struct fimc_is_dvfs_scenario static_scenarios[] = {
 		.scenario_nm		= DVFS_SN_STR(FIMC_IS_SN_DUAL_UHD_CAMCORDING),
 		.check_func		= GET_DVFS_CHK_FUNC(FIMC_IS_SN_DUAL_UHD_CAMCORDING),
 	}, {
+		/* Prefer 60 fps recording setfiles over preview fallbacks. */
+		.scenario_id		= FIMC_IS_SN_VIDEO_HIGH_SPEED_60FPS,
+		.scenario_nm		= DVFS_SN_STR(FIMC_IS_SN_VIDEO_HIGH_SPEED_60FPS),
+		.check_func		= GET_DVFS_CHK_FUNC(FIMC_IS_SN_VIDEO_HIGH_SPEED_60FPS),
+	}, {
+		.scenario_id		= FIMC_IS_SN_REAR_CAMCORDING_UHD_60FPS,
+		.scenario_nm		= DVFS_SN_STR(FIMC_IS_SN_REAR_CAMCORDING_UHD_60FPS),
+		.check_func		= GET_DVFS_CHK_FUNC(FIMC_IS_SN_REAR_CAMCORDING_UHD_60FPS),
+	}, {
 		.scenario_id		= FIMC_IS_SN_DUAL_PREVIEW,
 		.scenario_nm		= DVFS_SN_STR(FIMC_IS_SN_DUAL_PREVIEW),
 		.check_func		= GET_DVFS_CHK_FUNC(FIMC_IS_SN_DUAL_PREVIEW),
@@ -197,10 +206,6 @@ struct fimc_is_dvfs_scenario static_scenarios[] = {
 		.scenario_id		= FIMC_IS_SN_PIP_PREVIEW,
 		.scenario_nm		= DVFS_SN_STR(FIMC_IS_SN_PIP_PREVIEW),
 		.check_func		= GET_DVFS_CHK_FUNC(FIMC_IS_SN_PIP_PREVIEW),
-	}, {
-		.scenario_id		= FIMC_IS_SN_VIDEO_HIGH_SPEED_60FPS,
-		.scenario_nm		= DVFS_SN_STR(FIMC_IS_SN_VIDEO_HIGH_SPEED_60FPS),
-		.check_func		= GET_DVFS_CHK_FUNC(FIMC_IS_SN_VIDEO_HIGH_SPEED_60FPS),
 	}, {
 		.scenario_id		= FIMC_IS_SN_VIDEO_HIGH_SPEED_120FPS,
 		.scenario_nm		= DVFS_SN_STR(FIMC_IS_SN_VIDEO_HIGH_SPEED_120FPS),
@@ -225,10 +230,6 @@ struct fimc_is_dvfs_scenario static_scenarios[] = {
 		.scenario_id		= FIMC_IS_SN_REAR_CAMCORDING_UHD,
 		.scenario_nm		= DVFS_SN_STR(FIMC_IS_SN_REAR_CAMCORDING_UHD),
 		.check_func		= GET_DVFS_CHK_FUNC(FIMC_IS_SN_REAR_CAMCORDING_UHD),
-	}, {
-		.scenario_id		= FIMC_IS_SN_REAR_CAMCORDING_UHD_60FPS,
-		.scenario_nm		= DVFS_SN_STR(FIMC_IS_SN_REAR_CAMCORDING_UHD_60FPS),
-		.check_func		= GET_DVFS_CHK_FUNC(FIMC_IS_SN_REAR_CAMCORDING_UHD_60FPS),
 	}, {
 		.scenario_id		= FIMC_IS_SN_REAR_PREVIEW_FULL,
 		.scenario_nm		= DVFS_SN_STR(FIMC_IS_SN_REAR_PREVIEW_FULL),
@@ -886,9 +887,16 @@ DECLARE_DVFS_CHK_FUNC(FIMC_IS_SN_REAR_CAMCORDING_UHD)
 DECLARE_DVFS_CHK_FUNC(FIMC_IS_SN_REAR_CAMCORDING_UHD_60FPS)
 {
 	u32 mask = (device->setfile & FIMC_IS_SETFILE_MASK);
+	u32 scenario = (device->setfile & FIMC_IS_SCENARIO_MASK) >>
+			FIMC_IS_SCENARIO_SHIFT;
 	bool setfile_flag = ((mask == ISS_SUB_SCENARIO_UHD_60FPS_WDR_ON) ||
 			(mask == ISS_SUB_SCENARIO_UHD_60FPS ) ||
 			(mask == ISS_SUB_SCENARIO_UHD_60FPS_WDR_AUTO));
+
+	/* Keep the main sensor's variable-rate recording scenario eligible. */
+	if (position == SENSOR_POSITION_REAR &&
+	    scenario == FIMC_IS_SCENARIO_HIGH_SPEED_DUALFPS)
+		return 0;
 
 	if ((position == SENSOR_POSITION_REAR || position == SENSOR_POSITION_REAR2) &&
 			(fps > 30) &&
