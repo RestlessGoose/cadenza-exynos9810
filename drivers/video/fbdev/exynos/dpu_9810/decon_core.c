@@ -391,6 +391,8 @@ static void decon_free_unused_buf(struct decon_device *decon,
 
 	decon_info("%s, win[%d]plane[%d]\n", __func__, win, plane);
 
+	if (dma->fence)
+		fput(dma->fence->file);
 	if (dma->attachment && dma->dma_addr)
 		ion_iovmm_unmap(dma->attachment, dma->dma_addr);
 	if (dma->attachment && dma->sg_table)
@@ -1356,7 +1358,8 @@ int decon_set_vsync_int(struct fb_info *info, bool active)
 }
 
 #if defined(CONFIG_ION_EXYNOS)
-static unsigned int decon_map_ion_handle(struct decon_device *decon,
+/* The caller keeps ownership of buf and ion_handle on failure. */
+static bool decon_map_ion_handle(struct decon_device *decon,
 		struct device *dev, struct decon_dma_buf_data *dma,
 		struct ion_handle *ion_handle, struct dma_buf *buf, int win_no)
 {
@@ -1391,7 +1394,7 @@ static unsigned int decon_map_ion_handle(struct decon_device *decon,
 
 	dma->ion_handle = ion_handle;
 
-	return dma->dma_buf->size;
+	return true;
 
 err_iovmm_map:
 	dma_buf_unmap_attachment(dma->attachment, dma->sg_table,
@@ -1399,7 +1402,8 @@ err_iovmm_map:
 err_buf_map_attachment:
 	dma_buf_detach(dma->dma_buf, dma->attachment);
 err_buf_map_attach:
-	return 0;
+	memset(dma, 0, sizeof(*dma));
+	return false;
 }
 #endif
 
@@ -1415,7 +1419,6 @@ static int decon_import_buffer(struct decon_device *decon, int idx,
 	struct dsim_device *dsim;
 	struct device *dev;
 	int ret = 0, i;
-	size_t buf_size = 0;
 
 	decon_dbg("%s +\n", __func__);
 
@@ -1432,7 +1435,7 @@ static int decon_import_buffer(struct decon_device *decon, int idx,
 		buf = dma_buf_get(config->fd_idma[i]);
 		if (IS_ERR_OR_NULL(buf)) {
 			decon_err("failed to get dma_buf:%ld\n", PTR_ERR(buf));
-			ret = PTR_ERR(buf);
+			ret = buf ? PTR_ERR(buf) : -EINVAL;
 			goto fail;
 		}
 
@@ -1441,6 +1444,7 @@ static int decon_import_buffer(struct decon_device *decon, int idx,
 		if (IS_ERR(handle)) {
 			decon_err("failed to import fd:%d\n", config->fd_idma[i]);
 			ret = PTR_ERR(handle);
+			dma_buf_put(buf);
 			goto fail;
 		}
 
@@ -1451,10 +1455,11 @@ static int decon_import_buffer(struct decon_device *decon, int idx,
 			dsim = v4l2_get_subdevdata(decon->out_sd[0]);
 			dev = dsim->dev;
 		}
-		buf_size = decon_map_ion_handle(decon, dev, dma_buf_data,
-				handle, buf, idx);
-		if (!buf_size) {
+		if (!decon_map_ion_handle(decon, dev, dma_buf_data,
+					 handle, buf, idx)) {
 			decon_err("failed to map buffer\n");
+			ion_free(decon->ion_client, handle);
+			dma_buf_put(buf);
 			ret = -ENOMEM;
 			goto fail;
 		}
