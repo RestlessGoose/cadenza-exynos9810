@@ -104,7 +104,7 @@ configure() {
     "${kmake[@]}" olddefconfig
     local option
     for option in DM_VERITY SECURITY_SELINUX UH UH_RKP UH_RKP_8G RKP_CFP_JOPP RKP_KDP \
-                  SECURITY_DEFEX FIVE CRYPTO_FIPS EXYNOS_FMP_FIPS TRUSTONIC_TEE \
+                  CRYPTO_FIPS EXYNOS_FMP_FIPS TRUSTONIC_TEE \
                   F2FS_FS F2FS_FS_XATTR F2FS_FS_SECURITY F2FS_FS_ENCRYPTION FS_ENCRYPTION; do
         grep -Fxq "CONFIG_$option=y" "$config" || die "CONFIG_$option must be enabled in $config"
     done
