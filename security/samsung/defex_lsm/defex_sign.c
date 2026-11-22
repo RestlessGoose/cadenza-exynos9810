@@ -108,7 +108,7 @@ __visible_for_testing int __init defex_public_key_verify_signature(unsigned char
 
 	if (IS_ERR(key_ref)) {
 		printk(KERN_INFO "Invalid key reference\n");
-		return ret;
+		goto put_keyring;
 	}
 
 	key = key_ref_to_ptr(key_ref);
@@ -139,6 +139,9 @@ __visible_for_testing int __init defex_public_key_verify_signature(unsigned char
 #endif
 	key_ref_put(key_ref);
 	keyring_clear(defex_keyring);
+put_keyring:
+	key_put(defex_keyring);
+	defex_keyring = NULL;
 	return ret;
 }
 #endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(3, 7, 0) */
