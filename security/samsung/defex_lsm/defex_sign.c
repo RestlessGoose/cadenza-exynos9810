@@ -187,12 +187,12 @@ int __init defex_calc_hash(const char *data, unsigned int size, unsigned char *h
 {
 	struct crypto_shash *handle;
 	struct shash_desc* shash;
-	int err = -1;
+	int err = -ENOMEM;
 
 	handle = crypto_alloc_shash("sha256", 0, 0);
 	if (IS_ERR_OR_NULL(handle)) {
 		pr_err("[DEFEX] Can't alloc sha256");
-		return err;
+		return IS_ERR(handle) ? PTR_ERR(handle) : -ENOMEM;
 	}
 
 	shash = kzalloc(sizeof(struct shash_desc) + crypto_shash_descsize(handle), GFP_KERNEL);
@@ -252,8 +252,12 @@ int __init defex_rules_signature_check(const char *rules_buffer, unsigned int ru
 	memcpy(pub_key, defex_public_key_start, defex_public_key_size);
 	memcpy(signature, rules_buffer + payload_size, DEFEX_SIGNATURE_SIZE);
 
-	defex_calc_hash(rules_buffer, payload_size, hash_sha256_first);
-	defex_calc_hash(hash_sha256_first, SHA256_DIGEST_SIZE, hash_sha256);
+	res = defex_calc_hash(rules_buffer, payload_size, hash_sha256_first);
+	if (res)
+		goto clean_pub_key;
+	res = defex_calc_hash(hash_sha256_first, SHA256_DIGEST_SIZE, hash_sha256);
+	if (res)
+		goto clean_pub_key;
 
 #ifdef DEFEX_DEBUG_ENABLE
 	printk("[DEFEX] Rules signature size = %d\n", DEFEX_SIGNATURE_SIZE);
@@ -267,6 +271,7 @@ int __init defex_rules_signature_check(const char *rules_buffer, unsigned int ru
 	res = defex_public_key_verify_signature(pub_key, defex_public_key_size, signature, hash_sha256);
 	if (rules_size && !res)
 		*rules_size = payload_size;
+clean_pub_key:
 	kfree(pub_key);
 clean_signature:
 	kfree(signature);
