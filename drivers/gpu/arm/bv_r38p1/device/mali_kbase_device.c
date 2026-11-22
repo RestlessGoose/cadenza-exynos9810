@@ -131,6 +131,7 @@ int kbase_device_pcm_dev_init(struct kbase_device *const kbdev)
 		if (!pdev) {
 			dev_err(kbdev->dev,
 				"The configured priority control manager was not found");
+			err = -EPROBE_DEFER;
 		} else {
 			struct priority_control_manager_device *pcm_dev =
 						platform_get_drvdata(pdev);
@@ -144,6 +145,7 @@ int kbase_device_pcm_dev_init(struct kbase_device *const kbdev)
 				dev_info(kbdev->dev, "Priority control manager successfully loaded");
 				kbdev->pcm_dev = pcm_dev;
 			}
+			put_device(&pdev->dev);
 		}
 		of_node_put(prio_ctrl_node);
 	}

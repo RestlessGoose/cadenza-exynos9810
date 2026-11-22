@@ -125,6 +125,7 @@ int gpexbe_notifier_init()
 
 void gpexbe_notifier_term()
 {
+	gpexbe_notifier_internal_remove(GPU_NOTIFIER_THERMAL, &gpu_tmu_nb);
 	gpexbe_notifier_internal_remove(GPU_NOTIFIER_MIN_LOCK, &gpu_min_qos_notifier);
 	gpexbe_notifier_internal_remove(GPU_NOTIFIER_MAX_LOCK, &gpu_max_qos_notifier);
 }

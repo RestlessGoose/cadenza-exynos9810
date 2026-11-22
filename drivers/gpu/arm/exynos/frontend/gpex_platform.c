@@ -70,7 +70,6 @@ int gpex_platform_init(struct device **dev)
 	gpexbe_debug_init();
 
 	gpex_thermal_init();
-	gpexbe_notifier_init();
 
 	gpexbe_llc_coherency_init(dev);
 
@@ -102,6 +101,7 @@ int gpex_platform_init(struct device **dev)
 	gpexwa_ehmp_init();
 
 	runtime_test_runner_init();
+	gpexbe_notifier_init();
 
 	gpex_utils_sysfs_kobject_files_create();
 	gpex_utils_sysfs_device_files_create();
@@ -120,7 +120,6 @@ err_pm:
 	gpexbe_clock_term();
 err_backend:
 	gpexbe_llc_coherency_term();
-	gpexbe_notifier_term();
 	gpex_thermal_term();
 	gpexbe_debug_term();
 	gpex_gts_term();
@@ -136,6 +135,7 @@ err_dt:
 void gpex_platform_term()
 {
 	gpex_utils_sysfs_term();
+	gpexbe_notifier_term();
 	gpex_dvfs_stop();
 	runtime_test_runner_term();
 
@@ -164,7 +164,6 @@ void gpex_platform_term()
 
 	gpexbe_llc_coherency_term();
 
-	gpexbe_notifier_term();
 	gpex_thermal_term();
 
 	gpexbe_debug_term();

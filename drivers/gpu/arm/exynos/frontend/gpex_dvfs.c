@@ -154,9 +154,9 @@ static void gpu_dvfs_timer_control(bool timer_state)
 {
 	unsigned long flags;
 
-	mutex_lock(&dvfs.timer_lock);
+	lockdep_assert_held(&dvfs.timer_lock);
 	if (dvfs.timer_active == timer_state)
-		goto out;
+		return;
 
 	if (timer_state)
 		gpex_qos_set_from_clock(gpex_clock_get_cur_clock());
@@ -174,19 +174,21 @@ static void gpu_dvfs_timer_control(bool timer_state)
 	/* The callback can no longer rearm the timer. */
 	if (!timer_state)
 		cancel_delayed_work_sync(&dvfs.dvfs_work);
-out:
-	mutex_unlock(&dvfs.timer_lock);
 }
 
 void gpex_dvfs_start()
 {
-	if (READ_ONCE(dvfs.status))
+	mutex_lock(&dvfs.timer_lock);
+	if (dvfs.status)
 		gpu_dvfs_timer_control(true);
+	mutex_unlock(&dvfs.timer_lock);
 }
 
 void gpex_dvfs_stop()
 {
+	mutex_lock(&dvfs.timer_lock);
 	gpu_dvfs_timer_control(false);
+	mutex_unlock(&dvfs.timer_lock);
 }
 /* TODO */
 /* MIN_POLLING_SPEED is dependant to Operating System(kernel timer, HZ) */
@@ -207,22 +209,23 @@ int gpex_dvfs_set_polling_speed(int polling_speed)
 
 static int gpu_dvfs_on_off(bool enable)
 {
-	/* TODO get proper return values from gpu_dvfs_handler_init */
+	mutex_lock(&dvfs.timer_lock);
 	if (enable && !dvfs.status) {
 		mutex_lock(&dvfs.handler_lock);
 		gpex_clock_set(gpex_clock_get_cur_clock());
 		gpu_dvfs_handler_init();
 		mutex_unlock(&dvfs.handler_lock);
 
-		gpex_dvfs_start();
+		gpu_dvfs_timer_control(true);
 	} else if (!enable && dvfs.status) {
-		gpex_dvfs_stop();
+		gpu_dvfs_timer_control(false);
 
 		mutex_lock(&dvfs.handler_lock);
 		gpu_dvfs_handler_deinit();
 		gpex_clock_set(dvfs.gpu_dvfs_config_clock);
 		mutex_unlock(&dvfs.handler_lock);
 	}
+	mutex_unlock(&dvfs.timer_lock);
 
 	return 0;
 }
@@ -244,7 +247,6 @@ static int gpu_dvfs_handler_init()
 
 	gpex_clock_set(dvfs.table[dvfs.step].clock);
 
-
 	GPU_LOG(MALI_EXYNOS_INFO, "dvfs handler initialized\n");
 	return 0;
 }
@@ -253,7 +255,6 @@ static int gpu_dvfs_handler_deinit()
 {
 	if (dvfs.status)
 		dvfs.status = false;
-
 
 	GPU_LOG(MALI_EXYNOS_INFO, "dvfs handler de-initialized\n");
 	return 0;

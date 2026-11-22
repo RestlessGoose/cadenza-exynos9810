@@ -85,8 +85,12 @@ static int gpex_clock_update_config_data_from_dt()
 
 	clk_info.gpu_max_clock = gpexbe_devicetree_get_int(gpu_max_clock);
 	clk_info.gpu_min_clock = gpexbe_devicetree_get_int(gpu_min_clock);
-	clk_info.boot_clock = gpexbe_clock_get_boot_freq();
-	clk_info.gpu_max_clock_limit = gpexbe_clock_get_max_freq();
+	clk_info.boot_clock = gpexbe_devicetree_get_int(gpu_dvfs_start_clock);
+	if (!clk_info.boot_clock)
+		clk_info.boot_clock = gpexbe_clock_get_boot_freq();
+	clk_info.gpu_max_clock_limit = gpexbe_devicetree_get_int(gpu_max_clock_limit);
+	if (!clk_info.gpu_max_clock_limit)
+		clk_info.gpu_max_clock_limit = gpexbe_clock_get_max_freq();
 
 	/* TODO: rename the table_size variable to something more sensible like  row_cnt */
 	clk_info.table_size = gpexbe_devicetree_get_int(gpu_dvfs_table_size.row);
@@ -281,7 +285,8 @@ int gpex_clock_init_time_in_state(void)
 	int max_clk_idx = gpex_clock_get_table_idx(clk_info.gpu_max_clock);
 	int min_clk_idx = gpex_clock_get_table_idx(clk_info.gpu_min_clock);
 
-	if (max_clk_idx < 0 || min_clk_idx < max_clk_idx)
+	if (max_clk_idx < 0 || min_clk_idx < max_clk_idx ||
+	    gpex_clock_get_table_idx(clk_info.boot_clock) < 0)
 		return -EINVAL;
 
 	for (i = max_clk_idx; i <= min_clk_idx; i++) {

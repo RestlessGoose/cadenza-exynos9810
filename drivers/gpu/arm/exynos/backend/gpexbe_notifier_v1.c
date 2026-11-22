@@ -38,5 +38,8 @@ int gpexbe_notifier_internal_add(gpex_notifier_type type, struct notifier_block 
 
 int gpexbe_notifier_internal_remove(gpex_notifier_type type, struct notifier_block *nb)
 {
+	if (type == GPU_NOTIFIER_THERMAL)
+		return exynos_gpu_remove_notifier(nb);
+
 	return 0;
 }

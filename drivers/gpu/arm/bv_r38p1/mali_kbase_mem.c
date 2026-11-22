@@ -1463,12 +1463,17 @@ int kbase_mem_init(struct kbase_device *kbdev)
 		if (!pdev) {
 			dev_err(kbdev->dev,
 				"The configured memory group manager was not found\n");
+			err = -EPROBE_DEFER;
 		} else {
 			kbdev->mgm_dev = platform_get_drvdata(pdev);
 			if (!kbdev->mgm_dev) {
 				dev_info(kbdev->dev,
 					"Memory group manager is not ready\n");
 				err = -EPROBE_DEFER;
+			} else if (!kbdev->mgm_dev->ops.mgm_pte_to_original_pte) {
+				dev_err(kbdev->dev, "Memory group manager lacks PTE decoding\n");
+				err = -EINVAL;
+				kbdev->mgm_dev = NULL;
 			} else if (!try_module_get(kbdev->mgm_dev->owner)) {
 				dev_err(kbdev->dev,
 					"Failed to get memory group manger module\n");
@@ -1478,6 +1483,7 @@ int kbase_mem_init(struct kbase_device *kbdev)
 				dev_info(kbdev->dev,
 					"Memory group manager successfully loaded\n");
 			}
+			put_device(&pdev->dev);
 		}
 		of_node_put(mgm_node);
 	}
@@ -1491,6 +1497,10 @@ int kbase_mem_init(struct kbase_device *kbdev)
 
 		err = kbase_mem_pool_group_init(&kbdev->mem_pools, kbdev,
 			&mem_pool_defaults, NULL);
+		if (err) {
+			module_put(kbdev->mgm_dev->owner);
+			kbdev->mgm_dev = NULL;
+		}
 	}
 
 	return err;
@@ -4859,7 +4869,7 @@ int kbase_jd_user_buf_pin_pages(struct kbase_context *kctx,
 					     write ? FOLL_WRITE : 0, pages, NULL, NULL);
 #endif
 
-	if (pinned_pages <= 0)
+	if (pinned_pages < 0)
 		return pinned_pages;
 
 	if (pinned_pages != alloc->imported.user_buf.nr_pages) {

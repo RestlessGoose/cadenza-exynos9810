@@ -153,6 +153,10 @@ struct memory_group_manager_ops {
 			struct memory_group_manager_device *mgm_dev, int group_id,
 			struct vm_area_struct *vma, unsigned long addr,
 			unsigned long pfn, pgprot_t pgprot);
+
+	/* Undo the platform transformation applied by mgm_update_gpu_pte(). */
+	u64 (*mgm_pte_to_original_pte)(struct memory_group_manager_device *mgm_dev,
+				       int group_id, int mmu_level, u64 pte);
 };
 
 /**

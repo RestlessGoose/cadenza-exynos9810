@@ -823,6 +823,11 @@ int exynos_gpu_add_notifier(struct notifier_block *n)
 	return blocking_notifier_chain_register(&gpu_notifier, n);
 }
 
+int exynos_gpu_remove_notifier(struct notifier_block *n)
+{
+	return blocking_notifier_chain_unregister(&gpu_notifier, n);
+}
+
 /**
  * __gpufreq_cooling_register - helper function to create gpufreq cooling device
  * @np: a valid struct device_node to the cooling device device tree node

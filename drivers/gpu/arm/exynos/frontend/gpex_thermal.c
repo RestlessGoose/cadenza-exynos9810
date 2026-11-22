@@ -121,11 +121,11 @@ static ssize_t show_kernel_sysfs_gpu_temp(char *buf)
 	int gpu_temp = 0;
 	int gpu_temp_int = 0;
 	int gpu_temp_point = 0;
-	static struct thermal_zone_device *tz;
+	struct thermal_zone_device *tz;
 
-	/* TODO: move thermal_zone related funcs to backend */
-	if (!tz)
-		tz = thermal_zone_get_zone_by_name("G3D");
+	tz = thermal_zone_get_zone_by_name("G3D");
+	if (IS_ERR(tz))
+		return PTR_ERR(tz);
 
 	err = thermal_zone_get_temp(tz, &gpu_temp);
 	if (err) {
@@ -134,8 +134,9 @@ static ssize_t show_kernel_sysfs_gpu_temp(char *buf)
 	}
 
 	gpu_temp_int = gpu_temp / 1000;
-	gpu_temp_point = gpu_temp % gpu_temp_int;
-	ret += snprintf(buf + ret, PAGE_SIZE - ret, "%d.%d", gpu_temp_int, gpu_temp_point);
+	gpu_temp_point = abs(gpu_temp % 1000);
+	ret += snprintf(buf + ret, PAGE_SIZE - ret, "%s%d.%03d",
+			gpu_temp < 0 && !gpu_temp_int ? "-" : "", gpu_temp_int, gpu_temp_point);
 
 	if (ret < PAGE_SIZE - 1) {
 		ret += snprintf(buf + ret, PAGE_SIZE - ret, "\n");
@@ -170,6 +171,4 @@ int gpex_thermal_init()
 void gpex_thermal_term()
 {
 	thermal.tmu_enabled = false;
-
-	/* TODO: unregister tmu notifier */
 }

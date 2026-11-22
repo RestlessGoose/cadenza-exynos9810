@@ -44,8 +44,10 @@ ifeq ($(CONFIG_DEVFREQ_THERMAL),n)
     $(error CONFIG_DEVFREQ_THERMAL must be set in Kernel configuration)
 endif
 
-ifeq ($(CONFIG_DEVFREQ_GOV_SIMPLE_ONDEMAND),n)
-    $(error CONFIG_DEVFREQ_GOV_SIMPLE_ONDEMAND must be set in Kernel configuration)
+ifeq ($(CONFIG_MALI_DEVFREQ),y)
+    ifneq ($(CONFIG_DEVFREQ_GOV_SIMPLE_ONDEMAND),y)
+        $(error CONFIG_MALI_DEVFREQ requires CONFIG_DEVFREQ_GOV_SIMPLE_ONDEMAND)
+    endif
 endif
 
 ifeq ($(CONFIG_FW_LOADER), n)
@@ -95,7 +97,7 @@ else
     MALI_USE_CSF ?= 0
 endif
 
-ifneq ($(CONFIG_MALI_KUTF), n)
+ifneq ($(filter y m,$(CONFIG_MALI_KUTF)),)
     MALI_KERNEL_TEST_API ?= 1
 else
     MALI_KERNEL_TEST_API ?= 0
@@ -197,8 +199,11 @@ mali_kbase-$(CONFIG_SYNC) += \
     mali_kbase_sync_android.o \
     mali_kbase_sync_common.o
 
+ifneq ($(filter y,$(CONFIG_SYNC_FILE) $(CONFIG_MALI_DMA_FENCE)),)
+    mali_kbase-y += mali_kbase_fence_ops.o
+endif
+
 mali_kbase-$(CONFIG_SYNC_FILE) += \
-    mali_kbase_fence_ops.o \
     mali_kbase_sync_file.o \
     mali_kbase_sync_common.o
 
@@ -220,14 +225,11 @@ else
         mali_kbase_js_ctx_attr.o \
         mali_kbase_kinstr_jm.o
 
-    mali_kbase-$(CONFIG_MALI_DMA_FENCE) += \
-        mali_kbase_fence_ops.o \
-        mali_kbase_dma_fence.o \
-        mali_kbase_fence.o
+    mali_kbase-$(CONFIG_MALI_DMA_FENCE) += mali_kbase_dma_fence.o
 
-    mali_kbase-$(CONFIG_SYNC_FILE) += \
-        mali_kbase_fence_ops.o \
-        mali_kbase_fence.o
+    ifneq ($(filter y,$(CONFIG_SYNC_FILE) $(CONFIG_MALI_DMA_FENCE)),)
+        mali_kbase-y += mali_kbase_fence.o
+    endif
 endif
 
 
