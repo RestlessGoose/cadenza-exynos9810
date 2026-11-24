@@ -15,6 +15,7 @@
 #include <linux/slab.h>
 #include <linux/device.h>
 #include <linux/mm.h>
+#include <linux/pid.h>
 #include <linux/err.h>
 #include <linux/sched.h>	/* struct task_struct */
 #include <linux/version.h>
@@ -210,15 +211,20 @@ static struct mm_struct *get_mm_from_client_fd(int client_fd)
 	if (!sock)
 		return NULL;
 
-	if (sock->sk && sock->sk->sk_peer_pid) {
+	if (sock->sk) {
+		struct pid *pid;
 		struct task_struct *task;
 
-		rcu_read_lock();
-		task = pid_task(sock->sk->sk_peer_pid, PIDTYPE_PID);
-		if (task)
-			mm = get_task_mm(task);
+		spin_lock(&sock->sk->sk_peer_lock);
+		pid = get_pid(sock->sk->sk_peer_pid);
+		spin_unlock(&sock->sk->sk_peer_lock);
 
-		rcu_read_unlock();
+		task = get_pid_task(pid, PIDTYPE_PID);
+		put_pid(pid);
+		if (task) {
+			mm = get_task_mm(task);
+			put_task_struct(task);
+		}
 	}
 
 	sockfd_put(sock);

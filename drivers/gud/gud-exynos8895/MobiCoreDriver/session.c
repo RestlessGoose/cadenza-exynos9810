@@ -20,6 +20,7 @@
 #include <linux/workqueue.h>
 #include <linux/err.h>
 #include <linux/mm.h>
+#include <linux/pid.h>
 #include <crypto/hash.h>
 #include <linux/scatterlist.h>
 #include <linux/file.h>
@@ -400,11 +401,15 @@ static struct task_struct *get_task_struct_from_client_fd(int client_fd)
 	if (!sock)
 		return NULL;
 
-	if (sock->sk && sock->sk->sk_peer_pid) {
-		rcu_read_lock();
-		task = pid_task(sock->sk->sk_peer_pid, PIDTYPE_PID);
-		get_task_struct(task);
-		rcu_read_unlock();
+	if (sock->sk) {
+		struct pid *pid;
+
+		spin_lock(&sock->sk->sk_peer_lock);
+		pid = get_pid(sock->sk->sk_peer_pid);
+		spin_unlock(&sock->sk->sk_peer_lock);
+
+		task = get_pid_task(pid, PIDTYPE_PID);
+		put_pid(pid);
 	}
 
 	sockfd_put(sock);
