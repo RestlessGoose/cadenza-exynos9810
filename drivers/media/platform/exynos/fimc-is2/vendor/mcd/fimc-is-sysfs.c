@@ -244,12 +244,14 @@ static ssize_t camera_ssrm_camera_info_store(struct device *dev,
 	ret_count = sscanf(buf, "%d%d%d%d%d%d%d", &temp.operation, &temp.cameraID, &temp.previewMinFPS,
 		&temp.previewMaxFPS, &temp.previewSizeWidth,  &temp.previewSizeHeight, &temp.sensorOn);
 
-	if (ret_count > sizeof(SsrmCameraInfo)/sizeof(int)) {
+	if (ret_count < 1)
 		return -EINVAL;
-	}
 
 	switch (temp.operation) {
 	case SSRM_CAMERA_INFO_CLEAR:
+		if (ret_count < 2)
+			return -EINVAL;
+
 		for (i = 0; i < FIMC_IS_SENSOR_COUNT; i++) { /* clear */
 			if (SsrmCameraInfo[i].cameraID == temp.cameraID) {
 				SsrmCameraInfo[i].previewMaxFPS = 0;
@@ -263,6 +265,9 @@ static ssize_t camera_ssrm_camera_info_store(struct device *dev,
 		break;
 
 	case SSRM_CAMERA_INFO_SET:
+		if (ret_count != 7)
+			return -EINVAL;
+
 		for (i = 0; i < FIMC_IS_SENSOR_COUNT; i++) { /* find empty space*/
 			if (SsrmCameraInfo[i].cameraID == -1) {
 				index = i;
@@ -277,6 +282,9 @@ static ssize_t camera_ssrm_camera_info_store(struct device *dev,
 		break;
 
 	case SSRM_CAMERA_INFO_UPDATE:
+		if (ret_count != 7)
+			return -EINVAL;
+
 		for (i = 0; i < FIMC_IS_SENSOR_COUNT; i++) {
 			if (SsrmCameraInfo[i].cameraID == temp.cameraID) {
 				SsrmCameraInfo[i].previewMaxFPS = temp.previewMaxFPS;
