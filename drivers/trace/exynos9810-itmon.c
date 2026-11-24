@@ -670,15 +670,15 @@ extern int s3c2410wdt_set_emergency_reset(unsigned int timeout, int index);
 #endif
 static void itmon_switch_scandump(struct itmon_dev *itmon)
 {
-	unsigned int val;
-	int ret;
+	unsigned int val = 0;
 	struct itmon_platdata *pdata = itmon->pdata;
 
 	if (pdata->err_fatal || pdata->err_hwa) {
 		pr_info("%s: ITMON to SCAN2DRAM\n", __func__);
 
-		ret = exynos_pmu_read(EXYNOS_PMU_BURNIN_CTRL, &val);
-		ret = exynos_pmu_write(EXYNOS_PMU_BURNIN_CTRL, val | BIT_ENABLE_DBGSEL_WDTRESET);
+		if (!exynos_pmu_read(EXYNOS_PMU_BURNIN_CTRL, &val))
+			exynos_pmu_write(EXYNOS_PMU_BURNIN_CTRL,
+					 val | BIT_ENABLE_DBGSEL_WDTRESET);
 		s3c2410wdt_set_emergency_reset(3, 0);
 		exynos_ss_spin_func();
 	}
@@ -1334,7 +1334,6 @@ static void itmon_trace_data(struct itmon_dev *itmon,
 	unsigned int int_info, info0, info1, info2;
 	unsigned int hwa_ctl, hwa_info, hwa_int_id, dbg_mo_cnt;
 	bool read = TRANS_TYPE_WRITE;
-	bool req = false;
 
 	int_info = __raw_readl(node->regs + offset + REG_INT_INFO);
 	info0 = __raw_readl(node->regs + offset + REG_EXT_INFO_0);
@@ -1348,18 +1347,11 @@ static void itmon_trace_data(struct itmon_dev *itmon,
 
 	switch (offset) {
 	case OFFSET_REQ_R:
-		read = TRANS_TYPE_READ;
-		/* fall down */
-	case OFFSET_REQ_W:
-		req = true;
-		/* Only S-Node is able to make log to registers */
-		break;
 	case OFFSET_RESP_R:
 		read = TRANS_TYPE_READ;
-		/* fall down */
+		break;
+	case OFFSET_REQ_W:
 	case OFFSET_RESP_W:
-		req = false;
-		/* Only NOT S-Node is able to make log to registers */
 		break;
 	default:
 		pr_auto(ASL3, "Unknown Error - node:%s offset:%u\n", node->name, offset);

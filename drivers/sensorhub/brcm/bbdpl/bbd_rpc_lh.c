@@ -202,7 +202,6 @@ static stTransportLayerStats m_otCurrentStats;
 static unsigned char m_ucDelayAckCount;
 
 static unsigned char m_ucLastRxSeqId;
-static unsigned char m_ucLastAckSeqId;
 static unsigned char m_ucReliableSeqId;
 static unsigned char m_ucReliableCrc;
 static unsigned short m_usReliableLen;
@@ -325,7 +324,7 @@ static bool BbdBridge_CheckPacketSanity(unsigned char *pucData, unsigned short u
  */
 static int BbdBridge_OnPacketReceived(unsigned char *pucData, unsigned short usSize)
 {
-	int sensor = 0, gnss = 0;
+	int sensor = 0;
 
 	if (BbdBridge_CheckPacketSanity(pucData, usSize)) {
 		long lSize = (long)usSize;
@@ -351,8 +350,6 @@ static int BbdBridge_OnPacketReceived(unsigned char *pucData, unsigned short usS
 			}
 			if (BbdBridge_OnRpcReceived(usRpcId, pucData, usRpcLen))
 				sensor++;
-			else
-				gnss++;
 #ifdef DEBUG_1HZ_STAT
 			bbd_update_stat(STAT_RX_RPC, usRpcLen+pucData-pucDataOrg);
 #endif
@@ -362,7 +359,6 @@ static int BbdBridge_OnPacketReceived(unsigned char *pucData, unsigned short usS
 	} else {
 		WARN_ON(1);
 	}
-	//pr_info("[SSPBBD]: %s sensor:%d, gnss:%d\n", __func__, sensor, gnss);
 	return (sensor > 0);
 }
 
@@ -399,14 +395,9 @@ static bool TransportLayer_PacketReceived(void *priv)
 		unsigned short usFlags = *pucData++;			/* usLen--; */
 		bool bReliablePacket = false;
 		unsigned char ucReliableSeqId = 0;
-		bool bReliableAckReceived = false;
-		unsigned char ucReliableAckSeqId = 0;
-		bool bReliableNackReceived = false;
-		unsigned char ucReliableNackSeqId = 0;
 		bool bAckReceived = false;
 		bool bInternalPacket = false;
 		bool bIgnoreSeqId = false;
-		unsigned short usAckFlags = 0;
 		unsigned int i = 0;
 
 		usLen -= 3;
@@ -423,21 +414,15 @@ static bool TransportLayer_PacketReceived(void *priv)
 			--usLen;
 			/* acknowledgment */
 			if (usFlagBit == FLAG_PACKET_ACK) {
-				/* flag detail contain the acknowledged SeqId */
-				unsigned char ucReceivedAckSeqId = ucFlagDetail;
-
-				m_ucLastAckSeqId = ucReceivedAckSeqId;
 				bAckReceived = true;
 			} else if (usFlagBit == FLAG_RELIABLE_PACKET) {
-				/* This is a reliable packet. we need to provide the proper Ack */
+				/* Save the reliable packet sequence ID. */
 				ucReliableSeqId = ucFlagDetail;
 				bReliablePacket = true;
-			} else if (usFlagBit == FLAG_RELIABLE_ACK) {
-				bReliableAckReceived = true;
-				ucReliableAckSeqId = ucFlagDetail;
-			} else if (usFlagBit == FLAG_RELIABLE_NACK) {
-				bReliableNackReceived = true;
-				ucReliableNackSeqId = ucFlagDetail;
+			} else if (usFlagBit == FLAG_RELIABLE_ACK ||
+				   usFlagBit == FLAG_RELIABLE_NACK) {
+				/* The flag and its detail have already been consumed. */
+				continue;
 			} else if (usFlagBit == FLAG_MSG_LOST) {
 				/* remote TransportLayer lost had some SeqId jumps */
 				m_otCurrentStats.ulRemotePacketLost += ucFlagDetail;
@@ -493,7 +478,6 @@ static bool TransportLayer_PacketReceived(void *priv)
 					pr_debug("Skip averted/%d %s %s\n", __LINE__,
 							(bAckReceived) ? "ACK"  : "!ack",
 							(bDelayedEnough) ? "ENUF" : "!enuf");
-					usAckFlags |= FLAG_PACKET_ACK;
 					m_ucDelayAckCount = 0;
 				} else {
 					pr_debug("Skip/%d %s %s %d\n", __LINE__,
@@ -510,36 +494,22 @@ static bool TransportLayer_PacketReceived(void *priv)
 				if (bReliablePacket) {
 					pr_debug("TransportLayer_Received Reliable(Size %u, SeqId %u)\n",
 							usLen, ucReliableSeqId);
-					/* if this is a reliable message, we need to make sure
-					 * we didn't received it before!
-					 * if we did, the Host probably didn't received the Ack,
-					 * so let's just send the ack
-					 * Reliable seqId is not enough, so we also use CRC and
-					 * Length to confirm this was the same message received!
+					/*
+					 * Use the sequence ID, CRC and length to
+					 * identify duplicates.
 					 */
 					if (ucReliableSeqId == m_ucReliableSeqId
 							&& ucCrc == m_ucReliableCrc
 							&& usLen == m_usReliableLen) {
-						/* already received that packet, remote TransportLayer
-						 * probably lost the Acknowledgment, send it again
-						 */
-						usAckFlags |= FLAG_PACKET_ACK | FLAG_RELIABLE_ACK;
 						bProcessPacket = false; /* we should not process it again */
 					} else if (ucReliableSeqId == ((m_ucReliableSeqId+1)&0xFF)) {
-						/* this is a valid message, just do nothing but update
-						 * the reliable info. the message will be processed below
-						 */
-						usAckFlags |= FLAG_PACKET_ACK | FLAG_RELIABLE_ACK;
-						/* already received that packet, remote TransportLayer
-						 * probably lost the Acknowledgment, send it again
-						 */
+						/* Update history for the next reliable packet. */
 						m_usReliableLen   = usLen;
 						m_ucReliableSeqId = ucReliableSeqId;
 						m_ucReliableCrc   = ucCrc;
 						m_otCurrentStats.ulReliablePacketReceived++;
 					} else {
 						/* we received the wrong reliable SeqId */
-						usAckFlags |= FLAG_PACKET_ACK | FLAG_RELIABLE_NACK;
 						bProcessPacket = false; /* we cannot accept the packet */
 					}
 				}

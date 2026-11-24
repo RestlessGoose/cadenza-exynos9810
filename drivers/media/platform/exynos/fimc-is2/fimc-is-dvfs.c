@@ -600,12 +600,10 @@ void fimc_is_dual_mode_update(struct fimc_is_device_ischain *device,
 {
 	struct fimc_is_core *core = NULL;
 	struct fimc_is_device_sensor *sensor = NULL;
-	struct fimc_is_resourcemgr *resourcemgr = NULL;
 	struct fimc_is_dual_info *dual_info = NULL;
 
 	core = (struct fimc_is_core *)device->interface->core;
 	sensor = device->sensor;
-	resourcemgr = device->resourcemgr;
 	dual_info = &core->dual_info;
 
 	/* Continue if wide and tele complete fimc_is_sensor_s_input(). */
@@ -650,14 +648,12 @@ void fimc_is_dual_dvfs_update(struct fimc_is_device_ischain *device,
 	struct fimc_is_frame *frame)
 {
 	struct fimc_is_core *core = NULL;
-	struct fimc_is_device_sensor *sensor = NULL;
 	struct fimc_is_resourcemgr *resourcemgr = NULL;
 	struct fimc_is_dvfs_scenario_ctrl *static_ctrl = NULL;
 	struct fimc_is_dual_info *dual_info = NULL;
 	int scenario_id, pre_scenario_id;
 
 	core = (struct fimc_is_core *)device->interface->core;
-	sensor = device->sensor;
 	resourcemgr = device->resourcemgr;
 	static_ctrl = resourcemgr->dvfs_ctrl.static_ctrl;
 	dual_info = &core->dual_info;

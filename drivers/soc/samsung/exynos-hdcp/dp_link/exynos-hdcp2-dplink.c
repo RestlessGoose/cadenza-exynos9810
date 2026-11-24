@@ -329,28 +329,22 @@ int hdcp_dplink_set_rp_ready(void)
 
 int hdcp_dplink_set_reauth(void)
 {
-	uint32_t ret = 0;
-
 	hdcp_info("reauth requested.\n");
-	ret = exynos_smc(SMC_DRM_HDCP_AUTH_INFO, DP_HDCP22_DISABLE, 0, 0);
+	exynos_smc(SMC_DRM_HDCP_AUTH_INFO, DP_HDCP22_DISABLE, 0, 0);
 	return dplink_set_reauth_req();
 }
 
 int hdcp_dplink_set_integrity_fail(void)
 {
-	uint32_t ret = 0;
-
 	hdcp_info("integrity check fail.\n");
-	ret = exynos_smc(SMC_DRM_HDCP_AUTH_INFO, DP_HDCP22_DISABLE, 0, 0);
+	exynos_smc(SMC_DRM_HDCP_AUTH_INFO, DP_HDCP22_DISABLE, 0, 0);
 	return dplink_set_integrity_fail();
 }
 
 int hdcp_dplink_cancel_auth(void)
 {
-	uint32_t ret = 0;
-
 	hdcp_info("Cancel authenticate.\n");
-	ret = exynos_smc(SMC_DRM_HDCP_AUTH_INFO, DP_HDCP22_DISABLE, 0, 0);
+	exynos_smc(SMC_DRM_HDCP_AUTH_INFO, DP_HDCP22_DISABLE, 0, 0);
 	auth_end_flag = 1;
 
 	return dplink_set_integrity_fail();
@@ -358,10 +352,8 @@ int hdcp_dplink_cancel_auth(void)
 
 void hdcp_dplink_clear_all(void)
 {
-	uint32_t ret = 0;
-
 	hdcp_info("HDCP flag clear\n");
-	ret = exynos_smc(SMC_DRM_HDCP_AUTH_INFO, DP_HDCP22_DISABLE, 0,0);
+	exynos_smc(SMC_DRM_HDCP_AUTH_INFO, DP_HDCP22_DISABLE, 0, 0);
 	dplink_clear_irqflag_all();
 }
 
