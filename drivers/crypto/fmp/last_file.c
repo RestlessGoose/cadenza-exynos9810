@@ -11,11 +11,13 @@
 
 #include <linux/init.h>
 
+#include <crypto/fips_marker.h>
+
 __attribute__ ((section(".rodata"), unused))
 const unsigned char last_fmp_rodata = 0x20;
 
 __attribute__ ((section(".text"), unused))
 void last_fmp_text(void){}
 
-__attribute__ ((section(".init.text"), optimize("-O0"), unused))
+FIPS_INIT_MARKER
 static void last_fmp_init(void){};
