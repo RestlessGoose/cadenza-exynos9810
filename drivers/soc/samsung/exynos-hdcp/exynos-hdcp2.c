@@ -30,12 +30,8 @@
 #define EXYNOS_HDCP_DEV_NAME	"hdcp2"
 
 struct miscdevice hdcp;
-static DEFINE_MUTEX(hdcp_lock);
 struct hdcp_session_list g_hdcp_session_list;
 enum hdcp_result hdcp_link_ioc_authenticate(void);
-
-
-static uint32_t inst_num;
 
 static long hdcp_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
@@ -317,23 +313,12 @@ static int hdcp_open(struct inode *inode, struct file *file)
 	info->dev = dev;
 	file->private_data = info;
 
-	mutex_lock(&hdcp_lock);
-	inst_num++;
-	/* todo: hdcp device initialize ? */
-	mutex_unlock(&hdcp_lock);
-
 	return 0;
 }
 
 static int hdcp_release(struct inode *inode, struct file *file)
 {
 	struct hdcp_info *info = file->private_data;
-
-	/* disable drm if we were the one to turn it on */
-	mutex_lock(&hdcp_lock);
-	inst_num--;
-	/* todo: hdcp device finalize ? */
-	mutex_unlock(&hdcp_lock);
 
 	kfree(info);
 	return 0;

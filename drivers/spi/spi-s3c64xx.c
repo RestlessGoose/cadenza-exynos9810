@@ -210,9 +210,10 @@ spi_dbg_store(struct device *dev, struct device_attribute *attr,
 	struct s3c64xx_spi_driver_data *sdd = spi_master_get_devdata(master);
 	struct s3c64xx_spi_info *sci = sdd->cntrlr_info;
 	struct s3c64xx_spi_info *check_sci;
-	int ret, input_cmd;
+	int input_cmd;
 
-	ret = sscanf(buf, "%d", &input_cmd);
+	if (sscanf(buf, "%d", &input_cmd) != 1)
+		return -EINVAL;
 
 	list_for_each_entry(check_sci, &drvdata_list, node) {
 		if (check_sci != sci)

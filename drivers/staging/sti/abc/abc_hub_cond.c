@@ -72,11 +72,8 @@ static void detect_con_weint_dump(void)
 
 static irqreturn_t abc_hub_cond_interrupt_handler(int irq, void *handle)
 {
-	int type;
 	struct abc_hub_info *pinfo = handle;
 	int i;
-
-	type = irq_get_trigger_type(irq);
 
 	SEC_CONN_PRINT("%s\n", __func__);
 	detect_con_weint_dump();

@@ -45,8 +45,6 @@ static char *sec_summary_log_buf;
 static unsigned long sec_summary_log_size;
 static unsigned long reserved_out_buf;
 static unsigned long reserved_out_size;
-static char *last_summary_buffer;
-static size_t last_summary_size;
 
 #ifdef CONFIG_ARM64
 #define ARM_PT_REG_PC pc
@@ -1074,8 +1072,6 @@ static int __init sec_summary_log_setup(char *str)
 		goto out;
 	}
 
-	last_summary_size = size;
-
 #ifdef CONFIG_NO_BOOTMEM
 	if (memblock_is_region_reserved(base, size) || memblock_reserve(base, size)) {
 #else
@@ -1089,7 +1085,6 @@ static int __init sec_summary_log_setup(char *str)
 
 	sec_summary_log_buf = phys_to_virt(base);
 	sec_summary_log_size = round_up(sizeof(struct sec_debug_summary), PAGE_SIZE);
-	last_summary_buffer = phys_to_virt(base + sec_summary_log_size);
 	sec_debug_summary_set_reserved_out_buf(base + sec_summary_log_size, (size - sec_summary_log_size));
 out:
 	return 0;

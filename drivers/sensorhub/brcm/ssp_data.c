@@ -470,11 +470,8 @@ void ssp_batch_resume_check(struct ssp_data *data)
 		struct sensor_value sensor_data;
 		u64 delta_time_us = 0;
 		int idx_data = 0;
-		u64 timestamp = get_current_timestamp();
-		//ssp_dbg("[SSP_BAT] LENGTH = %d, start index = %d ts %lld resume %lld\n",
-		//data->batch_event.batch_length, idx_data, timestamp, data->resumeTimestamp);
 
-		timestamp = data->resumeTimestamp = data->timestamp;
+		data->resumeTimestamp = data->timestamp;
 
 		while (idx_data < data->batch_event.batch_length) {
 			sensor_type = data->batch_event.batch_data[idx_data++];

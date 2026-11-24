@@ -41,7 +41,6 @@ int get_cmuewf_index(struct device_node *np, unsigned int *index)
 int set_cmuewf(unsigned int index, unsigned int en)
 {
 	unsigned int reg;
-	int ret = 0;
 	int tmp;
 	unsigned long flags = 0;
 
@@ -68,7 +67,6 @@ int set_cmuewf(unsigned int index, unsigned int en)
 			pr_err("[EWF]%s ref count mismatch. ewf_index:%u\n", __func__, index);
 
 			exynos_ss_clk(&ewf_clk, __func__, 1, ESS_FLAG_ON);
-			ret = -EINVAL;
 			goto exit;
 		}
 
