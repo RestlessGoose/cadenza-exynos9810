@@ -296,8 +296,17 @@ static void input_booster_##_DEVICE_##_reset_booster_work_func(struct work_struc
 	static ssize_t input_booster_sysfs_class_show_##_ATTR_(struct class *dev, struct class_attribute *attr, char *buf) \
 	{ \
 		struct t_input_booster_device_tree_gender *dt_gender = &touch_booster_dt; \
-		ssize_t ret; int level; \
-		unsigned int debug_level = 0, cpu_freq = 0, kfc_freq = 0, mif_freq = 0, int_freq = 0, hmp_boost = 0, dma_latency = 0, head_time = 0, tail_time = 0; \
+		ssize_t ret; \
+		int level __maybe_unused; \
+		unsigned int debug_level __maybe_unused; \
+		unsigned int cpu_freq __maybe_unused = 0; \
+		unsigned int kfc_freq __maybe_unused = 0; \
+		unsigned int mif_freq __maybe_unused = 0; \
+		unsigned int int_freq __maybe_unused = 0; \
+		unsigned int hmp_boost __maybe_unused = 0; \
+		unsigned int dma_latency __maybe_unused = 0; \
+		unsigned int head_time __maybe_unused = 0; \
+		unsigned int tail_time __maybe_unused = 0; \
 		struct t_input_booster_device_tree_param *head_param = NULL, *tail_param = NULL; \
 		GET_BOOSTER_PARAM(dt_gender, head_param, tail_param) \
 		debug_level = debug_flag; \
@@ -335,7 +344,7 @@ static void input_booster_##_DEVICE_##_reset_booster_work_func(struct work_struc
 		GET_BOOSTER_PARAM(dt_gender, head_param, tail_param) \
 		len = sscanf _ARGU_; \
 		pr_booster("[Input Booster8] %s buf : %s\n", __FUNCTION__, buf); \
-		if (sscanf _ARGU_ != _COUNT_) { \
+		if (len != _COUNT_) { \
 			return count; \
 		} \
 		debug_flag = (*debug_level == (unsigned int)(-1)) ? debug_flag : *debug_level; \
@@ -370,7 +379,15 @@ static void input_booster_##_DEVICE_##_reset_booster_work_func(struct work_struc
 		struct t_input_booster_device_tree_gender *dt_gender = dev_get_drvdata(dev); \
 		ssize_t ret = 0; \
 		int level, Arg_count = _COUNT_; \
-		unsigned int cpu_freq, kfc_freq, mif_freq, int_freq, hmp_boost, dma_latency, head_time, tail_time, phase_time; \
+		unsigned int cpu_freq __maybe_unused; \
+		unsigned int kfc_freq __maybe_unused; \
+		unsigned int mif_freq __maybe_unused; \
+		unsigned int int_freq __maybe_unused; \
+		unsigned int hmp_boost __maybe_unused; \
+		unsigned int dma_latency __maybe_unused; \
+		unsigned int head_time __maybe_unused; \
+		unsigned int tail_time __maybe_unused; \
+		unsigned int phase_time __maybe_unused; \
 		struct t_input_booster_device_tree_param *head_param = NULL, *tail_param = NULL; \
 		if (dt_gender == NULL) { \
 			return  ret; \
