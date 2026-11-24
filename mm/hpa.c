@@ -58,7 +58,6 @@ static int hpa_killer(void)
 {
 	struct task_struct *tsk;
 	struct task_struct *selected = NULL;
-	unsigned long rem = 0;
 	int tasksize;
 	int selected_tasksize = 0;
 	short selected_oom_score_adj = HPA_MIN_OOMADJ;
@@ -118,7 +117,6 @@ static int hpa_killer(void)
 		hpa_deathpending_timeout = jiffies + HZ;
 		task_set_lmk_waiting(selected);
 		send_sig(SIGKILL, selected, 0);
-		rem += selected_tasksize;
 	} else {
 		pr_info("HPA: no killable task\n");
 		ret = -ESRCH;

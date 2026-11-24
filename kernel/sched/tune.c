@@ -29,10 +29,10 @@ int schedtune_perf_threshold(void)
 }
 
 /* Performance Boost region (B) threshold params */
-static int perf_boost_idx;
+static int perf_boost_idx __maybe_unused;
 
 /* Performance Constraint region (C) threshold params */
-static int perf_constrain_idx;
+static int perf_constrain_idx __maybe_unused;
 
 /**
  * Performance-Energy (P-E) Space thresholds constants

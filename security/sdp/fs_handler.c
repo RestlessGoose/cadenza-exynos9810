@@ -71,8 +71,6 @@ static void req_dump(sdp_fs_handler_request_t *req, const char *msg);
 
 static int __handle_request(sdp_fs_handler_request_t *req, char *ret)
 {
-	int rc = 0;
-
 	struct sk_buff *skb_in = NULL;
 	struct sk_buff *skb_out = NULL;
 	struct nlmsghdr *nlh = NULL;
@@ -107,7 +105,7 @@ static int __handle_request(sdp_fs_handler_request_t *req, char *ret)
 	memcpy(nlmsg_data(nlh), nl_msg, nl_msg_size);
 
 	mutex_lock(&g_send_mutex);
-	rc = nlmsg_unicast(g_sock, skb_in, g_user_pid);
+	nlmsg_unicast(g_sock, skb_in, g_user_pid);
 	mutex_unlock(&g_send_mutex);
 
 	skb_out = skb_dequeue(&g_sock->sk_receive_queue);
@@ -154,10 +152,8 @@ static int __recver(struct sk_buff *skb, struct nlmsghdr *nlh)
 	u16         msg_type = nlh->nlmsg_type;
 	u32 err = 0;
 	struct audit_status *status_get = NULL;
-	u16 len = 0;
 
 	data = NLMSG_DATA(nlh);
-	len = ntohs(*(uint16_t *) (data+1));
 	switch (msg_type) {
 	case SDP_FS_HANDLER_PID_SET:
 	status_get   = (struct audit_status *)data;
@@ -201,13 +197,10 @@ static int __recver(struct sk_buff *skb, struct nlmsghdr *nlh)
 static void recver(struct sk_buff  *skb)
 {
 	struct nlmsghdr *nlh;
-	int len;
-	int err;
 
 	nlh = nlmsg_hdr(skb);
-	len = skb->len;
 
-	err = __recver(skb, nlh);
+	__recver(skb, nlh);
 }
 
 static int to_netlink_msg(sdp_fs_handler_request_t *req, char **msg)

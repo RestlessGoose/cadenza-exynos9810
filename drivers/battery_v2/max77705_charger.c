@@ -1856,7 +1856,6 @@ static irqreturn_t max77705_bypass_irq(int irq, void *data)
 	struct max77705_charger_data *charger = data;
 	u8 dtls_02;
 	u8 byp_dtls;
-	u8 vbus_state;
 #ifdef CONFIG_USB_HOST_NOTIFY
 	struct otg_notify *o_notify;
 
@@ -1872,7 +1871,7 @@ static irqreturn_t max77705_bypass_irq(int irq, void *data)
 
 	byp_dtls = ((dtls_02 & MAX77705_BYP_DTLS) >> MAX77705_BYP_DTLS_SHIFT);
 	pr_info("%s: BYP_DTLS(0x%02x)\n", __func__, byp_dtls);
-	vbus_state = max77705_get_vbus_state(charger);
+	max77705_get_vbus_state(charger);
 
 	if (byp_dtls & 0x1) {
 		union power_supply_propval val;

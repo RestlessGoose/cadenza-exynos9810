@@ -470,12 +470,10 @@ static int maxdsm_cal_end_calibration(
 static int maxdsm_v_validation_end(
 		struct maxim_dsm_cal *mdc)
 {
-	int version, ret = 0;
+	int ret = 0;
 
 #ifdef CONFIG_SND_SOC_MAXIM_DSM
-	version = maxdsm_get_version();
-#else
-	version = 0;
+	maxdsm_get_version();
 #endif /* CONFIG_SND_SOC_MAXIM_DSM */
 
 	switch (mdc->platform_type) {
@@ -501,14 +499,12 @@ static int maxdsm_v_validation_end(
 static int maxdsm_amp_screen_validation_end(
 		struct maxim_dsm_cal *mdc)
 {
-	int version, ret = 0;
+	int ret = 0;
 
 	dbg_maxdsm("maxdsm_amp_screen_validation_end");
 
 #ifdef CONFIG_SND_SOC_MAXIM_DSM
-	version = maxdsm_get_version();
-#else
-	version = 0;
+	maxdsm_get_version();
 #endif /* CONFIG_SND_SOC_MAXIM_DSM */
 
 	switch (mdc->platform_type) {
@@ -734,7 +730,6 @@ static void maxdsm_amp_screen_validation_work(struct work_struct *work)
 	struct maxim_dsm_cal *mdc;
 	unsigned long diff;
 	uint32_t amp_screen = 0, amp_screen_r;
-	int ret = 0;
 
 	mdc = container_of(work, struct maxim_dsm_cal, work_amp_screen_validation.work);
 
@@ -765,7 +760,7 @@ static void maxdsm_amp_screen_validation_work(struct work_struct *work)
 			dbg_maxdsm("amp_screen_r=%d ", amp_screen_r);
 			mdc->values_v_validation.amp_screen_validation_r = amp_screen_r;
 		}
-		ret = maxdsm_amp_screen_validation_end(mdc);
+		maxdsm_amp_screen_validation_end(mdc);
 		max98512_dc_blocker_enable(1);
 		max98512_boost_bypass(0x3);
 		mdc->values_v_validation.amp_screen_status = 0;
