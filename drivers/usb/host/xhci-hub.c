@@ -1330,14 +1330,12 @@ int xhci_hub_status_data(struct usb_hcd *hcd, char *buf)
 int xhci_hub_check_speed(struct usb_hcd *hcd)
 {
 	struct xhci_hcd	*xhci = hcd_to_xhci(hcd);
-	int slot_id;
 	int i;
 	enum usb_device_speed speed;
 
 	if (hcd->speed < HCD_USB3)
 		return 0;
 
-	slot_id = 0;
 	for (i = 0; i < MAX_HC_SLOTS; i++) {
 		if (!xhci->devs[i])
 			continue;

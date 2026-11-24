@@ -933,7 +933,7 @@ void state_store_usblog_notify(int type, char *param1)
 	unsigned long long *target_count;
 	unsigned long *target_index;
 	char buf[256], index, index2, index3;
-	char *b, *name;
+	char *b;
 	int usbstate;
 
 	target_count = &usblog_root.usblog_buffer->state_count;
@@ -947,7 +947,7 @@ void state_store_usblog_notify(int type, char *param1)
 
 	strlcpy(buf, param1, sizeof(buf));
 	b = strim(buf);
-	name = strsep(&b, "=");
+	strsep(&b, "=");
 
 	index = *(b+USBLOG_CMP_INDEX);
 
@@ -962,7 +962,7 @@ void state_store_usblog_notify(int type, char *param1)
 		usbstate = NOTIFY_DISCONNECTED;
 		break;
 	case 'E':  /* RESET */
-		name = strsep(&b, ":");
+		strsep(&b, ":");
 		if (b) {
 			index2 = *b;
 			switch (index2) {
@@ -983,10 +983,10 @@ void state_store_usblog_notify(int type, char *param1)
 			usbstate = NOTIFY_RESET;
 		break;
 	case 'L': /* GADGET PULL UP/DN */
-		name = strsep(&b, ":");
+		strsep(&b, ":");
 		if (b) {
 			index2 = *b;
-			name = strsep(&b, ":");
+			strsep(&b, ":");
 			if (b)
 				index3 = *b;
 			else /* X means none */
@@ -1020,10 +1020,10 @@ void state_store_usblog_notify(int type, char *param1)
 		usbstate = NOTIFY_ACCSTART;
 		break;
 	case 'S':  /* GADGET_VBUS EN/DN*/
-		name = strsep(&b, ":");
+		strsep(&b, ":");
 		if (b) {
 			index2 = *b;
-			name = strsep(&b, ":");
+			strsep(&b, ":");
 			if (b)
 				index3 = *b;
 			else /* X means none */

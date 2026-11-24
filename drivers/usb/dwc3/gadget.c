@@ -2762,7 +2762,6 @@ static void dwc3_stop_active_transfer(struct dwc3 *dwc, u32 epnum, bool force)
 	struct dwc3_ep *dep;
 	struct dwc3_gadget_ep_cmd_params params;
 	u32 cmd;
-	int ret;
 
 	dep = dwc->eps[epnum];
 
@@ -2805,9 +2804,8 @@ static void dwc3_stop_active_transfer(struct dwc3 *dwc, u32 epnum, bool force)
 	cmd |= DWC3_DEPCMD_CMDIOC;
 	cmd |= DWC3_DEPCMD_PARAM(dep->resource_index);
 	memset(&params, 0, sizeof(params));
-	ret = dwc3_send_gadget_ep_cmd(dep, cmd, &params);
 	/* WA for MTP failure, Ignore CMDACT timeout such as Kernel 4.4 */
-	/*WARN_ON_ONCE(ret);*/
+	dwc3_send_gadget_ep_cmd(dep, cmd, &params);
 	dep->resource_index = 0;
 	dep->flags &= ~DWC3_EP_BUSY;
 

@@ -789,10 +789,9 @@ static const struct file_operations dwc3_endpoint_fops = {
 static void dwc3_debugfs_create_endpoint_file(struct dwc3_ep *dep,
 		struct dentry *parent, int type)
 {
-	struct dentry		*file;
 	struct dwc3_ep_file_map	*ep_file = &map[type];
 
-	file = debugfs_create_file(ep_file->name, S_IRUGO, parent, dep,
+	debugfs_create_file(ep_file->name, S_IRUGO, parent, dep,
 			&dwc3_endpoint_fops);
 }
 
