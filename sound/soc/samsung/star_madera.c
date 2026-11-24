@@ -58,7 +58,6 @@
 #define CPCALL_WDMA_DAI_ID			10
 
 /* Used for debugging and test automation */
-static u32 voice_trigger_count;
 
 struct clk_conf {
 	int id;
@@ -589,7 +588,6 @@ static int madera_notify(struct notifier_block *nb,
 		vt_inf = data;
 		dev_info(drvdata->dev, "Voice Triggered (core_num=%d)\n",
 			 vt_inf->core_num);
-		++voice_trigger_count;
 		break;
 	case MADERA_NOTIFY_HPDET:
 		hp_inf = data;

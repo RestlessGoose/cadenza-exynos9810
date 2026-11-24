@@ -140,9 +140,7 @@ static ssize_t abox_dump_auto_write(struct file *file, const char __user *data,
 
 		if (info->auto_started != enable) {
 			struct device *dev = info->dev;
-			struct platform_device *pdev_abox;
 
-			pdev_abox = to_platform_device(abox_dump_dev_abox);
 			if (enable)
 				pm_runtime_get(dev);
 			else

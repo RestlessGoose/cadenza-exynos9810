@@ -302,19 +302,13 @@ static irqreturn_t max77705_vsafe0v_irq(int irq, void *data)
 {
 	struct max77705_usbc_platform_data *usbc_data = data;
 	struct max77705_cc_data *cc_data = usbc_data->cc_data;
-	u8 ccpinstat = 0;
-	u8 connstat = 0;
 
 	pr_debug("%s: IRQ(%d)_IN\n", __func__, irq);
 	max77705_read_reg(usbc_data->muic, REG_BC_STATUS, &cc_data->bc_status);
 	max77705_read_reg(usbc_data->muic, REG_CC_STATUS0, &cc_data->cc_status0);
 	max77705_read_reg(usbc_data->muic, REG_CC_STATUS1, &cc_data->cc_status1);
-	ccpinstat = (cc_data->cc_status0 & BIT_CCPinStat)
-				>> FFS(BIT_CCPinStat);
 	cc_data->vsafe0v = (cc_data->cc_status1 & BIT_VSAFE0V)
 				>> FFS(BIT_VSAFE0V);
-	connstat = (cc_data->cc_status1 & BIT_ConnStat)
-				>> FFS(BIT_ConnStat);
 
 	msg_maxim("New VSAFE0V Status Interrupt (%d)",
 		cc_data->vsafe0v);

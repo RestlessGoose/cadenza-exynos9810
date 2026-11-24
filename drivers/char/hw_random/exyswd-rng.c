@@ -68,13 +68,14 @@ static int exynos_swd_startup_test(void)
 {
 	uint32_t start_up_size;
 	uint32_t retry_cnt;
-	uint32_t test_cnt;
+#ifndef CONFIG_EXYRNG_USE_CRYPTOMANAGER
+	uint32_t test_cnt = 1;
+#endif
 	int ret = HWRNG_RET_OK;
 
 	start_up_size = EXYRNG_START_UP_SIZE;
 
 	retry_cnt = 0;
-	test_cnt = 1;
 	while (start_up_size) {
 		ret = exynos_smc(SMC_CMD_RANDOM, HWRNG_GET_DATA, 1, 0);
 		if (ret == HWRNG_RET_RETRY_ERROR) {
