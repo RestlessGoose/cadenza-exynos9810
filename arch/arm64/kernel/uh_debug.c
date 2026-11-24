@@ -12,7 +12,6 @@ static ssize_t uh_call_write(struct file *file, const char __user *buf,
 {
 	char buffer[128] = {0,};
 	unsigned long missing;
-	int result;
 	u64 app_id = 0, command = 0, arg0 = 0, arg1 = 0, arg2 = 0, arg3 = 0;
 
 	if (sizeof(buffer) < count + 1)
@@ -24,8 +23,8 @@ static ssize_t uh_call_write(struct file *file, const char __user *buf,
 
 	buffer[count] = '\0';
 
-	result = sscanf(buffer, "%llu %llu %llu %llu %llu %llu\n",
-			&app_id, &command, &arg0, &arg1, &arg2, &arg3);
+	sscanf(buffer, "%llu %llu %llu %llu %llu %llu\n",
+	       &app_id, &command, &arg0, &arg1, &arg2, &arg3);
 
 	pr_alert("%s app_id:%llu, command:%llu, %llu, %llu, %llu, %llu\n", __func__,
 			app_id, command, arg0, arg1, arg2, arg3);
