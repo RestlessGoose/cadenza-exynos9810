@@ -3668,7 +3668,7 @@ static __always_inline void vmx_enable_intercept_for_msr(unsigned long *msr_bitm
 }
 
 static __always_inline void vmx_set_intercept_for_msr(unsigned long *msr_bitmap,
-			     			      u32 msr, int type, bool value)
+							u32 msr, int type, bool value)
 {
 	if (value)
 		vmx_enable_intercept_for_msr(msr_bitmap, msr, type);
