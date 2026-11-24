@@ -470,11 +470,7 @@ static int dp_decap_rpauth_stream_ready(uint8_t *m,
 					struct hdcp_tx_ctx *tx_ctx,
 					struct hdcp_rx_ctx *rx_ctx)
 {
-	uint8_t *m_prime;
-	int ret;
-
-	m_prime = m;
-	ret = dp_rp_verify_stream_ready(m_prime);
+	dp_rp_verify_stream_ready(m);
 
 	return 0;
 }

@@ -81,7 +81,9 @@
 #endif
 #endif
 
+#ifdef MODULE
 static struct iva_dev_data *g_iva_data;
+#endif
 
 static int32_t __iva_ctrl_init(struct device *dev)
 {
@@ -1103,8 +1105,9 @@ static int iva_ctl_probe(struct platform_device *pdev)
 	/* initialize the iva wake lock */
 	wake_lock_init(&iva->iva_wake_lock, WAKE_LOCK_SUSPEND, "iva_run_wlock");
 #endif
-	/* just for easy debug */
+#ifdef MODULE
 	g_iva_data = iva;
+#endif
 
 	dev_dbg(dev, "%s() probed successfully\n", __func__);
 	return 0;
@@ -1149,7 +1152,9 @@ static int iva_ctl_remove(struct platform_device *pdev)
 
 	dev_info(dev, "%s()\n", __func__);
 
+#ifdef MODULE
 	g_iva_data = NULL;
+#endif
 
 #ifdef CONFIG_PM_SLEEP
 	wake_lock_destroy(&iva->iva_wake_lock);
