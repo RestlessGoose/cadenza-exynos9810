@@ -1,5 +1,6 @@
 # Kernel build output
 /out/
+/out-clang23/
 *.ll
 
 # Cadenza firmware inputs

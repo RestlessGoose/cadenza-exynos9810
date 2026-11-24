@@ -14,10 +14,13 @@ publish_dir=
 
 usage() {
     cat <<'EOF'
-Usage: ./cadenza.sh [-c|--clean|--help]
+Usage: ./cadenza.sh [--clang] [-c|--clean]
+       ./cadenza.sh --help
 
 Build the Cadenza Note9 kernel and package a boot image under Cadenza/Product.
-The default is incremental. -c and --clean run Kbuild mrproper in out first.
+The default uses Samsung GCC in out. --clang uses Clang 23 and GNU binutils
+in out-clang23. Set CADENZA_CLANG_BIN to override the Clang bin directory.
+-c and --clean run Kbuild mrproper in the selected output directory first.
 Set JOBS to override the number of parallel build jobs.
 EOF
 }
@@ -53,10 +56,20 @@ check_inputs() {
     for tool in make gcc g++ python3 openssl readelf bc sort which cpio gzip flock find clear rev sha256sum; do
         command -v "$tool" >/dev/null || die "missing host tool: $tool"
     done
-    for suffix in gcc as ld ar nm objdump objcopy strip; do
+    for suffix in as ld ar nm objdump objcopy strip; do
         [[ -x $toolchain$suffix ]] || die "missing toolchain executable: $toolchain$suffix"
     done
-    "${toolchain}gcc" --version >/dev/null || die "Samsung compiler wrapper failed to run"
+    if [[ $use_clang == true ]]; then
+        [[ -x $clang_bin/clang ]] || die "missing Clang executable: $clang_bin/clang"
+        [[ -x ${toolchain}elfedit ]] || die "missing GNU elfedit for Clang cross-tool discovery"
+        local clang_version
+        clang_version=$("$clang_bin/clang" --version) || die "Clang failed to run"
+        [[ ${clang_version%%$'\n'*} == *'clang version 23.0.1 '* ]] ||
+            die "expected Clang 23.0.1"
+    else
+        [[ -x ${toolchain}gcc ]] || die "missing Samsung compiler wrapper"
+        "${toolchain}gcc" --version >/dev/null || die "Samsung compiler wrapper failed to run"
+    fi
     for path in "$out" "$out/init" "$root/Cadenza" "$aik" "$template" "$product" \
                 "$template/ramdisk" "$template/split_img"; do
         [[ ! -L $path ]] || die "expected a real directory: $path"
@@ -178,18 +191,31 @@ package_image() {
 
 main() {
     clean=false
-    case ${1:-} in
-        '') [[ $# == 0 ]] || die "unexpected empty argument" ;;
-        -c|--clean) clean=true ;;
-        --help) [[ $# == 1 ]] || die "unexpected arguments"; usage; return ;;
-        *) die "unknown option: $1 (see --help)" ;;
-    esac
-    [[ $# -le 1 ]] || die "unexpected arguments (see --help)"
+    use_clang=false
+    if [[ $# == 1 && $1 == --help ]]; then
+        usage
+        return
+    fi
+    local option
+    for option in "$@"; do
+        case $option in
+            --clang) use_clang=true ;;
+            -c|--clean) clean=true ;;
+            *) die "unknown option: $option (see --help)" ;;
+        esac
+    done
     trap 'printf "Cadenza (%s): command failed at line %s\n" "$stage" "$LINENO" >&2' ERR
     trap cleanup EXIT
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
     cd -- "$root"
-    out=$root/out
+    local output_name=out clang_bin
+    if [[ $use_clang == true ]]; then
+        output_name=out-clang23
+        local clang_path=${CADENZA_CLANG_BIN:-$HOME/kernels/compiler/clang-23.0.1-r614150/bin}
+        clang_bin=$(cd -- "$clang_path" && pwd -P) || die "invalid Clang bin directory: $clang_path"
+        [[ $clang_bin != *[[:space:]:]* ]] || die "Clang path contains whitespace or colons"
+    fi
+    out=$root/$output_name
     aik=$root/Cadenza/AIK
     template=$root/Cadenza/Template
     product=$root/Cadenza/Product
@@ -211,11 +237,18 @@ main() {
     unset MAKEFLAGS MFLAGS GNUMAKEFLAGS KBUILD_SRC KBUILD_EXTMOD KERNELRELEASE KCONFIG_ALLCONFIG
     # This tree uses the q sdcardfs sources. Kbuild derives the C macros
     # ANDROID_VERSION and ANDROID_MAJOR_VERSION from PLATFORM_VERSION.
-    kmake=(make O=out ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=13
+    kmake=(make O="$output_name" ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=13
            CROSS_COMPILE="$toolchain" KCFLAGS="-I$root" HOSTCFLAGS="$HOST_FLAGS"
-           KCONFIG_CONFIG=.config LOCALVERSION="-$version")
+           KCONFIG_CONFIG=.config LOCALVERSION="-$version" LLVM= LLVM_IAS=0)
+    if [[ $use_clang == true ]]; then
+        kmake+=(CC="$clang_bin/clang" CLANG_TRIPLE=aarch64-linux-gnu-)
+    fi
     configure
     compile
+    # Both compiler profiles use the same AIK staging directories.
+    local package_lock_fd
+    exec {package_lock_fd}<"$aik"
+    flock "$package_lock_fd"
     stage_image
     package_image
 }
