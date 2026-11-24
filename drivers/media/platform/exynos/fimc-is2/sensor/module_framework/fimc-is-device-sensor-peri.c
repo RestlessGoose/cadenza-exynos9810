@@ -2299,7 +2299,6 @@ int fimc_is_sensor_peri_actuator_softlanding(struct fimc_is_device_sensor_peri *
 	int ret = 0;
 	int i;
 	struct fimc_is_actuator *actuator;
-	struct fimc_is_actuator_data *actuator_data;
 	struct fimc_is_actuator_interface *actuator_itf;
 	struct fimc_is_actuator_softlanding_table *soft_landing_table;
 	struct v4l2_control v4l2_ctrl;
@@ -2313,7 +2312,6 @@ int fimc_is_sensor_peri_actuator_softlanding(struct fimc_is_device_sensor_peri *
 
 	actuator_itf = &device->sensor_interface.actuator_itf;
 	actuator = device->actuator;
-	actuator_data = &actuator->actuator_data;
 	soft_landing_table = &actuator_itf->soft_landing_table;
 
 	if (!soft_landing_table->enable) {

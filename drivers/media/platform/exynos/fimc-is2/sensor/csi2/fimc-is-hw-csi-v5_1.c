@@ -212,7 +212,7 @@ int csi_hw_s_config(u32 __iomem *base_reg,
 	u32 vc, struct fimc_is_vci_config *config, u32 width, u32 height)
 {
 	int ret = 0;
-	u32 val, parallel;
+	u32 val;
 	u32 pd_mode;
 	u32 pixel_mode = CSIS_PIXEL_MODE_DUAL;
 	struct fimc_is_sensor_cfg *sensor_cfg;
@@ -225,12 +225,6 @@ int csi_hw_s_config(u32 __iomem *base_reg,
 		ret = -EINVAL;
 		goto p_err;
 	}
-
-	if ((config->hwformat == HW_FORMAT_YUV420_8BIT) ||
-		(config->hwformat == HW_FORMAT_YUV422_8BIT))
-		parallel = 1;
-	else
-		parallel = 0;
 
 	if (vc == CSI_VIRTUAL_CH_0) {
 		if (pd_mode == PD_MOD1 || pd_mode == PD_MSPD)

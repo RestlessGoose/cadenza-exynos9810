@@ -1247,7 +1247,6 @@ int sensor_3h1_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_param *
 	int hold = 0;
 	struct fimc_is_cis *cis;
 	struct i2c_client *client;
-	cis_shared_data *cis_data;
 
 	u16 short_gain = 0;
 	u16 long_gain = 0;
@@ -1272,7 +1271,6 @@ int sensor_3h1_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_param *
 		goto p_err;
 	}
 
-	cis_data = cis->cis_data;
 
 	short_gain = (u16)sensor_cis_calc_again_code(again->short_val);
 	long_gain = (u16)sensor_cis_calc_again_code(again->long_val);

@@ -539,13 +539,11 @@ int fimc_is_hw_group_open(void *group_data)
 	u32 group_id;
 	struct fimc_is_subdev *leader;
 	struct fimc_is_group *group;
-	struct fimc_is_device_ischain *device;
 
 	FIMC_BUG(!group_data);
 
 	group = group_data;
 	leader = &group->leader;
-	device = group->device;
 	group_id = group->id;
 
 	switch (group_id) {
@@ -800,7 +798,7 @@ int fimc_is_hw_ischain_cfg(void *ischain_data)
 	void __iomem *isplp_regs;
 
 	u32 isplp_val = 0, isppre_val = 0;
-	u32 isplp_backup = 0, isppre_backup = 0;
+	u32 isplp_backup = 0;
 
 	u32 input_isp0 = 0, input_isp1 = 1;
 	u32 input_mcsc_src0 = 0, input_mcsc_src1 = 0;
@@ -822,7 +820,6 @@ int fimc_is_hw_ischain_cfg(void *ischain_data)
 	isppre_val = fimc_is_hw_get_reg(isppre_regs, &sysreg_isppre_regs[SYSREG_ISPPRE_R_USER_CON]);
 	isplp_val = fimc_is_hw_get_reg(isplp_regs, &sysreg_isplp_regs[SYSREG_ISPLP_R_USER_CON]);
 
-	isppre_backup = isppre_val;
 	isplp_backup = isplp_val;
 
 	/*

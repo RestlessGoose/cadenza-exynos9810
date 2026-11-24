@@ -150,7 +150,7 @@ int fimc_is_actuator_notify_m2m_actuator(struct v4l2_subdev *subdev)
 	int ret = 0;
 	struct fimc_is_module_enum *module;
 	struct fimc_is_device_sensor_peri *sensor_peri;
-	u32 left_x, left_y, right_x, right_y;
+	u32 right_x, right_y;
 
 	u32 af_window_ratio = 0;
 	u32 virtual_image_size = 0;
@@ -167,8 +167,6 @@ int fimc_is_actuator_notify_m2m_actuator(struct v4l2_subdev *subdev)
 	sensor_peri = (struct fimc_is_device_sensor_peri *)module->private_data;
 	FIMC_BUG(!sensor_peri);
 
-	left_x = sensor_peri->actuator->left_x;
-	left_y = sensor_peri->actuator->left_y;
 	right_x = sensor_peri->actuator->right_x;
 	right_y = sensor_peri->actuator->right_y;
 

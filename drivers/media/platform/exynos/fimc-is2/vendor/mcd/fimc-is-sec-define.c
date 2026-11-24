@@ -280,13 +280,7 @@ bool fimc_is_sec_check_front_cal_crc32(char *buf)
 	u32 address_boundary;
 	bool crc32_temp, crc32_header_temp;
 	struct fimc_is_from_info *finfo = NULL;
-	struct fimc_is_companion_retention *ret_data;
-	struct fimc_is_core *core;
-	struct fimc_is_vender_specific *specific;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
-	specific = core->vender.private_data;
-	ret_data = &specific->retention_data;
 	buf32 = (u32 *)buf;
 
 	info("+++ %s\n", __func__);
@@ -390,11 +384,7 @@ bool fimc_is_sec_check_rear_cal_crc32(char *buf)
 	u32 address_boundary;
 	bool crc32_temp, crc32_header_temp;
 	struct fimc_is_from_info *finfo = NULL;
-	struct fimc_is_core *core;
-	struct fimc_is_vender_specific *specific;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
-	specific = core->vender.private_data;
 	buf32 = (u32 *)buf;
 
 	info("+++ %s\n", __func__);
@@ -749,7 +739,6 @@ ssize_t read_data_from_file(char *name, char *buf, size_t count, loff_t *pos)
 {
 	struct file *fp;
 	mm_segment_t old_fs;
-	ssize_t tx;
 	int fd;
 
 	old_fs = get_fs();
@@ -767,7 +756,7 @@ ssize_t read_data_from_file(char *name, char *buf, size_t count, loff_t *pos)
 	}
 	fp = fget(fd);
 	if (fp) {
-		tx = vfs_read(fp, buf, count, pos);
+		vfs_read(fp, buf, count, pos);
 		fput(fp);
 	}
 	sys_close(fd);

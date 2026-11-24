@@ -359,8 +359,6 @@ static DEVICE_ATTR(secure_sensorid, S_IRUGO, camera_secure_sensorid_show, NULL);
 static int fimc_is_get_sensor_data(struct device *dev, char *maker, char *name, int position)
 {
 	struct fimc_is_core *core;
-	struct fimc_is_vender_specific *specific = NULL;
-	struct fimc_is_device_sensor *device;
 	struct fimc_is_module_enum *module;
 	int i = 0;
 
@@ -375,10 +373,7 @@ static int fimc_is_get_sensor_data(struct device *dev, char *maker, char *name, 
 		return -EINVAL;
 	}
 
-	specific = core->vender.private_data;
-
 	for (i = 0; i < FIMC_IS_SENSOR_COUNT; i++) {
-		device = &core->sensor[i];
 		fimc_is_search_sensor_module_with_position(&core->sensor[i], position, &module);
 		if (module)
 			break;
@@ -700,7 +695,6 @@ static ssize_t camera_front_mipi_clock_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
 	struct fimc_is_core *core;
-	struct fimc_is_device_sensor *device;
 	struct fimc_is_module_enum *module;
 	struct fimc_is_device_sensor_peri *sensor_peri;
 	struct fimc_is_cis *cis = NULL;
@@ -719,7 +713,6 @@ static ssize_t camera_front_mipi_clock_show(struct device *dev,
 	}
 
 	for (i = 0; i < FIMC_IS_SENSOR_COUNT; i++) {
-		device = &core->sensor[i];
 		fimc_is_search_sensor_module_with_position(&core->sensor[i],
 				SENSOR_POSITION_FRONT, &module);
 		if (module)
@@ -797,9 +790,6 @@ static ssize_t camera_rear_camfw_show(struct device *dev,
 {
 	char command_ack[20] = {0, };
 	char *loaded_fw;
-	struct exynos_platform_fimc_is *core_pdata = NULL;
-
-	core_pdata = dev_get_platdata(fimc_is_dev);
 
 	fimc_is_vender_check_hw_init_running();
 	fimc_is_sec_get_sysfs_finfo(&finfo);
@@ -1245,9 +1235,6 @@ static ssize_t camera_rear2_camfw_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
 	char command_ack[20] = {0, };
-	struct exynos_platform_fimc_is *core_pdata = NULL;
-
-	core_pdata = dev_get_platdata(fimc_is_dev);
 
 	fimc_is_vender_check_hw_init_running();
 	read_from_firmware_version(SENSOR_POSITION_REAR);

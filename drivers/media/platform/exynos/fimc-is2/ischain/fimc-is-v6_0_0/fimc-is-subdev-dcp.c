@@ -110,7 +110,6 @@ static int fimc_is_ischain_dcp_tag(struct fimc_is_subdev *subdev,
 	struct camera2_node *node)
 {
 	int ret = 0;
-	struct fimc_is_group *group;
 	struct dcp_param *dcp_param;
 	struct fimc_is_crop inparm;
 	struct fimc_is_crop *incrop, *otcrop;
@@ -130,7 +129,6 @@ static int fimc_is_ischain_dcp_tag(struct fimc_is_subdev *subdev,
 	incrop = (struct fimc_is_crop *)node->input.cropRegion;
 	otcrop = (struct fimc_is_crop *)node->output.cropRegion;
 
-	group = &device->group_dcp;
 	leader = subdev->leader;
 	lindex = hindex = indexes = 0;
 	dcp_param = &device->is_region->parameter.dcp;

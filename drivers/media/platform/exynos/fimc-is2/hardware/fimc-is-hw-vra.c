@@ -149,13 +149,11 @@ static int fimc_is_hw_vra_ch1_handle_interrupt(u32 id, void *context)
 	u32 instance;
 	bool has_vra_ch1_only = false;
 	u32 ch1_mode;
-	u32 hw_fcount;
 
 	FIMC_BUG(!context);
 	hw_ip = (struct fimc_is_hw_ip *)context;
 	hardware = hw_ip->hardware;
 	instance = atomic_read(&hw_ip->instance);
-	hw_fcount = atomic_read(&hw_ip->fcount);
 
 	ret = fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
 
@@ -674,9 +672,11 @@ static int fimc_is_hw_vra_set_param(struct fimc_is_hw_ip *hw_ip,
 	ulong hw_map)
 {
 	int ret = 0;
+#ifndef ENABLE_VRA_CHANGE_SETFILE_PARSING
 	struct fimc_is_hw_vra *hw_vra;
-	struct vra_param *param;
 	struct fimc_is_lib_vra *lib_vra;
+#endif
+	struct vra_param *param;
 	u32 fcount;
 
 	FIMC_BUG(!hw_ip);
@@ -697,10 +697,10 @@ static int fimc_is_hw_vra_set_param(struct fimc_is_hw_ip *hw_ip,
 	hw_ip->hindex[instance] = hindex;
 
 	param   = &region->parameter.vra;
-	hw_vra  = (struct fimc_is_hw_vra *)hw_ip->priv_info;
-	lib_vra = &hw_vra->lib_vra;
 
 #ifndef ENABLE_VRA_CHANGE_SETFILE_PARSING
+	hw_vra = (struct fimc_is_hw_vra *)hw_ip->priv_info;
+	lib_vra = &hw_vra->lib_vra;
 	if (!test_bit(VRA_INST_APPLY_TUNE_SET, &lib_vra->inst_state[instance])) {
 		ret = fimc_is_lib_vra_apply_tune(lib_vra, NULL, instance);
 		if (ret) {
@@ -798,7 +798,7 @@ static int fimc_is_hw_vra_load_setfile(struct fimc_is_hw_ip *hw_ip, u32 instance
 	enum exynos_sensor_position sensor_position;
 	ulong addr;
 	u32 size, index;
-	int flag = 0, ret = 0;
+	int flag = 0;
 
 	FIMC_BUG(!hw_ip);
 
@@ -836,7 +836,7 @@ static int fimc_is_hw_vra_load_setfile(struct fimc_is_hw_ip *hw_ip, u32 instance
 	for (index = 0; index < setfile->using_count; index++) {
 		addr = setfile->table[index].addr;
 		size = setfile->table[index].size;
-		ret = fimc_is_lib_vra_copy_tune_set(&hw_vra->lib_vra,
+		fimc_is_lib_vra_copy_tune_set(&hw_vra->lib_vra,
 			addr, size, index, flag, instance);
 
 		set_bit(index, &hw_vra->lib_vra.tune_count);
@@ -1056,10 +1056,9 @@ void fimc_is_hw_vra_reset(struct fimc_is_hw_ip *hw_ip)
 {
 	u32 all_intr;
 	bool has_vra_ch1_only = false;
-	int ret = 0;
 
 	/* Interrupt clear */
-	ret = fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
+	fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
 	if(!has_vra_ch1_only) {
 		all_intr = fimc_is_vra_chain0_get_all_intr(hw_ip->regs);
 		fimc_is_vra_chain0_set_clear_intr(hw_ip->regs, all_intr);

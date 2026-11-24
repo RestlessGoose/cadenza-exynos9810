@@ -34,7 +34,6 @@ static int fimc_is_ischain_isp_cfg(struct fimc_is_subdev *leader,
 	struct param_otf_output *otf_output;
 	struct param_dma_input *dma_input;
 	struct param_control *control;
-	struct fimc_is_crop *scc_incrop;
 	struct fimc_is_crop *scp_incrop;
 	struct fimc_is_module_enum *module;
 	struct fimc_is_device_ischain *device;
@@ -53,7 +52,7 @@ static int fimc_is_ischain_isp_cfg(struct fimc_is_subdev *leader,
 
 	width = incrop->w;
 	height = incrop->h;
-	scc_incrop = scp_incrop = incrop;
+	scp_incrop = incrop;
 	group = &device->group_isp;
 	queue = GET_SUBDEV_QUEUE(leader);
 	if (!queue) {
@@ -161,7 +160,7 @@ static int fimc_is_ischain_isp_cfg(struct fimc_is_subdev *leader,
 
 #ifdef SOC_SCC
 	if (group->subdev[ENTRY_SCC]) {
-		CALL_SOPS(group->subdev[ENTRY_SCC], cfg, device, frame, scc_incrop, NULL, lindex, hindex, indexes);
+		CALL_SOPS(group->subdev[ENTRY_SCC], cfg, device, frame, incrop, NULL, lindex, hindex, indexes);
 		scp_incrop = &device->scc.output.crop;
 	}
 #endif

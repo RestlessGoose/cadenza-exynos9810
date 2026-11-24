@@ -2227,9 +2227,8 @@ struct fimc_is_hw_ip *fimc_is_get_hw_ip(u32 id, struct fimc_is_hardware *hardwar
 	struct fimc_is_hw_ip *hw_ip = NULL;
 	enum fimc_is_hardware_id hw_id = DEV_HW_END;
 	int hw_list[GROUP_HW_MAX], hw_slot;
-	int hw_maxnum = 0;
 
-	hw_maxnum = fimc_is_get_hw_list(id, hw_list);
+	fimc_is_get_hw_list(id, hw_list);
 	hw_id = hw_list[0];
 	hw_slot = fimc_is_hw_slot_id(hw_id);
 	if (!valid_hw_slot_id(hw_slot)) {
@@ -2964,7 +2963,6 @@ int fimc_is_hardware_apply_setfile(struct fimc_is_hardware *hardware, u32 instan
 	int hw_id = 0;
 	int ret = 0;
 	int hw_slot = -1;
-	enum exynos_sensor_position sensor_position;
 
 	FIMC_BUG(!hardware);
 
@@ -2987,7 +2985,6 @@ int fimc_is_hardware_apply_setfile(struct fimc_is_hardware *hardware, u32 instan
 			return -EINVAL;
 		}
 
-		sensor_position = hardware->sensor_position[instance];
 		hw_ip->applied_scenario = scenario;
 	}
 

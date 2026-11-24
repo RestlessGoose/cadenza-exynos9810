@@ -128,7 +128,6 @@ static int sensor_ak737x_actuator_update_pid(struct v4l2_subdev *subdev, int is_
 	int ret = 0;
 	struct fimc_is_actuator *actuator;
 	struct i2c_client *client = NULL;
-	struct fimc_is_module_enum *module;
 	u8 data8;
 	int pid_data_len;
 	int i;
@@ -143,7 +142,6 @@ static int sensor_ak737x_actuator_update_pid(struct v4l2_subdev *subdev, int is_
 		return 0;
 	}
 
-	module = actuator->sensor_peri->module;
 
 	client = actuator->client;
 	if (unlikely(!client)) {
@@ -516,7 +514,6 @@ static int sensor_ak737x_actuator_set_active(struct v4l2_subdev *subdev, int ena
 	int ret = 0;
 	struct fimc_is_actuator *actuator;
 	struct i2c_client *client = NULL;
-	struct fimc_is_module_enum *module;
 
 	WARN_ON(!subdev);
 
@@ -528,7 +525,6 @@ static int sensor_ak737x_actuator_set_active(struct v4l2_subdev *subdev, int ena
 		return 0;
 	}
 
-	module = actuator->sensor_peri->module;
 	pr_info("%s [%d]=%d\n", __func__, actuator->device, enable);
 
 	client = actuator->client;

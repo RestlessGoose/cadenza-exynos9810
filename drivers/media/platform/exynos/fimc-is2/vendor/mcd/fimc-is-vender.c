@@ -72,7 +72,9 @@ struct workqueue_struct *sensor_pwr_ctrl_wq = 0;
 #ifdef USE_CAMERA_HW_BIG_DATA
 static struct cam_hw_param_collector cam_hwparam_collector;
 static bool mipi_err_check;
+#ifdef CAMERA_HW_BIG_DATA_FILE_IO
 static bool need_update_to_file;
+#endif
 static int factory_aperture_value;
 
 void fimc_is_sec_init_err_cnt(struct cam_hw_param *hw_param)
@@ -181,10 +183,14 @@ void fimc_is_sec_get_hw_param(struct cam_hw_param **hw_param, u32 position)
 		*hw_param = &cam_hwparam_collector.iris_hwparam;
 		break;
 	default:
+#ifdef CAMERA_HW_BIG_DATA_FILE_IO
 		need_update_to_file = false;
+#endif
 		return;
 	}
+#ifdef CAMERA_HW_BIG_DATA_FILE_IO
 	need_update_to_file = true;
+#endif
 }
 #endif
 
@@ -233,7 +239,6 @@ static int fimc_is_vendor_ril_notifier(struct notifier_block *nb,
 				unsigned long size, void *buf)
 {
 	struct dev_ril_bridge_msg *msg;
-	struct cam_cp_noti_info *cp_noti_info;
 
 	if (!g_init_notifier) {
 		warn("%s: not init ril notifier\n", __func__);
@@ -247,8 +252,6 @@ static int fimc_is_vendor_ril_notifier(struct notifier_block *nb,
 	if (size == sizeof(struct dev_ril_bridge_msg)
 			&& msg->dev_id == IPC_SYSTEM_CP_CHANNEL_INFO
 			&& msg->data_len == sizeof(struct cam_cp_noti_info)) {
-		cp_noti_info = (struct cam_cp_noti_info *)msg->data;
-
 		mutex_lock(&g_mipi_mutex);
 		memcpy(&g_cp_noti_info, msg->data, sizeof(struct cam_cp_noti_info));
 		mutex_unlock(&g_mipi_mutex);
@@ -957,11 +960,9 @@ int fimc_is_vender_fw_prepare(struct fimc_is_vender *vender)
 	int ret = 0;
 	struct fimc_is_core *core;
 	struct fimc_is_device_preproc *device;
-	struct fimc_is_vender_specific *specific;
 
 	WARN_ON(!vender);
 
-	specific = vender->private_data;
 	core = container_of(vender, struct fimc_is_core, vender);
 	device = &core->preproc;
 
@@ -1083,10 +1084,14 @@ int fimc_is_vender_fw_filp_open(struct fimc_is_vender *vender, struct file **fp,
 	int ret = FW_SKIP;
 	struct fimc_is_from_info *sysfs_finfo;
 	char fw_path[FIMC_IS_PATH_LEN];
+#if defined(CAMERA_MODULE_FRONT_SETF_DUMP) || defined(CAMERA_MODULE_REAR2_SETF_DUMP)
 	struct fimc_is_core *core;
+#endif
 
 	fimc_is_sec_get_sysfs_finfo(&sysfs_finfo);
+#if defined(CAMERA_MODULE_FRONT_SETF_DUMP) || defined(CAMERA_MODULE_REAR2_SETF_DUMP)
 	core = container_of(vender, struct fimc_is_core, vender);
+#endif
 	memset(fw_path, 0x00, sizeof(fw_path));
 
 	if (bin_type == FIMC_IS_BIN_FW) {
@@ -1228,7 +1233,9 @@ struct fimc_is_module_enum *active_sensor, int position)
 	int ret = 0;
 	char *cal_ptr;
 	char *cal_buf = NULL;
-	u32 start_addr = 0;
+#ifdef ENABLE_IS_CORE
+	u32 start_addr;
+#endif
 	int cal_size = 0;
 	struct fimc_is_from_info *finfo;
 	struct fimc_is_from_info *pinfo;
@@ -1243,11 +1250,11 @@ struct fimc_is_module_enum *active_sensor, int position)
 
 #if defined(CONFIG_CAMERA_EEPROM_SUPPORT_FRONT)
 	if (position == SENSOR_POSITION_FRONT) {
-		start_addr = CAL_OFFSET1;
 		cal_size = FIMC_IS_MAX_CAL_SIZE_FRONT;
 		fimc_is_sec_get_sysfs_finfo_front(&finfo);
 		fimc_is_sec_get_front_cal_buf(&cal_buf);
 #ifdef ENABLE_IS_CORE
+		start_addr = CAL_OFFSET1;
 		cal_ptr = (char *)(core->resourcemgr.minfo.kvaddr + start_addr);
 #else
 		cal_ptr = (char *)(core->resourcemgr.minfo.kvaddr_front_cal);
@@ -1255,11 +1262,11 @@ struct fimc_is_module_enum *active_sensor, int position)
 	} else
 #endif
 	{
-		start_addr = CAL_OFFSET0;
 		cal_size = FIMC_IS_MAX_CAL_SIZE;
 		fimc_is_sec_get_sysfs_finfo(&finfo);
 		fimc_is_sec_get_cal_buf(&cal_buf);
 #ifdef ENABLE_IS_CORE
+		start_addr = CAL_OFFSET0;
 		cal_ptr = (char *)(core->resourcemgr.minfo.kvaddr + start_addr);
 #else
 		cal_ptr = (char *)(core->resourcemgr.minfo.kvaddr_rear_cal);
@@ -1338,7 +1345,9 @@ static int fimc_is_ischain_loadcalb(struct fimc_is_core *core,
 {
 	int ret = 0;
 	char *cal_ptr;
-	u32 start_addr = 0;
+#ifdef ENABLE_IS_CORE
+	u32 start_addr;
+#endif
 	int cal_size = 0;
 	struct fimc_is_from_info *sysfs_finfo;
 	struct fimc_is_from_info *sysfs_pinfo;
@@ -1351,21 +1360,21 @@ static int fimc_is_ischain_loadcalb(struct fimc_is_core *core,
 	}
 
 	if (position == SENSOR_POSITION_FRONT) {
-		start_addr = CAL_OFFSET1;
 		cal_size = FIMC_IS_MAX_CAL_SIZE_FRONT;
 		fimc_is_sec_get_sysfs_finfo_front(&sysfs_finfo);
 		fimc_is_sec_get_front_cal_buf(&cal_buf);
 #ifdef ENABLE_IS_CORE
+		start_addr = CAL_OFFSET1;
 		cal_ptr = (char *)(core->resourcemgr.minfo.kvaddr + start_addr);
 #else
 		cal_ptr = (char *)(core->resourcemgr.minfo.kvaddr_front_cal);
 #endif
 	} else {
-		start_addr = CAL_OFFSET0;
 		cal_size = FIMC_IS_MAX_CAL_SIZE;
 		fimc_is_sec_get_sysfs_finfo(&sysfs_finfo);
 		fimc_is_sec_get_cal_buf(&cal_buf);
 #ifdef ENABLE_IS_CORE
+		start_addr = CAL_OFFSET0;
 		cal_ptr = (char *)(core->resourcemgr.minfo.kvaddr + start_addr);
 #else
 		cal_ptr = (char *)(core->resourcemgr.minfo.kvaddr_rear_cal);
@@ -1574,14 +1583,15 @@ int fimc_is_vender_setfile_sel(struct fimc_is_vender *vender,
 	int position)
 {
 	int ret = 0;
+#if defined(CONFIG_COMPANION_USE) && defined(ENABLE_IS_CORE)
 	struct fimc_is_core *core;
+#endif
 
 	WARN_ON(!vender);
 	WARN_ON(!setfile_name);
 
-	core = container_of(vender, struct fimc_is_core, vender);
-
 #if defined(CONFIG_COMPANION_USE) && defined(ENABLE_IS_CORE)
+	core = container_of(vender, struct fimc_is_core, vender);
 	fimc_is_s_int_comb_isp(core, false, INTMR2_INTMCIS22);
 #endif
 
@@ -1844,9 +1854,10 @@ int fimc_is_vender_sensor_gpio_off_sel(struct fimc_is_vender *vender, u32 scenar
 #ifdef CONFIG_SENSOR_RETENTION_USE
 	struct fimc_is_module_enum *module = module_data;
 	struct sensor_open_extended *ext_info;
-	struct fimc_is_core *core;
+#if defined(CONFIG_OIS_USE) && defined(USE_OIS_SLEEP_MODE)
+	struct fimc_is_core *core = container_of(vender, struct fimc_is_core, vender);
+#endif
 
-	core = container_of(vender, struct fimc_is_core, vender);
 	ext_info = &(((struct fimc_is_module_enum *)module)->ext);
 
 	if ((ext_info->use_retention_mode == SENSOR_RETENTION_ACTIVATED)
@@ -1908,11 +1919,9 @@ void fimc_is_vender_itf_open(struct fimc_is_vender *vender, struct sensor_open_e
 {
 	struct fimc_is_vender_specific *specific;
 	struct fimc_is_from_info *sysfs_finfo;
-	struct fimc_is_core *core;
 
 	fimc_is_sec_get_sysfs_finfo(&sysfs_finfo);
 	specific = vender->private_data;
-	core = container_of(vender, struct fimc_is_core, vender);
 
 	specific->zoom_running = false;
 
@@ -2097,17 +2106,12 @@ int fimc_is_vender_ssx_video_s_ext_ctrl(struct v4l2_ext_controls *ctrls, void *d
 	int ret = 0;
 	int i;
 	struct fimc_is_device_sensor *device = (struct fimc_is_device_sensor *)device_data;
-	struct fimc_is_core *core;
-	struct fimc_is_vender_specific *specific;
 	struct fimc_is_module_enum *module;
 	struct fimc_is_device_sensor_peri *sensor_peri;
 	struct v4l2_ext_control *ext_ctrl;
 
 	WARN_ON(!device);
 	WARN_ON(!ctrls);
-
-	core = (struct fimc_is_core *)platform_get_drvdata(device->pdev);
-	specific = core->vender.private_data;
 
 	module = (struct fimc_is_module_enum *)v4l2_get_subdevdata(device->subdev_module);
 	if (unlikely(!module)) {

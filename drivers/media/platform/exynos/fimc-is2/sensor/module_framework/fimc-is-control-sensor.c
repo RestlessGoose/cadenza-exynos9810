@@ -208,7 +208,6 @@ int fimc_is_sensor_ctl_set_frame_rate(struct fimc_is_device_sensor *device,
 	struct fimc_is_module_enum *module = NULL;
 	struct fimc_is_device_sensor_peri *sensor_peri = NULL;
 	u32 cur_frame_duration = 0;
-	u32 cur_dynamic_duration = 0;
 
 	FIMC_BUG(!device);
 
@@ -222,7 +221,6 @@ int fimc_is_sensor_ctl_set_frame_rate(struct fimc_is_device_sensor *device,
 	sensor_peri = (struct fimc_is_device_sensor_peri *)module->private_data;
 
 	cur_frame_duration = fimc_is_sensor_convert_ns_to_us(sensor_peri->cis.cur_sensor_uctrl.frameDuration);
-	cur_dynamic_duration = fimc_is_sensor_convert_ns_to_us(sensor_peri->cis.cur_sensor_uctrl.dynamicFrameDuration);
 
 	/* Set min frame rate(static) */
 	if (frame_duration != 0 && cur_frame_duration != frame_duration) {

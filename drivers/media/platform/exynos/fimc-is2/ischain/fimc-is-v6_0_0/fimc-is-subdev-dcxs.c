@@ -43,7 +43,6 @@ static int fimc_is_ischain_dcxs_start(struct fimc_is_device_ischain *device,
 	u32 *indexes)
 {
 	int ret = 0;
-	struct fimc_is_group *group;
 	struct param_dma_input *dma_input;
 	struct fimc_is_fmt *format;
 	u32 width, height;
@@ -58,8 +57,6 @@ static int fimc_is_ischain_dcxs_start(struct fimc_is_device_ischain *device,
 
 	width = incrop->w;
 	height = incrop->h;
-
-	group = &device->group_dcp;
 
 	format = queue->framecfg.format;
 	if (!format) {
