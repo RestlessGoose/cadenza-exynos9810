@@ -131,27 +131,18 @@ static struct gen_pool *secure_iova_pool;
 static DEFINE_SPINLOCK(siova_pool_lock);
 
 #define MAX_IOVA_ALIGNMENT	12
-static unsigned long find_first_fit_with_align(unsigned long *map,
-				unsigned long size, unsigned long start,
-				unsigned int nr, void *data, struct gen_pool *pool)
-{
-	unsigned long align = ((*(unsigned long *)data) >> PAGE_SHIFT);
-
-	if (align > (1 << MAX_IOVA_ALIGNMENT))
-		align = (1 << MAX_IOVA_ALIGNMENT);
-
-	return bitmap_find_next_zero_area(map, size, start, nr, (align - 1));
-}
 
 int ion_secure_iova_alloc(unsigned long *addr, unsigned long size,
 				unsigned int align)
 {
 	spin_lock(&siova_pool_lock);
 	if (align > PAGE_SIZE) {
-		gen_pool_set_algo(secure_iova_pool,
-				find_first_fit_with_align, &align);
-		*addr = gen_pool_alloc(secure_iova_pool, size);
-		gen_pool_set_algo(secure_iova_pool, NULL, NULL);
+		struct genpool_data_align alignment;
+
+		alignment.align = min_t(unsigned long, align,
+					PAGE_SIZE << MAX_IOVA_ALIGNMENT);
+		*addr = gen_pool_alloc_algo(secure_iova_pool, size,
+					    gen_pool_first_fit_align, &alignment);
 	} else {
 		*addr = gen_pool_alloc(secure_iova_pool, size);
 	}

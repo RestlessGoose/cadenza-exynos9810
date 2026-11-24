@@ -14,7 +14,6 @@
  *
  */
 #include <linux/spinlock.h>
-#include <linux/bitmap.h>
 #include <linux/dma-mapping.h>
 #include <linux/err.h>
 #include <linux/genalloc.h>
@@ -37,18 +36,6 @@ struct ion_carveout_heap {
 	bool untouchable;
 };
 
-static unsigned long find_first_fit_with_align(unsigned long *map,
-				unsigned long size, unsigned long start,
-				unsigned int nr, void *data, struct gen_pool *pool)
-{
-	unsigned long align = ((*(unsigned long *)data) >> PAGE_SHIFT);
-
-	if (align > (1 << MAX_CARVEOUT_ALIGNMENT))
-		align = (1 << MAX_CARVEOUT_ALIGNMENT);
-
-	return bitmap_find_next_zero_area(map, size, start, nr, (align - 1));
-}
-
 static ion_phys_addr_t ion_carveout_allocate(struct ion_heap *heap,
 					     unsigned long size,
 					     unsigned long align)
@@ -58,10 +45,12 @@ static ion_phys_addr_t ion_carveout_allocate(struct ion_heap *heap,
 	unsigned long offset;
 
 	if (align > PAGE_SIZE) {
-		gen_pool_set_algo(carveout_heap->pool,
-				find_first_fit_with_align, &align);
-		offset = gen_pool_alloc(carveout_heap->pool, size);
-		gen_pool_set_algo(carveout_heap->pool, NULL, NULL);
+		struct genpool_data_align alignment;
+
+		alignment.align = min_t(unsigned long, align,
+					PAGE_SIZE << MAX_CARVEOUT_ALIGNMENT);
+		offset = gen_pool_alloc_algo(carveout_heap->pool, size,
+					     gen_pool_first_fit_align, &alignment);
 	} else {
 		offset = gen_pool_alloc(carveout_heap->pool, size);
 	}
