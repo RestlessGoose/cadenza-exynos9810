@@ -1644,18 +1644,12 @@ int fimc_is_sensor_open(struct fimc_is_device_sensor *device,
 {
 	int ret = 0;
 	int ret_err = 0;
-	u32 group_id;
-	struct fimc_is_groupmgr *groupmgr;
-	struct fimc_is_group *group;
-	struct fimc_is_core *core;
 
 	FIMC_BUG(!device);
 	FIMC_BUG(!device->subdev_csi);
 	FIMC_BUG(!device->private_data);
 	FIMC_BUG(!vctx);
 	FIMC_BUG(!GET_VIDEO(vctx));
-
-	core = device->private_data;
 
 	if (test_bit(FIMC_IS_SENSOR_OPEN, &device->state)) {
 		merr("already open", device);
@@ -1696,10 +1690,6 @@ int fimc_is_sensor_open(struct fimc_is_device_sensor *device,
 	memset(&device->sensor_ctl, 0, sizeof(struct camera2_sensor_ctl));
 	memset(&device->lens_ctl, 0, sizeof(struct camera2_lens_ctl));
 	memset(&device->flash_ctl, 0, sizeof(struct camera2_flash_ctl));
-
-	groupmgr = device->groupmgr;
-	group = &device->group_sensor;
-	group_id = GROUP_ID_SS0 + GET_SSX_ID(GET_VIDEO(vctx));
 
 	/* get camif ip for wdma */
 	ret = fimc_is_hw_camif_open((void *)device);
@@ -2518,12 +2508,9 @@ int fimc_is_sensor_s_bns(struct fimc_is_device_sensor *device,
 	u32 ratio)
 {
 	int ret = 0;
-	struct v4l2_subdev *subdev_flite;
 	u32 sensor_width, sensor_height;
 
 	FIMC_BUG(!device);
-
-	subdev_flite = device->subdev_flite;
 
 	sensor_width = fimc_is_sensor_g_width(device);
 	sensor_height = fimc_is_sensor_g_height(device);

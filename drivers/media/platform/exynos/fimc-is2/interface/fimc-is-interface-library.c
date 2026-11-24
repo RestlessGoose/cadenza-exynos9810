@@ -549,16 +549,9 @@ static void __maybe_unused *fimc_is_alloc_dma_pb(u32 size)
 static void __maybe_unused fimc_is_free_dma_pb(void *kva)
 {
 	struct fimc_is_lib_support *lib = &gPtr_lib_support;
-	struct fimc_is_core *core;
-	struct fimc_is_resourcemgr *resourcemgr;
-	struct fimc_is_mem *mem;
 	struct fimc_is_priv_buf *pb;
 	struct lib_buf *buf, *temp;
 	unsigned long flag;
-
-	core = (struct fimc_is_core *)platform_get_drvdata(lib->pdev);
-	resourcemgr = &core->resourcemgr;
-	mem = &resourcemgr->mem;
 
 	if (!kva)
 		return;
@@ -1308,14 +1301,10 @@ int fimc_is_spin_lock_init(void **slock)
 
 int fimc_is_spin_lock_finish(void *slock_lib)
 {
-	spinlock_t *slock = NULL;
-
 	if (slock_lib == NULL) {
 		err_lib("invalid spinlock");
 		return -EINVAL;
 	}
-
-	slock = (spinlock_t *)slock_lib;
 
 #ifdef LIB_MEM_TRACK
 	add_free_track(MT_TYPE_SPINLOCK, (ulong)slock_lib);

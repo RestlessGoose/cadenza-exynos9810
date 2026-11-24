@@ -36,7 +36,9 @@ static void fimc_is_lib_vra_callback_final_output_ready(u32 instance,
 	struct fimc_is_lib_vra *lib_vra = g_lib_vra;
 	u32 face_rect[CAMERA2_MAX_FACES][4];
 	u32 face_center[CAMERA2_MAX_FACES][2];
+#ifndef ENABLE_VRA_CHANGE_SETFILE_PARSING
 	bool debug_flag = false;
+#endif
 	unsigned long flags = 0;
 
 	if (unlikely(!lib_vra)) {
@@ -93,7 +95,9 @@ static void fimc_is_lib_vra_callback_final_output_ready(u32 instance,
 			if (((face_rect[j][0] <= face_center[i][0]) && (face_center[i][0] <= face_rect[j][2]))
 				&& ((face_rect[j][1] <= face_center[i][1]) && (face_center[i][1] <= face_rect[j][3]))) {
 				info_lib("lib_vra_callback_output_ready: debug_flag on\n");
+#ifndef ENABLE_VRA_CHANGE_SETFILE_PARSING
 				debug_flag = true;
+#endif
 				break;
 			}
 		}
@@ -457,7 +461,6 @@ int fimc_is_lib_vra_alloc_memory(struct fimc_is_lib_vra *lib_vra, ulong dma_addr
 #if !defined(CONFIG_FIMC_IS_V4_0_0)
 #if !defined(VRA_DMA_TEST_BY_IMAGE)
 	bool has_vra_ch1_only = false;
-	int ret = 0;
 #endif
 #endif
 
@@ -485,7 +488,7 @@ int fimc_is_lib_vra_alloc_memory(struct fimc_is_lib_vra *lib_vra, ulong dma_addr
 #if defined(VRA_DMA_TEST_BY_IMAGE)
 	alloc_info->using_ch0_input = 0;
 #else
-	ret = fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
+	fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
 	if(has_vra_ch1_only)
 		alloc_info->using_ch0_input = 0;
 	else
@@ -670,7 +673,6 @@ free:
 int fimc_is_lib_vra_init_frame_desc(struct fimc_is_lib_vra *lib_vra, u32 instance)
 {
 	enum api_vra_type status;
-	int ret = 0;
 	bool has_vra_ch1_only = false;
 
 	if (unlikely(!lib_vra)) {
@@ -678,7 +680,7 @@ int fimc_is_lib_vra_init_frame_desc(struct fimc_is_lib_vra *lib_vra, u32 instanc
 		return -EINVAL;
 	}
 
-	ret = fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
+	fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
 
 	/*
 	 * Default set for create frame descript.
@@ -1322,14 +1324,13 @@ int fimc_is_lib_vra_test_input(struct fimc_is_lib_vra *lib_vra, u32 instance)
 	enum api_vra_type status;
 	struct api_vra_input_desc *frame_desc;
 	bool has_vra_ch1_only = false;
-	int ret = 0;
 
 	if (unlikely(!lib_vra)) {
 		err_lib("lib_vra is NULL");
 		return -EINVAL;
 	}
 
-	ret = fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
+	fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
 
 	frame_desc = &lib_vra->frame_desc[instance];
 
@@ -1427,7 +1428,6 @@ int fimc_is_lib_vra_dma_input(struct fimc_is_lib_vra *lib_vra,
 	enum api_vra_type status;
 	struct api_vra_input_desc *frame_desc;
 	bool has_vra_ch1_only = false;
-	int ret = 0;
 
 	if (unlikely(!lib_vra)) {
 		err_lib("lib_vra is NULL");
@@ -1442,7 +1442,7 @@ int fimc_is_lib_vra_dma_input(struct fimc_is_lib_vra *lib_vra,
 	frame_desc = &lib_vra->frame_desc[instance];
 	lib_vra_check_size(frame_desc, param, fcount);
 
-	ret = fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
+	fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
 
 	frame_desc->sizes.width  = param->dma_input.width;
 	frame_desc->sizes.height = param->dma_input.height;
@@ -1511,7 +1511,6 @@ int fimc_is_lib_vra_apply_tune(struct fimc_is_lib_vra *lib_vra,
 	enum api_vra_orientation dbg_orientation;
 	bool dma_test = false;
 	int cnt;
-	int ret;
 	bool has_vra_ch1_only = false;
 	unsigned long flag;
 
@@ -1526,7 +1525,7 @@ int fimc_is_lib_vra_apply_tune(struct fimc_is_lib_vra *lib_vra,
 	dma_test = true;
 #endif
 
-	ret = fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
+	fimc_is_hw_g_ctrl(NULL, 0, HW_G_CTRL_HAS_VRA_CH1_ONLY, (void *)&has_vra_ch1_only);
 
 	if (!vra_tune || dma_test) {
 		dbg_lib(3, "lib_vra_apply_tune: vra_tune use default setting\n");

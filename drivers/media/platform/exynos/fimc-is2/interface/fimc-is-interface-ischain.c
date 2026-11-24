@@ -2299,7 +2299,6 @@ static void wq_func_shot(struct work_struct *data)
 	u32 fcount, status;
 	int instance;
 	int group_id;
-	struct fimc_is_core *core;
 
 	FIMC_BUG_VOID(!data);
 
@@ -2311,7 +2310,6 @@ static void wq_func_shot(struct work_struct *data)
 
 	get_req_work(work_list, &work);
 	while (work) {
-		core = (struct fimc_is_core *)itf->core;
 		instance = work->msg.instance;
 		group_id = work->msg.group;
 		device = &((struct fimc_is_core *)itf->core)->ischain[instance];

@@ -344,7 +344,7 @@ void print_all_hw_frame_count(struct fimc_is_hardware *hardware)
 }
 
 void fimc_is_hardware_flush_frame(struct fimc_is_hw_ip *hw_ip,
-	enum fimc_is_hw_frame_state state,
+	enum fimc_is_frame_state state,
 	enum ShotErrorType done_type)
 {
 	int ret = 0;
@@ -1082,7 +1082,7 @@ void fimc_is_set_hw_count(struct fimc_is_hardware *hardware, struct fimc_is_grou
 	enum fimc_is_hardware_id hw_id = DEV_HW_END;
 	int hw_list[GROUP_HW_MAX], hw_index, hw_slot;
 	int hw_maxnum = 0;
-	u32 fs, cl, fe, dma;
+	u32 fs, fe, dma;
 
 	child = head->tail;
 	while (child && (child->device_type == FIMC_IS_DEVICE_ISCHAIN)) {
@@ -1099,7 +1099,6 @@ void fimc_is_set_hw_count(struct fimc_is_hardware *hardware, struct fimc_is_grou
 			hw_ip = &hardware->hw_ip[hw_slot];
 			if (test_bit_variables(hw_ip->id, &hw_map)) {
 				fs = atomic_read(&hw_ip->count.fs);
-				cl = atomic_read(&hw_ip->count.cl);
 				fe = atomic_read(&hw_ip->count.fe);
 				dma = atomic_read(&hw_ip->count.dma);
 				atomic_set(&hw_ip->count.fs, (fcount - num_buffers));
@@ -1749,7 +1748,7 @@ int fimc_is_hardware_process_start(struct fimc_is_hardware *hardware, u32 instan
 
 static int flush_frames_in_instance(struct fimc_is_hw_ip *hw_ip,
 	struct fimc_is_framemgr *framemgr, u32 instance,
-	enum fimc_is_hw_frame_state state, enum ShotErrorType done_type)
+	enum fimc_is_frame_state state, enum ShotErrorType done_type)
 {
 	int retry = 150;
 	struct fimc_is_frame *frame;
@@ -1813,7 +1812,7 @@ void fimc_is_hardware_force_stop(struct fimc_is_hardware *hardware,
 	int ret = 0;
 	struct fimc_is_framemgr *framemgr;
 	struct fimc_is_framemgr *framemgr_late;
-	enum fimc_is_hw_frame_state state;
+	enum fimc_is_frame_state state;
 
 	FIMC_BUG_VOID(!hw_ip);
 

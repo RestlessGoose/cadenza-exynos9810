@@ -447,14 +447,12 @@ p_err:
 
 int exynos9810_fimc_is_clk_off(struct device *dev)
 {
-	int ret = 0;
 	struct exynos_platform_fimc_is *pdata;
 
 	pdata = dev_get_platdata(dev);
 	if (!pdata->clock_on) {
 		pr_err("clk_off is fail(already off)\n");
-		ret = -EINVAL;
-		goto p_err;
+		return 0;
 	}
 
 	fimc_is_disable(dev, "GATE_IS_ISPHQ");
@@ -488,7 +486,6 @@ int exynos9810_fimc_is_clk_off(struct device *dev)
 
 	pdata->clock_on = false;
 
-p_err:
 	return 0;
 }
 

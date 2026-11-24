@@ -133,15 +133,14 @@ enum fimc_is_frame_state {
 	FS_REQUEST,
 	FS_PROCESS,
 	FS_COMPLETE,
-	FS_INVALID
-};
+	FS_INVALID,
 
-enum fimc_is_hw_frame_state {
-	FS_HW_FREE,
-	FS_HW_REQUEST,
-	FS_HW_CONFIGURE,
-	FS_HW_WAIT_DONE,
-	FS_HW_INVALID
+	/* Hardware queues use the same frame-manager slots. */
+	FS_HW_FREE = FS_FREE,
+	FS_HW_REQUEST = FS_REQUEST,
+	FS_HW_CONFIGURE = FS_PROCESS,
+	FS_HW_WAIT_DONE = FS_COMPLETE,
+	FS_HW_INVALID = FS_INVALID,
 };
 
 #define NR_FRAME_STATE FS_INVALID

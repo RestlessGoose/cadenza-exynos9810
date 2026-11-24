@@ -61,16 +61,9 @@ int fimc_is_itf_a_param_wrap(struct fimc_is_device_ischain *device, u32 group)
 
 int fimc_is_itf_f_param_wrap(struct fimc_is_device_ischain *device, u32 group)
 {
-	struct fimc_is_hardware *hardware= NULL;
-	u32 instance = 0;
-	int ret = 0;
-
 	dbg_hw(2, "%s\n", __func__);
 
-	hardware = device->hardware;
-	instance = device->instance;
-
-	return ret;
+	return 0;
 }
 
 int fimc_is_itf_enum_wrap(struct fimc_is_device_ischain *device)
@@ -533,7 +526,6 @@ bool check_setfile_change(struct fimc_is_group *group_leader,
 	struct fimc_is_hw_ip *hw_ip = NULL;
 	int hw_slot = -1;
 	u32 hw_id = DEV_HW_END;
-	enum exynos_sensor_position sensor_position;
 
 	if (group_leader->id != group->id)
 		return false;
@@ -558,7 +550,6 @@ bool check_setfile_change(struct fimc_is_group *group_leader,
 		return false;
 	}
 
-	sensor_position = hardware->sensor_position[instance];
 	/* If the 3AA hardware is shared between front preview and reprocessing instance, (e.g. PIP)
 	   apply_setfile funciton needs to be called for sensor control. There is two options to check
 	   this, one is to check instance change and the other is to check scenario(setfile_index) change.

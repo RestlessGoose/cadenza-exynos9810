@@ -281,7 +281,6 @@ static int fimc_is_hw_3aa_shot(struct fimc_is_hw_ip *hw_ip, struct fimc_is_frame
 	struct fimc_is_hw_3aa *hw_3aa;
 	struct taa_param_set *param_set;
 	struct is_region *region;
-	struct taa_param *param;
 	u32 lindex, hindex;
 	bool frame_done = false;
 	struct is_param_region *param_region;
@@ -309,8 +308,6 @@ static int fimc_is_hw_3aa_shot(struct fimc_is_hw_ip *hw_ip, struct fimc_is_frame
 	param_set = &hw_3aa->param_set[frame->instance];
 	region = hw_ip->region[frame->instance];
 	FIMC_BUG(!region);
-
-	param = &region->parameter.taa;
 
 	param_region = (struct is_param_region *)frame->shot->ctl.vendor_entry.parameter;
 	if (frame->type == SHOT_TYPE_INTERNAL) {
@@ -775,9 +772,7 @@ static void fimc_is_hw_3aa_size_dump(struct fimc_is_hw_ip *hw_ip)
 
 void fimc_is_hw_3aa_dump(void)
 {
-	int ret = 0;
-
-	ret = fimc_is_lib_logdump();
+	fimc_is_lib_logdump();
 }
 
 const struct fimc_is_hw_ip_ops fimc_is_hw_3aa_ops = {
