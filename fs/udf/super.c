@@ -2471,7 +2471,7 @@ static unsigned int udf_count_free(struct super_block *sb)
 	} else if (ptype == UDF_VIRTUAL_MAP15 || ptype == UDF_VIRTUAL_MAP20) {
 		/*
 		 * Filesystems with VAT are append-only and we cannot write to
- 		 * them. Let's just report 0 here.
+		 * them. Let's just report 0 here.
 		 */
 		return 0;
 	}
