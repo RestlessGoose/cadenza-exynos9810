@@ -411,23 +411,25 @@ struct cmucal_clkout {
 	.lut		= _lut,						\
 	.list		= _list,					\
 	.seq		= _seq,						\
-	.num_rates	= (sizeof(_lut) / sizeof((_lut)[0])),		\
-	.num_list	= (sizeof(_list) / sizeof((_list)[0])),		\
+	.num_rates	= ARRAY_SIZE(_lut),				\
+	.num_list	= ARRAY_SIZE(_list),				\
 	.switch_info	= _switch,					\
 	.ops		= NULL,						\
 }
 
-#define CMUCAL_ACPM_VCLK(_id, _lut, _list, _seq, _switch, _margin_id)	\
+#define CMUCAL_GATE_VCLK(_id, _list)					\
 [_id & MASK_OF_ID] = {	\
 	.id		= _id,						\
 	.name		= #_id,						\
-	.lut		= _lut,						\
 	.list		= _list,					\
-	.seq		= _seq,						\
-	.num_rates	= (sizeof(_lut) / sizeof((_lut)[0])),		\
-	.num_list	= (sizeof(_list) / sizeof((_list)[0])),		\
-	.switch_info	= _switch,					\
-	.ops		= NULL,						\
+	.num_list	= ARRAY_SIZE(_list),				\
+}
+
+/* ACPM descriptors start without local rate or clock tables. */
+#define CMUCAL_ACPM_VCLK(_id, _margin_id)					\
+[_id & MASK_OF_ID] = {	\
+	.id		= _id,						\
+	.name		= #_id,						\
 	.margin_id	= _margin_id,					\
 }
 
