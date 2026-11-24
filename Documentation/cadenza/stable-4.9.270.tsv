@@ -1,0 +1,1029 @@
+release	upstream_commit	cadenza_commit	disposition	subject	notes
+4.9.251	9a54ced0a729f20d2197c97d44c9db34350eade4	ac004d2a20bfb8dcbb4c6b98d44e3584723cd8c7	applied	kbuild: don't hardcode depmod path	-
+4.9.251	fe458773a3884664b94f8d06bd56191c96eec190	649237945d324808fb93c19654267cd1c1b1c0d5	applied	workqueue: Kick a worker based on the actual activation of delayed works	-
+4.9.251	096d1ab748d810142af87d511397cd7da91a3457	6dc25ba7437bc08371a366bb0fec8a042bca3234	applied	lib/genalloc: fix the overflow when size is too big	-
+4.9.251	f679fa0d018e40f3fd19168f8fd8d587ec5ef3d2	0aad65c82bcc69577bf03b865665051fa01a83cc	applied	depmod: handle the case of /sbin/depmod without /sbin in PATH	-
+4.9.251	d33701e2d16e4e91db50849ea10dfc7938d8918e	34bbf7adb209dfd6480634de2685f3980316f187	applied	ethernet: ucc_geth: fix use-after-free in ucc_geth_remove()	-
+4.9.251	1b9071c0503ddde49bb7b71760f24341fa673f13	708c8cda797fd123cce6c66510ddf063910d6e3a	applied	atm: idt77252: call pci_disable_device() on error path	-
+4.9.251	8837315fd6c8cf648739998ed48dc598363f4edb	c8a9618e02a5d2091bb9ea685297acde8839ce30	applied	net/ncsi: Use real net-device for response handler	-
+4.9.251	fed8d8df3187efe3c69320c78d80bf798b3e004a	a11b2f6e042b5a0c7aad488bcfd3b0a2aff805bf	applied	net: ethernet: Fix memleak in ethoc_probe	-
+4.9.251	85039b79b583d82edb65a7bae6249640c0b7b19a	4230825fa7582215c74ac3610819424711bcbc82	applied	ipv4: Ignore ECN bits for fib lookups in fib_compute_spec_dst()	-
+4.9.251	53f312094154acb5db489cac504eac8a1292e5e1	de1e59ca727a9018017f43054fc576e4fa988147	applied	net: hns: fix return value check in __lb_other_process()	-
+4.9.251	09d88553e45b2472cf89fe2b3fa22c63a9599508	ab0b121ebc0fc5a08c7b3b03098c0470fc7260c4	applied	net: hdlc_ppp: Fix issues when mod_timer is called while timer is running	-
+4.9.251	2e9e8bc39af5bfe56eb9b6496dcd1334070b5610	e70ad92ae4f9bccaa0aa03d5863ea46abc21f713	applied	"CDC-NCM: remove ""connected"" log message"	-
+4.9.251	f1f4a514bbc6810574321cc1bc2b640ef8f347fb	bbbd297ce2c0e69e2a0fed002f9b0918e5906554	applied	vhost_net: fix ubuf refcount incorrectly when sendmsg fails	-
+4.9.251	586692be691c9955b277219b8a8f8559594b391a	70d348ee6378a99e81984c75745383669d801a60	applied	net: sched: prevent invalid Scell_log shift count	-
+4.9.251	df2799188642fdffece3e74a32b9b70e336899f6	a4a306068fc65ae372b0583bf210ca8c798026c2	applied	virtio_net: Fix recursive call to cpus_read_lock()	-
+4.9.251	68ee6d808bbecf303cdcb52faa0b8f4f8433af1e	bc9d0dd468f1b2d1a3abdb5fe6906270e2215ca2	applied	scripts/gdb: make lx-dmesg command work (reliably)	-
+4.9.251	393681bec3ce8157b62fd028c440619065c16c41	495f92cfecab14c5988290164a071f1c92006008	applied	scripts/gdb: lx-dmesg: cast log_buf to void* for addr fetch	-
+4.9.251	de8cc050430fe09af764cbf02532766b521ca6cf	0017f72e9d2b13be103b1d062b26606ea52ed63e	applied	scripts/gdb: lx-dmesg: use explicit encoding=utf8 errors=replace	-
+4.9.251	a07556e69b3fb38170749024356c01ad7b126780	77171022b2b4ebc779d78cfa319f7622e465f589	applied	scripts/gdb: fix lx-version string output	-
+4.9.251	4fac8ce92d1c9ecf6b7902f29db4930e08b4a35f	7df28cddea1d60b60c55a8234c95f993972e6428	applied	video: hyperv_fb: Fix the mmap() regression for v5.4.y and older	-
+4.9.251	a3aeeddf04bcacbfc37227d153e1e5a742ca7bb6	84b9983c79f1e114a1fa3493ba597dc448cc6a1b	applied	usb: gadget: enable super speed plus	-
+4.9.251	627f08c16754eedbbd9cc64ff9601e13d58ab24f	4144e412f27dfe2c2e8f8d00d2d9accf40352f45	applied	USB: cdc-acm: blacklist another IR Droid device	-
+4.9.251	dc8b2e0b09acf86188bd341691edb2a01500da33	e2f33d35576964823abf65b27ef948b02641a281	applied	usb: chipidea: ci_hdrc_imx: add missing put_device() call in usbmisc_get_init_data()	-
+4.9.251	21a18965a863bd0cf186398953ccf98923488d4e	43a465f1dffed1e92baabc472745855b3d50d082	applied	USB: xhci: fix U1/U2 handling for hardware with XHCI_INTEL_HOST quirk set	-
+4.9.251	f725e36175fc4732c3082aa6ebaef4cdfacb2840	38651fc38189e6818aa9e2fda8155a06019df4fe	applied	usb: uas: Add PNY USB Portable SSD to unusual_uas	-
+4.9.251	54696754c3785169fef53d07f58cefa712d9a871	09292fb75d3f6d86bde5b669982261b9ce964656	applied	USB: serial: iuu_phoenix: fix DMA from stack	-
+4.9.251	f617a85b20b5329f4ba2f9f42ff9412ec53d45ae	2896d9b09ce1201a9ac580fee3f8740b601ecf9a	applied	USB: serial: option: add LongSung M5710 module support	-
+4.9.251	49bb10692bb5eaf6310d036d05090d61d91a2274	6efe330e23f9e8e964b88da8b82bae33d78b398b	applied	USB: yurex: fix control-URB timeout handling	-
+4.9.251	885281cc1e32ebf4aee132b296e58b5816bf2277	67f23cf19a21803e41f48e39304ea0f0f854a6f7	applied	USB: usblp: fix DMA to stack	-
+4.9.251	e52446c38f0b7c4c6b231dcd97bbfe1881a2c5be	1ae8cead6a856ac1c6c78927e8ca8cb53e2cf1cc	applied	ALSA: usb-audio: Fix UBSAN warnings for MIDI jacks	-
+4.9.251	c178afeee6523c07ef7b1373f9ec41862a024428	205e471601e5f84a138d54fa3978d0a6e711834d	applied	usb: gadget: select CONFIG_CRC32	-
+4.9.251	a927ba260508cd33fccd6c74bd58f6627096c121	580b0e7fb3ad9dd0250001560f414a9c9e18c48d	applied	usb: gadget: f_uac2: reset wMaxPacketSize	-
+4.9.251	97d36b7be15c4368334afe93a6766b06ad53d3e6	a1220b002679f1c966ace9a147c89603e16fe3ea	applied	usb: gadget: function: printer: Fix a memory leak for interface descriptor	-
+4.9.251	e80db09b76fb382d841ef4e0e4d46b7aa581c17f	5d7a4e13d66fd7282e0ff63a019b61f4e9de5cc6	applied	USB: gadget: legacy: fix return error code in acm_ms_bind()	-
+4.9.251	5423d2adbf870257089a2873239ad93655db7e26	3836474c5b2eaac7ee974458ddc61c81fdfa9fae	applied	usb: gadget: Fix spinlock lockup on usb_function_deactivate	-
+4.9.251	1b1a692c82f1b11da2b94358acf499901c358949	e66639f691adfeebcd366944bbb21ce747402a9b	applied	usb: gadget: configfs: Preserve function ordering after bind failure	-
+4.9.251	225330e682fa9aaa152287b49dea1ce50fbe0a92	d5b572698607f065f9b4e1785df46eb552757b19	applied	usb: gadget: configfs: Fix use-after-free issue with udc_name	-
+4.9.251	ce4ea1f59369ff58df9a35368b5fa53a46b94c59	bd44b69debe2cbcf7e4608a0fe011c9e993d812c	applied	USB: serial: keyspan_pda: remove unused variable	-
+4.9.251	285e5029d8fcbbb0cb6522e31bd7d81cb551e08c	74c65a346fd41ef61f40d717b01b02871d5f4457	applied	x86/mm: Fix leak of pmd ptlock	-
+4.9.251	ca6efb442128709088771c3738e24880b4b001dd	73dae9cf2e2904b1de7e0156a0ff2b10f3b3a98d	applied	ALSA: hda/conexant: add a new hda codec CX11970	-
+4.9.251	00d2619b8fb4bdb0c0e99c00b9eabb77e0352c59	b4dd5c4f3902117353ba7e19294f7a7dda75ec1b	applied	"Revert ""device property: Keep secondary firmware node secondary by type"""	-
+4.9.251	0a4feb89b0acfb5ca53cc494204f0aaf22fed7bd	7c9fcd39a90b1475b9fcfe26b71fe3675caf5942	applied	netfilter: ipset: fix shift-out-of-bounds in htable_bits()	-
+4.9.251	e27bf5d572b5d9a71d911d94dcd0993026d47486	26c6846be74f34291e9750cd879f4ae454e5571f	applied	netfilter: xt_RATEEST: reject non-null terminated string from userspace	-
+4.9.251	90dc59e67b275ea394307667eecff04daf518620	8e27311f5dee003876d3325fbe73e650ef0c9d1e	applied	x86/mtrr: Correct the range check before performing MTRR type lookups	-
+4.9.251	10bd1f305f5f9945bac76a6ddc5371ed2d159bf2	4087c688def516b2641408f7c6ec0b31d92c77e0	applied	Linux 4.9.251	-
+4.9.252	48cb427e2c1bc49b47d04ca2f0e2cfeadb3aa05e	e9d1f1b5120995c013ed9c48e93b102724636eaf	applied	target: bounds check XCOPY segment descriptor list	-
+4.9.252	fa0eee9817b1e1d12d484071228b98d80296050a	44044d01831d45042ae1e55c66730e6a87dcddee	applied	target: simplify XCOPY wwn->se_dev lookup helper	-
+4.9.252	a11bd997799e9b8f399a0fafe3980e7aa0488fb2	d2855e6209382d26449373fdb90ffdaccffc7753	applied	target: use XCOPY segment descriptor CSCD IDs	-
+4.9.252	34ca8e545203385646cbf83b048ecd130f71bebc	4a1fae77f00f7327dc803ffd607f01ede59334af	applied	xcopy: loop over devices using idr helper	-
+4.9.252	966e6d0786e64f4065b76116d7e9411c01761d30	6cc7f4740a6ac93ef857673ef5033eb5dddf3fa4	applied	scsi: target: Fix XCOPY NAA identifier lookup	-
+4.9.252	3a2c5a30807f6ad4cb3c8e0a58b0947f63d5a4a5	94897890988015935ef51a0dc277474d06bc063f	applied	target: add XCOPY target/segment desc sense codes	-
+4.9.252	97d987efb3b36c2684006431b8ef2fa8376a1b0d	a8ef43fb35dd6507355f0fe37ebf654e37f6fc45	applied	powerpc: Fix incorrect stw{, ux, u, x} instructions in __set_pte_at	-
+4.9.252	5d27c3f08b9acff528faad3967eafbf371735623	6c7da9a8be64577264ebfc53c4bde5837f20d339	applied	net: ip: always refragment ip defragmented packets	-
+4.9.252	e374cf596ea52c3371e06517c210dbffd46fade3	ab2d3a1a5cae0c2b1418e39786dd35890da862c8	applied	net: fix pmtu check in nopmtudisc mode	-
+4.9.252	7bae4bc9b42adc17d0480b8f26d72c5190ed83d0	ac3ea40c4a272f70c4f343658ecc480b5637613b	adapted	vmlinux.lds.h: Add PGO and AutoFDO input sections	Add stable text section patterns while retaining the Android ftrace and CFI entries.
+4.9.252	765c00a17a141756156d2d855257f6ca5a883af2	b492aaf80c142fed903212694f78c191011f366e	applied	drm/i915: Fix mismatch between misplaced vma check and vma insert	-
+4.9.252	8b00cb2b4d0c436fd189fe00e14f85593a498d51	1d490bcaaffb84a4275728b8449ac1892987dfd2	applied	ubifs: wbuf: Don't leak kernel memory to flash	-
+4.9.252	20c7cf34f178801dd57ddac30a084bc59eb857e4	a0e788f0d7e3750832dbd20618b24bde55f1eff1	applied	spi: pxa2xx: Fix use-after-free on unbind	-
+4.9.252	3f848a50699aed50d465231319875b33c2321655	bcffaa7d457c645b299fb1e3a0d0bf49a836ac51	applied	ARM: OMAP2+: omap_device: fix idling of devices during probe	-
+4.9.252	2a06839a786da086953064c26c713815675dfc8d	8b6ca161338f7fe91ccba293956a618b66d9942e	applied	cpufreq: powernow-k8: pass policy rather than use cpufreq_cpu_get()	-
+4.9.252	f0f2e64192e415c17941df5b56225c6941fde165	66ca5c5d1ba8b9e5bc4dc9ee4375fcd1eb4049ba	applied	dmaengine: xilinx_dma: check dma_async_device_register return value	-
+4.9.252	fcb148380d1dd99a2e50f283f5df19a01a2c0465	d7bdae78490ca6e1bbf09655d680532bdd39a062	applied	dmaengine: xilinx_dma: fix mixed_enum_type coverity warning	-
+4.9.252	f201f21651ab154e966484c8052f42bb69961b85	1edfa4def01cd3972bb66807e235f2260e572fc2	applied	wil6210: select CONFIG_CRC32	-
+4.9.252	bb1cdae411c66a1d1d056ef65611b13131350f4b	7a182f1f1e5f679a724723055d1ffcfea725563e	applied	block: rsxx: select CONFIG_CRC32	-
+4.9.252	68a426a3fb4a892a0105a54b4bc1a1bd8354023f	f757dcf43464faa526fed915933b40569ad746da	applied	iommu/intel: Fix memleak in intel_irq_remapping_alloc	-
+4.9.252	a99ab33b98227475c9f261c4b00fc9689c946686	5ea131b9d67abebc148f9a6342c6c38131a7fa53	applied	net/mlx5e: Fix memleak in mlx5e_create_l2_table_groups	-
+4.9.252	121fb8edc0b4cdc180143b763ae66212dca22b02	63ce3a2c15c76b9760fbf570f30743013ff0713b	applied	wan: ds26522: select CONFIG_BITREVERSE	-
+4.9.252	1bc9e65f2e71f71d3353e7adf97931e08277dd8d	89cfde4fa6f396d14f96a29ff3459775448905ca	applied	KVM: arm64: Don't access PMCR_EL0 when no PMU is available	-
+4.9.252	b390ee66253c3fe89d481c93871f32a3712d49ac	600e29b9df15bd4b748f2ad4a2a88b10caaa9f19	applied	block: fix use-after-free in disk_part_iter_next	-
+4.9.252	031a414b80a9cbfa0a6d3f334e7299f6bfb1654b	e2fdc76cc501acb791e5ec9c55c89230061e049c	applied	net: drop bogus skb with CHECKSUM_PARTIAL and offset beyond end of trimmed packet	-
+4.9.252	10161a5e7a07212efa9152f31611570ba95b3b24	b71ad3590aaa7c12ae8332b1b75b959e6207176a	applied	Linux 4.9.252	-
+4.9.253	c7036ddd0e01bb295e445e25433beb27ed25d9a4	ac421c16305421bad79c17773313b52eefd96327	applied	ASoC: dapm: remove widget from dirty list on free	-
+4.9.253	fad8fa54224e93a1b46858ff5c9022a93e086a4b	78693b1a2b6281c6b515d243263e12df4dae9875	applied	MIPS: boot: Fix unaligned access with CONFIG_MIPS_RAW_APPENDED_DTB	-
+4.9.253	fc17d43ca77e7cf5af67adbed7355542a56a2a84	c2a0d7b92766b14074559cf0b09154beb39e867c	applied	MIPS: relocatable: fix possible boot hangup with KASLR enabled	-
+4.9.253	8da04490c8a5346adca636f78a4e7bc0cd392b52	db9ceb78b4a55b9325a5f1984ad80302854b881e	applied	ACPI: scan: Harden acpi_device_add() against device ID overflows	-
+4.9.253	7374f4fe41a4698fb56468aa440c107214beb9cb	ac00047ccfc78ea1b674418bc1e6607a77b92a90	applied	mm/hugetlb: fix potential missing huge page size info	-
+4.9.253	b4f513a06dbf4ec449d77b46336e70c8f5c38f47	ab8c4aad05cb1dc12fb364e684bee6b25d65e7b3	applied	ext4: fix bug for rename with RENAME_WHITEOUT	-
+4.9.253	c321869fbe7b773d278e6bff6523862b61eb92f5	1fba04a95e983b8c27ac8a2139630224dae86484	applied	ARC: build: add boot_targets to PHONY	-
+4.9.253	11e86ac86100189af2fa05938ea4b81c8eea80dc	2adb1c79f86458c90fbfcf42ed4d6a4a1f2fefb7	applied	ethernet: ucc_geth: fix definition and size of ucc_geth_tx_global_pram	-
+4.9.253	83917f647c055eb52fae86bff13cff5f298624f8	c1804da72b4c2b9484d2a6965ac30cdb3d436f08	applied	arch/arc: add copy_user_page() to <asm/page.h> to fix build error on ARC	-
+4.9.253	8ab752ebebe768c36284b83073ef7ef8008c6b48	955d36fcbf774516eba78dd407c34623c69de90e	applied	misdn: dsp: select CONFIG_BITREVERSE	-
+4.9.253	32fd42708ee01adf4b8e0c66d3c185bb24eb3c87	1fcbce14e61e75d642f53a170f4436278ca31f79	applied	net: ethernet: fs_enet: Add missing MODULE_LICENSE	-
+4.9.253	cad445bb7945c0eee1da179d2231fb20a1f566aa	6254b0df239286a3fd5fbeb6ec8b984316365ad9	applied	ACPI: scan: add stub acpi_create_platform_device() for !CONFIG_ACPI	-
+4.9.253	388c1c27ba8b33ca28e6a63629118688e0168861	39bd879d6e44cad3a4a97b076e6f0c60a4785b28	applied	ARM: picoxcell: fix missing interrupt-parent properties	-
+4.9.253	c46c4af7a12ad509a0cb69ae70bcb8341c3eb98a	75808f2d4c01a807c79b2599ea2f095e4ad73b08	applied	Input: uinput - avoid FF flush when destroying device	-
+4.9.253	e8fbf0682f0cbf889822237e57a77be9bfb7ee92	d081e9bad2af4927ef785c7fd31eca3c9f75f1f4	applied	dump_common_audit_data(): fix racy accesses to ->d_name	-
+4.9.253	622e7786125d996699910a53e0305494eb6583bb	5ac3b20db4ece2ff568e9ac5433cb878517642f6	applied	NFS: nfs_igrab_and_active must first reference the superblock	-
+4.9.253	fd92505bc1e4f2496c29d761ff0d62900ac8e08c	dac9179a5ca375dd31a5d9cf824acc6af1bc918c	applied	ext4: fix superblock checksum failure when setting password salt	-
+4.9.253	df53b32ea0a454ec555e7208b62cf55dc0ba0e8f	e66841af37b9142a0d3be10b47224f1169682275	applied	RDMA/usnic: Fix memleak in find_free_vf_and_create_qp_grp	-
+4.9.253	7ba762a4819826ddda71e94bec1f8c7af1dce089	bda19e61d641b7d8396f514bda0e04dfeb403a53	applied	mm, slub: consider rest of partial list if acquire_slab() fails	-
+4.9.253	fc6df945299890fe3d80f5ad10ed9e99a6d42720	3947542e25b0db206af49ed9318e71222eb0d58b	applied	net: sunrpc: interpret the return value of kstrtou32 correctly	-
+4.9.253	df6c9d4656d0793cb2198b3d5f2d36e283486e55	b48a8504632979db61061db9ee679e8a58479ae6	applied	netfilter: conntrack: fix reading nf_conntrack_buckets	-
+4.9.253	e739d7501b2ee2a23a0b10e11a09b8fc45804c28	6c600409747c62a90018bdd5e9765293f1c88978	applied	usb: ohci: Make distrust_firmware param default to false	-
+4.9.253	2174b2cf3960b9091c2516feeb9e345fe24f8906	bb12ed0ddf238ee0d1c4c1cccc4d77f2074b6eae	applied	nfsd4: readdirplus shouldn't return parent of export	-
+4.9.253	b6236939038d7fd3022ec717db3abe3770c33af8	bdc55a215f6e73b03022f2f890dee48b0e16e144	applied	net: cdc_ncm: correct overhead in delayed_ndp_size	-
+4.9.253	37f135c9a91a7b52de4756011b3c7e9ee56185bf	8bd6338a90882a6dee20f3f16bdbd70f6d4c7501	applied	netxen_nic: fix MSI/MSI-x interrupts	-
+4.9.253	5c2dc3f8afb370a6407e5f0737ff7e535a5799b5	02d222e0b5ac7529cdb937ca9a1bf32cc50a5a1c	applied	rndis_host: set proper input size for OID_GEN_PHYSICAL_MEDIUM request	-
+4.9.253	9678815b66fedbf67c52ca8ab011c9e3f7170e05	d96bedf322b61cc889380d98a70608bb1c688b37	applied	net: dcb: Validate netlink message in DCB handler	-
+4.9.253	99be0d7e4af66eba67681cb9ea14257a80903288	23e3a1b896ced5d61d8ef114d81b026aff97f258	applied	net: dcb: Accept RTM_GETDCB messages carrying set-like DCB commands	-
+4.9.253	46a7d2e56a777a5dbed2a2176e2ebeadecc4ac7a	4f1718d542387b3988dd3d3efe74cffb5c5f8a8e	applied	net: sit: unregister_netdevice on newlink's error path	-
+4.9.253	509f3e69334b11bce9620e2eac9946551bd03d01	67702215c507fcb39259a1d350fceaa753d17356	applied	net: avoid 32 x truesize under-estimation for tiny skbs	-
+4.9.253	4a4ba4a0bd096a2e90bd0d0d1e6b238547906738	06b0867ca05cb8454fa9c9b8be692603080fef0a	applied	rxrpc: Fix handling of an unsupported token type in rxrpc_read()	-
+4.9.253	310014f572a59b311c175321265a08c9adfced0c	1d6471602920fb7a7209edd2c64de2007bd9cc63	applied	tipc: fix NULL deref in tipc_link_xmit()	-
+4.9.253	97174b1e6a5b0bf7439f0ac7a28aa0cc07e01235	a7ae9fa9dd2fc7cf3e17fa655d879d3a7cea2d28	applied	spi: cadence: cache reference clock rate during probe	-
+4.9.253	8db42574fc93d05e7f1f5fbd88af55f4f69ff586	7ff1522fb8c56ef1ffcaa28049d58907def365c5	applied	Linux 4.9.253	-
+4.9.254	987cd6469b3729418ab31c503ca9ba243da1d6ea	1a743361c37efe875cfe85831c8d602969026172	applied	ALSA: seq: oss: Fix missing error check in snd_seq_oss_synth_make_info()	-
+4.9.254	75fb54e5cd3900f1fee3ed5bc77dde05dfdbef0f	1c6386e9d6566ff73e57f949ad022ca07f004361	applied	ALSA: hda/via: Add minimum mute flag	-
+4.9.254	5c9546d53bd48bd6abea65db2c2004370c84734f	c613fedcaf56eff48441d69a9815fe614cebb9e0	applied	ACPI: scan: Make acpi_bus_get_device() clear return pointer on error	-
+4.9.254	3f47fe6446b5b1d99a2498fca987dafa86a0f944	38c13e703f68f33863de0cc71193f2e7460f8a3a	applied	dm: avoid filesystem lookup in dm_get_dev_t()	-
+4.9.254	185fe2a1c35c2617f18f8a0a4b7351b018b70871	9a3f1320ebaa419ea426d3d87fdc14a2b11510bc	applied	ASoC: Intel: haswell: Add missing pm_ops	-
+4.9.254	7bbac19e604b2443c93f01c3259734d53f776dbf	88fe12035befe6fc4e414f036d9443ef6e4716fe	adapted	scsi: ufs: Correct the LUN used in eh_device_reset_handler() callback	Use the SCSI device LUN for both reset and pending-command filtering while retaining Exynos secure logging and register dumps.
+4.9.254	2a12936bcaac22d6b2b44e745af4f84e3a3d01fa	d4f76da69b882edcb89012fd82c54cdee2d0aec0	applied	drm/nouveau/bios: fix issue shadowing expansion ROMs	-
+4.9.254	3ee5fd6f7dc9a62e6ded4ce15a803c08ff9ac9f0	ea08fc85f317c2d18b92831c6ae31f0097a30420	applied	drm/nouveau/i2c/gm200: increase width of aux semaphore owner fields	-
+4.9.254	9a4928759d1cfe46748c9e7d3a002a7ef5c820d5	c660c1cc2a99b632be5a8b3c484fd2d0a27e3a40	applied	i2c: octeon: check correct size of maximum RECV_LEN packet	-
+4.9.254	bbc6847b9b8978b520f62fbc7c68c54ef0f8d282	6d478abb99a2c2368136bdc6db2ddece74d2849e	applied	can: dev: can_restart: fix use after free bug	-
+4.9.254	97f337118d0e2d4621abe4114c549fdd3c28fe7b	58eaa01ec73db58fcec482565c3d3fdff0ea68f0	applied	iio: ad5504: Fix setting power-down state	-
+4.9.254	186a03e3bdd7bb0269afc37a6298ebfa8782a639	956d0e5f68356efd23b47e47ff9c06b5a34a268b	applied	stm class: Fix module init return on allocation failure	-
+4.9.254	e418332942a2a4fa25f11578d92a19db103f7b33	eb830fa05c8a4bbc8f693afee67ea69a247b2538	applied	ehci: fix EHCI host controller initialization sequence	-
+4.9.254	cfbce79c6dce21f0d21ab6c4112849199bb54e46	ca92c65decafb65412a125eb53b34153c1b89ccd	applied	USB: ehci: fix an interrupt calltrace error	-
+4.9.254	2434d1a38d37f016c8f77dbb01cad0c8d6c305a6	d6220b3676496f29b222abf54d1fc670cf7b103c	applied	usb: udc: core: Use lock when write to soft_connect	-
+4.9.254	54e278d8cd5c47999acc0833bd3429dc6f6c7972	2eafae320602b4585abab2ee3ced635e765fbfa1	applied	usb: bdc: Make bdc pci driver depend on BROKEN	-
+4.9.254	23ce98a5af66a7f9631bd0b66f245a8fbb39f218	eac9efcd3bd8c6a51e64e433458dcd80104dc243	applied	xhci: make sure TRB is fully written before giving it to the controller	-
+4.9.254	20089f3284b27eb24362725778264e4148c61f8c	3aba7e9a4590bedd8bb2d69fb58f0121e7768918	applied	xhci: tegra: Delay for disabling LFPS detector	-
+4.9.254	b98481167269b96bb60c4795dba04940202dbde3	295a09e1bf40efb5d0151e35bef8d1bec759c821	applied	bpf: Fix buggy rsh min/max bounds tracking	-
+4.9.254	599466588d253fa9a83dd8064be18c536b20241d	1a5ea27cce9e9b07d5ef54a758bcdb38c83077a3	applied	compiler.h: Raise minimum version of GCC to 5.1 for arm64	-
+4.9.254	73a9742caedc131e4bc1a5b1a10fee185bfbdcff	c2c59ef086d70001be30afef91d7014c3d841c99	applied	netfilter: rpfilter: mask ecn bits before fib lookup	-
+4.9.254	268daa2a79913d3958197da9de5f68a6a0258f65	40cf814583816b27b5daeafcfd4fdc135c7ed64f	applied	sh: dma: fix kconfig dependency for G2_DMA	-
+4.9.254	2b134423811ec5f9ce4ca062b66a88f152b66790	18f3a2611f435fb630cfa3c71fff35f472f6008b	applied	sh_eth: Fix power down vs. is_opened flag ordering	-
+4.9.254	692805e5c064f29288af628f64f25fc9ebb02984	28e8ae6f055cb6d3eefeab3295ec91b0ded1153e	applied	skbuff: back tiny skbs with kmalloc() in __netdev_alloc_skb() too	-
+4.9.254	4a6303bca5188db92bebcb741d9cfbc1a922319d	d9f9e453e4f8359112b98ae7a88e2186bb14f6d0	applied	ipv6: create multicast route with RTPROT_KERNEL	-
+4.9.254	ed4b430696208a0a85e3c5d1c318338e28e4fb3b	12ad2cad7a0ea8544fb3614aaffa252ab8ff8325	applied	net_sched: avoid shift-out-of-bounds in tcindex_set_parms()	-
+4.9.254	24c1a3d010531ebaa08f8da46f3506829d29ae9a	86b355ee7b79af3020f81798fc08740dea63bdf0	applied	"net: dsa: b53: fix an off by one in checking ""vlan->vid"""	-
+4.9.254	4c3134adf3391ffc8ac959be83ea8b6c56342cc3	a84009dab7850f89b6e3b4594a324aafdb752005	applied	"Revert ""mm/slub: fix a memory leak in sysfs_slab_add()"""	-
+4.9.254	04f51df12ddaa0e2a38223da00e0d3ed02d62a01	1a88e66f83599af75218900bcd7cd07a0edba1e8	applied	tracing: Fix race in trace_open and buffer resize call	-
+4.9.254	27d298bf97efcfd6d805dd7ea5cdce5c8007bc7c	ffd869563a7f9f23556359851621fb4f603fd635	applied	x86/boot/compressed: Disable relocation relaxation	-
+4.9.254	8020355f44545d6e69179d49d317130132a121cb	cbfc0dfcb430034e6aa302c1464f790288293ab0	applied	Linux 4.9.254	-
+4.9.255	2540b946aa009dc0c56933bc26b361ffbaccf19c	9253d8111f0c2b6cce69a6b3ba9af9e77ed91ab3	applied	"ACPI: sysfs: Prefer ""compatible"" modalias"	-
+4.9.255	355b53d5c62b9e7619806c3db34854a93c9afb54	af75c356e88779928e6c3987dfbb0aa455f29f4d	applied	wext: fix NULL-ptr-dereference with cfg80211's lack of commit()	-
+4.9.255	496c6a526e21216ea205a279acb92881d86d9a50	49301b991c9577ba2d61a990ebafbfb63269d526	applied	net: usb: qmi_wwan: added support for Thales Cinterion PLSx3 modem family	-
+4.9.255	bdb116cd8adcee533cb11d86ddb3aebcca548bd9	844b833096b7193dee6b60c8caef178a0790cfd2	adapted	y2038: futex: Move compat implementation into futex.c	Remove futex_compat.c after its implementation moves to futex.c. The original file differed from upstream only in Git's executable bit.
+4.9.255	25f319bbcc81f1363275eb5007b5f204b55ba834	f2456dd72b99ebfa7a222b2576c625e03ac6e91a	applied	futex: Move futex exit handling into futex code	-
+4.9.255	2c116895783bee44a2b2630b3d7207d124dbac32	c153a4d57d135d279cd870be808a3491d1c1b92b	applied	futex: Replace PF_EXITPIDONE with a state	-
+4.9.255	394ff1207f6034f66246551434ccbd3478c928bb	20cbdce3d8925350c53d42db34fdfba96edaf687	applied	exit/exec: Seperate mm_release()	-
+4.9.255	8a16d8a3528ec1d72495b098548a034dd5f328e1	00dd949593bb470b80f688007f64c538d7a534b9	applied	futex: Split futex_mm_release() for exit/exec	-
+4.9.255	c2fd4e11980fd43c224e98c54b801f14dde495ce	1a24f327a6770921f41441ce2aa5cd5be0bdae77	applied	futex: Set task::futex_state to DEAD right after handling futex exit	-
+4.9.255	32d782808b846b338e3944618a33dde640a1a7b4	f12787efb87b773ee4caf4e36b91bd4aa28791e5	adapted	futex: Mark the begin of futex exit explicitly	Keep schedtune_exit_task after exit_signals while moving futex-exit synchronization and state handling into the stable futex path.
+4.9.255	0ba263f744eec50c37d7d5bc1fd67a0ca7d81742	0b6856c1767eebfb1845b926a5da2f12affe7073	applied	futex: Sanitize exit state handling	-
+4.9.255	ff3a33f3c9d07b6def313562378ba39b76a73e7e	d6f8d76a7d56392d4d71eeb218727972914799d0	applied	futex: Provide state handling for exec() as well	-
+4.9.255	ad3466ae9d6d42c5918505d59aada8ad9f5be32a	cde6edad7d283925b39a92aa3880f3964fd5b091	applied	futex: Add mutex around futex exit	-
+4.9.255	c27f392040e2f6dbe6de4f7ea0d052ccef835abe	ceb56d066f710e2b7ccb1fbb8e21bd9b8ebc5298	applied	futex: Provide distinct return value when owner is exiting	-
+4.9.255	cf16e42709aa86aa3e37f3acc3d13d5715d90096	d151ededdf199d628fc214d408f0c0357b7af732	applied	futex: Prevent exit livelock	-
+4.9.255	4abaecd44a91fb1a8aa8b68e3e860c1bc692c223	2122771d14dd060350fb4c7a69982567a8d3bc1d	applied	KVM: x86/pmu: Fix HW_REF_CPU_CYCLES event pseudo-encoding in intel_arch_events[]	-
+4.9.255	f5d6818a56724636c8a2d9ff070decf32d2de4dd	37e624c2adef423868247cd2e835776c63ac7806	applied	KVM: x86: get smi pending status correctly	-
+4.9.255	3aeace1ce92722ef40a3f8121eb39d9e40a5fd8f	6cdf5c20cc1a7657312738824c720911bbc1d686	applied	leds: trigger: fix potential deadlock with libata	-
+4.9.255	953488d76e6ced874674d5be18206c091a73f361	2ff3253f28d06167d67cbb0a59b61d532d84b6d4	applied	mt7601u: fix kernel crash unplugging the device	-
+4.9.255	5ed4c87b7e7343b423fc5a32a1de812acc5eea1b	3e460989feeddc26035add7804b97ea0dc8c943b	applied	mt7601u: fix rx buffer refcounting	-
+4.9.255	d3ea0d2dda68085755fe3ae1a767dac61840296f	2fa85b58fb7e4f81306c08e29a917bdd348d1cb2	applied	ARM: imx: build suspend-imx6.S with arm instruction set	-
+4.9.255	3cfe276dba82ff75f99032db33ea5a8683d734ee	ac7a6c5012aae005ab20da7603af5ee712ce0457	applied	netfilter: nft_dynset: add timeout extension to template	-
+4.9.255	1caa1461eea6802a42bec73d90c03247114bba3b	8ff94d2522c03943946b44c7f7f51aaeb1d27184	applied	xfrm: Fix oops in xfrm_replay_advance_bmp	-
+4.9.255	de291d31aaa2b61d24a695bf8f862c8f7614c9f3	b7069c958593579c5abe7e01ed26ad846984a088	applied	RDMA/cxgb4: Fix the reported max_recv_sge value	-
+4.9.255	56cc48ab0a55d7b96a0584f6cc338d0bfcb8b39a	e0dffcf4d7125359c071188d4be10cf89c59aced	applied	iwlwifi: pcie: use jiffies for memory read spin time limit	-
+4.9.255	9f93bf0f19218a08b9cee6aa79702461843456ac	6f72f3eb74decc2cf92ae93e79f60432f06bff31	applied	iwlwifi: pcie: reschedule in long-running memory reads	-
+4.9.255	0e833abd02ff967cda9322653cbaf10c807e9a66	b0b6d4c66ea0aeb20f025401c4d35391ff6665ae	applied	mac80211: pause TX while changing interface type	-
+4.9.255	dd163aa3bc796ed1cbeaee4492ebc059b6871ac6	e28b4a33a10735783fdb89a7c7081a7d0563d8f8	applied	can: dev: prevent potential information leak in can_fill_info()	-
+4.9.255	9bae48cca4aa549ab2a97d5ed21333e4163ee3cc	8381d15078a178f72b96c73dbe9f6a23a7eced81	applied	iommu/vt-d: Gracefully handle DMAR units with no supported address widths	-
+4.9.255	4db445d05dcf72c7c9e9b0827cd7ae995713f383	978770d5b5a421c94f071345a63ee70b2dcf7cd4	applied	iommu/vt-d: Don't dereference iommu_device if IOMMU_API is not built	-
+4.9.255	c81391ce70b896d742c80ed81fce2c882655fd07	93850585c6e064c8573865f715120366e639eef0	applied	NFC: fix resource leak when target index is invalid	-
+4.9.255	b9c3223bb198adbb05e14587160f6e31cf80d307	bb55cee22f76504e9031d6f521e3da270235db80	applied	NFC: fix possible resource leak	-
+4.9.255	823c1fe9495e296abf64384eda5610013d451f76	3cc607c227eebf91654b2cc3b23e142a86453cd3	applied	Linux 4.9.255	-
+4.9.256	80111b606c80e4945b437efced62282ac993b318	62b382dd732812abbb77431446e15d80768e2fbb	applied	Linux 4.9.256	-
+4.9.257	78dcc1b1712a81a689597b6f9e4602078f0790fb	bb84f9f48c7d26c3be7a0da1a7731e635334a230	applied	net: dsa: bcm_sf2: put device node before return	-
+4.9.257	9d54b998870b9d6b856065b7dabed3f84286ec72	0e481a522b808851495b288324519bff47e7ae79	applied	ibmvnic: Ensure that CRQ entry read are correctly ordered	-
+4.9.257	17af6146dd9c9f5e354029f44030df47fecdda02	ef9a52bc4f31c1777b88ac3243b994f6b0dd266a	applied	net_sched: reject silly cell_log in qdisc_get_rtab()	-
+4.9.257	2c60d4aa8855bd699ad4d3c8ddd47e09c06868d7	a3426188aeb3b9f755e26ec70610aab47a5eead9	applied	futex,rt_mutex: Provide futex specific rt_mutex API	-
+4.9.257	d4dd7588558a0227b63193a57652e2bb8280f52c	3133eb20a17d4e72cc3bdfbe0cfa4ca9a00b5707	applied	futex: Remove rt_mutex_deadlock_account_*()	-
+4.9.257	71f093c5e90df65b843cafa6372dca745bce2f53	b2088ca5b2585f75312c80d568b017479be6f6cd	applied	futex: Rework inconsistent rt_mutex/futex_q state	-
+4.9.257	781691c797deefe41090e9f0c02e8fcb9fca4ccf	107f67db51d3d60bccaa6a623dbf267279998721	applied	futex: Avoid violating the 10th rule of futex	-
+4.9.257	083895e36422882ac5bb393337b6f7cb1a5f046d	982811ef2fe84bd014c9a19fd1a892a511eb1573	applied	futex: Replace pointless printk in fixup_owner()	-
+4.9.257	76bc0eca09e1f44f3c40cc4f69dbfe446458aaa1	bbc3c260213a2ab93100567bb164912c596bb45a	applied	futex: Provide and use pi_state_update_owner()	-
+4.9.257	285b624ec7818a43b96568a45ed7844a78eccd97	c8481b5f2ed6a0016fd00fce5a6afcdfa2324e16	applied	rtmutex: Remove unused argument from rt_mutex_proxy_unlock()	-
+4.9.257	7d455bb66ae87ea11af3630cb546d74c35fb6b7e	84713aa6a48a9f04b2fc0dd823080aa3a7880bf1	applied	futex: Use pi_state_update_owner() in put_pi_state()	-
+4.9.257	48ab8e8e40599f46a72cee84989518e00e36215c	fd6fb9f30e0d422471e59aa54f17d471b8ca6c07	applied	futex: Simplify fixup_pi_state_owner()	-
+4.9.257	b960d9ae7f76f98537f251af0363b89d09b8fb11	23d100c0f87b427ae8a908a014d79213038be099	applied	futex: Handle faults correctly for PI futexes	-
+4.9.257	4a058d556d3f53178e338746bc90734b025e8d58	d7cb26148b69c4d6933183e15e2f4ffeda597684	applied	scsi: libfc: Avoid invoking response handler twice if ep is already completed	-
+4.9.257	3fb9aa619423539b21dc6801075411f57cd40dd0	07970eeb63282786b7ae1883788ce3877723b0ac	applied	mac80211: fix fast-rx encryption check	-
+4.9.257	fb6c463ef441cc6cf73899d784f430ccd1ae4283	ea838885a443473f0c3666a4dcf7ca8b756baa35	applied	scsi: ibmvfc: Set default timeout to avoid crash during migration	-
+4.9.257	a35b3e57a978251ecc8d8d9a7d079eea16b7c3f7	1eaf96aeb9ed82ba533e1f2e30a2c893aeb497ad	applied	objtool: Don't fail on missing symbol table	-
+4.9.257	42efb098c75f9d4b95f7cf35d3d52e80cc2fde82	0e437b558ff30cc663cca0631126eb539260364c	applied	stable: clamp SUBLEVEL in 4.4 and 4.9	-
+4.9.257	3800d7b5f56c0f4f32c8e5d194ca48e00c9f308c	7d026c4e2d39da1b878759cf01d4f342b95e8477	applied	USB: serial: cp210x: add pid/vid for WSDA-200-USB	-
+4.9.257	0aa6b8669e9647ffdb87d8cbb5bb9d9ca974acb7	e804fc753c896f48691f9e97daa75dddd0abc062	applied	USB: serial: cp210x: add new VID/PID for supporting Teraoka AD2000	-
+4.9.257	f0df5378de13a240721106f802c9869adda4839b	e0822f923f92378aafc6b98b991d76fbf61b1702	applied	USB: serial: option: Adding support for Cinterion MV31	-
+4.9.257	8f25a45a217193af55a87b0fe4f9f8514ed29812	c916e24d788f51d4e266f94e0c75f1beb106d205	applied	Input: i8042 - unbreak Pegatron C15B	-
+4.9.257	36b509283ae293aaacccaa47aa729fbd5a7e83a5	281f38877f16debd87bdca8115ad4725df01eab0	applied	net: lapb: Copy the skb before sending a packet	-
+4.9.257	f54be213e213e93a780fde5e383acc021ec3f781	8b0e9ed9d83e5ce2f9780cde9009ace3c401a50f	adapted	elfcore: fix building with clang	Remove the weak generic elfcore definitions after moving defaults to the header. The removed file differed only by its executable bit.
+4.9.257	ccdc62f46b8e4bf7f55e65eab5671e8dd593987d	b8b44236af70b4b024bd05a50d613bb85467310c	applied	USB: gadget: legacy: fix an error code in eth_bind()	-
+4.9.257	b76c2952453c408ab79c082a848678c743eb95a5	645ce1e49308810cbd7ec3d2acffb3c8430f3aed	applied	USB: usblp: don't call usb_set_interface if there's a single alt	-
+4.9.257	a3bcb11eba63b1fd0fd6683afabe284bb2e250e9	55bf6487ce3a40bf3ef53f120c679b60c5fe2e58	applied	usb: dwc2: Fix endpoint direction check in ep_from_windex	-
+4.9.257	2718d6e8d6a684b4141df3d51c6946996fa9e864	9b3e3992ef701278341028d25ee72ed2da58d7ab	applied	mac80211: fix station rate table updates on assoc	-
+4.9.257	87ab5651175e27fc1314840b42b8a00ef009883f	63396345ef95234cd1914d8bd74c40dea3cab504	applied	kretprobe: Avoid re-registration of the same kretprobe earlier	-
+4.9.257	9d9f8bb2fa25bc4fb7271de3bbe289ba82864273	4488df6b9aeb31d81af4bc7e435251f0f9cc7e7f	applied	xhci: fix bounce buffer usage for non-sg list case	-
+4.9.257	57659a80d5278d12bf7fd4f1d0b78e44a36f0d34	807ccfd1ee09854076adb90ec1036c1af84f3430	applied	cifs: report error instead of invalid when revalidating a dentry fails	-
+4.9.257	0c1b6b22fdac7344ea7dd318e6d071dc23da836e	0ade8f2631bf08c0cace48ad3588c6bc7ba133a8	applied	mmc: core: Limit retries when analyse of SDIO tuples fails	-
+4.9.257	137482a0e50e18aa9d5d75edc355146727e0dbc8	ba7048feb4725db83c9c0220f762813bb731030a	applied	ARM: footbridge: fix dc21285 PCI configuration accessors	-
+4.9.257	2dd160c9886d564d6c6321ca468ecec85744de8e	dfd9aff3ceedc606c4109b56d05385532b0561c3	applied	mm: hugetlbfs: fix cannot migrate the fallocated HugeTLB page	-
+4.9.257	1ed62140ac553a256af112199a92aecd2da432aa	b245b3bff4f05d2372ad07a8be6a4f602538c809	applied	mm: hugetlb: fix a race between isolating and freeing page	-
+4.9.257	2a2e1e97098604155720938331c224180b015470	637cdb40b7365fdc48d58e5a3cbb63e8b2614cb0	applied	mm: hugetlb: remove VM_BUG_ON_PAGE from page_huge_active	-
+4.9.257	332293a2301fde82bc41b359f870a96871764aaa	667c687adfb0318a0dc17a17824f6f89790a6255	applied	mm: thp: fix MADV_REMOVE deadlock on shmem THP	-
+4.9.257	7175b118978c97bba5286c3c58361fbba312fcbf	13d215ce8d72bbc8e7ec193799599237004a448d	applied	x86/build: Disable CET instrumentation in the kernel	-
+4.9.257	8cc3e209628bcbe352246bec1bc2d28196023549	b31f5c4e00196084ce8adfda345fc783bb338a2a	applied	x86/apic: Add extra serialization for non-serializing MSRs	-
+4.9.257	00717a9de7cda4a0aaa1af184dd694c8d633df48	972f8146e601ff0338c3ea7f25563a6b80486bf6	applied	Input: xpad - sync supported devices with fork on GitHub	-
+4.9.257	53e37f9950b3fc833bc7b0e01ba65262b2fa9d25	0d850a43204f8ec686165911ee7fd464b1d33d28	applied	ACPI: thermal: Do not call acpi_thermal_check() directly	-
+4.9.257	14e849336f40fcac71020c3e12e50d6bf4248e32	88a6d60a4566bb313d07fb8bbb8dbc2e2e36dd64	applied	iommu/vt-d: Do not use flush-queue when caching-mode is on	-
+4.9.257	efb6fba8d6dea6b506e7901de1885244f8d5d9e9	79b6dfa0af10b2d9ebf3fc8b99724ff4b23b1cc4	applied	ALSA: hda/realtek - Fix typo of pincfg for Dell quirk	-
+4.9.257	282aeb477a10d09cc5c4d73c54bb996964723f96	b59c2771cf799cba626603cfda836b5cd39e0b0d	applied	Linux 4.9.257	-
+4.9.258	dee92931fb17fbdb05d3521512cf76b59c2b2648	-	already-present	mm: memcontrol: fix NULL pointer crash in test_clear_page_writeback()	Empty cherry-pick and entire patch verified by reverse application to the current index.
+4.9.258	028bd866c45ae8c10d9d804da56851c0e47cc761	014d3d9a1d0992bbdcf00c74fbd66e31d70ee3ec	applied	fgraph: Initialize tracing_graph_pause at task creation	-
+4.9.258	1ed9569b384895bb4b9e7763ce284987babdb17b	1af70b4912a50aaa3c0996988a64e901063aa3fc	applied	remoteproc: qcom_q6v5_mss: Validate MBA firmware size before load	-
+4.9.258	fd9d119a3ea08436cb393463ab3797b77f2199df	f6569fb6aa94392089fcb83297c663ddf52b3d68	applied	af_key: relax availability checks for skb size calculation	-
+4.9.258	b18f94503a7a7f969ee50a68a71c67f69a5f662b	c6fdb8695a7cea14beb41b94cdc81b0156400a26	applied	iwlwifi: mvm: take mutex for calling iwl_mvm_get_sync_time()	-
+4.9.258	37d6199f88705d02e2cd5eb94a29e0d67e202ca5	57541de78019f69f7a788cf2b6eeca2c8f39cdfb	applied	iwlwifi: pcie: add a NULL check in iwl_pcie_txq_unmap	-
+4.9.258	2724748a46ebf8d38be2585f3502aa0a9255f38c	9980c1bf269784a197ec93730c0f4e46932a1a57	applied	iwlwifi: mvm: guard against device removal in reprobe	-
+4.9.258	41e0f723ec3d8fccbfac736d36fc957e407eaffc	c370e5b705cee9c83c30ea6acf9814e87d84cbd1	applied	SUNRPC: Move simple_get_bytes and simple_get_netobj into private header	-
+4.9.258	3a184a1f3196543c161b8a190213786cef3dd82f	e184ce6b4837aad7451c1e979e9e1473331b27e0	applied	SUNRPC: Handle 0 length opaque XDR object data properly	-
+4.9.258	316c6cc08df0adef4f7e336ad801ac142b70dc8d	45838f45cf75f5b5aa96a5b618626b93434f7bee	applied	lib/string: Add strscpy_pad() function	-
+4.9.258	ba81458a039bb706333b58ec69f891dc36789dde	f53726aef44a9741491da93aa1de9cf3d4cd4053	applied	include/trace/events/writeback.h: fix -Wstringop-truncation warnings	-
+4.9.258	aff82146369808334fc93948ed41ab0d05ebb9a7	33fb699afada710fc29776fd9c8eafe36410fb8c	applied	memcg: fix a crash in wb_workfn when a device disappears	-
+4.9.258	ad8fdbabcc33c9a97d4225faabae802af329ee49	211a9f70ad3e370be15dfc5b3304bcf83727fd6e	applied	futex: Ensure the correct return value from futex_lock_pi()	-
+4.9.258	dc3f2ff11740159080f2e8e359ae0ab57c8e74b6	7f3f259122aba983b64b9e6b67dc429f9bfe4d2b	applied	futex: Change locking rules	-
+4.9.258	9c3f3986036760c48a92f04b36774aa9f63673f8	de568bd3c2aff8115f57fa35c9597a7f67567b84	applied	futex: Cure exit race	-
+4.9.258	c03b2b87218ea2f4584430e6bc88a6bde64e4b57	b5d7a0ce6065db2a018de2cf64212ffbc91969e8	applied	squashfs: add more sanity checks in id lookup	-
+4.9.258	a19f1bf023ad2ba3198b2ede9189579acf8419af	92c6ab11185dde9191f4e76a5f4085f1513329f7	applied	squashfs: add more sanity checks in inode lookup	-
+4.9.258	eca93bf20f70e0f78c8c28720951942f61a49117	b3e92c86b571e559bf3a763a51499d241df0cb3b	applied	squashfs: add more sanity checks in xattr id lookup	-
+4.9.258	8b1e20baa575475565fa131bf3ad94b4202a736c	f07fad15e16db75ffd6c869f3aa3d6451d6c352c	applied	tracing: Do not count ftrace events in top level enable output	-
+4.9.258	2e584b1a02eeb860e286d39bc408b25ebc5ec844	26234cb90ee905090da1d50b5d1023dd6bef4809	applied	tracing: Check length before giving out the filter buffer	-
+4.9.258	47b8c987a73457b7de26199495936e7760ba877d	8e33e4f0c3b798315310bcdaddd7db6d4bb6a738	applied	ovl: skip getxattr of security labels	-
+4.9.258	32ef350a6f8662e934e50d1895eeb2de1f085a65	4698cf36690b16ef74f33941432a735392e14983	applied	ARM: dts: lpc32xx: Revert set default clock rate of HCLK PLL	-
+4.9.258	3fcc1c363091882fd90355ece3d85f8614692bd4	555179f0a482d4adcbc5fb39b9612e772541505e	applied	memblock: do not start bottom-up allocations with kernel_end	-
+4.9.258	253150830a012adfccf90afcebae8fda5b05a80f	9b423641e4237c0736bfac0890cc3c3ec469e9d2	applied	bpf: Check for integer overflow when using roundup_pow_of_two()	-
+4.9.258	dd07df94e62ee60446adc4790467af66577e2c12	e751b18e5bfce1abf4111a827dedc003985fb12c	applied	netfilter: xt_recent: Fix attempt to update deleted entry	-
+4.9.258	7ee20fd8a8976c72d60af4f085f7dacfd8e29cce	c84d330b3d503f89a1742b5c08f9a71cd06e7b69	applied	xen/netback: avoid race in xenvif_rx_ring_slots_available()	-
+4.9.258	540b8955b674b90cf5823891f9cd72dfc9a41517	0e94b1e88d14374da06fd4c68d040bb081264008	applied	netfilter: conntrack: skip identical origin tuple in same zone only	-
+4.9.258	af9f48e43fd6d2e9916e1ed731e05258c56f5b48	81dd652b814b57cd710234ebe1d8885cea7726bf	applied	h8300: fix PREEMPTION build, TI_PRE_COUNT undefined	-
+4.9.258	b882452d6738ff6b17dfa6b7429363605b72f62b	2d173256f0801dd263f2edb401575e3448fce0d4	applied	usb: dwc3: ulpi: fix checkpatch warning	-
+4.9.258	466f63dda8a4d30a748c40346a150d6d7cc290d7	03fa30f01304f8dc175094a8215ea3ab4fad7542	applied	usb: dwc3: ulpi: Replace CPU-based busyloop with Protocol-based one	-
+4.9.258	221a2b2f4f8a8dc49033300d1ad7322ffc2ab063	6c2e7fb5b82feb248646de50b1c15f82aa869380	applied	net/vmw_vsock: improve locking in vsock_connect_timeout()	-
+4.9.258	c23a7acb08543fa9f9d23aad5a1e8cad64555d81	64627ab0153cde09daf625d202d81346511069de	applied	net: watchdog: hold device global xmit lock during tx disable	-
+4.9.258	2638ff117e46a1918842740e000d328e78756901	89ebc01da67e7d0e236861938c90fc125587080b	applied	vsock/virtio: update credit only if socket is not closed	-
+4.9.258	d8a3f2ac33bdcde58c70befb0c9396a77c87d948	a9b8743b7ffb56f763444662b2ccfd3f3f6d3f82	applied	vsock: fix locking in vsock_shutdown()	-
+4.9.258	d10795e33bce1b2530a5106d3d1e91b1f7a76e6f	190a3afb0bc1545d73b8792245ea84591d88fbe2	applied	x86/build: Disable CET instrumentation in the kernel for 32-bit too	-
+4.9.258	6b6810c2a4129b508649888a98ce925caeac9fdd	e3f4a4d7922d8a5f8cd3cac43598ed94d5e425b6	applied	trace: Use -mcount-record for dynamic ftrace	-
+4.9.258	90220daf10a3b3b97d1a6c4623a8ac23ce0cf675	cfd725e83f0285fa45b65c69b7c90cdfa723e7e0	applied	tracing: Fix SKIP_STACK_VALIDATION=1 build due to bad merge with -mrecord-mcount	-
+4.9.258	3f50dfb06e9814be82e099cce25d7ad9aa4e0256	a8ecd34549477afc97aebc1bc8e9398bcef0c0dc	applied	tracing: Avoid calling cc-option -mrecord-mcount for every Makefile	-
+4.9.258	34156171ae855364456933c1aea81ea0f2536853	914ad839919ed3e9c8e0c94c831be8c53443941b	applied	Xen/x86: don't bail early from clear_foreign_p2m_mapping()	-
+4.9.258	a3c335bbc0ec0b56975a82d4c29c95279631e9bf	4c74940fdaf51d0d128a6e0c591b10521d9287ad	applied	Xen/x86: also check kernel mapping in set_foreign_p2m_mapping()	-
+4.9.258	c5b81504415eeee141036834eb4d756db4f8105a	09d5937f8766391ce70c469bb72a03891f70360d	applied	Xen/gntdev: correct dev_bus_addr handling in gntdev_map_grant_pages()	-
+4.9.258	3a707cbd8138284d9f43b66edd29b56ca76b00cd	411dd40732e23e086fc040728c88bad7d3531669	applied	Xen/gntdev: correct error checking in gntdev_map_grant_pages()	-
+4.9.258	06897d9dcc0d3194044815af13252886ecb39c3b	ed65fee15f46b5ad3be1b472fb2c37f75f8e0eb2	applied	xen/arm: don't ignore return errors from set_phys_to_machine	-
+4.9.258	746d5c20c9cbeac0ee9f24a51862eb551c7b8706	140ad87414d602a1022ea10367e071ff9943ff4c	applied	"xen-blkback: don't ""handle"" error by BUG()"	-
+4.9.258	a0e570acdb610f2cbe345a32ddbdf941644131b1	5f925776a99cd1aaeb21459855b8dddce00d36c2	applied	"xen-netback: don't ""handle"" error by BUG()"	-
+4.9.258	5bf626a00983102b9c70f0bf12adae784b9cfe85	89512941b4da33d50a05dceb85543063a9cfb5bd	applied	"xen-scsiback: don't ""handle"" error by BUG()"	-
+4.9.258	4cec38115dfd5d5c123ece4f4a55165a5a2e8cc0	503a4d4a44438752c984e01775176fef3acd5eda	applied	xen-blkback: fix error handling in xen_blkbk_map()	-
+4.9.258	4b03fee62e0baa2ee93fb467eec3067a857b3c6f	0825666fdac1a09038aac1e52fa53ea899f55a66	applied	scsi: qla2xxx: Fix crash during driver load on big endian machines	-
+4.9.258	402b9d70c75d83438be4407ab0a1c4715e4771f7	05085d4cddb156cf3acd0a4236b879c4ca3bfd01	applied	kvm: check tlbs_dirty directly	-
+4.9.258	5b1d078507bd33ebf6c2083fa363cf5832809c19	9fd7d94f002a25a05aaadc9496f7dfb012ca7e49	applied	Linux 4.9.258	-
+4.9.259	b12d39309ecf08cdcab716a5063f9ec23cb9f001	-	already-present	HID: make arrays usage and value to be the same	Empty cherry-pick and entire patch verified by reverse application to the current index.
+4.9.259	f2810e90f51cfbd7a8c0f46d180ba5a663860cda	2cfd2d98062e4dc43d556476d222dd35d400e29d	applied	usb: quirks: add quirk to start video capture on ELMO L-12F document camera reliable	-
+4.9.259	143b78ada2c7ddacf585f79a3f3190fde5e09f0e	eb3fb6219334a9d7f32bba598ff34c245654ef2e	applied	ntfs: check for valid standard information attribute	-
+4.9.259	e73f76dac89e381ce02bec4967dcae51f87bfd68	4dae4caf6866f72dea4a93d6ca881dc0ef9035ce	applied	"igb: Remove incorrect ""unexpected SYS WRAP"" log message"	-
+4.9.259	4e8cea357d4b0c492ec7170a966ce525b1f32c26	-	inapplicable	arm64: tegra: Add power-domain for Tegra210 HDA	Only changes the HDA power-domain property of the absent Tegra210 device tree.
+4.9.259	9989a876fb565667d7ae59c3fa71d32b2a949b51	9a7a77dbc2a7177506945476578595d2148bc2c5	applied	NET: usb: qmi_wwan: Adding support for Cinterion MV31	-
+4.9.259	742300e32db00f008e944acafaeba9a12730eff0	533eb753f1bfa1bc762d108167ccb1363ecaf333	applied	cifs: Set CIFS_MOUNT_USE_PREFIX_PATH flag on setting cifs_sb->prepath.	-
+4.9.259	cb954c14ae49dd900843a19c34b941c4ffbc8716	2a32917d29267c61fd4aff966e8ac6ab110bcdfb	applied	scripts/recordmcount.pl: support big endian for ARCH sh	-
+4.9.259	e918edb24c1df63153514db97ca4e1106ac2b488	8a435c9d1ba1b7fec33f18349d79e31d1a210876	applied	kdb: Make memory allocations more robust	-
+4.9.259	c72ceedee0f0e152a1b41ecf4d3b806181b29050	e3e921bc2fc2e4d21c4abc0cb439f52b82ec9ee4	applied	MIPS: vmlinux.lds.S: add missing PAGE_ALIGNED_DATA() section	-
+4.9.259	776ce24f7bbf8b6fa4c47f7a194af8990ff2cbd2	460d05daf0e9f0cf99330ceeb4c8a87b6e758919	applied	random: fix the RNDRESEEDCRNG ioctl	-
+4.9.259	cc916628eae7a8494b9a3de329d7baf12fd964c6	786bd00aee0b55bc518cb1ab5f19e61cb2550f02	applied	mm, thp: make do_huge_pmd_wp_page() lock page for testing mapcount	-
+4.9.259	d91b4f3fb16fe74a9003a1e1071d7df9bf3822c4	7a6dab2ca130e4b0de74711444529f592102dc72	applied	Bluetooth: Fix initializing response id after clearing struct	-
+4.9.259	63571068e68764af975fc0d7a8e9f2c1c908f16a	64cb2bf8bbaaa604791618acf61033ed19daf5d7	applied	ARM: dts: exynos: correct PMIC interrupt trigger level on Spring	-
+4.9.259	31036a9275d19578801905e755cebb071dc4f9be	d5cdc0b951a84509e93243f6003c7b4e37ea8796	applied	ARM: dts: exynos: correct PMIC interrupt trigger level on Arndale Octa	-
+4.9.259	f2241bc570cb4156bdfa7493b286cd5e0e956a48	-	inapplicable	arm64: dts: exynos: correct PMIC interrupt trigger level on Espresso	Only changes the S2MPS15 PMIC interrupt trigger on the absent Exynos7 Espresso board.
+4.9.259	7116df39e90b19732c441194a4631ebe11f0311d	a8b27bef383b8de28925b910f9a8c3b0b71a6e5f	applied	Bluetooth: drop HCI device reference before return	-
+4.9.259	b85dc359e93b66f8f4673fcb635aaa41f9e665c0	8dd97704b9645a976aa2abcc511a07ac64ab18f7	applied	Bluetooth: Put HCI device if inquiry procedure interrupts	-
+4.9.259	a17c47fc75aa7c7e0ccda4e4c73b6735e753ca4f	02a311f9541739ca2865a6bd948ac679940b6acb	applied	ARM: dts: Configure missing thermal interrupt for 4430	-
+4.9.259	5497b8060f04f0750d54b01fdff6731a3ed05d6f	583aae6f0a3d5d08fa4828ec5f0531df2be8e0e7	applied	usb: dwc2: Do not update data length if it is 0 on inbound transfers	-
+4.9.259	7e0ac2ab33f4248e1961ae4bc743b5e4fe061240	85a84ea144eba6e422d2ea3ca43fdb7f483d8f48	applied	usb: dwc2: Abort transaction after errors with unknown reason	-
+4.9.259	968c0d10b123bb39909e3bf78f8ad0e3249ee07c	21567f021bed3daa15f4d8b6882b02ae56b86458	applied	"usb: dwc2: Make ""trimming xfer length"" a debug message"	-
+4.9.259	6b9fda9e783653087077bbc511cabf700a3f6ccf	-	inapplicable	arm64: dts: msm8916: Fix reserved and rfsa nodes unit address	The reserved-memory and RFSA node corrections are confined to the absent MSM8916 device tree.
+4.9.259	bc690c8239c3646434e19792851e825fafdb2782	f9a5a89d3c0dc879c71a1cdb199af29b4e8de9c1	applied	ARM: s3c: fix fiq for clang IAS	-
+4.9.259	ec6d14802c244992c0f3863699557b3a3bbc188a	26b4b80da388d863f1030555ed503c0a92c26a6d	applied	bnxt_en: reverse order of TX disable and carrier off	-
+4.9.259	2f70de5b98e58d48ccf37198395c5f47b4cf89a0	122f6fae3e92d51b65c1a11b9cdbbbd20af78d6a	applied	xen/netback: fix spurious event detection for common event case	-
+4.9.259	51b0fe9e23b862764082acfa3bd35cc4f1a479bf	84b653fd79fa23185a653063107e5dd695391c6e	applied	mac80211: fix potential overflow when multiplying to u32 integers	-
+4.9.259	1ea5287697272ee7e50e123c54666aa53e6ef8a0	2f89e8045e2ec38ce1d03101d6775bcac6338a8e	applied	b43: N-PHY: Fix the update of coef for the PHY revision >= 3case	-
+4.9.259	a3824b82b9aae69758326858fb1fa42827e540d9	44993f8cf3f2cd3cf2a05961543d62aa86c63630	applied	fbdev: aty: SPARC64 requires FB_ATY_CT	-
+4.9.259	b9910719ff7e8261ef2c612530632e274f1e515c	6df83199d96a450394890cf22436671dd753bdb1	applied	drm/gma500: Fix error return code in psb_driver_load()	-
+4.9.259	6db962613fd08117a7556e4ad9f9d5a426190599	d02cff27f20c94cf008483a1a8001a64b0fe1e57	applied	gma500: clean up error handling in init	-
+4.9.259	a1371240c87237aeddd4d30b8dfb8a63e0d3c06f	bbc3f484bf23df97387093c8184eadf8a382bc04	applied	MIPS: c-r4k: Fix section mismatch for loongson2_sc_init	-
+4.9.259	c1ccba7757186ac0c5050aff2c8ef6d508780617	6364f7b81a5d162dff9408ba0ac3b7910cc94404	applied	MIPS: lantiq: Explicitly compare LTQ_EBU_PCC_ISTAT against 0	-
+4.9.259	d2fd855afd700a9a3359ef2129d86c20c9576f9f	3c25841b3de72dc29387ecb16abd8f2ab0fc9cdb	applied	media: vsp1: Fix an error handling path in the probe function	-
+4.9.259	f2f29ba22ce630eef0abebd6722d4d11cd924f83	ffac3143cd52006a2032f92b261d7835894a48fb	applied	media: media/pci: Fix memleak in empress_init	-
+4.9.259	df52480bc888d2b31993dd1f333883648cd1906f	369c7b320653b3177ba7956c94b0d86dc6a541ef	applied	media: tm6000: Fix memleak in tm6000_start_stream	-
+4.9.259	0a6204baab6cb18c84d79ce39d4854b369e8c523	9abb305ca9fc27b8ca2d28a94306b0057adbe1d4	applied	ASoC: cs42l56: fix up error handling in probe	-
+4.9.259	2eca62576cb2f8149b8e009356083bb7cdcf3c17	14cb5ec05d6cad433f2b851a7659d67f97090942	applied	media: lmedm04: Fix misuse of comma	-
+4.9.259	adc85e9e5925c42ec72dc8d2c787ec97c31f47f9	cba8507e04e8194f60cc1fd1334acba6c4b71132	applied	media: qm1d1c0042: fix error return code in qm1d1c0042_init()	-
+4.9.259	7d215b21b703cf8350f463561c2fbf6b73da7287	243953bd88e3cc023ddbe3dd62063d9730b2c6f7	applied	media: cx25821: Fix a bug when reallocating some dma memory	-
+4.9.259	c9aacf1cbccf4cfac54fb25ebe0831957449956e	bf4aeccacc1130eaad508a13f1e11a37d15fd175	applied	media: pxa_camera: declare variable when DEBUG is defined	-
+4.9.259	1926aa3d0cef2510e58099b80513ec3a4054f810	b45ed09b91ae60fa65206edc712af6b5838ed1c4	applied	media: uvcvideo: Accept invalid bFormatIndex and bFrameIndex values	-
+4.9.259	afe8372892ceecc9e06ea894a9b81424d2db11c7	f80eb63d826912f61aef368f19b0cb6c3f4bf4ce	applied	ata: ahci_brcm: Add back regulators management	-
+4.9.259	2f36ef5863955893af5a99e0b2d73c8e2b6401a4	6aa90339a861b5953154fbc2199630d03fa4dd1b	applied	btrfs: clarify error returns values in __load_free_space_cache	-
+4.9.259	db5d0634e2fc519c00b8c2cb3329c5b3c5500417	3b704f8c24f0c30d1d4c46f5d9fa525d7f93df44	applied	crypto: ecdh_helper - Ensure 'len >= secret.len' in decode_key()	-
+4.9.259	c123b189a03524ed6c987f7b0564f1b8a2c8f072	78506475d0807425cdc6b8f57f81125ff36899b9	applied	fs/jfs: fix potential integer overflow on shift of a int	-
+4.9.259	0f37fffb9494bd15f09355d02fd24b9a01865be7	35265d2ffe5d442f55f24dacb352161f9a8d551e	applied	jffs2: fix use after free in jffs2_sum_write_data()	-
+4.9.259	8f04f67c3a30cb5987084aae8e95cc06f0b2c482	cb0d9efb5c5dfa9663b4c71045233746c45fce85	applied	clk: meson: clk-pll: fix initializing the old rate (fallback) for a PLL	-
+4.9.259	1f85fb0c28b0afb96085275f25bf1fdd1673935b	393890672a03f82d6d6ee64afefc4c24c0db4b1c	applied	spi: cadence-quadspi: Abort read if dummy cycles required are too many	-
+4.9.259	171b503fc2dd384ae9ec10c9bf65159d9bbdf966	4cc80e2ea357fef5d225f102a1b105a3d5d3666c	applied	HID: core: detect and skip invalid inputs to snto32()	-
+4.9.259	f7c051a9c59e65f7167befb2da8597f223db7ea4	5dde45419c2a34397f56e43fd3c4492c20d942f1	applied	dmaengine: fsldma: Fix a resource leak in the remove function	-
+4.9.259	225dd0f10d2a450dfc4c11c30bdac1e2e4456b12	f597872c3a593823dc94e0fbdf92cf8e8bb9de47	applied	dmaengine: fsldma: Fix a resource leak in an error handling path of the probe function	-
+4.9.259	86ac82a7c708acf4738c396228be7b8fdaae4d99	fbec9fc5d9e15d3c66e587c4c800b0f929af02d1	applied	"fdt: Properly handle ""no-map"" field in the memory region"	-
+4.9.259	666ae7c255f9eb7a8fd8e55641542f3624a78b43	e434b7e8b8062f95f7dc24682d1a1353eaa88ef5	applied	of/fdt: Make sure no-map does not remove already reserved regions	-
+4.9.259	de352160c9cf07bc641bbcae5c19a65e9be7b55f	e90d8614ceeb4892e24232796dfecfb4c6d192c2	applied	power: reset: at91-sama5d2_shdwc: fix wkupdbc mask	-
+4.9.259	2b1cbe30b1da2a46d8032868d391362cdec90088	90fed7a2e878f1fa5fb81c4a58fe9d5933c6441e	applied	clocksource/drivers/mxs_timer: Add missing semicolon when DEBUG is defined	-
+4.9.259	e0ce3009ed614c3f91d28311a0758cf76e48a680	4c125484494cfdcceb8c14a4a8a42c6b05ab80c1	applied	regulator: axp20x: Fix reference cout leak	-
+4.9.259	ef89b3861774b1f560915b9560b03158f9817392	ff9dfdd2fb033ced5cf45270fd154877103a99e0	applied	isofs: release buffer head before return	-
+4.9.259	5224695677b3c5ed1677bea24f1a74796e202ec6	94c90f6f30a9849f51f672dcf214890c2f0b2e5f	applied	IB/umad: Return EIO in case of when device disassociated	-
+4.9.259	cb033944b4ce790f5cb5daa952860305e064d859	33efea0714c1ff8c320248c99c7cd353cee1f4c3	applied	powerpc/47x: Disable 256k page size	-
+4.9.259	24e2838815d3ca626c0e40b2aba544275026591e	110efe549ab6dd83abac5b23b49e104fb357b190	applied	mmc: usdhi6rol0: Fix a resource leak in the error handling path of the probe	-
+4.9.259	a90acaf2f582d933799ff78f47334ff925fd94c6	dff044ccc2bdd390a9dfcdabb9e2d1bcfe56ef5e	applied	ARM: 9046/1: decompressor: Do not clear SCTLR.nTLSMD for ARMv7+ cores	-
+4.9.259	2d090061a807b34ac063220a2d31feafdebf76c8	ea2516dad6adb9fa9d59e8b9e6ccd4ade23bfa6f	applied	amba: Fix resource leak for drivers without .remove	-
+4.9.259	75f4d0fb87a578c7483ebe881f283dea12ee396d	3143aba143175ee4299a120d7b1c839005d7bb4b	applied	tracepoint: Do not fail unregistering a probe due to memory failure	-
+4.9.259	a47a647670e0c5723e3435494b1a059e6656452a	f19e7811588a8cbd40efc34285290c28d884ebdb	applied	perf tools: Fix DSO filtering when not finding a map for a sampled address	-
+4.9.259	f82338b24249c2b641570c0fb8d4b26af450846d	d9ec8736644a9903f448bb04d3c50e3a2dfc6f85	applied	RDMA/rxe: Fix coding error in rxe_recv.c	-
+4.9.259	3d52ca491941152808bd9bde5e46c4afb199a225	da00733ad26c72330a734c9a67febcb5a7193be8	applied	mfd: wm831x-auxadc: Prevent use after free in wm831x_auxadc_read_irq()	-
+4.9.259	fdbb2f1036136779526074b478b4ad32688ca70d	b959aec726b47360126b9daf0143dc538390c1fa	applied	powerpc/pseries/dlpar: handle ibm, configure-connector delay status	-
+4.9.259	cc7f1178fdc75373bd5359a3103551a287dfdaec	22b3c542ced3e9c9e0f53c2bcd16b84c0bf69bbe	applied	spi: pxa2xx: Fix the controller numbering for Wildcat Point	-
+4.9.259	0695dfb7b7366e289e82f229333a8473e0989530	29510653a68e161f5ec0b6ebedf537c0189bdd23	applied	perf intel-pt: Fix missing CYC processing in PSB	-
+4.9.259	f5d476c62842a636f43b082f349b449eae7d3531	b49b433eb13b0bfe58d0ea3650ecd0a24203cd10	applied	perf test: Fix unaligned access in sample parsing test	-
+4.9.259	68a188bac1f720d7da89df41b87716bdb58c0792	0717c3851e8b9189b7d80d157394e90d98735e76	applied	Input: elo - fix an error code in elo_connect()	-
+4.9.259	4086dff96c3a2b4315477c960b5bd4bee44233bd	2db057c9f5bc58b243df8bd41a2d6d2c1d0338a7	applied	sparc64: only select COMPAT_BINFMT_ELF if BINFMT_ELF is set	-
+4.9.259	9564e59f7028dabd836ef441cabc3b5b6fa33dd3	2f195a99096905d958937d6ca5acaae1d46e5038	applied	misc: eeprom_93xx46: Fix module alias to enable module autoprobe	-
+4.9.259	e93414b7606f17a1483f56bc5c74fb5014f4fad6	6f2f602b0717aa6f6f89cecd087a998bfc371e98	applied	misc: eeprom_93xx46: Add module alias to avoid breaking support for non device tree users	-
+4.9.259	2af5bd8b91dbd71521b3bfe89aef0360c5bc64a9	c39320bdbdc65f5fdc96ffe5350459584652f3ba	applied	pwm: rockchip: rockchip_pwm_probe(): Remove superfluous clk_unprepare()	-
+4.9.259	3b57af8553fcb039a433a4fca5ee8ca9faa68d96	3fc7bdb48e8d59b1c8a0c0767558a77e45c9f7f7	applied	VMCI: Use set_page_dirty_lock() when unregistering guest memory	-
+4.9.259	5a442c5d0784864e9a4faeafedac574cea0d5260	d2aa9313f7c2e092e4b5ec41f25b69fb2e2dc9d5	applied	PCI: Align checking of syscall user config accessors	-
+4.9.259	b4a5b1c71c06daba040ad1bfc75509fc11fc4770	226add0ebc4990ce208cb4562ab7bfcc1e39e56b	applied	drm/msm/dsi: Correct io_start for MSM8994 (20nm PHY)	-
+4.9.259	f04d8a39b63e0a406025a92624840bd4ea61162b	1c0d5e02936000703040b0093928c39b7d071db5	applied	i40e: Fix flow for IPv6 next header (extension header)	-
+4.9.259	42f8b5a8189e7e0f3b673e0aa461c27fd2b961be	fade4112e1aa5867bd4783e2f9014afd9f70fb90	applied	net/mlx4_core: Add missed mlx4_free_cmd_mailbox()	-
+4.9.259	35939beeb91c5042af96f449ff11478a40b7093d	566b99345cdc1896e97fe2ffc5862a74245ab7f5	applied	ocfs2: fix a use after free on error	-
+4.9.259	0cf08111cbacef7eceb292bfdca2662e3fbee424	06e0a9ad82261bedbf2e9d4dede2bfcd6b799938	applied	mm/memory.c: fix potential pte_unmap_unlock pte error	-
+4.9.259	cef250a29e537da10f7544d94cdddedcc6a920d0	41d199b262e3547bca4839672ce84265afbb3916	applied	mm/hugetlb: fix potential double free in hugetlb_register_node() error path	-
+4.9.259	b3fcbf957c111b84c9f07d59464835004133507b	98f4072b32ec702c62a4afbf51ccaef36e2a165f	applied	arm64: Add missing ISB after invalidating TLB in __primary_switch	-
+4.9.259	f9a6414e4e1124a662c583c484b60809fa702d60	6fae15c55651b2cd112f650a0cbed72029680f68	applied	i2c: brcmstb: Fix brcmstd_send_i2c_cmd condition	-
+4.9.259	ab76778cf32c916f0e3fcb08c6240b4255e2e22b	097f4fed50ae42fd11b10062f32326fe25c96b50	applied	scsi: bnx2fc: Fix Kconfig warning & CNIC build errors	-
+4.9.259	9f703f70a3873a1212abed6dfa65c091900144ac	b007ab3d258d49629a6a9c0b74c82eb1da8b049f	applied	"blk-settings: align max_sectors on ""logical_block_size"" boundary"	-
+4.9.259	f986fe58512168896531fca94e04d130e559aa8b	edee41f680310b3252a15da7204740f8a4d2b835	applied	ACPI: configfs: add missing check after configfs_register_default_group()	-
+4.9.259	e729c3fce738817b6e6ab2c35baebd97cd78c1f4	0946b5f55f83a1ef590a2999ea0c7a6f57a793a9	applied	Input: raydium_ts_i2c - do not send zero length	-
+4.9.259	bdc2cea4998ad47a606a03a38dfdd8c6f73d08c8	b8f61f59d302f0bd8cc0c4002f292601c550e065	applied	Input: xpad - add support for PowerA Enhanced Wired Controller for Xbox Series X|S	-
+4.9.259	e0154ded9330c188863b09824c3b07ebafa6e5a4	2e36d124efc46c1e6e07889f259f9f734b2aeceb	applied	Input: joydev - prevent potential read overflow in ioctl	-
+4.9.259	e9e8b376909965d60875c622f2c172919600e673	626b5a859a6b7cbe0b44db1c626e55c5cb821a09	applied	Input: i8042 - add ASUS Zenbook Flip to noselftest list	-
+4.9.259	2ed4d2a139ab7fc93ec5407aaecebcec3b180da9	8ae5f8c47ca6c8441f112d7d9e24372d0992eed3	applied	USB: serial: option: update interface mapping for ZTE P685M	-
+4.9.259	046f347755a3557387984ade430f796efdc6c998	24e80c97dd4499b98352af0f2aa199f9eab7895c	applied	usb: musb: Fix runtime PM race in musb_queue_resume_work	-
+4.9.259	d8149f836c60aa5c94b8e5803ed22a74732a8498	6d26a4bf3398e05b43048b3d3b600b14033ce73e	applied	USB: serial: mos7840: fix error code in mos7840_write()	-
+4.9.259	9c246cac2dd1359ab4f64aec95b13ae5638ff3cb	9e6365dd3e64c1039081d4abbb1d2291f3299c18	applied	USB: serial: mos7720: fix error code in mos7720_write()	-
+4.9.259	58c5d6c7ff577c49b0a076f5a56535af5fb7ab39	15aaedf03a3a5c585bf0dc8c7753c5d802aba1d4	applied	usb: dwc3: gadget: Fix setting of DEPCFG.bInterval_m1	-
+4.9.259	f848d257a195432867b32dc4b3ef89ce2fd88ba1	1c241700cc33a02b27a9aa0ce9df023b075d1084	applied	usb: dwc3: gadget: Fix dep->interval for fullspeed interrupt	-
+4.9.259	22ac48d0e4dd4c5d68dc0436acf6b1ec816ecfce	eb8d33034877f6ba23be495aea0456d0eca04265	applied	KEYS: trusted: Fix migratable=1 failing	-
+4.9.259	e7e9bb37bfdaf6ac81365706b4949027b07b941a	6b76854fe02f8b0786b12f2cd26c3e46e4736024	applied	btrfs: abort the transaction if we fail to inc ref in btrfs_copy_root	-
+4.9.259	fb0f1f49386e53f9b08c2f331201bdabc3907fc7	04816574c6c5121cdc6e75a95c19f21d561fafa6	applied	btrfs: fix reloc root leak with 0 ref reloc roots on recovery	-
+4.9.259	5fdd05dc81b0f4a5dfddc494cb48333d95cb0f6a	c2a21150cef5a2782cfb970936c82fc9662ece44	applied	btrfs: fix extent buffer leak on failure to copy root	-
+4.9.259	e2e1857a87e394466aea1c631c80b8bd42b7eef5	4e9a9ed673c383337d0587f69185ac9af067c9f5	applied	seccomp: Add missing return in non-void function	-
+4.9.259	3bb93cd8e872455cbe4a5f6daf3e0df44e225b91	ad1df2a7c37db1b2c3dbdc6f84a8b61dc5e9a6b2	applied	drivers/misc/vmw_vmci: restrict too big queue size in qp_host_alloc_queue	-
+4.9.259	93fbff0d8a5aa6374e743ed2828af1f0268939f1	bfa8a16d3ba2fd4c2bdf15d764d7718a8e7fdfb6	applied	staging: rtl8188eu: Add Edimax EW-7811UN V2 to device table	-
+4.9.259	fbb316c4b5da70099cdfafdecbdbdcd67a2ca9f5	ea02b78937c68a994bf0fea2433ffd5e2766d493	applied	x86/reboot: Force all cpus to exit VMX root if VMX is supported	-
+4.9.259	161f2b9e0c199bebb5e2f336be179a68b05c72a6	e762d3cc38f7937e1de741dcd7c77e80d0a42682	applied	floppy: reintroduce O_NDELAY fix	-
+4.9.259	1793fa7df4ee4266798827d2f4e38e44e4578ecc	028ab3c4d30cd0696ec1f87a55c4520cf530acc7	applied	mtd: spi-nor: hisi-sfc: Put child node np on error path	-
+4.9.259	2a8e54334e39021595d35cf02cd1e52a5f9d5883	12f28b88368967db12248cb71a5b13942861df9a	applied	mm: hugetlb: fix a race between freeing and dissolving the page	-
+4.9.259	b0b0e0a1824c7a32dbc860911695289e221bb796	86717b744bf6a0ef9417bf263929dcca90cec0a1	applied	usb: renesas_usbhs: Clear pipe running flag in usbhs_pkt_pop()	-
+4.9.259	26f0ccbfdeddff0d8a5f55c630bb2634bd07a433	ab144853f88c843d1252e14cda86af292181be64	applied	libnvdimm/dimm: Avoid race between probe and available_slots_show()	-
+4.9.259	3d852076edc74181952c844cf09ac1827418e91f	bd86cdf62b7509c32bb1aaaaeaf822c884b9c51e	applied	module: Ignore _GLOBAL_OFFSET_TABLE_ when warning for undefined symbols	-
+4.9.259	e540571d692c7b3f7efc2d5208585d32753f67d2	afbdcba89c8e64433311375215b3f4c690c85bb6	applied	mmc: sdhci-esdhc-imx: fix kernel panic when remove module	-
+4.9.259	828d937f52d82604dc430ed889b7dfb008c874ad	31cb1acc847812488122bdb25d80e0f0932fe9fc	applied	gpio: pcf857x: Fix missing first interrupt	-
+4.9.259	60ca07c563c22e3ba8bfff060c390ca9c76b5e30	95c32523cef4bade7783c8eb0118d2ca4b45202b	applied	f2fs: fix out-of-repair __setattr_copy()	-
+4.9.259	00d0241c7631c9344a283f2e6e676903d2a387f0	3b03f235685f6cc236fc79d541df0d8344be9e8e	applied	sparc32: fix a user-triggerable oops in clear_user()	-
+4.9.259	24f1d3c8705ac2df36f38d3a8dc1634c872ddefe	129ebcdaa85bb5043602b48086e68078858ebf7a	applied	gfs2: Don't skip dlm unlock if glock has an lvb	-
+4.9.259	0a844454604455672b432ae466460a6628cc988c	f3914c18f6592c44a3c8d85104d4523c4675237c	applied	dm era: Recover committed writeset after crash	-
+4.9.259	e74eeeb341b51763c911df7b67b659ffb347fae8	137bdf5ccd75c384fe91bcbdc56db9b008afd3b7	applied	dm era: Verify the data block size hasn't changed	-
+4.9.259	357730919e4e10a40e542b1ade5091d6c3689840	28af670643ba099c7c092eb40220eaf07cea015e	applied	dm era: Fix bitset memory leaks	-
+4.9.259	812320f33f734c2bafadf389ce5aca5def782570	ba93731eab203bb93aa627f234a4f60d78d7c4a9	applied	dm era: Use correct value size in equality function of writeset tree	-
+4.9.259	7c6c9a481258615001a56663423dca717b38f28a	bf3009e6409d4a0d0254317b5a02faaa5fb4a4f4	applied	dm era: Reinitialize bitset cache before digesting a new writeset	-
+4.9.259	c01bba48c51fa442dc833f889c2390c21b060106	4c521ca9efd973f41b659c85c77bc0f36fbb08d8	applied	dm era: only resize metadata in preresume	-
+4.9.259	0d351804d4dc4ff9f4f76221c46b2ed59f1de571	10926ab0b917ba464ee9b1ec71e80defabb0f5cb	applied	futex: Fix OWNER_DEAD fixup	-
+4.9.259	91509e84949fc97e7424521c32a9e227746e0b85	5d7f2ca4d48ffad0ff3ec64196fc5771aaeadc53	applied	futex: fix dead code in attach_to_pi_owner()	-
+4.9.259	e9b06769ba0cff2cd1087c1b10c10d5280387bb1	03789140b5daa5270e2f1cfcde5646c2088bacf3	applied	icmp: introduce helper for nat'd source address in network device context	-
+4.9.259	7f551b4b49d76455c4d3ab2e5c92288407fd5729	a75f78a393912946feb0ff316e758f4c3bc2b508	applied	icmp: allow icmpv6_ndo_send to work with CONFIG_IPV6=n	-
+4.9.259	8837a95eca09b2b1d8a1d9f64ef0b12259029b68	8f51387507bbd179f9e7cfedfb1d92523cad18ea	applied	gtp: use icmp_ndo_send helper	-
+4.9.259	b7124be76322a09ed5ff76ae516356d9459a9995	b769b5c4c257846383e4f1e36f07a88730e86097	applied	sunvnet: use icmp_ndo_send helper	-
+4.9.259	8b572a58c02337aaa20a93e7e62b341c4f09be86	a9253f25a30229061b842b8160dfa0e92a03eed2	applied	ipv6: icmp6: avoid indirect call for icmpv6_send()	-
+4.9.259	9e94705d07d94d736fb100765b9e142de4839b2b	d1609490af8fc7b98d02d91535cd4e167ae807c4	applied	ipv6: silence compilation warning for non-IPV6 builds	-
+4.9.259	0c5bdc21049f652bdb34b21e2acb3f7d395b17cd	a0333b469ec14982978626fad6d1d3ad6409584c	applied	net: icmp: pass zeroed opts from icmp{,v6}_ndo_send before sending	-
+4.9.259	768f95fc36443c620f1b7a61568f9fc80d89058d	84e04571d7c7351702d3251ba77836b780080ae8	applied	dm era: Update in-core bitset after committing the metadata	-
+4.9.259	2e782b1d9958ac86cccb317a83e5574f154c3b1b	2d69956c74a7061ace6fe8398a8226adfab9ae32	applied	Linux 4.9.259	-
+4.9.260	bfefc9e38d18167a93e670579ce662f2bcb40fe4	cb9204ab035cc4d5d1b0d6eec58538a7518a2aff	applied	futex: Cleanup variable names for futex_top_waiter()	-
+4.9.260	921a7e30b1c26e2ae654d1908f55e3720f2c7f7c	fac425a9df69b6b9ddfc14e13438c0602588fbf2	applied	futex: Cleanup refcounting	-
+4.9.260	312d9d66a7d5e33a02fae5ddc63c9a172a1b529b	19f5960c353555358ef3182c54048fe0f7e70109	applied	futex: Pull rt_mutex_futex_unlock() out from under hb->lock	-
+4.9.260	25a678da6d8a4def2262447fd37e85f2dca26c76	7b9198f21a8366efb9186c6be48fd5d4201881b6	applied	futex: Futex_unlock_pi() determinism	-
+4.9.260	9787adc793abc49c08b111c9b3eb69f250bcc3b4	2fcfa52883845e1e03dbb19ee7e8e46fc4684ed7	applied	futex: Fix pi_state->owner serialization	-
+4.9.260	da1b9ad9f05c0c0676055e39756294f3eefbe934	debb7ff6bceeede4de6443b43de799cbc403a1af	applied	futex: Fix more put_pi_state() vs. exit_pi_state_list() races	-
+4.9.260	69015306e3d079fe2cc5a503c52583eee7a8f450	4c028b94d19ccc52db920cb3af4b0404ef0549a6	applied	futex: Don't enable IRQs unconditionally in put_pi_state()	-
+4.9.260	c331604edfdb9877eac74833bce966b5b0440c02	89f55e84424053ab3842a3b009636976cf336393	applied	net: usb: qmi_wwan: support ZTE P685M modem	-
+4.9.260	355a04fa1fc23c4fb1d16440e62d46a42691e96b	2cc41e28a04306869c47796076610e557260a709	applied	arm: kprobes: Allow to handle reentered kprobe on single-stepping	-
+4.9.260	afba2aabafe12a5849470f6e8d2d67017a17c528	f23df0c7bb6f14f3806faed2bff686031d23203d	applied	scripts: use pkg-config to locate libcrypto	-
+4.9.260	0073d6fd611a57eb2066395ec5bb53befa65e579	e174089e991ae3215014f54f78de0fa260c7d27c	applied	scripts: set proper OpenSSL include dir also for sign-file	-
+4.9.260	02a5c250737ea7c0e95eeb45f3942cdd19605e47	b58d3824f190e14f38f185a691d237c8a43c7bfe	applied	hugetlb: fix update_and_free_page contig page struct assumption	-
+4.9.260	beb25678ff55ced63626582afc39ef358c4bed64	51f0aa823019ca7fe58e99cf5566022c6aabe41a	applied	printk: fix deadlock when kernel panic	-
+4.9.260	e32210d1f0fcdf27a60ddf1211b7a5ab2df44fc0	c1485ac60b92368ff3580a2c95ef66ab6e2cbc33	applied	arm64: Remove redundant mov from LL/SC cmpxchg	-
+4.9.260	73dc3ba7d9e9ef7d5e2c0ef7ba80442dc009d468	d515d75003057bd07952cd25446a11393b6a22aa	applied	arm64: Avoid redundant type conversions in xchg() and cmpxchg()	-
+4.9.260	1b62277f4c057daff9bb44a28b6f781b6dc6e3f2	8ced2d087a86d4cb4911ba97b34e729e419502f6	applied	"arm64: cmpxchg: Use ""K"" instead of ""L"" for ll/sc immediate constraint"	-
+4.9.260	3e2b4c23b4b926061940e67af974bf7ed0c53bc1	242a5cd77f8abbe7df894cfbb083aec4635a0281	applied	arm64: Use correct ll/sc atomic constraints	-
+4.9.260	6ac49d2dfd82e552d5721086b7b7254f8e7d10a8	f2ff9607f3326c3a72123e612ab750e0ea8e0b74	applied	JFS: more checks for invalid superblock	-
+4.9.260	4e40abb19ae33661f1cac3f426bf144485295f66	4531b64e526413616d516b3cc6cae056fc03cbea	applied	xfs: Fix assert failure in xfs_setattr_size()	-
+4.9.260	db89bac63878a9f23c8ad79c21e8905050e17240	2644aa8e9700b6d7951b5b6aaa89040a05ba02a1	applied	smackfs: restrict bytes count in smackfs write functions	-
+4.9.260	ec697f7f3f6a89d4dd1af113587d0330b5a033e8	100b8303e12eac926699a6042a62fc867a852fae	applied	net: fix up truesize of cloned skb in skb_prepare_for_shift()	-
+4.9.260	d645eb72a39b58e6ff1ffa7084224bd73683a5c3	32b87400cccf1b4c5f647105057308eebd8fea44	applied	mm/hugetlb.c: fix unnecessary address expansion of pmd sharing	-
+4.9.260	800f9739fc21291c3b1e7b56c91dc21c399974d0	75f7f86727b6e929b6efbdbaced5436575fad663	applied	staging: fwserial: Fix error handling in fwserial_create	-
+4.9.260	c1a98acf681f11574d9a965c843f08b6537e2998	1b3811caa48b22432f63ede9be340a75e456ab24	applied	x86/reboot: Add Zotac ZBOX CI327 nano PCI reboot quirk	-
+4.9.260	0fdb8c22e90b229edfe2c669880db4ff39bada69	4e39679341afcf53d2ae4905f364294ad4bc3291	applied	vt/consolemap: do font sum unsigned	-
+4.9.260	eaafe14544ab20fbe81c51bc2f5763fca5b2d4b1	5c55b49ae394633aa51d97b35805402b84eda1c9	applied	wlcore: Fix command execute failure 19 for wl12xx	-
+4.9.260	220871dbfc0fa260c9f22bd9ea90c65d2eea31c7	e7046011d7400b4942abc8917b1908fe4f849621	applied	pktgen: fix misuse of BUG_ON() in pktgen_thread_worker()	-
+4.9.260	33d4775274d8d69bc3786df1d9a197a28921f1e9	fd23b8923d7e67b393d3d6e1880e1e3b9e442b8b	applied	ath10k: fix wmi mgmt tx queue full due to race condition	-
+4.9.260	ccc432ef66a2565e8c5945ce67c3bc8987e60511	baafc6cbf535cdf52d7c9fb48bb40657b1d201b9	applied	x86/build: Treat R_386_PLT32 relocation as R_386_PC32	-
+4.9.260	0f47da61873da3b295c18b7b4d49ff5af3ffe19a	272ab93f21fac385ed5a39328579c2ea7c514782	applied	Bluetooth: Fix null pointer dereference in amp_read_loc_assoc_final_data	-
+4.9.260	671f2a7a4a37166d5c7fe7a99be85f3070105241	eccf2569f945fb52bf9217a9ddb52aed4b49ea9b	applied	staging: most: sound: add sanity check for function argument	-
+4.9.260	d920b0940a0b2c0671e5a69ed3b3fe3a3a50b970	f2abffd5efcd17b4a4ec5440a9dce8110e3f10a2	applied	media: uvcvideo: Allow entities with no pads	-
+4.9.260	a483236b41db0228bd4643d7cc0a4c51d33edd93	9c41d67b8c7f5aa90871fdb70bc8e49993c648e0	applied	scsi: iscsi: Restrict sessions and handles to admin capabilities	-
+4.9.260	f3c3dcf355325a58a0322f69c568efa9650e560c	1e5d3b329769db2abe710ceb90426fe6c0b24138	applied	sysfs: Add sysfs_emit and sysfs_emit_at to format sysfs output	-
+4.9.260	9ce352a1fbfb9d16353ea30cf4b922a1a049fe69	0418ae4d5de6c77835de3700fe120294aa82b365	applied	scsi: iscsi: Ensure sysfs attributes are limited to PAGE_SIZE	-
+4.9.260	83da484358770d6e50eace0c140bef981324adca	6e5d6ad802201a8ba8e8b8ceb4fff73678fe478b	applied	scsi: iscsi: Verify lengths on passthrough PDUs	-
+4.9.260	d1ae0cfd1fab27d170caf905e519198cb144d523	f2b889d8fb76f90e418fce60307958412d9d3307	applied	Xen/gnttab: handle p2m update errors on a per-slot basis	-
+4.9.260	2154a1c60be3ccf59b62af636acd2aa44a531432	9fbb75b02ef0e59938ded158f5ffe53aeb843854	applied	xen-netback: respect gnttab_map_refs()'s return value	-
+4.9.260	d72be3a8e50bf0ea157dbcf3fb98d18574f9e9d3	c912e89f1beb7a829d33ea306d260035e6ebd5db	applied	zsmalloc: account the number of compacted pages correctly	-
+4.9.260	da4e1e3f6260c6f3f083505385c2ad7295193297	050c35d2e805be63ed820afeb76d24ca5e4e9b1c	applied	swap: fix swapfile read/write offset	-
+4.9.260	80c22132c0f4bb91cef8c9001bde3057c07f005f	d88c2bee84935a23fbbc44a73050606ba38d1335	applied	media: v4l: ioctl: Fix memory leak in video_usercopy	-
+4.9.260	e4f10e5782ccc49ac2a6a8e32afb5e570a6dfc7b	308c5b1f9a3531d7eb5c0b13facfe9b2bb6710a5	applied	Linux 4.9.260	-
+4.9.261	1c3c5136bb8446136098e53ddc622e7caac42277	f906f1072304a4a27494f52ec2059474da6162e3	applied	btrfs: raid56: simplify tracking of Q stripe presence	-
+4.9.261	6d511a8b6f358d672ab3be2497ab843aee8da400	653691e3ce7917e428b8a3650059b80c8a355dd6	applied	btrfs: fix raid6 qstripe kmap	-
+4.9.261	4f836aa4fc449693e3e79cfe7e1fc08a3ea967aa	50e3587a624b936647489320056532223cc0df14	applied	usbip: tools: fix build error for multiple definition	-
+4.9.261	44e48ebe5d17fcd0b42d7a4059eea5619737e948	f0630b03be02cce4e784a4727c62bc050415e85f	applied	ALSA: ctxfi: cthw20k2: fix mask on conf to allow 4 bits	-
+4.9.261	b2caacb95a00251ef586dac134b8614ddde7565d	0b3f82fb2bc7c1f1e0c6bb5f52e043777452c110	applied	rsxx: Return -EFAULT if copy_to_user() fails	-
+4.9.261	75c5d315412626fbeea2349e2849be348edb5300	49dd97a8d9ca2033d110e2714c8467943bd57e9a	applied	dm table: fix iterate_devices based device capability checks	-
+4.9.261	a36aeadeb4c2ff2272933b5df0ff26bc66e5d787	c06573172084d6da28c72cb914033eb695b24fe6	applied	dm table: fix DAX iterate_devices based device capability checks	-
+4.9.261	1d648460d7c513b1f500b7887c9af98285340432	90ba78ce33fda82ed4f34961f8fc8c4ac64df6aa	applied	iommu/amd: Fix sleeping in atomic in increase_address_space()	-
+4.9.261	dcfafc6a2c5f281841418b3b6d8e66589382d5bf	d3b980cf5cbd357ddc02ad8215c69b0fab1b94a2	applied	platform/x86: acer-wmi: Add new force_caps module parameter	-
+4.9.261	60fa1eaeb18eb606275c8af402c32d08cbc804f1	c2245a68f041822568eea820e8fa5210c41bae7a	applied	PCI: Add function 1 DMA alias quirk for Marvell 9215 SATA controller	-
+4.9.261	c52e592d413098e366a18d8e398edaa42971f33b	21721126d007d0ee39b9d21278212ecd012f56b4	applied	misc: eeprom_93xx46: Add quirk to support Microchip 93LC46B eeprom	-
+4.9.261	1feba1d9c860c6082d5f7acfde54feae74151a61	310fa6dcd7dce72c306918d706405ddb42543ea5	applied	Linux 4.9.261	-
+4.9.262	04086bd73b2a595d9a4dd1b05ace1bceae644390	0fd12a4b66276d58919b7e9853ced05231c9c737	applied	uapi: nfnetlink_cthelper.h: fix userspace compilation error	-
+4.9.262	a44d6eeda482b164f437c4f12c79d59f16ac0b7f	b5bb6976a3bd552abf4f011ffa7505ba21845acf	applied	ethernet: alx: fix order of calls on resume	-
+4.9.262	b4be21f897857db6a5d0a4c91009fde643429aed	5c3764ce65952713c8ab405b1efd9ae95ac56e30	applied	ath9k: fix transmitting to stations in dynamic SMPS mode	-
+4.9.262	d04c87722f072a056523d354885a74b41f4d6836	29713021258b17a313db569e0628661635a7c2ee	applied	net: Fix gro aggregation for udp encaps with zero csum	-
+4.9.262	3dab7f96b85ebe13c9c8831632add6831bb64ad0	9de4df268214f7eff608ceafcf035bc3fa7c9427	applied	net: avoid infinite loop in mpls_gso_segment when mpls_hlen == 0	-
+4.9.262	fa2cdf772770bee1f47ed5b20b5f7ba418f57872	2b44193e7a8d2cb6bb4ce1913acce49d1aa4332a	applied	can: skb: can_skb_set_owner(): fix ref counting if socket was closed before setting skb ownership	-
+4.9.262	679f002ce370e943a3911901cc3d101c6f63bde8	f877079f2c2f5bac5913d184be27866f61a60e2c	applied	can: flexcan: assert FRZ bit in flexcan_chip_freeze()	-
+4.9.262	057a5c50ad712045cc52916ba9f431625fec7d7c	d1e933b04a0228a0db9547ad31922ce30ecdb810	applied	can: flexcan: enable RX FIFO after FRZ/HALT valid	-
+4.9.262	d7d62156f4efabed593ae2e3b4c52d78a96abf09	a8aef78655274b9f043e43aadcc9fc24136ad11b	applied	netfilter: x_tables: gpf inside xt_find_revision()	-
+4.9.262	03fba6376df17a8e072aa8f85ecad1b31a2dc573	446fdd9d833225248e67713e906820d1629eac4c	applied	cifs: return proper error code in statfs(2)	-
+4.9.262	c4742720750ccbb6b2cb9905a8a6e186d3e14603	82216617592505b4f0a3a8a78e9ecc6626ed3caf	applied	"Revert ""mm, slub: consider rest of partial list if acquire_slab() fails"""	-
+4.9.262	502240a547cb910d87e39862b4c5396f8487700c	9a98aa2f7254e040b2cbe5ab3f52ea91241a3a4e	applied	net/mlx4_en: update moderation when config reset	-
+4.9.262	d2d5b9d8bf6320eee9a8fc2a9a27a987929ad1a6	b1269bc7ce09c522d92b253fe318b7ab0ff7403b	applied	net: sched: avoid duplicates in classes dump	-
+4.9.262	bdadb5cfa20e561cf1507dd4ee739db8f89b1673	6fdaf026f6c9eb590fce13fbfc4c5090ca3b92ec	applied	net: lapbether: Remove netif_start_queue / netif_stop_queue	-
+4.9.262	69b672be94a6a80c6e0a6c2e880c4f612a616652	8cf03982f5532ffd418661301acc9a5706fb2ad7	applied	net: davicom: Fix regulator not turned off on failed probe	-
+4.9.262	427b3fc3d5244fef9c1f910a9c699f2690642f83	3397207d3f68d3d0d990e5f69c562745e6578ee1	applied	net: davicom: Fix regulator not turned off on driver removal	-
+4.9.262	f05fec7ac7bfce3493df1d3f34664d8ceb011992	fa1f60e514f4ffa255710034f4299652f07889b7	applied	media: usbtv: Fix deadlock on suspend	-
+4.9.262	394c16012e71dc5aec1114a486b47d304fa8658c	fef1e6a2276cf574b2a3cde03024a1fc571da262	applied	udf: fix silent AED tagLocation corruption	-
+4.9.262	2cb2d0a61bd247311bb5407ace32a59dbfd016fb	4af0fa008eb04aa42d2573ab2989d848debd4c89	applied	mmc: mxs-mmc: Fix a resource leak in an error handling path in 'mxs_mmc_probe()'	-
+4.9.262	8584d48326edcc4d6ffc9a63c1f23e88111e9b4a	c44328de2d831faa0eb8b3c1d12cc4334c8f1d45	applied	mmc: mediatek: fix race condition between msdc_request_timeout and irq	-
+4.9.262	6a7dbc9d734caf2f160c6f9f3102d7ca95e16ab7	4a881e8081293125eb742735bd2cfdf32d8dd4f1	applied	powerpc/perf: Record counter overflow always if SAMPLE_IP is unset	-
+4.9.262	a3641e1cb8062ef05347ec79031b78487a679579	8c3afa14a7e751809d2000df4ace161b7fb8acbb	applied	PCI: xgene-msi: Fix race in installing chained irq handler	-
+4.9.262	2597a7e20f98efc6f402b5c9959e76a50c44cc92	05244f959dfb0fbb7570ea65012ad020fefcf3d6	applied	s390/smp: __smp_rescan_cpus() - move cpumask away from stack	-
+4.9.262	e82144c6a45df45a4ea32e54c08c9a64ef461327	b2e7cd0a425b4ca9c455e5ac61621e2c41fa405d	applied	scsi: libiscsi: Fix iscsi_prep_scsi_cmd_pdu() error handling	-
+4.9.262	eacaad61ccf0024282adf47314c15c24d97359d5	91528f9b1350ba588f34deba8578a83567860d83	applied	ALSA: hda/hdmi: Cancel pending works before suspend	-
+4.9.262	b9f55371cbf8ff7444caf22160069ca24c959af7	859ea30ed564074823bd817e0631f112480b152a	applied	ALSA: hda: Avoid spurious unsol event handling during S3/S4	-
+4.9.262	1ab39800776831a027ab56bc8ca2004375870b0a	c0da457150dadd27451e40aea8d20075f443c84c	applied	"ALSA: usb-audio: Fix ""cannot get freq eq"" errors on Dell AE515 sound bar"	-
+4.9.262	68fb688eeecedf7e99675c8ff684f7e9e4c128e4	10da9c95d5bb32c578f1a0648c9e32dc4d094f0a	applied	s390/dasd: fix hanging DASD driver unbind	-
+4.9.262	bf56e12f9815fd1f918df752cbc25ab31156626b	d1fe77505400efdffb86d4af48d361839afe7abf	adapted	mmc: core: Fix partition switch time for eMMC	Use GENERIC_CMD6_TIME when no partition switch time is advertised and apply the existing 300 ms floor afterward. Retain Samsung's 100 ms multiplier for nonzero values, also present in N770F OSRC, Apollo, DS-ACK and CrownTrail.
+4.9.262	d6aa3d86d280737a58bdb8cf43e7d472b42a4191	36037c3a569daf184f2a75fcc4907fb2bfaeae39	applied	scripts/recordmcount.{c,pl}: support -ffunction-sections .text.* section names	-
+4.9.262	94a197f7c980f2e32349957aeb73d33ae0760c9b	5ea935e1a72f0a8146b4b0eb471e477c0a391d07	applied	Goodix Fingerprint device is not a modem	-
+4.9.262	a513f0ccf7dd91b5e74bf342c5823551d52be5d6	acb6e8b009ce887245ffb89d89fcc9ae339cd654	applied	usb: gadget: f_uac2: always increase endpoint max_packet_size by one audio slot	-
+4.9.262	71e1fd7aae75752bd62b3712768edaad587dc75c	e513c8300a9f8ed0b91beed4723a24d75361804c	applied	usb: renesas_usbhs: Clear PIPECFG for re-enabling pipe with other EPNUM	-
+4.9.262	fb90a661518c0908a624f118f59900eb9e39a73c	09959a630e8c4d45a8cb385ccb5d76ee7a7498ea	applied	xhci: Improve detection of device initiated wake signal.	-
+4.9.262	246603c01f7e1be3e5ffbb737af931aa2f5d7ff6	04080d3b355e661fed7c23c780daa1188b8cf147	applied	USB: serial: io_edgeport: fix memory leak in edge_startup	-
+4.9.262	a8bf648d8e2d3904faa30736e3a9c030ca04cb01	a855c31cef1f8b2252266e129638991fd67a1452	applied	USB: serial: ch341: add new Product ID	-
+4.9.262	9ab01a99780d5c8cd5b75121600246ad4df5fa77	c29800a3ce1450465fb24d1534dd889e1c211f37	applied	USB: serial: cp210x: add ID for Acuity Brands nLight Air Adapter	-
+4.9.262	f8a9a2e14a7f59037737cd3fc24e0b0df06b2e8e	3f375f28a291bc73898f4e2bd3283a7b1ae825b9	applied	USB: serial: cp210x: add some more GE USB IDs	-
+4.9.262	6162d497bf279fcf8a4c34c7e4ebfbc56984451b	aafbc6fbd988604a9cede1899d1ac96db7751a15	applied	usbip: fix stub_dev to check for stream socket	-
+4.9.262	af15987a3feb57f9d39df8fedd4a1d91717805d5	9fccd373f046e1c38b174549393b62c055841a57	applied	usbip: fix vhci_hcd to check for stream socket	-
+4.9.262	d5708a353836ac704b3ba88b36c5d48c3ac878e7	9a98cb2218f130818743223b2c46a1a99beb1fbb	applied	usbip: fix vudc to check for stream socket	-
+4.9.262	bce53f0b8e90d2821ec5fa14689949a025e8b63d	526271341640d46366b3e25bf3eece9b04eb1138	applied	usbip: fix stub_dev usbip_sockfd_store() races leading to gpf	-
+4.9.262	1373fa756a287e2f24d9743f38a402a8826033b9	e48a9388189b6b5e2af68e44df9bb91c6cd32b5a	applied	usbip: fix vhci_hcd attach_store() races leading to gpf	-
+4.9.262	9705bfef9b66ecd3f6a582b72d5316b02d5a1b34	b0cf1d209f4e96f17aa2bef4f11f61e620d73be9	applied	staging: rtl8192u: fix ->ssid overflow in r8192_wx_set_scan()	-
+4.9.262	b318d268318be4c229fb4c0d4f6ff1d7251c88d7	3d0d7aa9def7604ec83bca0b9e5254afdf0a7f13	applied	staging: rtl8188eu: prevent ->ssid overflow in rtw_wx_set_scan()	-
+4.9.262	d601d4a2ef747a4601dd7aa84902ab003e4c3d30	18097325379eb8dcd4daa8189d4277ab49c315bd	applied	staging: rtl8712: unterminated string leads to read overflow	-
+4.9.262	ff98520280d704669971bab2ba08c0434ba1bd36	6054c94e47f801e2545f920bfc4e3e1dc3461eb1	applied	staging: rtl8188eu: fix potential memory corruption in rtw_check_beacon_data()	-
+4.9.262	ea5287d887a61c61bad2e10fa58e4c844ff0fbd0	aa54dde9bb0f981c0a001fdfcbbe3e623a9a033b	applied	staging: ks7010: prevent buffer overflow in ks_wlan_set_scan()	-
+4.9.262	e7e1b1d1b666be9f82e728bae33f925d6614693f	1dd2130a9b2a6d03944557d3575be6d63f2551aa	applied	staging: rtl8712: Fix possible buffer overflow in r8712_sitesurvey_cmd	-
+4.9.262	6419f1c13f9ea630a8e9321827d9bedd7fdda087	e97f21eba41594366ee729f3133a8ae677843665	applied	staging: rtl8192e: Fix possible buffer overflow in _rtl92e_wx_set_scan	-
+4.9.262	4e384bd9c60534b4601c4eb747f20fbbea7fcf74	7ec0a494ec1f75913f611acc547994ccf8cc730f	applied	staging: comedi: addi_apci_1032: Fix endian problem for COS sample	-
+4.9.262	5937f182ebfc124ea7a4617c94d490094cdfb2a1	921696addc85453812d2107a096102e428835456	applied	staging: comedi: addi_apci_1500: Fix endian problem for command sample	-
+4.9.262	5e3515d2e3fe86deff0a8dbab8736a84ef3af058	221a496c815cee858d6d1d410505910d428f7625	applied	staging: comedi: adv_pci1710: Fix endian problem for AI command data	-
+4.9.262	66491618dcb82583d55be5888ca05128ec62e97e	54326b5fe271e152e2be87e69c944ec3153b637a	applied	staging: comedi: das6402: Fix endian problem for AI command data	-
+4.9.262	c1081de3cc129ebd4fc9d31f808d03925d166cc4	7854983ad80c4e791826844554b836109eec8de1	applied	staging: comedi: das800: Fix endian problem for AI command data	-
+4.9.262	3f5c61193fb10e4f664644bef7d5d93e0025617c	b9180606bcc4e93e4f6d8d27a7e93f2de644df29	applied	staging: comedi: dmm32at: Fix endian problem for AI command data	-
+4.9.262	c6ba9f63d4e4d383eed3adcd9c48379a38523992	3aa5a231c997ba39fb133e0dd149856febfb39c5	applied	staging: comedi: me4000: Fix endian problem for AI command data	-
+4.9.262	9bc4094e971608e3246ba436346c6d5e7ebd952a	40ea97f2cdc5656f1bef62314bd9397cde25cb03	applied	staging: comedi: pcl711: Fix endian problem for AI command data	-
+4.9.262	963a800d7bcf4f84beaff2b35dd9b4d8202ee08e	4a9089647195e8754d0ee096a298f3b19f538549	applied	staging: comedi: pcl818: Fix endian problem for AI command data	-
+4.9.262	b3565d78451249448e479ac46b5878fc1c201efa	83b765a61c907775b07ac47238e1b9e0f8086c5d	applied	sh_eth: fix TRSCER mask for R7S72100	-
+4.9.262	6e9c8624935fa41d5f3acf97b82eda7694ef333a	67962fdeff1f6eff15eb04a2342539395fe00ec9	applied	NFSv4.2: fix return value of _nfs4_get_security_label()	-
+4.9.262	490d393a949b40a38077030b7469ed3b7ea154e5	2b344f08dc2511c23eb32157c35fe0ae19ca0bc7	applied	block: rsxx: fix error return code of rsxx_pci_probe()	-
+4.9.262	6f5c47f0faed69f2e78e733fb18261854979e79f	66873a9c827c7617a966f043e86368c8d017d76c	applied	configfs: fix a use-after-free in __configfs_open_file	-
+4.9.262	721e7cd6c56abe7d5696695e38ec4a77c631c3bd	64b67803bd5a245a2ff10ee21acacf9a005e8e6b	applied	alpha: add $(src)/ rather than $(obj)/ to make source file path	-
+4.9.262	83306862879f01d6365e6a5361156a354b0c91f8	cb85473e871349cc594b3b823cf41a737e218d03	applied	alpha: merge build rules of division routines	-
+4.9.262	d7a8d0240331e3efd3022f4e49f7fdbff6b6be75	d094ac4d501d60f72025465afdd5dfa419dabd91	applied	alpha: make short build log available for division routines	-
+4.9.262	8d8f9b3df7d32e2eb358bb34c42ca603c20b705e	a15af69bb07e8c379f6e8639a339e81aa94a6dfa	applied	alpha: Package string routines together	-
+4.9.262	4e7957e21602aa284d4c12f1de76359aa758f85e	a6ed17e7d3e0625c6c14727adc8c732f6d4ba9d9	applied	alpha: switch __copy_user() and __do_clean_user() to normal calling conventions	-
+4.9.262	3d8ca21dc4cc67306374d9143d832ae0c2ae4fab	43de65c84a6f2f5b9af1f614543b4038d4b1295f	applied	powerpc/64s: Fix instruction encoding for lis in ppc_function_entry()	-
+4.9.262	467a50d5db7deaf656e18a1f633be9ecd94b393a	49a0ad2ed0027f3306ab405d5461c97b2b534fed	applied	binfmt_misc: fix possible deadlock in bm_register_write	-
+4.9.262	4b8b728400cc500b2111de82288856646a429b28	72c43008337d896fa677511af626ac024bf51aee	applied	hwmon: (lm90) Fix max6658 sporadic wrong temperature reading	-
+4.9.262	2a667b9a2ee4c6d3ebe028e4b594a5eaad5d0abd	9f8e36a56a0229c1d29a7b34f5580343bf18330b	applied	KVM: arm64: Fix exclusive limit for IPA size	-
+4.9.262	9c8c498ae28e116f26509d72d0db667eb5414dac	ffa72fe6138c856792a16853408f9ad6d26f1492	applied	iio: imu: adis16400: release allocated memory on failure	-
+4.9.262	10f675ec4eda0801791546980b35cc41589815aa	ccda81913711ae764b0140bdc76e247d073f2375	applied	iio: imu: adis16400: fix memory leak	-
+4.9.262	9afae4bee6275dffdce3236a41e395030d482ffc	4e1ceadf365d5bd4256fce20b234cbecb4d9fb77	applied	xen/events: reset affinity of 2-level event when tearing it down	-
+4.9.262	a8103671cc79610b121b0bdfd5cfdc7fa43de88e	be1c036b640acd2bb5c6a19ea4e868b9dc47003e	applied	xen/events: don't unmask an event channel when an eoi is pending	-
+4.9.262	959b239634239ca2db0de5c822dad1ae48c0a861	686ffb477debb0f6c915a7c3aebd20977a25fbd1	applied	xen/events: avoid handling the same event on two cpus at the same time	-
+4.9.262	1ba8eed749a47a26e28fd1cb745d0dc9688d0ed8	87c546e10792d642cf0e694e289b79a93f3bf618	applied	Linux 4.9.262	-
+4.9.263	d01b5fc061683e8fc28499b283fab39838730c9b	9b02f93d42cf0d78abf5c2881a1a84b04e218d7f	applied	ext4: handle error of ext4_setup_system_zone() on remount	-
+4.9.263	f175d63724fa0738c060a1e07f796f353e4e729f	2f4f478666f93513ec55d7a3c93ce21ee080c5fd	applied	ext4: don't allow overlapping system zones	-
+4.9.263	58ef3832e6864e862e484123bf8501258e968ce0	c30df5558f0d86d5ed25b39510d244937d29539d	adapted	ext4: check journal inode extents more carefully	Apply inode-aware system-zone validation across ext4. Retain Samsung's buffer-head argument and corruption diagnostics, and validate journal extent-tree blocks as upstream does.
+4.9.263	c7f1c92a983a3ce12e58c913395ac3c0d3172e8e	bfc10b8b657672a7c5e51d2c22c5b466a6a22988	applied	net: dsa: b53: Support setting learning on port	-
+4.9.263	c31cd5fd02c26c15fb1814f1e8c389362f4e17cb	7107d724f519da058995512d979cf336500f5a09	applied	ixgbe: check for Tx timestamp timeouts during watchdog	-
+4.9.263	13f759dcb05d8b27ac83eca9cae87ee738957ad1	c716af2a9d0fe64d78fd534fd52ba02dd939aed5	applied	ixgbe: prevent ptp_rx_hang from running when in FILTER_ALL mode	-
+4.9.263	ca403b79f4330bb5a8df3551e39610db6c06c46f	e1b8742c866b02fef19a2a945ace7691b9526174	applied	btrfs: fix race when cloning extent buffer during rewind of an old root	-
+4.9.263	8daf2ab0631d0ca0331a1c63e45c6cd2a46b76af	6df6309b7a6b8d045c7bea04292f69f5f29e4bd5	applied	nvmet: don't check iosqes,iocqes for discovery controllers	-
+4.9.263	47de847588f68264659712961acedf5aa1c5eecf	4fe19ad70452fb7768833b5c8c5c522a77fc931e	applied	NFSD: Repair misuse of sv_lock in 5.10.16-rt30.	-
+4.9.263	edf3c31a1a34323ff59ec91e7b064d1e5b4f186e	4a982ed094ff4479dcfcb2757e90bb10594bf2ee	applied	svcrdma: disable timeouts on rdma backchannel	-
+4.9.263	b932f0813aac33a6d9af858c1701a1d6f283eab8	7941c04730bffefd01c430069a3c3fbe2efa00ee	applied	sunrpc: fix refcount leak for rpc auth modules	-
+4.9.263	18905249c22b343365e6a4a22954d7b97edbdd29	cc94d394add7dbacce0e25713890b686c3243fd1	applied	net/qrtr: fix __netdev_alloc_skb call	-
+4.9.263	debd66577f059bab9d46130625920ee389858542	13f77f6ffa8b2813ffec47d93e69924964f6c1bd	applied	scsi: lpfc: Fix some error codes in debugfs	-
+4.9.263	fe0c15025a38372cfe08bda746bd2851408634fa	4e2b15e0151d471e2243ab3806fab4464cfa32fd	adapted	USB: replace hardcode maximum usb string length by definition	Use the shared 126-character USB constant for Samsung configfs validation and buffer sizing while retaining its in-place string update behavior.
+4.9.263	394ca034bb3eca17c173ccb7b175ab8f685264b8	-	already-present	usb: gadget: configfs: Fix KASAN use-after-free	Samsung already allocates a fixed-capacity string buffer once and reuses its address on updates, including the configuration string published to descriptor readers.
+4.9.263	cd124fcd999d3aafaf4ea72ab2669d79cb67de40	b660bc3ff7d6f493b4920261ce97cb4d2f4ba541	applied	iio: adis16400: Fix an error code in adis16400_initial_setup()	-
+4.9.263	ef8dc3d327cc799e3f6f1af41852f8f954f7115f	3bf6e994ae9369b1f7ab96e30949becd17587f6d	applied	PCI: rpadlpar: Fix potential drc_name corruption in store functions	-
+4.9.263	6c2ab223a7286ecfa016f532b7231fb049fb2a02	6dc11635a9698af4bed09898c6698c666f32ad1a	applied	perf/x86/intel: Fix a crash caused by zero PEBS status	-
+4.9.263	3d9fcc2502dd931aaf13920b61e1f3948030ffed	b5942b67aab9fff58b6622cdaaa9e0bcc853f5be	applied	x86/ioapic: Ignore IRQ2 again	-
+4.9.263	376a76aa925722ecb0ab2e2b0fa765bf0cf06844	81c2d152ec097ddaf5f07193fc82c9e4ff67765b	adapted	kernel, fs: Introduce and use set_restart_fn() and arch_set_restart_data()	Keep the split Android restart_block header and include errno.h for the new common syscall restart helper.
+4.9.263	4a3b824655b5319d272c6e5a7dc35f3f40d7bf6e	1df7ed36a25cfdd64c9b82b47f5b5a042bdbf190	applied	x86: Move TS_COMPAT back to asm/thread_info.h	-
+4.9.263	5b871095c08cc987ba5152ea37ce0c3b23c0ddcd	3076c8793f85d096df27d30951d2360ef0c553a4	applied	x86: Introduce TS_COMPAT_RESTART to fix get_nr_restart_syscall()	-
+4.9.263	5acfb54aebf93deea69a7d5c534392102c27fdde	09376c7530070090ac87674c9956f554d3ea141e	applied	ext4: find old entry again if failed to rename whiteout	-
+4.9.263	542e59b0d184937e7237062afe2010950f6da081	c9a83692065a20778abd83db3cee2d4675d31878	applied	ext4: fix potential error in ext4_do_update_inode	-
+4.9.263	528d3b767ec5c1888f2a259240af9adcbceb0c6b	0373c16e4710b5f677b5ecd3db033d03572e81ff	applied	genirq: Disable interrupts for force threaded handlers	-
+4.9.263	5023febc3a090aa8c812f6149dca451432f69067	39bb06ea2542bc0364fdedd0569948d25605520f	applied	Linux 4.9.263	-
+4.9.264	9b67dcf5cc6a568d6b2482b3b1835dad45a6b82e	4a635c400c1cddc98af99825c66df2fa34eeee45	applied	net: fec: ptp: avoid register access when ipg clock is disabled	-
+4.9.264	9113d25060a05e6db046b76b6ef26e4fe64cb9b3	2316ca01521d4856290c2aac4ee443bde7f40a75	applied	powerpc/4xx: Fix build errors from mfdcr()	-
+4.9.264	164393ee6ca5894aa36bf49a74812261705c287b	423b41541f0c09a5ce91d0fd7fcd1559dd47832d	applied	atm: eni: dont release is never initialized	-
+4.9.264	20b2ca1f0fa09e4f9ae5950bd5d3d74203998651	06812e1f2343b46361985917a7767295966c75aa	applied	atm: lanai: dont run lanai_dev_close if not open	-
+4.9.264	c3fab454a349742888603463351648f62cbc65be	00e416d678030e161fddb66b1ded544db27c0c3d	applied	ixgbe: Fix memleak in ixgbe_configure_clsu32	-
+4.9.264	c8e18cb54708aa173bdc4dda9b3679d0c11ba42e	7e37311a06848eaba20f94dd512b807440b55c0d	applied	net: tehuti: fix error return code in bdx_probe()	-
+4.9.264	54567920b3bcfd704f27b818525ef01872a5e9a1	e524acf45ddd2aa8fa1d8ec463563ad232ed4933	applied	sun/niu: fix wrong RXMAC_BC_FRM_CNT_COUNT count	-
+4.9.264	7c34fb36d1a5f39e98e7b34249ebc33ad780a102	2b5be8e0872801ef5ad6d6ffc3ec68ffd79712a5	applied	nfs: fix PNFS_FLEXFILE_LAYOUT Kconfig default	-
+4.9.264	55ef4f2c5d616589554306e65a603e6635371ff8	f2cbb5d12ec6a57f518b7269f7543162ea26657e	applied	NFS: Correct size calculation for create reply length	-
+4.9.264	ef822bd0d8701a1a901153ec0c8605e4b79101c3	10b214f018b259013c9ff7f4057088328d47d2ef	applied	net: wan: fix error return code of uhdlc_init()	-
+4.9.264	b7c445361734b398f2595ed09ad98ce0437e37e2	174c5a75b34a606092ea47f2be45798638391300	applied	atm: uPD98402: fix incorrect allocation	-
+4.9.264	1acd547ea05c518d277becc6a449415203582155	5307623173563dd461ea09cc9932e6438c7bbf29	applied	atm: idt77252: fix null-ptr-dereference	-
+4.9.264	d54d0aaa05379d5cfcd6db328bf595c51e4fbc98	6d00e52be761e6268b852286c67ae2e2f52eafa5	applied	u64_stats,lockdep: Fix u64_stats_init() vs lockdep	-
+4.9.264	a69c8d135e6673b37ce93291579ad08b95e0d179	ce4c6a27f4eb80fb9a3ce3f40eb4599ac961fec9	applied	nfs: we don't support removing system.nfs4_acl	-
+4.9.264	3abc8cbd044c5ed10bd5118e0f2c7c13823e9af2	0da3dbff6daa7383562363cf9f583b1694eda166	applied	ia64: fix ia64_syscall_get_set_arguments() for break-based syscalls	-
+4.9.264	a1dcff84cbebf6b8202fe6786c11550e64c16181	359318c2d782e8dc0e635b2fd3bffdd9edf310cb	applied	ia64: fix ptrace(PTRACE_SYSCALL_INFO_EXIT) sign	-
+4.9.264	cdba20cdf253b0143391c41101417b54a44fefea	7a7bc4c2c9d47eb5cb232b687dae0f417e030c04	applied	x86/tlb: Flush global mappings when KAISER is disabled	-
+4.9.264	31daf16cbd18ea3d109caa2403f87420884617d0	16bcf494cf42504349dcfe2e31b3136fcf99c780	applied	squashfs: fix inode lookup sanity checks	-
+4.9.264	693202c3e15abd6274f6b12fa1b405121cd119de	fae7e1023b24472332dbab51d05b8b153d057ea1	applied	squashfs: fix xattr id and id lookup sanity checks	-
+4.9.264	7bfe5a144da0ccbb6dff8ff827908e901db0348d	-	inapplicable	arm64: dts: ls1043a: mark crypto engine dma coherent	Only marks the CAAM engine DMA-coherent in the absent LS1043A device tree.
+4.9.264	a196c7dfdc7041c6e10844f793b7547bdfd3f19e	fc1ad89adb751e3f7501d152fc3015d1c4d948d7	applied	bus: omap_l3_noc: mark l3 irqs as IRQF_NO_THREAD	-
+4.9.264	9bd8da264b7ec155cd8a4effe9a830e4d5103a26	7399eb13f78545b6b802cce1b4c5c51199fbdca9	applied	macvlan: macvlan_count_rx() needs to be aware of preemption	-
+4.9.264	51838fb6e0babe14d8c4803d1d7ed8630f7eb7d0	43267f33c39ec69d56a151fbcd3fb655d9e8c0b9	applied	net: dsa: bcm_sf2: Qualify phydev->dev_flags based on port	-
+4.9.264	e352ac6caf4d44c27604f0680f2d6ededbfd9eea	348cf5a27305f6198119833c0171087dd190950b	applied	e1000e: add rtnl_lock() to e1000_reset_task	-
+4.9.264	baf4fabcd5bd56e3140e4f202fd624fd27db6631	18c4dc45aebe575577c35f1164565cc8ce604086	applied	e1000e: Fix error handling in e1000_set_d0_lplu_state_82571	-
+4.9.264	646b4ca277d488acbd0d9474c8f21f934be483db	53090c62c37d4992e7be3bda73066f7da7068710	applied	net/qlcnic: Fix a use after free in qlcnic_83xx_get_minidump_template	-
+4.9.264	a78e15784231aec2979b829fabc4535f28cd4e6d	181038eda0ed9cb54b1cacab30b69e0f306d631c	applied	can: c_can_pci: c_can_pci_remove(): fix use-after-free	-
+4.9.264	eb05021a79688538e5a2306288cf789ab8ac2809	43e7b792e966e369caf5ea48bacf9fdf9c73c701	applied	can: c_can: move runtime PM enable/disable to c_can_platform	-
+4.9.264	735abed1100e41606134a144eb51cc0a1ea4b695	8b8f829acf6e29e488c3353cfe8cf63ee1c1118f	applied	can: m_can: m_can_do_rx_poll(): fix extraneous msg loss warning	-
+4.9.264	3baa636544272ca0233cb0648dc7f9752750a29a	c4c9ff49749cf56c5cfede97b2b5d726c50d2845	applied	mac80211: fix rate mask reset	-
+4.9.264	2000a40f7963836b4cec480a45dd123bdd0c46c9	567de52ed4a1b0b021b782fc11b1bbc2303230fe	applied	net: cdc-phonet: fix data-interface release on probe failure	-
+4.9.264	b877545668276c89b0251ff5dfcda1864392836d	ada6e6b0090bf64acc1e26a0f77cb3a193137373	applied	RDMA/cxgb4: Fix adapter LE hash errors while destroying ipv6 listening server	-
+4.9.264	b38568fe7554587ffde14d4a6ed69eacb63a900e	0d3f3d0d7ad553597ec797b5363099b132abb82c	applied	ACPI: scan: Rearrange memory allocation in acpi_device_add()	-
+4.9.264	e5cdbe419004e172f642e876a671a9ff1c52f8bb	98c15113eb24b87331c848a8f91c0cb65b320ad3	applied	ACPI: scan: Use unique number for instance_no	-
+4.9.264	95cae1b5702f3092cae4cf06b913ce9d4c80d47b	e038e59a52856853799020d2dcb8dd9b9f563b0d	applied	perf auxtrace: Fix auxtrace queue conflict	-
+4.9.264	b71c271c6234161c0b8c43253a9d14c33adcf891	af6b16206fc1cbad56f659799a3f82027dbb7b6d	applied	idr: add ida_is_empty	-
+4.9.264	77d6a4cf9f7a38eaadf6dc5fe9566efc0d6142f2	6ad927424030a7eea4b935161a4d08aa2773bbe5	applied	futex: Use smp_store_release() in mark_wake_futex()	-
+4.9.264	55404ebc9744489c71e190090cccc3f4ad51f88b	b815baf83b39c0556fa913ab778e851778f3b966	applied	futex,rt_mutex: Introduce rt_mutex_init_waiter()	-
+4.9.264	13c98b088c655ebc294aebcc1a11eacf496c4e6e	8df1b16ff4f232fb45e876d64f8073d07e62ae41	applied	futex: Rework futex_lock_pi() to use rt_mutex_*_proxy_lock()	-
+4.9.264	fc9f98f6e52176bea787e8e4213dd54441fbf677	5cde7e2ec205f1cd31371b7b9e7e734a2e06c438	applied	futex: Drop hb->lock before enqueueing on the rtmutex	-
+4.9.264	85de471416ae48bfc8d0eee1248f59c918f7793d	89b32049f0ca100f4a33b3c4bfea1d668d088533	applied	futex: Avoid freeing an active timer	-
+4.9.264	99f4e930a7713b8a4da061b79b1ef8caf79b6d3d	67be8b9730c0c8964ab8d9d7f3e84230b5dd94d3	applied	futex,rt_mutex: Fix rt_mutex_cleanup_proxy_lock()	-
+4.9.264	b4f92d8dec9ba55c6d68cd190f139c682e9700ae	1bda485fe11fd6f50ffe2eb465f1357b4c5e4f8a	applied	futex: Handle early deadlock return correctly	-
+4.9.264	5083fb83381fd011fe4a8e84b7089fcde8cfcb25	83d5ecd77ad4d96cf0292066785cdcabdd9c4eef	applied	futex: Fix (possible) missed wakeup	-
+4.9.264	8682c2e2cc82b3ee5938a5384ddc04baab4c0fff	9cee141551a0252c51c82b524cdf2565afaf57df	applied	locking/futex: Allow low-level atomic operations to return -EAGAIN	-
+4.9.264	bd3ec28fb6d985ee377efe018e2ff8cf7dfce902	e6aaf533da98da1385a5a4ef1b8e6229cf8a4925	adapted	arm64: futex: Bound number of LDXR/STXR loops in FUTEX_WAKE_OP	Bound exclusive-operation retries and retain the existing uaccess enable/disable wrappers covering success, exhaustion, and exception fixups without adding duplicate PAN handling.
+4.9.264	b90aa237f469c3575190a5e6a855b76ad1d2ce94	5532f9ded616de6bc52bf56b15cc191a9b35d1d7	applied	futex: Prevent robust futex exit race	-
+4.9.264	cec1580fb04c83c2d4300843469be2107ca21d04	caa6e4d34e0e396b8f479828c08599ee2e9d3f33	applied	futex: Fix incorrect should_fail_futex() handling	-
+4.9.264	385527119136a8811f1b79f58eab585c0692023b	8de2126c4de574f70e35c8ff7c9dfd1a354451e5	applied	"futex: Handle transient ""ownerless"" rtmutex state correctly"	-
+4.9.264	3ec3f89169256dd6bdfa90a0d9221245fdde9a22	72201a60ca4dcb39138cf96f9721d6139e0da62e	applied	can: dev: Move device back to init netns on owning netns delete	-
+4.9.264	f4191e89438b4a854657cbf82e1e1f4d1c07091a	dfa40328d2f1a331e62f7bc969f20dba1f2232d6	applied	net: sched: validate stab values	-
+4.9.264	ab29b020bc29aecaa05e29063cddea83df393023	e93e5926613168fc791be89b63896c503ef75f3f	applied	net: qrtr: fix a kernel-infoleak in qrtr_recvmsg()	-
+4.9.264	fffbb8528930f34c5a9b9e3562de0167a5377d52	d79082276d320b07eb02a0edd9ec03fe8cbaa447	applied	mac80211: fix double free in ibss_leave	-
+4.9.264	3cb86952ce3c8b28a0c1f3ce82848618d8628015	0e7c522fc8d9d5b8011ba90bd9eeba0766794f3e	applied	xen-blkback: don't leak persistent grants from xen_blkbk_map()	-
+4.9.264	1872b07a2ec0357e1349cc0081b182dd0b3e9dd7	00ddedb606422be8fc548127a501632c640fea86	applied	Linux 4.9.264	-
+4.9.265	23998038f9de2550625b566b88b506101c57e260	a57ea1b64baf12c62c15d0224815cdd758a4fde1	applied	selinux: vsock: Set SID for socket returned by accept()	-
+4.9.265	1c503dd09af14ba9885bc1bf2a2cc0371f1f0ae1	51524b64bd388050cd0dfa8016fdffc98120b15b	applied	ipv6: weaken the v4mapped source check	-
+4.9.265	adba8b4e36fb35431ee375504dc9b26439045f6a	b3eddacff49e39fbf720a56df5e7e87e9d23f249	applied	ext4: fix bh ref count on error paths	-
+4.9.265	00cf3ec05866fc5d823097a6deb99b1182e5afda	d783b3260fda2e9ccc53d85620df67413c140566	applied	rpc: fix NULL dereference on kmalloc failure	-
+4.9.265	de630988f561ada5649fe1b3b3d2c2d51270fcb3	634d5a0a3587d1a8f5ef952a5323451aec5e326b	applied	ASoC: rt5640: Fix dac- and adc- vol-tlv values being off by a factor of 10	-
+4.9.265	7900e0092d03f3f0b1c33d8f1755d6ca519ed22d	bd155e48ccc5786fb3cabb058a4d2197a8629c08	applied	ASoC: rt5651: Fix dac- and adc- vol-tlv values being off by a factor of 10	-
+4.9.265	58f70237305c2f2be8b82bf6aedf0b88f4457587	3e639efe113f694b87a291e89148d599b0b84ad1	applied	ASoC: sgtl5000: set DAP_AVC_CTRL register to correct default value on probe	-
+4.9.265	420fd37731051fea8b3116e3f4d092feb79945b9	de933e6c472eddc20a6d283247f965fa9aeb063d	applied	powerpc: Force inlining of cpu_has_feature() to avoid build failure	-
+4.9.265	cf5793c059ffb9c6e84d104edd2c26b36a417700	e47dfcba55f66cfec859e14b02a04a6bb3e66a3d	applied	vhost: Fix vhost_vq_reset()	-
+4.9.265	0e42d5a5b3142a34e3243136bc75334d83b209c4	a2478abd2e419eb52aa6517a89f862d001a191cf	applied	scsi: st: Fix a use after free in st_open()	-
+4.9.265	8376e6177d827d918ce5c62eeb9b0696b416f09d	41110878cc43560c34a9752fe8de2bacefef3606	applied	scsi: qla2xxx: Fix broken #endif placement	-
+4.9.265	93804c4b03ccf69034565238cb9a551640da1e6e	37ec27f6ba3983b1229bd7c919d65f850ffffe35	applied	staging: comedi: cb_pcidas: fix request_irq() warn	-
+4.9.265	04a1db702e37bf5738a7702fa2a7df05ab1295e8	c09421e978b4abee9825c7be90dc6aa57b54d245	applied	staging: comedi: cb_pcidas64: fix request_irq() warn	-
+4.9.265	b89e866bd45f6e3eecc8693a31703b5df5392820	4db6c079d5856de7fe1db1cc564319d86d4c9b79	applied	ASoC: rt5659: Update MCLK rate in set_sysclk()	-
+4.9.265	f5337ec530a6253f161477478cf0a5f655489cf4	e1a9b46621a06779bdef2ac42a6dac49d6ad7fc5	applied	ext4: do not iput inode under running transaction in ext4_rename()	-
+4.9.265	c43baa3ba27b357edd3f8aa4b2a81c01ebe858e9	71a8ebfd479377cef749d64e8d1ad8313e505d9d	applied	appletalk: Fix skb allocation size in loopback case	-
+4.9.265	963d1af3e064f256e38752cb5a9bfd7a81369066	8911b0a42f2ab6b61bbefbe24a96390dc2cb98d6	applied	net: wan/lmc: unregister device when no matching device is found	-
+4.9.265	1636af9e8a8840f5696ad2c01130832411986af4	3d443ea24b680291a0ea00ed243ffe9c0303c308	applied	bpf: Remove MTU check in __bpf_skb_max_len	-
+4.9.265	f7c26b75c5f1986f83a6baa5afcd8164bf832026	7375008e2975d88a190db35e9cc9795b416bc97c	applied	ALSA: usb-audio: Apply sample rate quirk to Logitech Connect	-
+4.9.265	4576584fd04da7908b1aae04d2c00013c16d4829	f95cc60ff13fd546531ce4c381d1c0b772a8d189	applied	ALSA: hda/realtek: call alc_update_headset_mode() in hp_automute_hook	-
+4.9.265	5a04620a72ffdae7e262f447deb569639ce3aac7	2f083b45cb22c9bd9f372d0b657b0f2c4a5a22c2	applied	tracing: Fix stack trace event size	-
+4.9.265	10bb21b828ac4299e579f2e8c56ddda2c61bf2de	4eb7ef7cd8955411ada72db309a25467bb613d27	applied	mm: fix race by making init_zero_pfn() early_initcall	-
+4.9.265	54a4d8c8c9c70dcadb7a11e57496cfc8b5466bf3	64e131b160de4a80f6ce5336a724ddf0846e8ad1	applied	reiserfs: update reiserfs_xattrs_initialized() condition	-
+4.9.265	869d286703e6ab3e87fab3d460dfe3011f8407c0	06901c30f5a10970b22e752a8c4369691c2e94f4	applied	pinctrl: rockchip: fix restore error in resume	-
+4.9.265	6e65e0fbe1906e094131851bf76b0efc16f0f63c	8e3cef97053df0903c0fb7531aaf2914f8ee14e7	applied	extcon: Fix error handling in extcon_dev_register	-
+4.9.265	cf4ab748a0ef6e70cad3878bf31f57ee33bf2d14	99f45f32a1973c74abb0505deb4a11e82bf919ed	applied	firewire: nosy: Fix a use-after-free bug in nosy_ioctl()	-
+4.9.265	72edc9d3f83bae3a152402fb8a46bab3c86ece3f	94d4193d36fcc2e0cd1b7d0a968cf192a211ba23	applied	USB: quirks: ignore remote wake-up on Fibocom L850-GL LTE modem	-
+4.9.265	9f93881804aa07274d9cc1f2501e8da1c9e98bce	400e8837a7c22e339eac3a463b8b70fb7b819a12	applied	usb: xhci-mtk: fix broken streams issue on 0.96 xHCI	-
+4.9.265	c611624eea8ecf84c35416de0af8e923fbb5c2f6	947b1535c2fdbf286d9060980dc970ef09a65594	applied	cdc-acm: fix BREAK rx code path adding necessary calls	-
+4.9.265	e7fa184b40d8baa4ec62284d7b98f2d506c3fdca	91fef2e5ea76cf2424acb483781b60a05649fe7d	applied	USB: cdc-acm: downgrade message to debug	-
+4.9.265	2ca049e0e2b0cb31468dffbb407891870d8e1187	db20276b00d2d54d40ebbc58919c7b74da422ef1	applied	USB: cdc-acm: fix use-after-free after probe failure	-
+4.9.265	dff851a4bce8eeec0b3551395faf0f5f8aa17c6d	a4d5daf304ff85a1f88bc92fdcb739f37f5c22d4	applied	staging: rtl8192e: Fix incorrect source in memcpy()	-
+4.9.265	03691e3b50dc97ddd7f39a98a376ac7651c65605	56f39b74d810928c871c6fd92ea5a30c9d852a54	applied	staging: rtl8192e: Change state information from u16 to u8	-
+4.9.265	61ec5d8de5786a55c4889d746bc94651fc399ef0	2c2c0e5c8947ce7645d6dc2b255c94a5bc3a9c41	applied	audit: fix a net reference leak in audit_send_reply()	-
+4.9.265	249293bbad16e1f09228803d1a325f19b4ab269b	cee0c8764c5a6bc641282fb3f7dc696d3e9061c1	applied	audit: fix a net reference leak in audit_list_rules_send()	-
+4.9.265	073633cdd92bb5dd4ff42f8f0f4b5959fde050e7	d8ef08aab62bb39d20acfc36b00f60d7b2662e1c	applied	Linux 4.9.265	-
+4.9.266	22dc793fda06faa76ff367cc25c8ca586dd638e5	f69c1ce0f2b358a636ff050bd756c38e9d1f9b91	applied	net: pxa168_eth: Fix a potential data race in pxa168_eth_remove	-
+4.9.266	a2fad8e40d912c5916279bf93758c907a4bfb602	02be644c343fb06b37daff341f3d1dd5ca0a1bde	applied	mISDN: fix crash in fritzpci	-
+4.9.266	227e9c17a1b65dc95cc33793ec68113a1dfd1ebc	efba2850402026998319831f952c30a58d26101f	applied	mac80211: choose first enabled channel for monitor	-
+4.9.266	fefc74ac04acbdae7872cb398f400b07897bf2df	d3deeb88458ce9289de3cfa1c15dbf412ae94603	applied	drm/msm: Ratelimit invalid-fence message	-
+4.9.266	e38847bb16384c3b23eddbc8b52eb6e2d10b8911	d7a9b4d96b6acc2af37d798362c5f0e8fa6bf9e1	applied	x86/build: Turn off -fcf-protection for realmode targets	-
+4.9.266	b6c001bf007d3a744d650a0b8adc67b9ab051014	984f66f19aa9511525cc91bad6c80d7a898bd114	applied	scsi: target: pscsi: Clean up after failure in pscsi_map_sg()	-
+4.9.266	ae6a33f9c23dd5a67832b731b36f85e3fc426306	77cb1e9ee840df8520861dca93fecb6916472565	applied	ia64: mca: allocate early mca with GFP_ATOMIC	-
+4.9.266	54f3c0e77264e0c940d7d7faebcc15d756478e14	c72b7b32a85c27b41d0687f4ae2fdcfc93ba3fb3	applied	cifs: revalidate mapping when we open files for SMB1 POSIX	-
+4.9.266	0709c90e4ee9eb5b7d238422b98712aaec4c817b	37e5079d020904df60dbb14cff71ba6ab55cf61a	applied	cifs: Silently ignore unknown oplock break handle	-
+4.9.266	d4b234e44aa7108aeadc7b84b162c6f882597005	2635267036078f6893299e157a3dea210719302d	applied	bpf, x86: Validate computation of branch displacements for x86-64	-
+4.9.266	7d263028aa46e8c8c8dc2333407298f7b4ee9603	05192fa0142cf1714917935f0843c12072a0cfae	applied	ALSA: hda/realtek - Fix pincfg for Dell XPS 13 9370	-
+4.9.266	aeeb58019ef157459f561b5e122064a058e862f2	1d755f416b471aee34af7e72cdefb85996000e7c	applied	init/Kconfig: make COMPILE_TEST depend on !S390	-
+4.9.266	eb9e7f08c08d7fea83ccb3adfbe263563b354147	430a61aeac0f1d8a16c93c5aedd14d0c64c40d93	applied	init/Kconfig: make COMPILE_TEST depend on HAS_IOMEM	-
+4.9.266	9cfc4cb76d9239c39bc0bfc4258e8ce0a8aa2f54	9e2bd0ecbbb763ed71057f66e3c935ad429c1948	applied	can: flexcan: flexcan_chip_freeze(): fix chip freeze for missing bitrate	-
+4.9.266	b76c99cf586bd7e2078de72e6ca5195be58b0dbf	90a8e53f50b5d6e6f1b26161f9404cdef3e9fa07	applied	Linux 4.9.266	-
+4.9.267	aa0ef53e0f439af6f916a78fd2757bf5225c36eb	536294c11e46cdcccf4d2c8cb819a974c837ae2d	applied	"ARM: 8723/2: always assume the ""unified"" syntax for assembly code"	-
+4.9.267	75a4fdb12969758f7c88da1010d8b1f85d625795	7e8b6c8cef73d02b5cfb8a211b45684bd2e30c43	applied	iio: hid-sensor-prox: Fix scale not correct issue	-
+4.9.267	1f5e3544a830a4a2757e9e28bcce69dbed850b7c	018e23e0f4ec8b83f1fe62c476b3bf0bfe64719a	applied	ALSA: aloop: Fix initialization of controls	-
+4.9.267	e4a69c09852222eb291cd63b43d9856bf7536d9a	9678061c1c6d1724c9509f854039389ae4766ee3	applied	ASoC: intel: atom: Stop advertising non working S24LE support	-
+4.9.267	18013007b596771bf5f5e7feee9586fb0386ad14	29517acd9e472d921ba11eeb256cf1f96fd2ad2c	applied	nfc: fix refcount leak in llcp_sock_bind()	-
+4.9.267	013b8099064f2dc51e789e54a93edb65e2539792	b7bb639bcc61a5c03cfdfae03691be862786b6e0	applied	nfc: fix refcount leak in llcp_sock_connect()	-
+4.9.267	83a09c10719661d8b51f1aa475ec52c13f3546d1	8505129d207f384098ab6d75c2206d7d3b84db73	applied	nfc: fix memory leak in llcp_sock_connect()	-
+4.9.267	79fc2e475789067b3bf3100a00f37fd9d75cbc8d	f3c75df06991219e40270166590246685cd92e74	applied	nfc: Avoid endless loops caused by repeated llcp_sock_connect()	-
+4.9.267	af48f1856d655a3abe9704f9e13532a21dd28ce3	13fefe9fad20fdc017fad11278d0b03a69c0552b	applied	xen/evtchn: Change irq_info lock to raw_spinlock_t	-
+4.9.267	ff5eb74b7be8cfe152c571d5de3f4bbb81c10c7a	2d0bc64fa37e2d98eb2e30ab903970c54caaf9bb	applied	net: ipv6: check for validity before dereferencing cfg->fc_nlinfo.nlh	-
+4.9.267	84427f06fd760754d318cfc0ccc8c4bb3546d1de	3518c036f86a22a2968e15e82dba1a8b6a1fdd34	applied	ia64: fix user_stack_pointer() for ptrace()	-
+4.9.267	466d0421e4f71a73f4292c73d376034162039f79	10b446d0604d98f37d5f951614e0a291a9526027	applied	ocfs2: fix deadlock between setattr and dio_end_io_write	-
+4.9.267	16c15e1403a0637abccd8ccaf0519409d98d42e6	1ef99d92f9ce384e00a08cc4bfd27fc9b9a515eb	applied	fs: direct-io: fix missing sdio->boundary	-
+4.9.267	a7e4b113f2abcaf2830aeddb88e0cde7bf4ab7f3	b033730633da68fc31161169ea3d645363b8c62d	applied	parisc: parisc-agp requires SBA IOMMU driver	-
+4.9.267	f061244385823b97f97b58b77f6131e6721c6b51	b9462f1e20da9ba437e18b38f13d9b8ea030c54b	applied	parisc: avoid a warning on u8 cast for cmpxchg on u8 pointers	-
+4.9.267	d1168e0d37d31b5c6993655d93feb92a53985ba9	8ef8e0d0f85777b716b96902be45145ff220850a	applied	"batman-adv: initialize ""struct batadv_tvlv_tt_vlan_data""->reserved field"	-
+4.9.267	7e356ee3766217b88a5f0ef67c09346faebad2fe	5476f1baf8458a8b25801df0c7fabb8a405d64a6	applied	net: sched: sch_teql: fix null-pointer dereference	-
+4.9.267	a3210f911ec4e2392a855d394e3bab0bb6e2e0f1	3c195c3166c8e251b62ae72269c808dd2eff0729	applied	sch_red: fix off-by-one checks in red_check_params()	-
+4.9.267	6157a79cdc089e9b4a0d819cd3070bef9b5cf1e2	919fe1839e4b372044c75df5eb74e27d478fb4b0	applied	gianfar: Handle error code at MAC address change	-
+4.9.267	d0d49f2c1b904a1d3134f55fcc73abe1ce573be0	d67e64ccdb9b982d265365cb3babda3e60b31fae	applied	net:tipc: Fix a double free in tipc_sk_mcast_rcv	-
+4.9.267	d20e26f50456e7db1fe5bb40b484cec24f34f410	3212de987b5105ce571c9277be074856b3b468ab	applied	soc/fsl: qbman: fix conflicting alignment attributes	-
+4.9.267	ea96fc0c35cd8e1430988f4114a105b610993449	64af020b121aac605eaa4d063c0db364d6c9d713	applied	clk: fix invalid usage of list cursor in unregister	-
+4.9.267	b737254f71f2979adf25d514a153bbaa269edf0e	1a7a4fc80947d119303abee10e5c7a7b300f8f40	applied	workqueue: Move the position of debug_work_activate() in __queue_work()	-
+4.9.267	bf886e59e29a9e44cbcc12f23bdc61cc05fe3688	ab2a212e19efb93742f51e6639a7119ab6402f7a	applied	s390/cpcmd: fix inline assembly register clobbering	-
+4.9.267	0db5a93b046c33ff5c85a650e7014418bc471609	0e5a0cddd5b40cef7f0047516b5a0c8cc5be3ae1	applied	RDMA/cxgb4: check for ipv6 address properly while destroying listener	-
+4.9.267	bd875c16654051bcbfbbdeba116b0477f785a6a0	aa4056c0db0c8cda5877257b014e253c1473201d	applied	clk: socfpga: fix iomem pointer cast on 64-bit	-
+4.9.267	700344f145069ea7535c57d8ad2cef881d7bb7da	3255ab5470fe6e9b2817c025c7428fe0adc89584	applied	mm: add cond_resched() in gather_pte_stats()	-
+4.9.267	fe9e15a30be666ec8071f325a39fe13e2251b51d	b767b9900266c437bf1f109bf70ccb08f9e3483c	applied	usbip: fix vudc usbip_sockfd_store races leading to gpf	-
+4.9.267	8b334cdb7c4e6017d58bc9d015b69ab80bddfcc9	94e73aa9bf8fb7c326bcce48c9da07aea26c493c	applied	cfg80211: remove WARN_ON() in cfg80211_sme_connect	-
+4.9.267	361c17d12ce538106f1e27eeecb50dbb725ba4a3	c432a25f6c9f1d57e901b45b0fcec01c2ee20e66	applied	net: tun: set tun->dev->addr_len during TUNSETLINK processing	-
+4.9.267	395bf1f6bd8c8cae7b585b6ba18e8b368ab3d122	08f2a03e2b44b07378f5a00357ba3082a9bfe238	applied	drivers: net: fix memory leak in atusb_probe	-
+4.9.267	bebc204fdf356d3444750682e906faf8f19a3a99	03bf23b9332259dbaeb8bbb4990681126e0a420a	applied	drivers: net: fix memory leak in peak_usb_create_dev	-
+4.9.267	c3883480ce4ebe5b13dbfdc9f2c6503bc9e8ab69	ad30f7092c03040b2b4c5c8ea287547e3114b41f	applied	net: mac802154: Fix general protection fault	-
+4.9.267	8beeebc48f8499a4cde4de4ac541dcc1cd0ab862	e5ee8e24ce282d1a73a4e9fecc4f04fbb78c3cc2	applied	net: ieee802154: nl-mac: fix check on panid	-
+4.9.267	2caa7c2b225fde3b8e2f0d6d8134d4367028680a	ea55f8c6a9066a1e399f76694864ca5e9439fd0e	applied	net: ieee802154: fix nl802154 del llsec key	-
+4.9.267	fc62054ad774ce6c8b66761998e9267110492c50	9fd91653ce1cebba21e7cc7752d6a4f7ee1a0036	applied	net: ieee802154: fix nl802154 del llsec dev	-
+4.9.267	979ef41655a6aa1284646f52c0a162efb3c1a469	315dd792efc35fd08efb59d80e07f4f4d78e1bb7	applied	net: ieee802154: fix nl802154 add llsec key	-
+4.9.267	cfe89ed8d39120c90457125106b49a18293ae347	e2c8735163c6c3b740b52c2fd43baadb1f66d11c	applied	net: ieee802154: fix nl802154 del llsec devkey	-
+4.9.267	c86de71fddc294cea39ec9dc7d1dc02ebb0b10e9	11d862951ce8cd9d2cc913f9a96042c5b71b2246	applied	net: ieee802154: forbid monitor for set llsec params	-
+4.9.267	8f1696d0f979131a314d0b6b8822c4a466ea122d	4aff2c84de3ca70337483d6545d90d1a984638c8	applied	net: ieee802154: forbid monitor for del llsec seclevel	-
+4.9.267	444aef040977e3b78234e79caeb4a78f65d978d7	5335bc042df3c9ae38d8053ac1c8e9400a3af6d1	applied	net: ieee802154: stop dump llsec params for monitors	-
+4.9.267	264550d52b0dc9ce52dd065ebe34549e8b470507	4a01a15a84255149a12a89404c86c37abccd728a	applied	"Revert ""cifs: Set CIFS_MOUNT_USE_PREFIX_PATH flag on setting cifs_sb->prepath."""	-
+4.9.267	290b4b93c1940b999d03fef13b4ed8ca51356de1	bc9483d9f512c44a972777f1a2ec47a622f261cb	applied	drm/imx: imx-ldb: fix out of bounds array access warning	-
+4.9.267	9217411e2c40a9e08721937753140849107d921d	af97e06b4efc2827a8711462706a46fc66108f2c	applied	"gfs2: report ""already frozen/thawed"" errors"	-
+4.9.267	0c58c9f9c5c5326320bbe0429a0f45fc1b92024b	be3739209e15ba855f3efde60b7bf9e56fc3a45b	applied	netfilter: x_tables: fix compat match/target pad out-of-bound write	-
+4.9.267	c423f186b6d712ab720c7535ba89de43aeffacd0	1b89a8d5d97ebda9c6e67423ec30b4e39955e8d5	applied	perf map: Tighten snprintf() string precision to pass gcc check on some 32-bit arches	-
+4.9.267	78471f5a3ba65ae39dece1b956e551beaaa3164a	4f58d0c27699dd698384e8579748ca5a16fd4b86	applied	xen/events: fix setting irq affinity	-
+4.9.267	b43e96dcd58b454757a1af4180c9ed3b8ae4071d	c3a0656af4eb5dd13f36a541d0d761b6281b4714	applied	Linux 4.9.267	-
+4.9.268	a75f80fd4fbdeb62cdc7feb9b2002e4ef12ee3c1	41d80b5973195975b12272b037cd655922734876	applied	net/sctp: fix race condition in sctp_destroy_sock	-
+4.9.268	ba5aacd802d69b555deac01f19daca402fb47728	8993726601dd3ad559689e25acd52bef8f49653b	applied	Input: nspire-keypad - enable interrupts only when opened	-
+4.9.268	0c15e3d86fa0442d6b28b5bd6064424dbe33c3d9	88ff75aec5e22ce230153f5f1ea17cbae0fb5c29	applied	dmaengine: dw: Make it dependent to HAS_IOMEM	-
+4.9.268	4c25714248065b813bf072733e9b6d9f6c819ae0	9a6f3e997d60133b3ce3c24872430c01ca30d88a	applied	ARM: dts: Fix moving mmc devices with aliases for omap4 & 5	-
+4.9.268	bb3162b9f700d4b87563af4599418c74e0308412	c7821b653e2992916d5d3bdb67f6ad3cba6685c4	applied	arc: kernel: Return -EFAULT if copy_to_user() fails	-
+4.9.268	52d3add40fccab3598dfb85342d87d010689556a	6dbe1f375133dab7371f7eef241864443183a4f8	applied	neighbour: Disregard DEAD dst in neigh_update	-
+4.9.268	9a12a13b5154736214950bb8238aa5b5036a91b6	3ee01ccbaa061b8496d4b796aea825f7242dbc62	applied	ARM: keystone: fix integer overflow warning	-
+4.9.268	79c35d1f3603bb0e2c135efbb88e6567ce88b8f8	2144ab7a4741f77186c616c8c2d856bb835452f7	applied	ASoC: fsl_esai: Fix TDM slot setup for I2S mode	-
+4.9.268	681746567f644fffc6cf5295dd4c2ec5505ead15	5bad27f3da2ad7a0fe1b06419e813fcea3e624ee	applied	net: ieee802154: stop dump llsec keys for monitors	-
+4.9.268	4dbb55cb641c55a1cd736b8cb2a020cc97dacbf3	2c5894346800d1babacee343ae9a4363a4d48a14	applied	net: ieee802154: stop dump llsec devs for monitors	-
+4.9.268	1d427a2a8b4e54c7cc24a7046b53d1ef04fa458c	3ee7c2f60517f51b217d719f4018c5bfcdb68590	applied	net: ieee802154: forbid monitor for add llsec dev	-
+4.9.268	5b8242afb505c0166d3f719c2351a9800ebd7d1c	50b21fd914dd64e10e4aa6d54ac8c41e8faa6d99	applied	net: ieee802154: stop dump llsec devkeys for monitors	-
+4.9.268	f1b4934cb635298e3c27cc7e29436e2cc2d121be	6b81d738237f1bd0c25665e3f34342967148adc0	applied	net: ieee802154: forbid monitor for add llsec devkey	-
+4.9.268	b8d9705751d2a336e4a933c8bf14adba33c3f069	05598f0cae5626b0d787973fdab9fece4c0d2e01	applied	net: ieee802154: stop dump llsec seclevels for monitors	-
+4.9.268	5246f7cf5b760f24ace64107611506e518555df8	32114021363b5c7b0f3976bd020861361fa5c648	applied	net: ieee802154: forbid monitor for add llsec seclevel	-
+4.9.268	e99bde1627012beafb305bf95b4cf7cdcc4a3727	ef6f07ad0b83e0ecd05e065304d48fc5cff9139f	applied	pcnet32: Use pci_resource_len to validate PCI resource	-
+4.9.268	c551d20d487ad4c91c9a5e6f4d65d6c38aaf4368	830e1af0a701a1799dba852879229d4fbb80d53d	applied	Input: i8042 - fix Pegatron C15B ID entry	-
+4.9.268	61b423ec275c35459221bdedae908bf88524d847	ed0936761238549e37577851417e83b426c48c4f	applied	scsi: libsas: Reset num_scatter if libata marks qc as NODATA	-
+4.9.268	6dcd436baf7607ecb46fafdb827d692bfeaffb92	d875e65d047733ac198878725636972775ba1c43	applied	net: davicom: Fix regulator not turned off on failed probe	-
+4.9.268	2a0432d33ca911f9640c44cb1982a35ef4ff553c	de90042b9b173c803c95636f339bab2049b691fd	applied	net: sit: Unregister catch-all devices	-
+4.9.268	d66217ed6afcbcf59382b7c8448d0c570fa3467f	71613b08b1d0e4b5aee6077e0d359937d9a63235	applied	i40e: fix the panic when running bpf in xdpdrv mode	-
+4.9.268	22edfdceb178f9316feaec2b81dce87aafdf3f0f	b90c1c4a01e8e4253f398dba271a613eb06be309	applied	ARM: 9071/1: uprobes: Don't hook on thumb instructions	-
+4.9.268	d12761b78ce8c1669285d46af9b545a47271420a	fadb867917a67feed21e282447084b32c23b48b3	applied	usbip: Fix incorrect double assignment to udc->ud.tcp_rx	-
+4.9.268	f09afee27e5033b16a00b597e485a9815f2f71c1	78eca42fad99de7f7c2db62c8e4b4d1842b51e88	applied	usbip: add sysfs_lock to synchronize sysfs code paths	-
+4.9.268	f7df446815bf940b62ab8186d0ea81d94a42c1f4	9b2f62215862e6a91a1a7c7d5895d8c3200ffbf9	applied	usbip: stub-dev synchronize sysfs code paths	-
+4.9.268	94b9c4c583758491e3ec9d5bb95eb31898855fa6	c4f2a6a836656be3dd48551728b05f8f40d7b9a2	applied	usbip: vudc synchronize sysfs code paths	-
+4.9.268	0cc32183102237b75386da5d6694e52c6e42fe3b	0106ec4a0303f38e4f60cd79c44c9a0eebefeecf	applied	usbip: synchronize event handler with sysfs code paths	-
+4.9.268	145c89c441d27696961752bf51b323f347601bee	6f1c3aabe83c771051819d3b7adecf25e51871ea	applied	net: hso: fix null-ptr-deref during tty device unregistration	-
+4.9.268	e87fd8f564bb4dba662df02a23710373d90296ac	f9cff6f9959cb75558539c411a2b388041e9f1d3	applied	ext4: correct error label in ext4_rename()	-
+4.9.268	629775f52692f73ae1a3ebdcdfb0888eaa08e35d	9d2c4713b1dca2dbfb2ca1e18da839491a668fb7	applied	HID: alps: fix error return code in alps_input_configured()	-
+4.9.268	766deaff566d35020f17a651743c23fe9f3161b9	bb6ae283702f15bca4d6a35ddc533b866b64f6fb	applied	ARM: dts: Fix swapped mmc order for omap3	-
+4.9.268	74e7cefd3115ad9d7ee85499b880bc0a6479ea91	5b21106e79ee05e7d09bc8d5784b955ff4daae9d	applied	s390/entry: save the caller of psw_idle	-
+4.9.268	151315bb92aa7e506152cfb616ab20047c8640b1	04f559b9ab7f48f6904582857a957383b975f0e8	applied	xen-netback: Check for hotplug-status existence before watching	-
+4.9.268	d706a76f31f7d8ade09f378801ff8c0a925782f0	f0e97f437d5b774572937faf3cac76ad5807233e	applied	cavium/liquidio: Fix duplicate argument	-
+4.9.268	affcbcf94a1991479473f658e379a47e8d5d6e90	ec1ca3d5f4425496aa5a947f6f3067c6d292b182	applied	ia64: fix discontig.c section mismatches	-
+4.9.268	899dbb8eaf7bea4f725e8073e339f3afc1de4b4e	862e6ce32bcec561330f4c374495c881cc1deeda	applied	ia64: tools: remove duplicate definition of ia64_mf() on ia64	-
+4.9.268	813625313f99a9bd52d4dd8ef65f0a47f327c325	852763306983ae91b90dd5ac4a450bfe7c43816b	applied	x86/crash: Fix crash_setup_memmap_entries() out-of-bounds access	-
+4.9.268	0c71d4c89559f72cec2592d078681a843bce570e	6025f909ec92fb22bd3e8037850288f708121b3a	applied	net: hso: fix NULL-deref on disconnect regression	-
+4.9.268	7eafd3bfea5a367852687cbef3eb1a526704c9b3	c2aa7030d4d1d390975c94f08b69e357986d1d8f	applied	Linux 4.9.268	-
+4.9.269	3a095a505f5708fd93b7ae594424724be995ddf0	b886185854660088529a5cdfab78bc5b911d9ab6	applied	net: usb: ax88179_178a: initialize local variables before use	-
+4.9.269	c6dac1da1978057592c6db097e76eb7d8b2196b1	f6827eece92a549f59edf3698e6c6f18edab31a6	applied	iwlwifi: Fix softirq/hardirq disabling in iwl_pcie_enqueue_hcmd()	-
+4.9.269	e2a28116c106fc697843b0ac313e2e853ea7d7fb	c7169818ce80fae6372d9657398f11815612be70	applied	ALSA: usb-audio: Add MIDI quirk for Vox ToneLab EX	-
+4.9.269	640a188b3cdfecf2d9559dcfcc3c9ed4974ea22e	ba6a9290cd0699dab2768680067fa0385e8feaca	applied	USB: Add LPM quirk for Lenovo ThinkPad USB-C Dock Gen2 Ethernet	-
+4.9.269	14c8aecf05da1b98902ce9a52000f6d73ffcaccb	d0bb58fe637250f4d8981a0012f50f2759be2063	applied	USB: Add reset-resume quirk for WD19's Realtek Hub	-
+4.9.269	8cfb2e0bb3df9d7a500264b7754ed73da957b169	ede056a622a248c0eb5a94cfd8dfb7083a1ebd9b	applied	platform/x86: thinkpad_acpi: Correct thermal sensor allocation	-
+4.9.269	cde6e80088c2c2461bcf67b79e785894c0e43a1a	42c1a6449f7dad6dcf2d6d295022bfa8e7a99058	applied	s390/disassembler: increase ebpf disasm buffer size	-
+4.9.269	8b04d57f30caf76649d0567551589af9a66ca9be	247b86c4b8622c72051087e69a943dc350c4558d	applied	ACPI: custom_method: fix potential use-after-free issue	-
+4.9.269	b14abdfd1e72f5f705e847aebaee19d64773fbc7	f1c5cd687f5cd02f356d0437142fb70f70f89185	applied	ACPI: custom_method: fix a possible memory leak	-
+4.9.269	b080e179533e274fcdc6fed9caa2f8844c6918f1	-	inapplicable	arm64: dts: mt8173: fix property typo of 'phys' in dsi node	Only changes the DSI PHY phandle property in the absent MediaTek MT8173 DTS.
+4.9.269	00a99e17d4b1c5d4edfdb8d2ff024ae250d47675	63d482dc05c49fbe99686a95318a16075b313343	adapted	ecryptfs: fix kernel panic with null dev_name	Reject a missing mount source before option parsing, preserving the Samsung SDP user-id initialization and cleanup path.
+4.9.269	57859c635490c487380752d0db7fdb4e057f1e13	-	already-present	mmc: core: Do a power cycle when the CMD11 fails	Empty cherry-pick and entire patch verified by reverse application to the current index.
+4.9.269	c66b0d5e24034493f9deff22f24d414a2289ac1b	265c6ededf3eaf1b95a709aeabca43375ed76be8	applied	mmc: core: Set read only for SD cards with permanent write protect bit	-
+4.9.269	b771b465313f8bd4ae0222bbbce325815a589e48	4f75d87ca06dc07ef81e8d6dc1dd8bb9fd1a49f0	applied	btrfs: fix metadata extent leak after failure to create subvolume	-
+4.9.269	2fc2662c822590938bf940d3333278dfaf7fbf5b	166833a7e552c0d33f5086594705ab6dc87c8caf	applied	fbdev: zero-fill colormap in fbcmap.c	-
+4.9.269	4cfdf95edb7c6740286b8a8a1af92710e77e2f1b	9b6fe1051da6775d02805ab87db87c729b6ff170	applied	staging: wimax/i2400m: fix byte-order issue	-
+4.9.269	8f0c7731943c1380f718b70d3a4e19414aea7368	41eeac49bcb31ef3b093a65079468f1259f64f26	applied	usb: gadget: uvc: add bInterval checking for HS mode	-
+4.9.269	14751cf54a1be281c92ba414db863682feeb6d5a	8d93543f15b06f56fbc71fbbf88825933625add0	applied	usb: dwc3: gadget: Ignore EP queue requests during bus reset	Exynos follow-up 56e900cb2fdf3b0f4d630b3e475dd23aa137cf73 applies the intent to the Samsung endpoint queue, which does not read the upstream connected flag.
+4.9.269	a7dc1bf5da193482d36723aa6a5c2753b86d6803	e78cb1c765c772ca5e08e0c0c1677619d09538ee	applied	usb: xhci: Fix port minor revision	-
+4.9.269	80d37f2483e0ff0259a3634973d843cb8b83fbf9	ca90b0484d96582f0161c2f5b136e00444a75826	applied	PCI: PM: Do not read power state in pci_enable_device_flags()	-
+4.9.269	9b95c63cea5c09d6725f6f96d1a4fe5d641bf51d	e7acb0829af1150fba43bc86a79f479f88779d7e	applied	x86/build: Propagate $(CLANG_FLAGS) to $(REALMODE_FLAGS)	-
+4.9.269	be19945962904df590e785cfb9dadcc9b4703796	f18c2eff2b33b61bf9bcb702dfbaa5ebbde0da41	applied	spi: dln2: Fix reference leak to master	-
+4.9.269	002bb41740b4486f89d93007d94c3e622c777198	dc1851d9dffe77f42fcd4ae3766a96efb76092d8	applied	spi: omap-100k: Fix reference leak to master	-
+4.9.269	1ab733b0104721cabc27b96f7852dd9c5232c031	971c1c1fcce17d14d3c792f6ed0d4f60d01d70a1	applied	intel_th: Consistency and off-by-one fix	-
+4.9.269	0956dcc7820d8fca88cdf82b62788871900298ac	cd4f7cf0481884429a7ccc07c9708624d2426ecb	applied	phy: phy-twl4030-usb: Fix possible use-after-free in twl4030_usb_remove()	-
+4.9.269	35721513d35c7cc1f3dcc42d67263d84670001ea	b81078c7fe1a46051dec303c325a10ecf80b7bca	applied	btrfs: convert logic BUG_ON()'s in replace_path to ASSERT()'s	-
+4.9.269	daf446c1c060598cf21b1133cfa4bf9b56cb89c8	5dbb5bb58bfdf3b87ca69eac0c7b06a9115f8152	applied	scsi: target: pscsi: Fix warning in pscsi_complete_cmd()	-
+4.9.269	d58e73c26998267090c0659a4eac6e25f1bc691c	4fc1c891aff2a9050d1dbfe6ccd32f1f190bf419	applied	media: ite-cir: check for receive overflow	-
+4.9.269	c3698831c54e7813a83af6cb2b3d6d1fd14249b1	9e4008884faec6376d4f1e1aef4944bf065421f0	applied	extcon: arizona: Fix some issues when HPDET IRQ fires after the jack has been unplugged	-
+4.9.269	5f15c0dd7d64e2bee3f35e67ecc312c103cfd294	52ee088b5cec233d5a02e626c14d8d95949a1285	applied	media: media/saa7164: fix saa7164_encoder_register() memory leak bugs	-
+4.9.269	ff6c9140bc91b8536b6057c072f681184592a915	47eead5ea010f11e5454172bd04133b6ccc94a1c	applied	media: gspca/sq905.c: fix uninitialized variable	-
+4.9.269	9874fab933ec1dfe333901985a437bc37475bffd	5082e8d61872e54d8a95dd7574e2a94307594c2f	applied	power: supply: Use IRQF_ONESHOT	-
+4.9.269	07293defb8a71a485243b8d1e7eb7265e3d07a96	25bf13a3dfdfb6c1ccce6277eedd72a04816daf5	applied	scsi: qla2xxx: Always check the return value of qla24xx_get_isp_stats()	-
+4.9.269	e60ce2a41fe358c7292c953bfc6e4c6e4ef56b57	d3ae499c760e5966a3706a460167cf238878726d	applied	scsi: scsi_dh_alua: Remove check for ASC 24h in alua_rtpg()	-
+4.9.269	9ce2a83bc100822f2d6278bffc3d869b8c27ccff	ce565305284333ac6181eedb5673e3ce14d68d06	applied	media: em28xx: fix memory leak	-
+4.9.269	67537124ed522e0a249c79980b48bacac6f377c7	edf523f879b290c143dce24cd359af274dfca5c9	applied	clk: socfpga: arria10: Fix memory leak of socfpga_clk on error return	-
+4.9.269	d42d49bf1836c583c619ca0a170b13e06f33ffc7	f4c378553e902f7e81ef7c3c4e93662e4afc72d1	applied	power: supply: generic-adc-battery: fix possible use-after-free in gab_remove()	-
+4.9.269	87cc386f032bf13909e70eca925253a03f9c33e9	a740e4ead5d16df2ee2b0e4ac938ae942a4c2489	applied	power: supply: s3c_adc_battery: fix possible use-after-free in s3c_adc_bat_remove()	-
+4.9.269	e06cc5652c360f06ac020aeebcff3585790b9936	24f3a0d24a1b5d75cbc9a1ee251cf213b79bcb20	applied	media: adv7604: fix possible use-after-free in adv76xx_remove()	-
+4.9.269	b1d4aba9ed7ac10b114c5c98407f000a79695175	b336a19bc15d65769e6ec3aa261779607f776f14	applied	media: i2c: adv7511-v4l2: fix possible use-after-free in adv7511_remove()	-
+4.9.269	5f157d3dab3ec061a1806c804a9caa102bad5937	44beaac7ba51a2cb5f83d09054f981e6375d433e	applied	media: i2c: adv7842: fix possible use-after-free in adv7842_remove()	-
+4.9.269	88a064c65aaf46130de19e822318abdc0eead398	06309d81786e243d3ceb7a90467c72d967971079	applied	media: dvb-usb: fix memory leak in dvb_usb_adapter_init	-
+4.9.269	e98dd9720955dfa2b8ec1f3dbb82b9546585b10e	d579905a8282f60247b52c3560fcbf15edf0d3c5	applied	media: gscpa/stv06xx: fix memory leak	-
+4.9.269	f13842fcb089ddcb6d361a8002971213e0f65222	17dcc711a4ec4bf0efd8173437620e83edf848cb	applied	drm/msm/mdp5: Configure PP_SYNC_HEIGHT to double the vtotal	-
+4.9.269	592a02e8435a917a3ec7129e86a546908693678c	f7bd23d2f175dbd279c205f9d8968ab802f1b342	applied	drm/amdgpu: fix NULL pointer dereference	-
+4.9.269	9e644061e17f646bc9ad3148271e4b84a6225703	706d7950333df3c612613b059f9f07a801698fd7	applied	scsi: lpfc: Fix crash when a REG_RPI mailbox fails triggering a LOGO response	-
+4.9.269	e4d341e60f11949bf1edbc962343f28cd925d1ca	c2e3a8b8b81567fc32009aeaddd0be05d8af887d	applied	scsi: libfc: Fix a format specifier	-
+4.9.269	21276f29b1e6dc7ce6e5445848c21f6713db5615	5bc150eb9acad042bf6c7dc479c579d9d77c7b02	applied	ALSA: emu8000: Fix a use after free in snd_emu8000_create_mixer	-
+4.9.269	ce1fddfa0504849f68bf4dfb0e7ac34ed423a416	3c98aba8bfaf57eebcd812910a0f81b0383f5def	applied	ALSA: sb: Fix two use after free in snd_sb_qsound_build	-
+4.9.269	73e167ff8426ed1abdfdf5fb6bb117d6812b8cc4	ea615b2a1d08a6ed5b11d1543557036c8e35451a	applied	arm64/vdso: Discard .note.gnu.property sections in vDSO	-
+4.9.269	23e17ec1a5eb53fe39cc34fa5592686d5acd0dac	9bf927f2e5bd0eb6d5e4af1f56156496810e9225	applied	openvswitch: fix stack OOB read while fragmenting IPv4 packets	-
+4.9.269	80e34f4957ec3010c85f9bb0b568a8d46acdf535	33bf1165b4d97e6dbd5873d955b5a6c13648b747	applied	NFSv4: Don't discard segments marked for return in _pnfs_return_layout()	-
+4.9.269	20e988dddd95020355599b2e34e49ecdf956caad	62c7456fc8623c33d92cb20fa8d65f42ec1cc412	applied	jffs2: Fix kasan slab-out-of-bounds problem	-
+4.9.269	6716dbaf75e6ded22929d924f78e1edda7251ee9	e6338d870370ebf00c9ad0450953c8c473601165	applied	powerpc/eeh: Fix EEH handling for hugepages in ioremap space.	-
+4.9.269	a5036f7f016aeba240649cc8c8a159baa0bd8568	6b592ff4aac03c9ef8d1168e92609d6508dbd687	applied	powerpc: fix EDEADLOCK redefinition error in uapi/asm/errno.h	-
+4.9.269	6fa27e51e4d32a55f0d83e8c4bc1799528ac674b	00559e843713a863ba430b1f9c53e60b7348dbdb	applied	jffs2: check the validity of dstlen in jffs2_zlib_compress()	-
+4.9.269	a1eb878265b8ad200037fabe467d12d712445e1d	c503049bae88f307e302b49ff6ca4f6496234b65	applied	"Revert 337f13046ff0 (""futex: Allow FUTEX_CLOCK_REALTIME with FUTEX_WAIT op"")"	-
+4.9.269	e9cb474de7ff7a970c2a3951c12ec7e3113c0c35	90dfba1e23da14cd7d21ffaa9e6a9d4cd3d7a0b5	applied	ftrace: Handle commands when closing set_ftrace_filter file	-
+4.9.269	d2e121be8d318524a61e13ca15b5bfab2d0b63c7	388d005f6581b723d12a3dc7000c9e2348ebd330	adapted	ext4: fix check to prevent false positive report of incorrect used inodes	Take the complete stable inode-table bounds and reserved-inode check at the conflict. The old block differed only by indentation.
+4.9.269	b6f9c34d6ed0026225e2ce8cb43400da45af6fef	0e53e33499066d951051ee025dabd277ef971624	applied	ext4: fix error code in ext4_commit_super	-
+4.9.269	06854b943e0571ccbd7ad0a529babed1a98ff275	2d13a62c65ac60eb83a58b752cec04dbe67a3b59	applied	media: dvbdev: Fix memory leak in dvb_media_device_free()	-
+4.9.269	0cd20ff5289d55c8881206ef6aa0774cced7d966	ad35f147ed48a50ac7854aa66e12bad92debbadb	applied	usb: gadget: dummy_hcd: fix gpf in gadget_setup	-
+4.9.269	1ed2c7f746f67e67c9c0153029cf2a3821bc45f0	a3adf99b7ebbed4c90d294ac0f361a9c556fa0b5	applied	usb: gadget: Fix double free of device descriptor pointers	-
+4.9.269	82d706f94d543c833ac9130933ac3aadb93e1f05	26bc91f42f4be48c8074d5053b214966f6d0f110	applied	usb: gadget/function/f_fs string table fix for multiple languages	-
+4.9.269	6b1d9e1309a88481d26f56444585a148f4e227ae	ef0e97a2a1abc7c954d70931ce831ace8687a4fd	applied	dm persistent data: packed struct should have an aligned() attribute too	-
+4.9.269	a104a5e703df93d29a17a1d30737ab61b69d63c8	082c90daab3209d6d6541c8e2e8f3d7fc98bc8d4	applied	dm space map common: fix division bug in sm_ll_find_free_block()	-
+4.9.269	8ae0185255eaf05bd66f4215c81e99bf01140fd9	ed33ce483a14d11c9d41a315383d46a85b3626d9	applied	dm rq: fix double free of blk_mq_tag_set in dev remove after table load fails	-
+4.9.269	31f20a6e73663c8ac3c625aa6b24cbdc8541c674	a65c50c1495df5250a029a2183ff8c53b99d7da6	applied	Bluetooth: verify AMP hci_chan before amp_destroy	-
+4.9.269	dd2b3cab4f74269c0c7036029b5c7a7431cda6b1	9c7bede030836e390c8f5cef32e1c708ba8c6bfe	applied	hsr: use netdev_err() instead of WARN_ONCE()	-
+4.9.269	34f1f8aecf16798c91154e0f6d56b4f804a39bd1	2cc38a7558ce75867c454d8d6f4bd6c39d2cb3cd	applied	bluetooth: eliminate the potential race condition when removing the HCI controller	-
+4.9.269	ccddad6dd28530e716448e594c9ca7c76ccd0570	eadf13fd18f62161b56cb485857fe77e452e7aa8	applied	net/nfc: fix use-after-free llcp_sock_bind/connect	-
+4.9.269	3b27e0e6d93b50d209b316623988f22b92d004d1	171005c5a8efc39d5943a6822b7b463d0458186b	applied	FDDI: defxx: Bail out gracefully with unassigned PCI resource for CSR	-
+4.9.269	800e3605b219c2a468d7eda06cfb27164b38621a	f76149c663c941fdda4cb092903d118a3a57865e	applied	misc: lis3lv02d: Fix false-positive WARN on various HP models	-
+4.9.269	7998c148ee09cffc5e7f3825aa43e4adb320640b	93efc74f34556cb43e7f75338039dbf1e613dae1	applied	misc: vmw_vmci: explicitly initialize vmci_notify_bm_set_msg struct	-
+4.9.269	4e772cfd1ab3422ab8519907e15a290c67d2374c	a6945f61aabc19a8060c6aa01e1e851f1914b496	applied	misc: vmw_vmci: explicitly initialize vmci_datagram payload	-
+4.9.269	e17731c2fd0f685706e0cf8938fd9bbbbce45bfe	85bcdd03a7556927ceaf70a4db44c48af8652de3	applied	tracing: Treat recording comm for idle task as a success	-
+4.9.269	27b1e95a936e23a9328e1f318c199d3946352531	0ab25ad509da5572489ba80c62cf8c5b6cb4a2a2	applied	tracing: Use strlcpy() instead of strcpy() in __trace_find_cmdline()	-
+4.9.269	e1bf31b76cbd4406b045fd39dac242563e8cae32	b2cf0d5afc21465a68ecd5f5940f0e9fe3684f46	applied	tracing: Map all PIDs to command lines	-
+4.9.269	859b47a43f5a0e5b9a92b621dc6ceaad39fb5c8b	55bb63c90b3ba728703dc12faf68059c43ae67e2	applied	tracing: Restructure trace_clock_global() to never block	-
+4.9.269	830ba94cc8a5614cc31178244d5bd801dda56661	4332a547be3aff44751951dcf17749b565839225	applied	md-cluster: fix use-after-free issue when removing rdev	-
+4.9.269	e5f2afec1fe0ad1e4acbb55acf0e1c4e2b34af62	cac748d13ea8be0003ab8136912f404a0a32506f	applied	md: factor out a mddev_find_locked helper from mddev_find	-
+4.9.269	f8ea6807a6633a8924c5320b23e5b3a5719bf3c1	6d924b725eb2cdd822aa0d4001295869ddc7ced5	applied	md: md_open returns -EBUSY when entering racing area	-
+4.9.269	fc54ad319b24f121d7d9acd1948822108c74cb6b	998e2b6991c4f9827424653d43c525ab2f753369	applied	ipw2x00: potential buffer overflow in libipw_wx_set_encodeext()	-
+4.9.269	211a6cd08dd42b185bba9924a4075ad4b44e61dc	2733d08185177c8f45ad96744cebfce6dfba7b17	applied	cfg80211: scan: drop entry from hidden_list on overflow	-
+4.9.269	68d08ecb77ff5f179bd4104af012eb6c5ae688af	f2b417db3c4a6c864e78d045391fad6a0fbdb282	applied	drm/radeon: fix copy of uninitialized variable back to userspace	-
+4.9.269	711a007847ef6e8c1838a4467466411bcb6607ce	046a842f56d8e663cf06169acddae7d4f1d27b65	applied	ALSA: hda/realtek: Re-order ALC882 Acer quirk table entries	-
+4.9.269	669a680275945538f5e2698ae2b07e9918f8f015	6896754e3c0cd6f1583df4e13e9641c6a962087a	applied	ALSA: hda/realtek: Re-order ALC882 Sony quirk table entries	-
+4.9.269	d4c109bbf7d60afc8f4c6b28bf3f37bc072f14d9	f6f2edb4bac1cfe03261d82c8fd8f97a0e60eb1f	applied	ALSA: hda/realtek: Re-order ALC269 Sony quirk table entries	-
+4.9.269	4d0f986e40a3334b4f76619ab0caeb5629ec16d7	e9d869a67fe39c1f1568a991f2540a985fd7b6d0	applied	ALSA: hda/realtek: Re-order ALC269 Lenovo quirk table entries	-
+4.9.269	3db4eb9757da60b34f34c9a15b47a9034c3478b7	5c47c14c121f6330478a0b93d13effbbe352720f	applied	ALSA: hda/realtek: Remove redundant entry for ALC861 Haier/Uniwill devices	-
+4.9.269	22d7a55997ec35845bbb7e35c505d21fd126b05d	9e147b189fb2a0e55d59699e1fd4c08ddc5ad8cf	applied	usb: gadget: pch_udc: Revert d3cb25a12138 completely	-
+4.9.269	a9e6199bc423104cc5f27be9ea3bc3dc448f9787	d397560ec0a8545552195bc8117cec4733c5775a	applied	memory: gpmc: fix out of bounds read and dereference on gpmc_cs[]	-
+4.9.269	3b16c8320363eddd6f8fe021f3a2ab71419376d8	e08fbd50af9a09433be103b40e68dc6b952289ae	applied	ARM: dts: exynos: correct PMIC interrupt trigger level on SMDK5250	-
+4.9.269	a0285e90a759843cc93f95c86b4aa9f5cd5f842c	6f1d1dc71fc5d9509e12ac5c2b29fc6b2cbf5554	applied	ARM: dts: exynos: correct PMIC interrupt trigger level on Snow	-
+4.9.269	607938e2f8ebe4c35a5ccc03851d55d562437df2	e4b7a252a20576565403243f8ebf9b1913c8fe0a	applied	serial: stm32: fix incorrect characters on console	-
+4.9.269	6dd41ceb37a03ab722342737c98ae2a780584ee7	3c035df97ae09edc20185665c31d9bc0fcac4231	applied	usb: gadget: pch_udc: Replace cpu_to_le32() by lower_32_bits()	-
+4.9.269	23591da283517ee35964bd29c8a4024ed35074f9	a8b3fbcd70ad656544a1ad0da8fb45ad70d52940	applied	usb: gadget: pch_udc: Check if driver is present before calling ->setup()	-
+4.9.269	ee84a94c49c62bfdc89ef6884f50fd53828d8e65	52ca309415ac651af66407e7a454c86a4f32fd5c	applied	usb: gadget: pch_udc: Check for DMA mapping error	-
+4.9.269	952ce02e10058f08c562b8fae8889473b82ef9e5	526b9346c8458f266c6255a17027dade359e68bb	applied	crypto: qat - don't release uninitialized resources	-
+4.9.269	f4c4e07140687f42bfa40e091bb4a55d7960ce4d	ad105fc3490218ca86473af24908bba8d78e6314	applied	crypto: qat - ADF_STATUS_PF_RUNNING should be set after adf_dev_init	-
+4.9.269	c507ca91fb7496c83a834773d773989cb6350df4	7c70a71980d83e3d92185ecc34d9f9ab341fe7a5	applied	fotg210-udc: Fix DMA on EP0 for length > max packet size	-
+4.9.269	c6191479bac5e6bc91dbb90ce0098df17b7cef37	184f3bc22f03578321b1449379e6e84cb386dd7d	applied	fotg210-udc: Fix EP0 IN requests bigger than two packets	-
+4.9.269	44393cf14d5b913aff4a0b90a80458dcef9524e2	cead8ff9fe2b721e9d6f97ed1866bf39a21c71cf	applied	fotg210-udc: Remove a dubious condition leading to fotg210_done	-
+4.9.269	d2cba2feb8ce2e1c4c3115e8a74f31f7843010c2	ab21424a6116f7aa54f8fc1922e63e619377f181	applied	fotg210-udc: Mask GRP2 interrupts we don't handle	-
+4.9.269	4028f50666a163ca3a88b170d826a0b1d9b37de3	e0e969e84c9bbe9932c6c55d09a53211a39cba78	applied	fotg210-udc: Don't DMA more than the buffer can take	-
+4.9.269	8e3f1894b8c393df2fa147110b4cd134263bae89	59a67e2bffd62ad6d680610e6ee5208cb1cce725	applied	fotg210-udc: Complete OUT requests on short packets	-
+4.9.269	9625b00cac6630479c0ff4b9fafa88bee636e1f0	835e89e8454d71db7e9dce569fa6a6a4e45aa8b6	applied	mtd: require write permissions for locking and badblock ioctls	-
+4.9.269	a6191e91c10e50bd51db65a00e03d02b6b0cf8c4	d9244b6e1c9971cb3469a518d255af40138014c0	applied	bus: qcom: Put child node before return	-
+4.9.269	70b6c9f12fbfb66999122229635abeff0ed54c6b	915ac6f1aab886c350c72d22487209fd07de3d63	applied	crypto: qat - fix error path in adf_isr_resource_alloc()	-
+4.9.269	eb40f8a30b26549a4cee4c05f8d6a04c0eaa80ce	af9da9c48eaaa09bcaef2d5f30c095d090058c84	applied	mtd: rawnand: gpmi: Fix a double free in gpmi_nand_init	-
+4.9.269	e04675b60d8482e8defb7eb2df8ea2e9fe079da7	5d4c79a3f333a890cf07240e460c17825ef405c6	applied	staging: rtl8192u: Fix potential infinite loop	-
+4.9.269	a00d41afa3a4f5e2189158d9b2faa3e830faac23	1d6c4124d96ba8ce54960c5598452d7e7ef2f234	applied	staging: greybus: uart: fix unprivileged TIOCCSERIAL	-
+4.9.269	eb526e869e9ee2b26d89f05818263a7184be84ee	6fdf9a60212286a2b2ea4d8e09cbd43b7d015416	applied	crypto: qat - Fix a double free in adf_create_ring	-
+4.9.269	57f35fb3e6b11993130e07a5f33c1834aed24a12	18c1138396811d6def1db7eb7d1b22413023980f	applied	usb: gadget: r8a66597: Add missing null check on return from platform_get_resource	-
+4.9.269	ff0a02ce435df75a3ed42141bc54e60319743009	7294a70bf2fdbfe486d9a26d82c8ce123d10a714	applied	USB: cdc-acm: fix unprivileged TIOCCSERIAL	-
+4.9.269	6f1a2aa411d03f72f7182f6694fdcc21d569e782	2d8dd648ca3f16eb07a1722ac4e675f437ac859f	applied	tty: actually undefine superseded ASYNC flags	-
+4.9.269	2707118baec5958a3eece6420eeb54a505857e8e	ece4017970075f5a743788eb0a007b8c08a6903d	applied	tty: fix return value for unsupported ioctls	-
+4.9.269	af0d8dadc1db6f05a3acf6151f98e822eee18b64	cd0ba7045c870e696ce1b1abe2d2bbe87a8f5385	applied	firmware: qcom-scm: Fix QCOM_SCM configuration	-
+4.9.269	2ab6e37feb668adf88d510ec9d240c8c46a0aa8e	a2fca8ce40adcda4da060126f518bc6f1a52202f	applied	x86/platform/uv: Fix !KEXEC build failure	-
+4.9.269	9e5f64bb615b435a9af501dc4167258acc1ba44e	d1211c8de2717c09ec2f9d2e59d3e5e1ac5f490d	applied	Drivers: hv: vmbus: Increase wait time for VMbus unload	-
+4.9.269	c7e812a611e5590733e7c355d964de5a49b3f301	7cb0344c86528b44c36b92a8d8a34961fad68c4c	applied	ttyprintk: Add TTY hangup callback.	-
+4.9.269	3c0aa185aa8010553ac6546c2667c50af94c8672	f5d550c3605b718c2a2d180a6f6ee1b8f762a3d2	applied	media: vivid: fix assignment of dev->fbuf_out_flags	-
+4.9.269	0e892ce21316486a75f0c74bcfef4fa50a606ac3	6ecd489b19546345ed5c78a994e917c6dcd1fc7b	applied	media: omap4iss: return error code when omap4iss_get() failed	-
+4.9.269	769c516ce4ae08fb048115ab43e1138ecb585f60	062f1de9c0c65c07a13be612d993dae8605eaf55	applied	media: m88rs6000t: avoid potential out-of-bounds reads on arrays	-
+4.9.269	4199e48f95421fe912b9bd01aee572b613d0fb7f	f98d09a2d1e9a69055e2afd800b4956d2d90027c	applied	pata_arasan_cf: fix IRQ check	-
+4.9.269	ee3fa23f36b0d5f976297b5646961ac284e0c749	8e9501737d21f8e4375ebe907d07e2128f8304f2	applied	pata_ipx4xx_cf: fix IRQ check	-
+4.9.269	48f03db225e16764664d650d9a205ceea8f3ae75	35d8124ee45baa2944e84d2884eb27a8c816644c	applied	sata_mv: add IRQ checks	-
+4.9.269	597a1cd2b5026f5b0a9cd78e01650a67ffd3b436	a35f672d95ea1b1a421d614450d027a9ac2c0349	applied	ata: libahci_platform: fix IRQ check	-
+4.9.269	07391893d3cf3d224cca5fc37d1372cf87a8c985	4d92f732bf9354e9ba60dbc85dc239e86769e713	applied	scsi: fcoe: Fix mismatched fcoe_wwn_from_mac declaration	-
+4.9.269	d15fd6304614cfc107299f1fe823b98a35f60636	46334a0f3331c4ab1d7ae3725e63da907115b345	applied	media: dvb-usb-remote: fix dvb_usb_nec_rc_key_to_event type mismatch	-
+4.9.269	5966f7b0856871c0b6ccfe4c52ef4763869a1f92	fa08019161d16e9a61ed44409938de67b8b2d466	applied	clk: uniphier: Fix potential infinite loop	-
+4.9.269	17bb1c72845fbe0970ae66969e5c9d50850687fd	28cd6cf2ee035220f331242f84021d84d39685d3	applied	scsi: jazz_esp: Add IRQ check	-
+4.9.269	5f1eb035564c32012cc805e3d89e4f066909608f	d00f690bcde366cd0a6d84ab634bb980e061cb7e	applied	scsi: sun3x_esp: Add IRQ check	-
+4.9.269	a8deef45429daaf34fd2dd7221abf7c4463ef8e4	f6d286dacc098ff216fe8ff2e6d30ba48b665ef7	applied	scsi: sni_53c710: Add IRQ check	-
+4.9.269	08557db2c9fd5660ac788b6945affdf761ce2463	d97b9a047a5bb8984b0c5dc0140a2f2d73584c16	applied	HSI: core: fix resource leaks in hsi_add_client_from_dt()	-
+4.9.269	04e7be5c78da98ea2441e5372a39c37720afd062	5eb4e8d17f55f45f5ba12d5846d4d94c3e0c5c3f	applied	x86/events/amd/iommu: Fix sysfs type mismatch	-
+4.9.269	a9104f65c7ac184bcfb3fdf3f029b7687299d691	bfa5ee87fbf68a668988c6d6c4968fdf2301f7f7	applied	HID: plantronics: Workaround for double volume key presses	-
+4.9.269	071372ededf2ed8365d184860ed9b7615d3747ab	5f7dfaa2ea2836c83ab0760ee58cd8dce641d195	applied	perf symbols: Fix dso__fprintf_symbols_by_name() to return the number of printed chars	-
+4.9.269	41b321bb283f9bc20e580f7dcc8fc8545a160834	5cab66def6c017f29fc1a37468c6c6db37f10ad2	applied	net: lapbether: Prevent racing when checking whether the netif is running	-
+4.9.269	79d2afe63ef88cff94b711756f2e230c1700f9f4	b3194114fe7a8ae042fe68c7bdd47f9dcd9c0c45	applied	powerpc/prom: Mark identical_pvr_fixup as __init	-
+4.9.269	3935960e0f356b911e232cb16258b9f9d70fbacd	96e87e6fa316922b9e962ab412c388c42f6e14fa	applied	ALSA: core: remove redundant spin_lock pair in snd_card_disconnect	-
+4.9.269	d0ad174f5c4a7eb758bc766abe02e0fdddc3b90e	d0edf5628efc690c0a739c399715c3b0aac5a59a	applied	nfc: pn533: prevent potential memory corruption	-
+4.9.269	6ef6f03ffee76aebc95dd25e845bd8e9710e5a57	2c8bb1f62d6f4b4f5d6d7a08941a7712986fb77f	applied	ALSA: usb-audio: Add error checks for usb_driver_claim_interface() calls	-
+4.9.269	7c8e283fff5059a2b4ed2ef22292bfde10c975c0	86945aae2ffd02d30fc5e901706892d5f5b001ad	applied	liquidio: Fix unintented sign extension of a left shift of a u16	-
+4.9.269	2e1ac1d4ca1dde70f7459b2d3d137fd8643997e0	816f0d06b7f9c266fd9ea37beb7477e544a4a764	applied	powerpc/perf: Fix PMU constraint check for EBB events	-
+4.9.269	01ffcc8ac1f51630021fd0805b995e003e9f89c4	3094915c831bf44ea6d0358e7672b4591b67b3b4	applied	powerpc: iommu: fix build when neither PCI or IBMVIO is set	-
+4.9.269	7a26eae77767a388da2987e3947ceb5524976e12	d84ae8d70d76b2175c2ab3dc085275a7387a39d6	applied	mac80211: bail out if cipher schemes are invalid	-
+4.9.269	f0a02e2f0fe9f00482d5be78ee5d387122bf804d	24c2d242626a58624ef454a0854a157e4c41a997	applied	mt7601u: fix always true expression	-
+4.9.269	10c5d4550b44f5c7656fe1c78af5d4711533bc00	63d8d8e34bdd503b209d9cefbd4ca8731e2f6291	applied	net: thunderx: Fix unintentional sign extension issue	-
+4.9.269	19c17bfa0559cc01980c96b583097754cd6d247b	bbfd6917240b6f5c62c78c424f9af7209d68e42f	applied	i2c: cadence: add IRQ check	-
+4.9.269	e9b4cac1e65288c7115f1d4ab32bf240ee49d7e4	1c8988c6d2e95efd1ba84715ddeec022a86be2d4	applied	i2c: emev2: add IRQ check	-
+4.9.269	ff7cda8dadc14dc7cbec1777c1b97dc7abd32d60	97b4d2f4be948d41178fdff092b60a877e9777a9	applied	i2c: jz4780: add IRQ check	-
+4.9.269	ba5e61499b05cc18b629fe9442b0d23d6cc49f69	54509cc11b2355237334ccdf5105937d1bfe6a95	applied	i2c: sh7760: add IRQ check	-
+4.9.269	1290caaaa1c8bce6225fda7f83d46e0b8bee396d	accd4f6410176ecda453f51ac612d54651f49917	applied	MIPS: pci-legacy: stop using of_pci_range_to_resource	-
+4.9.269	284957e944bb7bbdb71c461550e2b17e01854d0a	d070a3f6bc96d9020a517915d8cf1583c398f3ea	applied	powerpc/pseries: extract host bridge from pci_bus prior to bus removal	-
+4.9.269	e79848e21917751d631e9b9298236caa35c5e231	a4be220d5fa936f088e7dac990861f9f66665493	applied	i2c: sh7760: fix IRQ error path	-
+4.9.269	3d1e38b2e1ead7177047065f9131a79eb38a3577	f8865aa12314a59231e84c07cc2cc271a709c3ab	applied	mwl8k: Fix a double Free in mwl8k_probe_hw	-
+4.9.269	5d3daa2895fe71c0e7f237d13a49e6cdfa972a55	a75ca12366e941fd1a584bc8b0ac0987206aa494	applied	vsock/vmci: log once the failed queue pair allocation	-
+4.9.269	90f6c294b45a4aa6cb1a0b8b70c97d8b36c68860	ee265fdb0720eb6de8c71c458a11b05734ad4a81	applied	RDMA/i40iw: Fix error unwinding when i40iw_hmc_sd_one fails	-
+4.9.269	f5b87e25fdce7a46ee63b80bed677e96c32c4157	2596822a377417dfa02942fab0c03d25114f40c2	applied	net: davinci_emac: Fix incorrect masking of tx and rx error channel	-
+4.9.269	910737fb9f4f383ccfa8ffe4c6b5b229a26c53b6	61064055f1bd33db2658646500591c2c4adda11f	applied	ath9k: Fix error check in ath9k_hw_read_revisions() for PCI devices	-
+4.9.269	0285040039eddfbf4849ae51618211d0590808fd	ab4d212bd1817bd695e19733db701fc8a0dc921a	applied	powerpc/52xx: Fix an invalid ASM expression ('addi' used instead of 'add')	-
+4.9.269	c7f75d11fe72913d2619f97b2334b083cd7bb955	5dc866571c60542b2c3896a13c023791144b2f9c	applied	net:emac/emac-mac: Fix a use after free in emac_mac_tx_buf_send	-
+4.9.269	312e4bc83fc9a28f2ca8a8ad494367f6730ab0f9	0c365e51699417c72bf42d5a244a4b5759a579d9	applied	net:nfc:digital: Fix a double free in digital_tg_recv_dep_req	-
+4.9.269	58a2306a939afed02481a2cb74a402ffd9f2d847	98a203c470c60fdb19ad4cd7cf8a0e182321d381	applied	kfifo: fix ternary sign extension bugs	-
+4.9.269	5dafc07ad65a2bfda9d4e3d160da15f3ae6a2800	83e936a943a46b5d91c28239880d89d09ec70e40	applied	"Revert ""net/sctp: fix race condition in sctp_destroy_sock"""	-
+4.9.269	89e55e90c09c6e712c7254467c077802dfd99eaa	780f821f093c7b8bd9dde4a0f23f3032b8b5b904	applied	sctp: delay auto_asconf init until binding the first addr	-
+4.9.269	146fe282efc59c001bcf226bb35e93f34415ecc1	dc7a5f8ded4bdb7652ad74e587fb20c884de4529	applied	"Revert ""of/fdt: Make sure no-map does not remove already reserved regions"""	-
+4.9.269	51222297de3e39e68f481c328b22a8305b3aae9b	88beb7b4ac2acf5e21519112a46225c9fbeeb8e2	applied	"Revert ""fdt: Properly handle ""no-map"" field in the memory region"""	-
+4.9.269	5c85044f961d196746383ceaa8f66fa019d2b302	25caced4c3b7bb78864991e06729a1d55634b15c	applied	fs: dlm: fix debugfs dump	-
+4.9.269	315938b0afe8002fd3cb49297fafb74fc51280bb	1c33f5b5fbc11614fe3a09242dbd4a5422661bbd	applied	tipc: convert dest node's address to network order	-
+4.9.269	d25b0289897dd123a20378711042d834bc6c28ea	7010d0c45720f80dd9693b58354a83a3fa6c2632	applied	net: stmmac: Set FIFO sizes for ipq806x	-
+4.9.269	fee8dd9ade9380c6038ce6b4c970b25724d88f41	7d4eecea24b7224f3c696cc60b32bbad093f2761	applied	ALSA: hdsp: don't disable if not enabled	-
+4.9.269	38d1f61cf222d2f47a96591995a3b5de9c25e0ec	8524a68383637d863645f2b939e17c9629253c9b	applied	ALSA: hdspm: don't disable if not enabled	-
+4.9.269	2161902614cc284f403671c5e4788cc8c05a5926	9829c1ec29ed5fc71067f6a49b56247f1fccc70a	applied	ALSA: rme9652: don't disable if not enabled	-
+4.9.269	24deabdbf487dbd7e6386bed58cf5dea2a59a53a	c34c40027517065c86553e4dfa31bbdf5f781c9f	applied	Bluetooth: Set CONF_NOT_COMPLETE as l2cap_chan default	-
+4.9.269	a7167a70d97d89bc8af7285519a8b361317c6ca7	c099133238ea28373325d93c5661ee95544b0b04	applied	Bluetooth: initialize skb_queue_head at l2cap_chan_create()	-
+4.9.269	bbb53239289b2b4c73301357dc6912112a870ec6	8ba74c57106e1d68dfa5182415a0524813e6ba8a	applied	ip6_vti: proper dev_{hold|put} in ndo_[un]init methods	-
+4.9.269	6d0bc23d12280ed3af339b11171bae36a79b0445	9879c624f608736292fc7a5fb37d5f1690fd4b05	applied	mac80211: clear the beacon's CRC after channel switch	-
+4.9.269	82c4a2eeb0d105fb0444170e49be64d919e83772	d94aaf70c9b42856c2cead77aacbed30d0d497ec	applied	cuse: prevent clone	-
+4.9.269	6bbf2229bfa9e51128d617577de73157e0fb143a	7bc41d66968b19da30cd3753c597981e936cd1b3	applied	selftests: Set CC to clang in lib.mk if LLVM is set	-
+4.9.269	01d09d413578f4bc755b036f90729c51526cc4e9	1d029204368747cd09f23de7916b1afe36e8d8f6	applied	kconfig: nconf: stop endless search loops	-
+4.9.269	0383673aa81b0c398a5dc74558a999045e90bb67	5125e51feb5beea71b4305062a22816b3bc5b849	applied	sctp: Fix out-of-bounds warning in sctp_process_asconf_param()	-
+4.9.269	96ee5c0d82f55061be2d259a95ded19b183845ed	b9036d90d623dc29038d960473c5653ca475ba49	applied	ASoC: rt286: Generalize support for ALC3263 codec	-
+4.9.269	55d94a1d32f167db89564662552a37d933947203	dd7fbdca18bdc16ad5296d0399a5df153279f7b9	applied	samples/bpf: Fix broken tracex1 due to kprobe argument change	-
+4.9.269	525a2ca6cf04e372b9b3415d46d456d7211f40af	dc177d1c2b296cdbad35c0dd7011a015c8573d54	applied	powerpc/pseries: Stop calling printk in rtas_stop_self()	-
+4.9.269	39d696c2e5b9f7051289aa5d255959d929cce3d0	2fd4585979d05ca1ccdfe3f2f635bc4552b56b4f	applied	wl3501_cs: Fix out-of-bounds warnings in wl3501_send_pkt	-
+4.9.269	36e196549de7a0beb71294ff71345117282c7618	5b75e8ab39d1d7563c793be6c89968c589c1108a	applied	wl3501_cs: Fix out-of-bounds warnings in wl3501_mgmt_join	-
+4.9.269	d84f318a8c41f2ebfe379aa1b269c081f5ac2032	5b8f5dbd2085a9fab1e997e9e42dfdc301224f3c	applied	powerpc/iommu: Annotate nested lock for lockdep	-
+4.9.269	849ad3fb9885f1a4f4501eff601a8c2ceb4daf66	a26e41ae356876028574741e8cb61c4d20f0d594	applied	net: ethernet: mtk_eth_soc: fix RX VLAN offload	-
+4.9.269	2101b9c66072fdb1610c18813d70d545bbfe41a8	c0be146cd2b4b1bcc10e96161bac0973a667a304	applied	ASoC: rt286: Make RT286_SET_GPIO_* readable and writable	-
+4.9.269	e12d8b1ca69a70e29d9ac7e09c92cb7fe63b363b	d44b48c7137e451a9d8185212940dbd9217a15ad	applied	f2fs: fix a redundant call to f2fs_balance_fs if an error occurs	-
+4.9.269	c864ded837fcf0bd67a1d78a3ff3c879b1fc255c	1a04a678606b0a73f8826fce8b93a9b8f58a277f	applied	PCI: Release OF node in pci_scan_device()'s error path	-
+4.9.269	555a70f7fff03bd669123487905c47ae27dbdaac	546c0cdb37ca31dbe542a9b1d74288b4c531447e	applied	ARM: 9064/1: hw_breakpoint: Do not directly check the event's overflow_handler hook	-
+4.9.269	1a3a24e3514b608077049a1f4c7abfb9c6569716	f18a516e67ca2bf30478af49f84fcdcb807eb3ab	applied	NFSv4.2: Always flush out writes in nfs42_proc_fallocate()	-
+4.9.269	6e15fb6cb6ac678786e98f673ac5ba1bc33e319b	ed9f4c87d087966e86aa24d65488563eb5867367	applied	NFS: Deal correctly with attribute generation counter overflow	-
+4.9.269	c621f3654bba1096ec913d0942e27bd032bb6090	6b4b65827fce88709ff19f79e09725f7b1094f2e	applied	pNFS/flexfiles: fix incorrect size check in decode_nfs_fh()	-
+4.9.269	4fc6ebddfffa50d9b4bd9915d303c62f2939208c	605a673ab666e633a2d80ffee492b1e2fbcb22e2	applied	NFSv4.2 fix handling of sr_eof in SEEK's reply	-
+4.9.269	d3104ec7b9e23a23845bf9c4b1f44fcfc3190e7d	cdb61afd30ae886f420a0d69566321bcb6fedc3d	applied	sctp: fix a SCTP_MIB_CURRESTAB leak in sctp_sf_do_dupcook_b	-
+4.9.269	854087e97f71589731db93ab71e6301c65ac4eaa	20b9b7191a172c38fe27175be14db4ec286ac9c2	applied	drm/radeon: Fix off-by-one power_state index heap overwrite	-
+4.9.269	d5e95afdd84931b2c41b24a7ac41899d87aab297	f8281e40b7571fef453295a1d28c3341da900fdb	applied	khugepaged: fix wrong result value for trace_mm_collapse_huge_page_isolate()	-
+4.9.269	5e9562fabb47f1395547edfde35018045b1b0a2b	3d70fcba6039ee32490bbb0d819acf2cb55e1506	applied	mm/hugeltb: handle the error case in hugetlb_fix_reserve_counts()	-
+4.9.269	9fe7601bbaf1be2ff9c894aff672cb80bb0f7941	788d20b8dced7bbf8860b0dc33c3c00d759ae441	applied	ksm: fix potential missing rmap_item for stable_node	-
+4.9.269	9fe9bb14b1cf1e706213f4bedf984a63bcf5da7d	118336d630b0994dfd8181e046eb62d216f65964	applied	kernel: kexec_file: fix error return code of kexec_calculate_store_digests()	-
+4.9.269	5375b0670ddda273785583cac832e166eb1bcbff	663353a6d2cfd9fde3c7d7019e35db4e8c894177	applied	ARC: entry: fix off-by-one error in syscall number validation	-
+4.9.269	0c25a7bb697f2e6ee65b6d63782f675bf129511a	317648c5564750482c9eda93222ff22516d94b91	applied	powerpc/64s: Fix crashes when toggling entry flush barrier	-
+4.9.269	d4224ea9e07ea79b570848a0b560fc10d734e313	2c2b1d508397a1943e332e68cadf372d0d9f53e7	applied	squashfs: fix divide error in calculate_skip()	-
+4.9.269	2b205f919bb4c0fadd9df12ad743f7d3b59fd72d	b4db009d7e5f689112c9b91cb001d28c513a6445	applied	iio: proximity: pulsedlight: Fix rumtime PM imbalance on error	-
+4.9.269	e9035d8016762db5f7fece58d3895f165e64e1ed	165058c1940a9fbef643bd055506a802c3b610f6	applied	usb: fotg210-hcd: Fix an error message	-
+4.9.269	6901a4f795e0e8d65ae779cb37fc22e0bf294712	a8b5647530b8321fe6389661b3ce9e562f153d9e	applied	ACPI: scan: Fix a memory leak in an error handling path	-
+4.9.269	9334723b035ed4b478e3a05903be17656b264c83	3cfdb2f0d2a7e7a428be73a3bf5dd1a38c08ba4e	applied	usb: xhci: Increase timeout for HC halt	-
+4.9.269	ffaf604283d773dd0b69df96a842d8af91b2f3fc	496a9c331cbb65663690b3e9c0fe0837eed7ea70	applied	usb: dwc2: Fix gadget DMA unmap direction	-
+4.9.269	c4307d4d058801352cf3fa57db097ad4106b9231	85c64e3c1243dd33d551e308c58fb5991eb4e725	applied	usb: core: hub: fix race condition about TRSMRCY of resume	-
+4.9.269	eeebfa16b60107c8959189738914381327715ebc	c3c5051780a9a746e5190edd51a67deba0c798fe	applied	KVM: x86: Cancel pvclock_gtod_work on module removal	-
+4.9.269	87c455b2246973fa3a09f597155c7a5cbf321703	222971ac4199861b94b4c81dfeac133348ddaafc	applied	FDDI: defxx: Make MMIO the configuration default except for EISA	-
+4.9.269	8b560935435a1ac190ac80b973ff7dfea3104268	3d33c370a0adef4d8a4144106ad6bc1066611129	applied	MIPS: Reinstate platform `__div64_32' handler	-
+4.9.269	c0d2b72b9607eb4631a23ec12198541cdafe47ce	af066e7974d5bb01de68712ab81c07a197aa350e	applied	MIPS: Avoid DIVU in `__div64_32' is result would be zero	-
+4.9.269	19b263c9f8b6ed134ab95cec3323958ff8bb5ea2	3ec2ce61c98d6c0e9e4535cf1d9fe261033848d4	applied	MIPS: Avoid handcoded DIVU in `__div64_32' altogether	-
+4.9.269	2da11226aaa95484ab9df2485ce50bb141bb11b6	7710c2fbb8e8d801f21ec80404a669946288650f	applied	thermal/core/fair share: Lock the thermal zone while looping over instances	-
+4.9.269	c13f07341685149cfbc2014e8b4a85ff56d4ae0e	91d318a57ca7e4cc532ab53d2a642f6491152260	applied	dm ioctl: fix out of bounds array access when no devices	-
+4.9.269	a36d9baf46fdc29ce7febc5b3dbf95fa7bfc032b	af477741f97b20c159e18e5075d9887bc988e584	applied	kobject_uevent: remove warning in init_uevent_argv()	-
+4.9.269	da50f56e826e1db141693297afb99370ebc160dd	029c3b9b204229286ccd0bc732c76977ca030b8e	applied	netfilter: conntrack: Make global sysctls readonly in non-init netns	-
+4.9.269	7204228af0db2e5136cafdc2331a19a05523adf9	230bc098244fb4d289384dda63928031235768b3	applied	clk: exynos7: Mark aclk_fsys1_200 as critical	-
+4.9.269	21a5c21c67d569b4bcf14edafdf65e2d1eafac94	6340fa9ecd9267c39e74bfb90858d6b03a21b431	applied	x86/msr: Fix wr/rdmsr_safe_regs_on_cpu() prototypes	-
+4.9.269	cb7d2be7f239e8c42bc850dd39c736118bb2ce00	52d1035633011e7953d0ee2a26efff9c28aa1bf2	applied	extcon: adc-jack: Fix incompatible pointer type warning	-
+4.9.269	41be9c526a0b2cc864b788d6a4a26cd9b21df0c5	4acbe2733314c5114c7c815f30bd1ed3c8222097	applied	kgdb: fix gcc-11 warning on indentation	-
+4.9.269	9f14731202e7c3cf46de09bcc6992c459a4540db	fbfb72205c861a429ee40d686b05a2728aa03840	applied	usb: sl811-hcd: improve misleading indentation	-
+4.9.269	27364c44bd9785e2b6e85d7a37bf4e09cd435233	ffe8cfb77ec2581310f8a5a6587a8e5a2813f128	applied	cxgb4: Fix the -Wmisleading-indentation warning	-
+4.9.269	5a0bd055295c79d2de5f7b5fd565ab1a3dfe0875	06807184e1a70663843e2136014b6ee5d458ed56	applied	isdn: capi: fix mismatched prototypes	-
+4.9.269	f70170577432480f678dded9d1ad8d1402700a8f	447d32f17ad69631f75c988b1b5a893c697ae316	applied	ACPI / hotplug / PCI: Fix reference count leak in enable_slot()	-
+4.9.269	0d5db1c99e62adbc7789838ef5edf75c2029a7b2	ff63504659e62a3b9e6826e2f9196a1c9e78a67a	applied	Input: silead - add workaround for x86 BIOS-es which bring the chip up in a stuck state	-
+4.9.269	139f5dc4b56250c1a93276401bdc8dddafa0ee94	6443cdfd4a1222c525941f5bf712fdf823bfd760	applied	um: Mark all kernel symbols as local	-
+4.9.269	2bb7f54be4be56920777e7f9548681905d598720	9affb4451a9f593a8e4ec38c98bef057e7815c9a	applied	ceph: fix fscache invalidation	-
+4.9.269	94e075e6842d2de11f0fcfd4c51fc274086016ca	1344d712c3bd2a02228b63d1eed1f2b45538175c	applied	ALSA: hda: generic: change the DAC ctl name for LO+SPK or LO+HP	-
+4.9.269	02969df9b09bb87da3ce539f311bf1e389852393	0e7ec94defbfc3e2d3144cbe3b12a300bc9631d8	applied	lib: stackdepot: turn depot_lock spinlock to raw_spinlock	-
+4.9.269	8b0978afec48d51ad46e42af709e287fc34f1efb	c15cc18e119383f10ddd4dab0d72833186561f23	applied	sit: proper dev_{hold|put} in ndo_[un]init methods	-
+4.9.269	de327b403e52aa3b40fc481a7b9e6cd0b2e18b65	93f31066bfefb0b6194da27ebbd4d9aa29694bfc	applied	ip6_tunnel: sit: proper dev_{hold|put} in ndo_[un]init methods	-
+4.9.269	8829057f74d664d1cc2378a568904e3729f84564	c9de10c3876a22574c360c1f6cf51e22184a1600	applied	xhci: Do not use GFP_KERNEL in (potentially) atomic context	-
+4.9.269	2bab1206ab9607c264db3548565495e9d1fc2c23	e8301c776c0de1e75d77a75acc03772e7241cde6	applied	ipv6: remove extra dev_hold() for fallback tunnels	-
+4.9.269	265f4a0e42465aaa5b8409d846b2a34a923b8938	b7093cbbb9df8e5a01b9daf7cc7b8891b72bc62e	applied	Linux 4.9.269	-
+4.9.270	30b34dcb632d6bde5a36217cec4a05305d971eda	a8c541af1db4dff85da7b404d7f7282fade96990	applied	openrisc: Fix a memory leak	-
+4.9.270	c65391dd9f0a47617e96e38bd27e277cbe1c40b0	c80015ff6d9d6e0e310577b351b08ac80034539e	applied	RDMA/rxe: Clear all QP fields if creation failed	-
+4.9.270	42300783c07009cd1b4ab549bb51ea0155130ef1	c19c17ba7d95eef5ae5a621d0ae941c9a8988e06	applied	scsi: qla2xxx: Fix error return code in qla82xx_write_flash_dword()	-
+4.9.270	aa039ddb54de538e32fb957693e6089c8576dfe3	ee7bc3979ad60d310c838eabdcd5681dc7420011	applied	ptrace: make ptrace() fail if the tracee changed its pid unexpectedly	-
+4.9.270	5716a37020e08b3e93d2f4f7ed14ebf137029dd5	555301642ba2bf1511e24d640549bf01a2f8dc5c	applied	cifs: fix memory leak in smb2_copychunk_range	-
+4.9.270	02303132de22be08bc90e99b3e1eca20b8284493	313349787e7c4964a64cd2ccc8899cd6ab568f5b	applied	ALSA: line6: Fix racy initialization of LINE6 MIDI	-
+4.9.270	44a9a71cc408ecc2dd4190651d6e6753c6af63ef	bf9f72b32b597961fd598972e2d6d08270dc4e71	applied	ALSA: usb-audio: Validate MS endpoint descriptors	-
+4.9.270	6810a6908fd8ee5b50ec204c8cae919e33ea4009	b09ebd29c6a9511ce5972dc64c733e08d0cd105b	applied	ALSA: bebob/oxfw: fix Kconfig entry for Mackie d.2 Pro	-
+4.9.270	dd3d39a158fb20b5b2311dabbb97ddbe39089666	79795000a40463fe5a3a878b19e4950eb12b1075	applied	"Revert ""ALSA: sb8: add a check for request_region"""	-
+4.9.270	752580ffe1e1f0929b769fe0112f8f39ca52eb1d	1be7216afa329db7cc8bebb210f4e1c76457e944	applied	"Revert ""rapidio: fix a NULL pointer dereference when create_workqueue() fails"""	-
+4.9.270	2d7735454b8c2db5b32801529b31d0f9ac4d4526	ade302adb91ffd8f60a9167712df0b605b83e87c	applied	rapidio: handle create_workqueue() failure	-
+4.9.270	f29f1cb290eb1c824b3d60c03d0ee2367ff9d062	245595add4482b296873e72fb447d102c41618e7	applied	xen-pciback: reconfigure also from backend watch handler	-
+4.9.270	5d8ec847b76754b7e582afae7ce4b26333a97c30	c0b5daf65d91984b5d507983dbaec8f7d8b1edb3	applied	dm snapshot: fix crash with transient storage and zero chunk size	-
+4.9.270	1f889bb3326634a2a240e68004f4c1886711507c	c183b3103a651ce3ff22b74d1dbbeb080cf89f38	applied	"Revert ""video: hgafb: fix potential NULL pointer dereference"""	-
+4.9.270	41ea6052ee5ce162fae1f93d8c1bf54139b3401e	02f48b6f88afde26945d161fa46b47a42d0ae930	applied	"Revert ""net: stmicro: fix a missing check of clk_prepare"""	-
+4.9.270	d8f29fb421c95c40a466c94d6c13d2cb5e681333	9dc2112513cd80fa14b5cdacb80ee248bb8056d8	applied	"Revert ""leds: lp5523: fix a missing check of return value of lp55xx_read"""	-
+4.9.270	d6f00b713f05cef1c776189eb90f950f6384ba2b	f1ca731963a09069d1362d98f9dda2cfa4ec4005	applied	"Revert ""hwmon: (lm80) fix a missing check of bus read in lm80 probe"""	-
+4.9.270	eadb0924f5a26549958a1e89e468484173e76fc7	c08ba0822872be95614b6e1df8c8276a48910908	applied	"Revert ""video: imsttfb: fix potential NULL pointer dereferences"""	-
+4.9.270	2f1aed55662f4438860fd2e8fa976301c0fe9964	be4e80ca7b7a049e8feb2ad021aac89183d2bf79	applied	"Revert ""ecryptfs: replace BUG_ON with error handling code"""	-
+4.9.270	42c91a5ca3896e119dabd3c21d8da689374e7060	8dd86cc3e42f660113f06d4f9129eb464c42525c	applied	"Revert ""gdrom: fix a memory leak bug"""	-
+4.9.270	be1971350d54967622a53866688dffd73069e139	f8d6be56619937f92dc77afeefebc488be0adb88	applied	cdrom: gdrom: deallocate struct gdrom_unit fields in remove_gdrom	-
+4.9.270	2daacd6418c3fa2a9d2732063948312835328b33	738f95289fa3f69bf8f1495226a5f50ec9b4f64e	applied	cdrom: gdrom: initialize global variable at init time	-
+4.9.270	dfb2059d1e51a7e87da3c714bc82a07d38781fa0	b9e58e8a70ff10766bc88a4d523664caedd466a0	applied	"Revert ""rtlwifi: fix a potential NULL pointer dereference"""	-
+4.9.270	96ae6d0e8765cd2791c107dbff398f0169c72095	e3dae5a13c43056c920a07f7c99a06a1a5e93e36	applied	"Revert ""qlcnic: Avoid potential NULL pointer dereference"""	-
+4.9.270	4ff4a3587bb84826420145020ebb8212807e0026	125912af0d04011809c24d23b5ddea46659e52ac	applied	"Revert ""niu: fix missing checks of niu_pci_eeprom_read"""	-
+4.9.270	3b3aa39062b0d9ff41e518fb9ff832298a11ab06	38054c4492adbf6e07b76722a3c7ae6486f0c2f0	applied	ethernet: sun: niu: fix missing checks of niu_pci_eeprom_read()	-
+4.9.270	2c892f137047bf31d6d5c3802eaf7c51eeba9d33	9bebf3056cbf45e79ecc4a1869e1fe64a0776015	applied	net: stmicro: handle clk_prepare() failure during init	-
+4.9.270	bde0d2c1bea086dd44ca51aa57b1dbfd37f5941d	43b8f78076c2fdc5945ca998c41043960e4cb63e	applied	net: rtlwifi: properly check for alloc_workqueue() failure	-
+4.9.270	73ed4b691f256b8ff3adf5462e993794c554af88	11fa7793859a3d7f62e93ae8d4f3c6065727559f	applied	leds: lp5523: check return value of lp5xx_read and jump to cleanup code	-
+4.9.270	7399a2b60d949a11451d57c88aa7ed1ed98d4eb0	164b2abe2d747f8365f17ad6846e286920a19153	applied	qlcnic: Add null check after calling netdev_alloc_skb	-
+4.9.270	4a09e55bead3c54a68dfe64f9682c92803644a8d	37fcc7fefcbd262a322b1d69047fa9548ada8651	applied	video: hgafb: fix potential NULL pointer dereference	-
+4.9.270	a48e9382cffdd022bd9c448c29265b858133d84d	32f49a3a7fcda541f5e725452d3536f7728820c0	applied	vgacon: Record video mode changes with VT_RESIZEX	-
+4.9.270	3bd3a8ca5a7b1530f463b6e1cc811c085e6ffa01	ad4e87109c4b5e345fd60216b8ecf390fd2be9ad	applied	vt: Fix character height handling with VT_RESIZEX	-
+4.9.270	51a17f52f297d6a2a09928d72bb00dfcd73a5131	98d29970a3a2725efd9858f577fdd3749aecc4c0	applied	tty: vt: always invoke vc->vc_sw->con_resize callback	-
+4.9.270	85093a02be2d35d5685360a695eb050068151d56	1cfd09aca03b3ecbad9c7f64d81f12a31d35f4b3	applied	iio: tsl2583: Fix division by a zero lux_val	-
+4.9.270	cb0c5c0cf242b9d8eec77cb229dab06f829d8ea7	b391f827adaa20d56dc5cbcd28bdc256b5f66c22	applied	video: hgafb: correctly handle card detect failure during probe	-
+4.9.270	6555a006b21ab49090b9a7b36e92d0421db19328	5cb833cc856b8a546b86d9bdf76c80698a65123f	applied	Bluetooth: SMP: Fail if remote and local public keys are identical	-
+4.9.270	b56da4caac598e69d707ee64bf6f6c7b832cc807	b07f6abaca7382a1dd92dd659e46a8d7089c883f	applied	Linux 4.9.270	-
