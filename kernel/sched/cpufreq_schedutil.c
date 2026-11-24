@@ -694,6 +694,7 @@ out:
 fail:
 	policy->governor_data = NULL;
 	sugov_clear_global_tunables();
+	gov_attr_set_put(&tunables->attr_set, &sg_policy->tunables_hook);
 
  free_sg_policy:
 	mutex_unlock(&global_tunables_lock);
