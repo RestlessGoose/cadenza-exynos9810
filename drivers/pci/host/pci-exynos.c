@@ -653,7 +653,7 @@ static ssize_t store_pcie(struct device *dev,
 		struct device_attribute *attr,
 		const char *buf, size_t count)
 {
-	int op_num, test_result = 0;
+	int op_num;
 	struct exynos_pcie *exynos_pcie = dev_get_drvdata(dev);
 	int wlan_gpio = of_get_named_gpio(dev->of_node, "pcie,wlan-gpio", 0);
 	static struct task_struct *task;
@@ -670,7 +670,6 @@ static ssize_t store_pcie(struct device *dev,
 			gpio_set_value(wlan_gpio, 1);
 		} else {
 			dev_info(dev, "WLAN_RGT_ON is not defined!!!\n");
-			test_result = -1;
 			break;
 		}
 
@@ -1641,25 +1640,18 @@ static int exynos_pcie_wr_own_conf(struct pcie_port *pp, int where, int size,
 static int exynos_pcie_rd_other_conf(struct pcie_port *pp,
 		struct pci_bus *bus, u32 devfn, int where, int size, u32 *val)
 {
-	int ret, type;
-	u32 busdev, cfg_size;
-	u64 cpu_addr;
+	int ret;
+	u32 busdev;
 	void __iomem *va_cfg_base;
 
 	busdev = PCIE_ATU_BUS(bus->number) | PCIE_ATU_DEV(PCI_SLOT(devfn)) |
 		 PCIE_ATU_FUNC(PCI_FUNC(devfn));
 
 	if (bus->parent->number == pp->root_bus_nr) {
-		type = PCIE_ATU_TYPE_CFG0;
-		cpu_addr = pp->cfg0_base;
-		cfg_size = pp->cfg0_size;
 		va_cfg_base = pp->va_cfg0_base;
 		/* setup ATU for cfg/mem outbound */
 		exynos_pcie_prog_viewport_cfg0(pp, busdev);
 	} else {
-		type = PCIE_ATU_TYPE_CFG1;
-		cpu_addr = pp->cfg1_base;
-		cfg_size = pp->cfg1_size;
 		va_cfg_base = pp->va_cfg1_base;
 		/* setup ATU for cfg/mem outbound */
 		exynos_pcie_prog_viewport_cfg1(pp, busdev);
@@ -1674,25 +1666,18 @@ static int exynos_pcie_wr_other_conf(struct pcie_port *pp,
 		struct pci_bus *bus, u32 devfn, int where, int size, u32 val)
 {
 
-	int ret, type;
-	u32 busdev, cfg_size;
-	u64 cpu_addr;
+	int ret;
+	u32 busdev;
 	void __iomem *va_cfg_base;
 
 	busdev = PCIE_ATU_BUS(bus->number) | PCIE_ATU_DEV(PCI_SLOT(devfn)) |
 		 PCIE_ATU_FUNC(PCI_FUNC(devfn));
 
 	if (bus->parent->number == pp->root_bus_nr) {
-		type = PCIE_ATU_TYPE_CFG0;
-		cpu_addr = pp->cfg0_base;
-		cfg_size = pp->cfg0_size;
 		va_cfg_base = pp->va_cfg0_base;
 		/* setup ATU for cfg/mem outbound */
 		exynos_pcie_prog_viewport_cfg0(pp, busdev);
 	} else {
-		type = PCIE_ATU_TYPE_CFG1;
-		cpu_addr = pp->cfg1_base;
-		cfg_size = pp->cfg1_size;
 		va_cfg_base = pp->va_cfg1_base;
 		/* setup ATU for cfg/mem outbound */
 		exynos_pcie_prog_viewport_cfg1(pp, busdev);
