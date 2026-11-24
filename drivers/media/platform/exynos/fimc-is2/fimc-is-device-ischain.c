@@ -2046,10 +2046,8 @@ int fimc_is_itf_sys_ctl(struct fimc_is_device_ischain *this,
 static int fimc_is_itf_sensor_mode(struct fimc_is_device_ischain *device)
 {
 	int ret = 0;
-	struct fimc_is_interface *interface;
 	struct fimc_is_device_sensor *sensor;
 	struct fimc_is_sensor_cfg *cfg;
-	u32 instance, module;
 
 	FIMC_BUG(!device);
 	FIMC_BUG(!device->sensor);
@@ -2059,9 +2057,6 @@ static int fimc_is_itf_sensor_mode(struct fimc_is_device_ischain *device)
 		goto p_err;
 
 	sensor = device->sensor;
-	module = device->module;
-	instance = device->instance;
-	interface = device->interface;
 
 #ifdef ENABLE_IS_CORE
 	ret = fimc_is_sensor_s_fcount(sensor);
@@ -2514,15 +2509,11 @@ int fimc_is_ischain_power(struct fimc_is_device_ischain *device, int on)
 	int rpm_ret;
 #endif
 	struct device *dev;
-	struct fimc_is_core *core;
-	struct fimc_is_vender *vender;
 
 	FIMC_BUG(!device);
 	FIMC_BUG(!device->interface);
 
 	dev = &device->pdev->dev;
-	core = (struct fimc_is_core *)platform_get_drvdata(device->pdev);
-	vender = &core->vender;
 
 	if (on) {
 		/* runtime suspend callback can be called lately because of power relationship */
@@ -2607,7 +2598,6 @@ static int fimc_is_ischain_s_sensor_size(struct fimc_is_device_ischain *device,
 	u32 binning, bns_binning;
 	u32 sensor_width, sensor_height;
 	u32 bns_width, bns_height;
-	u32 framerate;
 	enum fimc_is_ex_mode ex_mode;
 
 	FIMC_BUG(!device->sensor);
@@ -2617,7 +2607,6 @@ static int fimc_is_ischain_s_sensor_size(struct fimc_is_device_ischain *device,
 	sensor_height = fimc_is_sensor_g_height(device->sensor);
 	bns_width = fimc_is_sensor_g_bns_width(device->sensor);
 	bns_height = fimc_is_sensor_g_bns_height(device->sensor);
-	framerate = fimc_is_sensor_g_framerate(device->sensor);
 	ex_mode = fimc_is_sensor_g_ex_mode(device->sensor);
 
 	if (test_bit(FIMC_IS_ISCHAIN_REPROCESSING, &device->state))
@@ -2855,11 +2844,9 @@ static int fimc_is_ischain_chg_setfile(struct fimc_is_device_ischain *device)
 	int ret = 0;
 	u32 group = 0;
 	struct fimc_is_path_info *path;
-	u32 indexes, lindex, hindex;
 
 	FIMC_BUG(!device);
 
-	indexes = lindex = hindex = 0;
 	path = &device->path;
 	group = fimc_is_itf_g_group_info(device, path);
 
@@ -3029,8 +3016,7 @@ static int fimc_is_ischain_vra_bypass(struct fimc_is_device_ischain *device,
 	int ret = 0;
 	u32 lindex, hindex, indexes;
 	struct param_control *control;
-	struct fimc_is_group *group;
-	struct fimc_is_subdev *leader, *subdev;
+	struct fimc_is_subdev *subdev;
 #ifdef ENABLE_FD_SW
 	struct param_fd_config *fd_config;
 #endif
@@ -3038,8 +3024,6 @@ static int fimc_is_ischain_vra_bypass(struct fimc_is_device_ischain *device,
 	FIMC_BUG(!device);
 
 	subdev = &device->group_vra.leader;
-	leader = subdev->leader;
-	group = container_of(leader, struct fimc_is_group, leader);
 	lindex = hindex = indexes = 0;
 
 	if (!test_bit(FIMC_IS_SUBDEV_START, &subdev->state)) {
@@ -5797,13 +5781,23 @@ static int fimc_is_ischain_isp_group_tag(struct fimc_is_device_ischain *device,
 	int ret = 0;
 	u32 capture_id;
 	struct fimc_is_group *group;
-	struct fimc_is_subdev *subdev, *drc, *vra;
+	struct fimc_is_subdev *subdev;
+#ifdef ENABLE_DRC
+	struct fimc_is_subdev *drc;
+#endif
+#ifdef ENABLE_VRA
+	struct fimc_is_subdev *vra;
+#endif
 	struct camera2_node_group *node_group;
 	struct camera2_node *cap_node;
 
 	group = &device->group_isp;
+#ifdef ENABLE_DRC
 	drc = group->subdev[ENTRY_DRC];
+#endif
+#ifdef ENABLE_VRA
 	vra = group->subdev[ENTRY_VRA];
+#endif
 	node_group = &frame->shot_ext->node_group;
 
 #ifdef ENABLE_VRA
@@ -5901,14 +5895,29 @@ static int fimc_is_ischain_dis_group_tag(struct fimc_is_device_ischain *device,
 	int ret = 0;
 	u32 capture_id;
 	struct fimc_is_group *group;
-	struct fimc_is_subdev *subdev, *dis, *dnr, *vra;
+	struct fimc_is_subdev *subdev;
+#ifdef ENABLE_DIS
+	struct fimc_is_subdev *dis;
+#endif
+#ifdef ENABLE_DNR_IN_TPU
+	struct fimc_is_subdev *dnr;
+#endif
+#ifdef ENABLE_VRA
+	struct fimc_is_subdev *vra;
+#endif
 	struct camera2_node_group *node_group;
 	struct camera2_node *cap_node;
 
 	group = &device->group_dis;
+#ifdef ENABLE_DIS
 	dis = &group->leader;
+#endif
+#ifdef ENABLE_DNR_IN_TPU
 	dnr = group->subdev[ENTRY_DNR];
+#endif
+#ifdef ENABLE_VRA
 	vra = group->subdev[ENTRY_VRA];
+#endif
 	node_group = &frame->shot_ext->node_group;
 
 #ifdef ENABLE_VRA
@@ -6017,12 +6026,11 @@ static int fimc_is_ischain_dcp_group_tag(struct fimc_is_device_ischain *device,
 	int ret = 0;
 	u32 capture_id;
 	struct fimc_is_group *group;
-	struct fimc_is_subdev *subdev, *dcp;
+	struct fimc_is_subdev *subdev;
 	struct camera2_node_group *node_group;
 	struct camera2_node *cap_node;
 
 	group = &device->group_dcp;
-	dcp = &group->leader;
 	node_group = &frame->shot_ext->node_group;
 
 	ret = CALL_SOPS(&group->leader, tag, device, frame, ldr_node);
@@ -6114,15 +6122,27 @@ static int fimc_is_ischain_mcs_group_tag(struct fimc_is_device_ischain *device,
 	int ret = 0;
 	u32 capture_id;
 	struct fimc_is_group *group;
+	struct fimc_is_subdev *subdev;
+#ifdef ENABLE_DNR_IN_MCSC
 	struct fimc_is_group *head;
-	struct fimc_is_subdev *subdev, *vra, *dnr;
+	struct fimc_is_subdev *dnr;
+#endif
+#ifdef ENABLE_VRA
+	struct fimc_is_subdev *vra;
+#endif
 	struct camera2_node_group *node_group;
 	struct camera2_node *cap_node;
 
 	group = &device->group_mcs;
+#ifdef ENABLE_DNR_IN_MCSC
 	head = GET_HEAD_GROUP_IN_DEVICE(FIMC_IS_DEVICE_ISCHAIN, group);
+#endif
+#ifdef ENABLE_VRA
 	vra = group->subdev[ENTRY_VRA];
+#endif
+#ifdef ENABLE_DNR_IN_MCSC
 	dnr = group->subdev[ENTRY_DNR];
+#endif
 	node_group = &frame->shot_ext->node_group;
 
 #ifdef ENABLE_VRA

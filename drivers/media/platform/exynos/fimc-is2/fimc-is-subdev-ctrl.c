@@ -388,12 +388,9 @@ err_video2subdev:
 
 int fimc_is_subdev_close(struct fimc_is_subdev *subdev)
 {
-	int ret = 0;
-
 	if (!test_bit(FIMC_IS_SUBDEV_OPEN, &subdev->state)) {
 		mserr("subdev is already close", subdev, subdev);
-		ret = -EINVAL;
-		goto p_err;
+		return 0;
 	}
 
 	subdev->leader = NULL;
@@ -408,7 +405,6 @@ int fimc_is_subdev_close(struct fimc_is_subdev *subdev)
 	/* for internal use */
 	clear_bit(FIMC_IS_SUBDEV_INTERNAL_S_FMT, &subdev->state);
 
-p_err:
 	return 0;
 }
 
@@ -1598,7 +1594,6 @@ int fimc_is_subdev_internal_start(void *device, enum fimc_is_device_type type)
 {
 	int ret = 0;
 	struct fimc_is_device_sensor *sensor;
-	struct fimc_is_device_ischain *ischain;
 
 	FIMC_BUG(!device);
 
@@ -1618,7 +1613,6 @@ int fimc_is_subdev_internal_start(void *device, enum fimc_is_device_type type)
 
 		break;
 	case FIMC_IS_DEVICE_ISCHAIN:
-		ischain = (struct fimc_is_device_ischain *)device;
 		/* TODO */
 		break;
 	default:
@@ -1634,7 +1628,6 @@ int fimc_is_subdev_internal_stop(void *device, enum fimc_is_device_type type)
 {
 	int ret = 0;
 	struct fimc_is_device_sensor *sensor;
-	struct fimc_is_device_ischain *ischain;
 
 	FIMC_BUG(!device);
 
@@ -1649,7 +1642,6 @@ int fimc_is_subdev_internal_stop(void *device, enum fimc_is_device_type type)
 		}
 		break;
 	case FIMC_IS_DEVICE_ISCHAIN:
-		ischain = (struct fimc_is_device_ischain *)device;
 		/* TODO */
 		break;
 	default:
@@ -1766,7 +1758,6 @@ int fimc_is_subdev_internal_s_format(void *device, enum fimc_is_device_type type
 {
 	int ret = 0;
 	struct fimc_is_device_sensor *sensor;
-	struct fimc_is_device_ischain *ischain;
 
 	FIMC_BUG(!device);
 
@@ -1780,7 +1771,6 @@ int fimc_is_subdev_internal_s_format(void *device, enum fimc_is_device_type type
 
 		break;
 	case FIMC_IS_DEVICE_ISCHAIN:
-		ischain = (struct fimc_is_device_ischain *)device;
 		/* TODO */
 		break;
 	default:
@@ -1796,7 +1786,6 @@ int fimc_is_subdev_internal_open(void *device, enum fimc_is_device_type type)
 {
 	int ret = 0;
 	struct fimc_is_device_sensor *sensor = NULL;
-	struct fimc_is_device_ischain *ischain = NULL;
 	struct fimc_is_subdev *subdev;
 	char name[FIMC_IS_STR_LEN];
 
@@ -1846,7 +1835,6 @@ int fimc_is_subdev_internal_open(void *device, enum fimc_is_device_type type)
 		}
 		break;
 	case FIMC_IS_DEVICE_ISCHAIN:
-		ischain = (struct fimc_is_device_ischain *)device;
 		/* TODO */
 		break;
 	default:
@@ -1864,7 +1852,6 @@ int fimc_is_subdev_internal_close(void *device, enum fimc_is_device_type type)
 {
 	int ret = 0;
 	struct fimc_is_device_sensor *sensor = NULL;
-	struct fimc_is_device_ischain *ischain = NULL;
 	struct fimc_is_subdev *subdev;
 
 	FIMC_BUG(!device);
@@ -1909,7 +1896,6 @@ int fimc_is_subdev_internal_close(void *device, enum fimc_is_device_type type)
 		}
 		break;
 	case FIMC_IS_DEVICE_ISCHAIN:
-		ischain = (struct fimc_is_device_ischain *)device;
 		/* TODO */
 		break;
 	default:
