@@ -143,8 +143,6 @@ static int fb_tui_protection(void)
 {
 	struct device *fbdev = NULL;
 	struct fb_info *fb_info;
-	struct decon_win *win;
-	struct decon_device *decon;
 	int ret = -ENODEV;
 
 	fbdev = get_fb_dev();
@@ -158,9 +156,6 @@ static int fb_tui_protection(void)
 		pr_debug("get_fb_info failed\n");
 		return ret;
 	}
-
-	win = fb_info->par;
-	decon = win->decon;
 
 	lock_fb_info(fb_info);
 	ret = decon_tui_protection(true);

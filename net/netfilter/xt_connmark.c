@@ -52,24 +52,10 @@ MODULE_ALIAS("ip6t_connmark");
 #define META_MARK_BASE_LOWER 100
 #define META_MARK_BASE_UPPER 500
 
-/* Structure to hold metadata values
- * intended for VPN clients to make
- * more intelligent decisions
- * when the KNOX meta mark
- * feature is enabled
- */
-
-struct knox_meta_param {
-    uid_t uid;
-    pid_t pid;
-};
-
 static unsigned int knoxvpn_uidpid(struct sk_buff *skb, u_int32_t newmark)
 {
-	int szMetaData;
 	struct skb_shared_info *knox_shinfo = NULL;
 
-	szMetaData = sizeof(struct knox_meta_param);
 	if (skb != NULL) {
 		knox_shinfo = skb_shinfo(skb);
 	} else {
