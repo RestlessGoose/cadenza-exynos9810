@@ -280,8 +280,6 @@ static int fimc_is_hw_mcsc_handle_interrupt(u32 id, void *context)
 					hw_ip->cur_s_int, hw_ip->cur_e_int, hw_ip->num_buffers);
 			}
 		} else {
-			struct fimc_is_group *group;
-			group = hw_ip->group[instance];
 			/*
 			 * In case of M2M mcsc, just supports only one buffering.
 			 * So, in start irq, "setting to stop mcsc for N + 1" should be assigned.
@@ -548,9 +546,8 @@ static int fimc_is_hw_mcsc_enable(struct fimc_is_hw_ip *hw_ip, u32 instance, ulo
 static int fimc_is_hw_mcsc_disable(struct fimc_is_hw_ip *hw_ip, u32 instance, ulong hw_map)
 {
 	int ret = 0;
-	u32 input_id, output_id;
+	u32 output_id;
 	long timetowait;
-	bool config = true;
 	struct fimc_is_hw_mcsc_cap *cap = GET_MCSC_HW_CAP(hw_ip);
 	struct fimc_is_hw_mcsc *hw_mcsc;
 	struct fimc_is_hardware *hardware;
@@ -614,8 +611,7 @@ static int fimc_is_hw_mcsc_disable(struct fimc_is_hw_ip *hw_ip, u32 instance, ul
 		fimc_is_scaler_clear_rdma_addr(hw_ip->regs);
 
 	for (output_id = MCSC_OUTPUT0; output_id < cap->max_output; output_id++) {
-		input_id = fimc_is_scaler_get_scaler_path(hw_ip->regs, hw_ip->id, output_id);
-		config = (input_id == hw_ip->id ? true: false);
+		fimc_is_scaler_get_scaler_path(hw_ip->regs, hw_ip->id, output_id);
 		if (cap->enable_shared_output == false || !test_bit(output_id, &hw_mcsc_out_configured)) {
 			msinfo_hw("[OUT:%d]hw_mcsc_disable: clear_wdma_addr\n", instance, hw_ip, output_id);
 			fimc_is_scaler_clear_wdma_addr(hw_ip->regs, output_id);
@@ -1375,7 +1371,6 @@ static int fimc_is_hw_mcsc_delete_setfile(struct fimc_is_hw_ip *hw_ip, u32 insta
 void fimc_is_hw_mcsc_frame_done(struct fimc_is_hw_ip *hw_ip, struct fimc_is_frame *frame,
 	int done_type)
 {
-	int ret = 0;
 	bool fdone_flag = false;
 	struct fimc_is_framemgr *framemgr;
 	struct fimc_is_hw_mcsc *hw_mcsc;
@@ -1446,7 +1441,7 @@ void fimc_is_hw_mcsc_frame_done(struct fimc_is_hw_ip *hw_ip, struct fimc_is_fram
 		frame->fcount, frame->out_flag);
 
 	if (test_bit(ENTRY_M0P, &frame->out_flag)) {
-		ret = fimc_is_hardware_frame_done(hw_ip, frame,
+		fimc_is_hardware_frame_done(hw_ip, frame,
 			WORK_M0P_FDONE, ENTRY_M0P, done_type, flag_get_meta);
 		fdone_flag = true;
 		flag_get_meta = false;
@@ -1454,7 +1449,7 @@ void fimc_is_hw_mcsc_frame_done(struct fimc_is_hw_ip *hw_ip, struct fimc_is_fram
 	}
 
 	if (test_bit(ENTRY_M1P, &frame->out_flag)) {
-		ret = fimc_is_hardware_frame_done(hw_ip, frame,
+		fimc_is_hardware_frame_done(hw_ip, frame,
 			WORK_M1P_FDONE, ENTRY_M1P, done_type, flag_get_meta);
 		fdone_flag = true;
 		flag_get_meta = false;
@@ -1462,7 +1457,7 @@ void fimc_is_hw_mcsc_frame_done(struct fimc_is_hw_ip *hw_ip, struct fimc_is_fram
 	}
 
 	if (test_bit(ENTRY_M2P, &frame->out_flag)) {
-		ret = fimc_is_hardware_frame_done(hw_ip, frame,
+		fimc_is_hardware_frame_done(hw_ip, frame,
 			WORK_M2P_FDONE, ENTRY_M2P, done_type, flag_get_meta);
 		fdone_flag = true;
 		flag_get_meta = false;
@@ -1470,7 +1465,7 @@ void fimc_is_hw_mcsc_frame_done(struct fimc_is_hw_ip *hw_ip, struct fimc_is_fram
 	}
 
 	if (test_bit(ENTRY_M3P, &frame->out_flag)) {
-		ret = fimc_is_hardware_frame_done(hw_ip, frame,
+		fimc_is_hardware_frame_done(hw_ip, frame,
 			WORK_M3P_FDONE, ENTRY_M3P, done_type, flag_get_meta);
 		fdone_flag = true;
 		flag_get_meta = false;
@@ -1478,7 +1473,7 @@ void fimc_is_hw_mcsc_frame_done(struct fimc_is_hw_ip *hw_ip, struct fimc_is_fram
 	}
 
 	if (test_bit(ENTRY_M4P, &frame->out_flag)) {
-		ret = fimc_is_hardware_frame_done(hw_ip, frame,
+		fimc_is_hardware_frame_done(hw_ip, frame,
 			WORK_M4P_FDONE, ENTRY_M4P, done_type, flag_get_meta);
 		fdone_flag = true;
 		flag_get_meta = false;
@@ -1486,7 +1481,7 @@ void fimc_is_hw_mcsc_frame_done(struct fimc_is_hw_ip *hw_ip, struct fimc_is_fram
 	}
 
 	if (test_bit(ENTRY_M5P, &frame->out_flag)) {
-		ret = fimc_is_hardware_frame_done(hw_ip, frame,
+		fimc_is_hardware_frame_done(hw_ip, frame,
 			WORK_M5P_FDONE, ENTRY_M5P, done_type, flag_get_meta);
 		fdone_flag = true;
 		flag_get_meta = false;
@@ -1530,7 +1525,6 @@ int fimc_is_hw_mcsc_otf_input(struct fimc_is_hw_ip *hw_ip, struct param_mcs_inpu
 	int ret = 0;
 	u32 width, height;
 	u32 format, bit_width;
-	struct fimc_is_hw_mcsc *hw_mcsc;
 	struct fimc_is_hw_mcsc_cap *cap = GET_MCSC_HW_CAP(hw_ip);
 
 	FIMC_BUG(!hw_ip);
@@ -1540,8 +1534,6 @@ int fimc_is_hw_mcsc_otf_input(struct fimc_is_hw_ip *hw_ip, struct param_mcs_inpu
 	/* can't support this function */
 	if (cap->in_otf != MCSC_CAP_SUPPORT)
 		return ret;
-
-	hw_mcsc = (struct fimc_is_hw_mcsc *)hw_ip->priv_info;
 
 	msdbg_hw(2, "otf_input_setting cmd(%d)\n", instance, hw_ip, input->otf_cmd);
 	width  = input->width;
@@ -1660,7 +1652,8 @@ int fimc_is_hw_mcsc_poly_phase(struct fimc_is_hw_ip *hw_ip, struct param_mcs_inp
 	u32 hratio, vratio;
 	u32 input_id = 0;
 	bool config = true;
-	bool post_en = false;
+	/* Used only by the optional MCSC_POST_WA path. */
+	bool post_en __maybe_unused = false;
 	bool round_mode_en = true;
 	struct fimc_is_hw_mcsc *hw_mcsc;
 	struct fimc_is_hw_mcsc_cap *cap = GET_MCSC_HW_CAP(hw_ip);
@@ -2058,7 +2051,6 @@ int fimc_is_hw_mcsc_hwfc_mode(struct fimc_is_hw_ip *hw_ip, struct param_mcs_inpu
 	u32 hwfc_output_ids, u32 instance)
 {
 	int ret = 0;
-	struct fimc_is_hw_mcsc *hw_mcsc;
 	struct fimc_is_hw_mcsc_cap *cap = GET_MCSC_HW_CAP(hw_ip);
 	u32 input_id = 0, output_id;
 	bool config = true;
@@ -2071,8 +2063,6 @@ int fimc_is_hw_mcsc_hwfc_mode(struct fimc_is_hw_ip *hw_ip, struct param_mcs_inpu
 	/* can't support this function */
 	if (cap->hwfc != MCSC_CAP_SUPPORT)
 		return ret;
-
-	hw_mcsc = (struct fimc_is_hw_mcsc *)hw_ip->priv_info;
 
 	if (cap->enable_shared_output && !hwfc_output_ids)
 		return 0;
@@ -3444,7 +3434,6 @@ int fimc_is_hw_mcsc_update_tdnr_register(struct fimc_is_hw_ip *hw_ip,
 	struct tpu_param *tpu_param;
 	struct mcs_param *mcs_param;
 	struct fimc_is_group *head;
-	struct fimc_is_hw_mcsc_cap *cap;
 	enum tdnr_mode tdnr_mode;
 
 	FIMC_BUG(!hw_ip);
@@ -3455,7 +3444,6 @@ int fimc_is_hw_mcsc_update_tdnr_register(struct fimc_is_hw_ip *hw_ip,
 	tpu_param = &param->tpu;
 	mcs_param = &param->mcs;
 	hw_mcsc = (struct fimc_is_hw_mcsc *)hw_ip->priv_info;
-	cap = GET_MCSC_HW_CAP(hw_ip);
 
 	/* init tdnr setting */
 	if (start_flag)
@@ -3609,7 +3597,6 @@ int fimc_is_hw_mcsc_update_dsvra_register(struct fimc_is_hw_ip *hw_ip,
 {
 	int ret = 0;
 	struct fimc_is_hw_mcsc *hw_mcsc = NULL;
-	struct fimc_is_hw_mcsc_cap *cap;
 	u32 img_width, img_height;
 	u32 src_width, src_height, src_x_pos, src_y_pos;
 	u32 out_width, out_height;
@@ -3621,7 +3608,6 @@ int fimc_is_hw_mcsc_update_dsvra_register(struct fimc_is_hw_ip *hw_ip,
 	FIMC_BUG(!mcs_param);
 
 	hw_mcsc = (struct fimc_is_hw_mcsc *)hw_ip->priv_info;
-	cap = GET_MCSC_HW_CAP(hw_ip);
 
 	if (!test_bit(MCSC_OUTPUT_DS, &hw_mcsc_out_configured))
 		return -EINVAL;
@@ -3701,7 +3687,6 @@ int fimc_is_hw_mcsc_update_ysum_register(struct fimc_is_hw_ip *hw_ip,
 {
 	int ret = 0;
 	struct fimc_is_hw_mcsc *hw_mcsc = NULL;
-	struct fimc_is_hw_mcsc_cap *cap;
 	u32 width, height;
 	u32 start_x = 0, start_y = 0;
 
@@ -3710,7 +3695,6 @@ int fimc_is_hw_mcsc_update_ysum_register(struct fimc_is_hw_ip *hw_ip,
 	FIMC_BUG(!mcs_param);
 
 	hw_mcsc = (struct fimc_is_hw_mcsc *)hw_ip->priv_info;
-	cap = GET_MCSC_HW_CAP(hw_ip);
 
 	if (ysumport == MCSC_PORT_NONE)
 		return -EINVAL;

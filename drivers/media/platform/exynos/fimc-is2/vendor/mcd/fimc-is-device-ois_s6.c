@@ -1829,9 +1829,11 @@ int fimc_is_ois_shift_compensation_s6(struct v4l2_subdev *subdev, int position, 
 	short shift_x = 0;
 	short shift_y = 0;
 	struct fimc_is_device_sensor *device = NULL;
+#ifdef OIS_CENTERING_SHIFT_ENABLE
 	u32 setfile;
 	u32 scene;
 	u32 sub_scene;
+#endif
 
 	WARN_ON(!subdev);
 
@@ -1851,17 +1853,16 @@ int fimc_is_ois_shift_compensation_s6(struct v4l2_subdev *subdev, int position, 
 		goto p_err;
 	}
 
-	if (device->ischain) {
-		setfile = device->ischain->setfile;
-	} else {
+	if (!device->ischain) {
 		err("device->ischain is null");
 		ret = -EINVAL;
 		goto p_err;
 	}
 
+#ifdef OIS_CENTERING_SHIFT_ENABLE
+	setfile = device->ischain->setfile;
 	sub_scene = (setfile & FIMC_IS_SETFILE_MASK);
 	scene = (setfile & FIMC_IS_SCENARIO_MASK) >> FIMC_IS_SCENARIO_SHIFT;
-#ifdef OIS_CENTERING_SHIFT_ENABLE
 	if ((sub_scene == ISS_SUB_SCENARIO_FHD_60FPS) || (scene == FIMC_IS_SCENARIO_SWVDIS)
 		|| (scene == FIMC_IS_SCENARIO_AUTO_DUAL)) /* scene == FIMC_IS_SCENARIO_SWVDIS : UHD */
 		ois_centering_shift_enable = true;
