@@ -291,10 +291,11 @@ static ssize_t
 uart_dbg_store(struct device *dev, struct device_attribute *attr,
 		const char *buf, size_t count)
 {
-	int input_cmd = 0, ret;
+	int input_cmd;
 	struct s3c24xx_uart_port *ourport;
 
-	ret = sscanf(buf, "%d", &input_cmd);
+	if (sscanf(buf, "%d", &input_cmd) != 1)
+		return -EINVAL;
 
 	list_for_each_entry(ourport, &drvdata_list, node) {
 		if (&ourport->pdev->dev != dev)
@@ -582,7 +583,7 @@ s3c24xx_serial_rx_chars(int irq, void *dev_id)
 {
 	struct s3c24xx_uart_port *ourport = dev_id;
 	struct uart_port *port = &ourport->port;
-	unsigned int ufcon, ch, flag, ufstat, uerstat;
+	unsigned int ufcon, ch, ufstat, uerstat;
 	unsigned long flags;
 	int fifocnt = 0;
 	int max_count = port->fifosize;
@@ -637,7 +638,6 @@ s3c24xx_serial_rx_chars(int irq, void *dev_id)
 
 		/* insert the character into the buffer */
 
-		flag = TTY_NORMAL;
 		port->icount.rx++;
 
 		if (unlikely(uerstat & S3C2410_UERSTAT_ANY)) {
@@ -664,17 +664,10 @@ s3c24xx_serial_rx_chars(int irq, void *dev_id)
 			}
 			uerstat &= port->read_status_mask;
 
-			if (uerstat & S3C2410_UERSTAT_BREAK) {
+			if (uerstat & S3C2410_UERSTAT_BREAK)
 				pr_err("[tty] uerstat & S3C2410_UERSTAT_BREAK2!\n");
-				flag = TTY_BREAK;
-			}
-			else if (uerstat & S3C2410_UERSTAT_PARITY) {
+			else if (uerstat & S3C2410_UERSTAT_PARITY)
 				pr_err("[tty] uerstat & S3C2410_UERSTAT_PARITY!\n");
-				flag = TTY_PARITY;
-			}
-			else if (uerstat & (S3C2410_UERSTAT_FRAME |
-					    S3C2410_UERSTAT_OVERRUN))
-				flag = TTY_FRAME;
 		}
 
 		if (uart_handle_sysrq_char(port, ch))

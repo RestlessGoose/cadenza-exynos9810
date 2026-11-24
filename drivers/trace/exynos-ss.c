@@ -43,8 +43,6 @@ extern void register_hook_logbuf(void (*)(const char *, size_t));
 #endif
 extern void register_hook_logger(void (*)(const char *, const char *, size_t));
 
-typedef int (*ess_initcall_t)(const struct device_node *);
-
 struct exynos_ss_interface {
 	struct exynos_ss_log *info_event;
 	struct exynos_ss_item info_log[ESS_ITEM_MAX_NUM];
@@ -585,11 +583,10 @@ static int __init exynos_ss_output(void)
 static void __init exynos_ss_fixmap_header(void)
 {
 	/*  fill 0 to next to header */
-	size_t vaddr, paddr, size;
+	size_t vaddr, size;
 	size_t *addr;
 
 	vaddr = ess_items[ess_desc.header_num].entry.vaddr;
-	paddr = ess_items[ess_desc.header_num].entry.paddr;
 	size = ess_items[ess_desc.header_num].entry.size;
 
 	/*  set to confirm exynos-snapshot */
@@ -606,7 +603,7 @@ static void __init exynos_ss_fixmap_header(void)
 static void __init exynos_ss_fixmap(void)
 {
 	size_t last_buf;
-	size_t vaddr, paddr, size;
+	size_t vaddr, size;
 	unsigned long i;
 
 	/*  fixmap to header first */
@@ -617,7 +614,6 @@ static void __init exynos_ss_fixmap(void)
 			continue;
 
 		/*  assign ess_item information */
-		paddr = ess_items[i].entry.paddr;
 		vaddr = ess_items[i].entry.vaddr;
 		size = ess_items[i].entry.size;
 

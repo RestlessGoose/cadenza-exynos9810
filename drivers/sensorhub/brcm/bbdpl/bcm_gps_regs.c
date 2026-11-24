@@ -275,7 +275,6 @@ int RegRead( struct bcm_spi_priv *priv, char *id, unsigned char cmdRegOffset, un
 int bcm_reg32Iwrite( struct bcm_spi_priv *priv, char *id, unsigned regaddr, unsigned regval )
 {
 	char acB[512]={0};
-	int i = 0;
 	// int status;
 	union long_union_t  swap_addr,swap_reg;
 	struct bcm_ssi_tx_frame *tx = priv->tx_buf;
@@ -303,7 +302,6 @@ int bcm_reg32Iwrite( struct bcm_spi_priv *priv, char *id, unsigned regaddr, unsi
 	swap_addr.ul = regaddr;
 	swap_reg.ul = regval;
 
-	i = 0;
 	/* First transaction will setup SPI Command Logic to Read Data from Register. */  
 	tx->cmd  = 0x80;                             // HSI_MOSI_COMMAND_PCKT | HSI_MOSI_HALF_DUPLEX | HSI_MOSI_WRITE_TRANS; // 0x80 : < CHWXX > = half-duplex, SPI write command packet 
 	tx->data[0]  = 0x20;                         // <8’h0100_0000> = Bit-8 is a write transaction. The lower 7-bits is the command offset of

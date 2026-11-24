@@ -221,8 +221,6 @@ enum hdcp_result hdcp_link_authenticate(struct hdcp_msg_info *msg_info)
 	struct hdcp_link_data *lk_data;
 	int ret = HDCP_SUCCESS;
 	int rval = TX_AUTH_SUCCESS;
-	int ake_retry = 0;
-	int lc_retry = 0;
 
 	/* find Session node which contains the Link */
 	ss_node = hdcp_session_list_find(msg_info->ss_handle, &g_hdcp_session_list);
@@ -263,7 +261,6 @@ enum hdcp_result hdcp_link_authenticate(struct hdcp_msg_info *msg_info)
 			rval = exchange_master_key(lk_data, msg_info);
 			if (rval == TX_AUTH_SUCCESS) {
 				if (msg_info->next_step == DONE) {
-					ake_retry = 0;
 					UPDATE_LINK_STATE(lk_data, LINK_ST_A2_LOCALITY_CHECK);
 					msg_info->next_step = SEND_MSG;
 					state_init_flag = 1;
@@ -277,7 +274,6 @@ enum hdcp_result hdcp_link_authenticate(struct hdcp_msg_info *msg_info)
 			rval = locality_check(lk_data, msg_info);
 			if (rval == TX_AUTH_SUCCESS) {
 				if (msg_info->next_step == DONE) {
-					lc_retry = 0;
 					UPDATE_LINK_STATE(lk_data, LINK_ST_A3_EXCHANGE_SESSION_KEY);
 					msg_info->next_step = SEND_MSG;
 				}

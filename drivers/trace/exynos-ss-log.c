@@ -1692,12 +1692,11 @@ void exynos_ss_printk(const char *fmt, ...)
 	{
 		int cpu = get_current_cpunum();
 		va_list args;
-		int ret;
 		unsigned long j, i = atomic_inc_return(&ess_idx.printk_log_idx) &
 				(ARRAY_SIZE(ess_log->printk) - 1);
 
 		va_start(args, fmt);
-		ret = vsnprintf(ess_log->printk[i].log,
+		vsnprintf(ess_log->printk[i].log,
 				sizeof(ess_log->printk[i].log), fmt, args);
 		va_end(args);
 
