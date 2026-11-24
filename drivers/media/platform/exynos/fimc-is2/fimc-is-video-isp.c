@@ -553,7 +553,6 @@ static int fimc_is_ixs_video_s_ctrl(struct file *file, void *priv,
 {
 	int ret = 0;
 	struct fimc_is_video_ctx *vctx = file->private_data;
-	struct fimc_is_video *video;
 	struct fimc_is_device_ischain *device;
 
 	FIMC_BUG(!vctx);
@@ -561,7 +560,6 @@ static int fimc_is_ixs_video_s_ctrl(struct file *file, void *priv,
 	FIMC_BUG(!GET_VIDEO(vctx));
 
 	device = GET_DEVICE(vctx);
-	video = GET_VIDEO(vctx);
 
 	mdbgv_isp("%s\n", vctx, __func__);
 
@@ -598,14 +596,11 @@ static int fimc_is_ixs_video_g_ctrl(struct file *file, void *priv,
 {
 	int ret = 0;
 	struct fimc_is_video_ctx *vctx = file->private_data;
-	struct fimc_is_device_ischain *device;
 
 	FIMC_BUG(!vctx);
 	FIMC_BUG(!GET_DEVICE(vctx));
 
 	mdbgv_isp("%s\n", vctx, __func__);
-
-	device = GET_DEVICE(vctx);
 
 	switch (ctrl->id) {
 	default:

@@ -616,7 +616,6 @@ void s5p_mfc_otf_release_stream_buf(struct s5p_mfc_ctx *ctx)
 /* Allocate firmware */
 int s5p_mfc_alloc_firmware(struct s5p_mfc_dev *dev)
 {
-	unsigned int base_align;
 	size_t firmware_size;
 	struct s5p_mfc_buf_size_v6 *buf_size;
 
@@ -628,7 +627,6 @@ int s5p_mfc_alloc_firmware(struct s5p_mfc_dev *dev)
 	}
 
 	buf_size = dev->variant->buf_size->buf;
-	base_align = dev->variant->buf_align->mfc_base_align;
 	firmware_size = dev->variant->buf_size->firmware_code;
 	dev->fw.size = firmware_size + buf_size->dev_ctx;
 
