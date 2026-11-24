@@ -81,7 +81,7 @@ struct gpufreq_cooling_device {
 	u32 last_load;
 	struct power_table *dyn_power_table;
 	int dyn_power_table_entries;
-	get_static_t plat_get_static_power;
+	gpu_get_static_t plat_get_static_power;
 	int *var_table;
 	int *var_coeff;
 	int *asv_coeff;
@@ -92,8 +92,6 @@ struct gpufreq_cooling_device {
 static DEFINE_IDR(gpufreq_idr);
 static DEFINE_MUTEX(cooling_gpu_lock);
 static BLOCKING_NOTIFIER_HEAD(gpu_notifier);
-
-static unsigned int gpufreq_dev_count;
 
 struct cpufreq_frequency_table *gpu_freq_table;
 
@@ -847,7 +845,7 @@ int exynos_gpu_remove_notifier(struct notifier_block *n)
 static struct thermal_cooling_device *
 __gpufreq_cooling_register(struct device_node *np,
 			   const struct cpumask *clip_gpus, u32 capacitance,
-			   get_static_t plat_static_func)
+			   gpu_get_static_t plat_static_func)
 {
 	struct thermal_cooling_device *cool_dev;
 	struct gpufreq_cooling_device *gpufreq_dev = NULL;
@@ -893,11 +891,6 @@ __gpufreq_cooling_register(struct device_node *np,
 	}
 	gpufreq_dev->cool_dev = cool_dev;
 	gpufreq_dev->gpufreq_state = 0;
-	mutex_lock(&cooling_gpu_lock);
-
-	gpufreq_dev_count++;
-
-	mutex_unlock(&cooling_gpu_lock);
 
 	return cool_dev;
 }
@@ -967,7 +960,7 @@ EXPORT_SYMBOL_GPL(of_gpufreq_cooling_register);
  */
 struct thermal_cooling_device *
 gpufreq_power_cooling_register(const struct cpumask *clip_gpus, u32 capacitance,
-			       get_static_t plat_static_func)
+			       gpu_get_static_t plat_static_func)
 {
 	return __gpufreq_cooling_register(NULL, clip_gpus, capacitance,
 				plat_static_func);
@@ -1001,7 +994,7 @@ struct thermal_cooling_device *
 of_gpufreq_power_cooling_register(struct device_node *np,
 				  const struct cpumask *clip_gpus,
 				  u32 capacitance,
-				  get_static_t plat_static_func)
+				  gpu_get_static_t plat_static_func)
 {
 	if (!np)
 		return ERR_PTR(-EINVAL);
@@ -1026,9 +1019,6 @@ void gpufreq_cooling_unregister(struct thermal_cooling_device *cdev)
 		return;
 
 	gpufreq_dev = cdev->devdata;
-	mutex_lock(&cooling_gpu_lock);
-	gpufreq_dev_count--;
-	mutex_unlock(&cooling_gpu_lock);
 
 	thermal_cooling_device_unregister(gpufreq_dev->cool_dev);
 	release_idr(&gpufreq_idr, gpufreq_dev->id);

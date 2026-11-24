@@ -31,8 +31,8 @@
 
 #define GPU_TABLE_END     ~1
 
-typedef int (*get_static_t)(cpumask_t *cpumask, int interval,
-			    unsigned long voltage, u32 *power);
+typedef int (*gpu_get_static_t)(cpumask_t *cpumask, int interval,
+				unsigned long voltage, u32 *power);
 
 #ifdef CONFIG_GPU_THERMAL
 /**
@@ -44,7 +44,8 @@ gpufreq_cooling_register(const struct cpumask *clip_gpus);
 
 struct thermal_cooling_device *
 gpufreq_power_cooling_register(const struct cpumask *clip_gpus,
-			       u32 capacitance, get_static_t plat_static_func);
+			       u32 capacitance,
+			       gpu_get_static_t plat_static_func);
 
 /**
  * of_gpufreq_cooling_register - create gpufreq cooling device based on DT.
@@ -60,7 +61,7 @@ struct thermal_cooling_device *
 of_gpufreq_power_cooling_register(struct device_node *np,
 				  const struct cpumask *clip_gpus,
 				  u32 capacitance,
-				  get_static_t plat_static_func);
+				  gpu_get_static_t plat_static_func);
 #else
 static inline struct thermal_cooling_device *
 of_gpufreq_cooling_register(struct device_node *np,
@@ -73,7 +74,7 @@ static inline struct thermal_cooling_device *
 of_gpufreq_power_cooling_register(struct device_node *np,
 				  const struct cpumask *clip_gpus,
 				  u32 capacitance,
-				  get_static_t plat_static_func)
+				  gpu_get_static_t plat_static_func)
 {
 	return NULL;
 }
@@ -95,7 +96,8 @@ gpufreq_cooling_register(const struct cpumask *clip_gpus)
 
 static inline struct thermal_cooling_device *
 gpufreq_power_cooling_register(const struct cpumask *clip_gpus,
-			       u32 capacitance, get_static_t plat_static_func)
+			       u32 capacitance,
+			       gpu_get_static_t plat_static_func)
 {
 	return NULL;
 }
@@ -111,7 +113,7 @@ static inline struct thermal_cooling_device *
 of_gpufreq_power_cooling_register(struct device_node *np,
 				  const struct cpumask *clip_gpus,
 				  u32 capacitance,
-				  get_static_t plat_static_func)
+				  gpu_get_static_t plat_static_func)
 {
 	return NULL;
 }

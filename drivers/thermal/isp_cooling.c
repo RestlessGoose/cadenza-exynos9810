@@ -59,8 +59,6 @@ static DEFINE_IDR(isp_idr);
 static DEFINE_MUTEX(cooling_isp_lock);
 static BLOCKING_NOTIFIER_HEAD(isp_notifier);
 
-static unsigned int isp_dev_count;
-
 struct isp_fps_table *isp_fps_table;
 
 /**
@@ -333,12 +331,12 @@ static int isp_set_cur_state(struct thermal_cooling_device *cdev,
 	return isp_apply_cooling(isp_device, state);
 }
 
-static enum tmu_noti_state_t isp_tstate = ISP_COLD;
+static enum isp_noti_state_t isp_tstate = ISP_COLD;
 
 static int isp_set_cur_temp(struct thermal_cooling_device *cdev,
 				bool suspended, int temp)
 {
-	enum tmu_noti_state_t tstate;
+	enum isp_noti_state_t tstate;
 
 	if (suspended || temp < EXYNOS_COLD_TEMP)
 		tstate = ISP_COLD;
@@ -415,11 +413,6 @@ __isp_cooling_register(struct device_node *np,
 	}
 	isp_dev->cool_dev = cool_dev;
 	isp_dev->isp_state = 0;
-	mutex_lock(&cooling_isp_lock);
-
-	isp_dev_count++;
-
-	mutex_unlock(&cooling_isp_lock);
 
 	return cool_dev;
 }
@@ -480,9 +473,6 @@ void isp_cooling_unregister(struct thermal_cooling_device *cdev)
 		return;
 
 	isp_dev = cdev->devdata;
-	mutex_lock(&cooling_isp_lock);
-	isp_dev_count--;
-	mutex_unlock(&cooling_isp_lock);
 
 	thermal_cooling_device_unregister(isp_dev->cool_dev);
 	release_idr(&isp_idr, isp_dev->id);
