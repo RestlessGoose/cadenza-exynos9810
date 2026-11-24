@@ -859,7 +859,6 @@ int set_magnetic_cal_param_to_ssp(struct ssp_data *data)
 	int iRet = 0;
 	u8 mag_caldata_akm[MAC_CAL_PARAM_SIZE_AKM] = {0, };
 	u8 mag_caldata_yas[MAC_CAL_PARAM_SIZE_YAS] = {0, };
-	u16 size = 0;
 
 	struct ssp_msg *msg = kzalloc(sizeof(*msg), GFP_KERNEL);
 
@@ -870,7 +869,6 @@ int set_magnetic_cal_param_to_ssp(struct ssp_data *data)
 	}
 
 	if (data->mag_type == MAG_TYPE_AKM) {
-		size = MAC_CAL_PARAM_SIZE_AKM;
 		load_magnetic_cal_param_from_nvm(mag_caldata_akm, MAC_CAL_PARAM_SIZE_AKM);
 		msg->cmd = MSG2SSP_AP_MAG_CAL_PARAM;
 		msg->length = MAC_CAL_PARAM_SIZE_AKM;
@@ -883,7 +881,6 @@ int set_magnetic_cal_param_to_ssp(struct ssp_data *data)
 		mag_caldata_akm[5], mag_caldata_akm[6], mag_caldata_akm[7], mag_caldata_akm[8], mag_caldata_akm[9],
 		mag_caldata_akm[10], mag_caldata_akm[11], mag_caldata_akm[12]);
 	} else {
-		size = MAC_CAL_PARAM_SIZE_YAS;
 		load_magnetic_cal_param_from_nvm(mag_caldata_yas, MAC_CAL_PARAM_SIZE_YAS);
 		msg->cmd = MSG2SSP_AP_MAG_CAL_PARAM;
 		msg->length = MAC_CAL_PARAM_SIZE_YAS;

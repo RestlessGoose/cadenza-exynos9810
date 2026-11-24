@@ -857,15 +857,9 @@ static int decap_RepeaterAuth_send_ReceiverID_List(uint8_t *m,
 		size_t *m_len, struct hdcp_tx_ctx *tx_ctx,
 		struct hdcp_rx_ctx *rx_ctx)
 {
-	size_t hmac_prime_len;
 	size_t msg_len;
 	uint8_t source_msg[256];
 	int ret;
-
-	if (rx_ctx->version == HDCP_VERSION_2_0)
-		hmac_prime_len = HDCP_HMAC_SHA256_LEN;
-	else
-		hmac_prime_len = HDCP_HMAC_SHA256_LEN/2;
 
 	ret = check_received_msg(m, *m_len, 0, REPEATERAUTH_SEND_RECEIVERID_LIST);
 	if (ret)

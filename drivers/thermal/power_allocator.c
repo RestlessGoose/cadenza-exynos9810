@@ -201,11 +201,9 @@ static u32 pid_controller(struct thermal_zone_device *tz,
 			  u32 max_allocatable_power)
 {
 	s64 p, i, d, power_range;
-	s32 err, max_power_frac;
+	s32 err;
 	u32 sustainable_power;
 	struct power_allocator_params *params = tz->governor_data;
-
-	max_power_frac = int_to_frac(max_allocatable_power);
 
 	if (tz->tzp->sustainable_power) {
 		sustainable_power = tz->tzp->sustainable_power;

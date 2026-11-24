@@ -709,7 +709,6 @@ static void fimc_is_mcs_buffer_queue(struct vb2_buffer *vb)
 	int ret = 0;
 	struct fimc_is_video_ctx *vctx = vb->vb2_queue->drv_priv;
 	struct fimc_is_device_ischain *device;
-	struct fimc_is_video *video;
 	struct fimc_is_queue *queue;
 
 	FIMC_BUG_VOID(!vctx);
@@ -719,7 +718,6 @@ static void fimc_is_mcs_buffer_queue(struct vb2_buffer *vb)
 	mvdbgs(3, "%s(%d)\n", vctx, &vctx->queue, __func__, vb->index);
 
 	device = GET_DEVICE(vctx);
-	video = GET_VIDEO(vctx);
 	queue = GET_QUEUE(vctx);
 
 	ret = fimc_is_queue_buffer_queue(queue, vb);
