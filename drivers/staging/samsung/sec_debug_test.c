@@ -320,13 +320,8 @@ static void simulate_DABRT(char *arg)
 
 static void simulate_PABRT(char *arg)
 {
-	void (*target)(void) = NULL;
-
 	pr_crit("%s()\n", __func__);
-	/* Keep the target in a writable register and prevent a tail branch. */
-	asm volatile("" : "+r" (target));
-	target(); /* SVACE: intended */
-	barrier();
+	((void (*)(void))0x0)(); /* SVACE: intended */
 }
 
 static void simulate_UNDEF(char *arg)

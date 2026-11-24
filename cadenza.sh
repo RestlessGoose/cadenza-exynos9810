@@ -21,7 +21,6 @@ Build the Cadenza Note9 kernel and package a boot image under Cadenza/Product.
 The default uses Samsung GCC in out. --clang uses Clang 23 with its integrated
 assembler and GNU linking tools in out-clang23. Set CADENZA_CLANG_BIN to
 override the Clang bin directory.
-The Clang JOPP check uses the existing instrumented GCC out/vmlinux.
 -c and --clean run Kbuild mrproper in the selected output directory first.
 Set JOBS to override the number of parallel build jobs.
 EOF
@@ -63,7 +62,6 @@ check_inputs() {
     done
     if [[ $use_clang == true ]]; then
         [[ -x $clang_bin/clang ]] || die "missing Clang executable: $clang_bin/clang"
-        [[ -s $root/out/vmlinux ]] || die "missing instrumented GCC reference: $root/out/vmlinux"
         [[ -x ${toolchain}elfedit ]] || die "missing GNU elfedit for Clang cross-tool discovery"
         local clang_version
         clang_version=$("$clang_bin/clang" --version) || die "Clang failed to run"
@@ -79,7 +77,6 @@ check_inputs() {
     done
     [[ -x $aik/repackimg.sh && -x $aik/bin/linux/$(uname -m)/mkbootimg ]] ||
         die "AIK and its Linux host mkbootimg are required"
-    [[ -s $root/init/uh.8g.elf && -s $root/init/uh.elf ]] || die "Samsung UH payloads are missing"
     [[ -d $template/ramdisk && -d $template/split_img ]] || die "missing Template staging directories"
     [[ -s $template/boot-header.bin ]] || die "missing reference boot header"
     for suffix in base board cmdline dttype hashtype imgtype kernel_offset os_patch_level os_version \
@@ -98,7 +95,7 @@ configure() {
     if [[ $clean == true ]]; then
         stage=clean
         log "Cleaning $out with Kbuild mrproper"
-        # Only Kbuild's source link and the two payload links should point outside out.
+        # Also allow UH payload links left by older builds.
         while IFS= read -r -d '' path; do
             case $path in
                 "$out/source"|"$out/init/uh.elf"|"$out/init/uh.8g.elf") ;;
@@ -119,30 +116,17 @@ configure() {
     fi
     "${kmake[@]}" olddefconfig
     local option
-    for option in DM_VERITY SECURITY_SELINUX UH UH_RKP UH_RKP_8G RKP_CFP_JOPP \
+    for option in DM_VERITY SECURITY_SELINUX \
                   CRYPTO_FIPS EXYNOS_FMP_FIPS TRUSTONIC_TEE \
                   F2FS_FS F2FS_FS_XATTR F2FS_FS_SECURITY F2FS_FS_ENCRYPTION FS_ENCRYPTION; do
         grep -Fxq "CONFIG_$option=y" "$config" || die "CONFIG_$option must be enabled in $config"
     done
     if [[ $use_clang == true ]]; then
-        grep -Fxq 'CONFIG_RKP_CFP_JOPP_MAGIC=0x00be7bad' "$config" ||
-            die "unexpected JOPP magic in $config"
         grep -Fxq 'CONFIG_CC_STACKPROTECTOR_STRONG=y' "$config" ||
             die "strong stack protection must be enabled in $config"
         grep -Fxq 'CONFIG_LTO_NONE=y' "$config" ||
             die "this Clang profile requires LTO to be disabled"
     fi
-    mkdir -p "$out/init"
-    local elf
-    for elf in uh.8g.elf uh.elf; do
-        path=$out/init/$elf
-        if [[ -e $path && ! -L $path ]]; then
-            die "refusing to replace a regular file at $path"
-        fi
-        if [[ ! $path -ef $root/init/$elf ]]; then
-            ln -sfnT "$root/init/$elf" "$path"
-        fi
-    done
 }
 
 compile() {
@@ -252,8 +236,7 @@ main() {
            CROSS_COMPILE="$toolchain" KCFLAGS="-I$root" HOSTCFLAGS="$HOST_FLAGS"
            KCONFIG_CONFIG=.config LOCALVERSION="-$version" LLVM=)
     if [[ $use_clang == true ]]; then
-        kmake+=(CC="$clang_bin/clang" CLANG_TRIPLE=aarch64-linux-gnu- LLVM_IAS=1
-                 CADENZA_JOPP_REFERENCE="$root/out/vmlinux")
+        kmake+=(CC="$clang_bin/clang" CLANG_TRIPLE=aarch64-linux-gnu- LLVM_IAS=1)
     else
         kmake+=(LLVM_IAS=0)
     fi

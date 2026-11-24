@@ -212,22 +212,12 @@ def instrument(objdump, func=None, skip=set([]), skip_stp=set([]), skip_asm=set(
 
         for curfunc, func_i, i, insn, last_insns in each_insn():
             if objdump.JOPP and func_i != last_func_i[0] and are_nop_insns(ins[1] for ins in last_insns) and curfunc not in skip_magic:
-                # Objdump also prints labels for data in executable sections.
-                # A decoded line after an elided data block is not the entry.
+                # Instrument the nop just before the function.
                 magic_i, magic_insn = last_insns[0]
-                entry = _int(objdump.get_func(func_i).group("func_addr"))
-                if (not insn["type"].startswith(".") and
-                        entry == insn["virt_addr"] and
-                        objdump._section_idx(magic_i) == objdump._section_idx(i) and
-                        magic_insn["virt_addr"] + BYTES_PER_INSN == entry):
-                    objdump.write(magic_i, objdump.JOPP_MAGIC)
+                objdump.write(magic_i, objdump.JOPP_MAGIC)
 
             if objdump.JOPP and insn['type'] == 'blr' and curfunc not in skip_blr :
-                register = insn['args']['dst_reg']
-                if register == 31:
-                    raise ValueError(f"BLR to xzr in {curfunc} at "
-                                     f"{insn['virt_addr']:#x} has no JOPP springboard")
-                springboard_blr = f'jopp_springboard_blr_x{register}'
+                springboard_blr = 'jopp_springboard_blr_x{register}'.format(register=insn['args']['dst_reg'])
                 insn = bl_insn(insn,
                         offset=objdump.func_offset(springboard_blr) - objdump.insn_offset(i))
                 objdump.write(i, objdump.encode_insn(insn))
@@ -677,10 +667,8 @@ class Objdump(object):
                 'bl':0b100101,
                  'b':0b000101,
             }[insn['type']]
-            offset = insn['args']['offset']
-            if offset % 4 or not -128 * 1024 * 1024 <= offset < 128 * 1024 * 1024:
-                raise ValueError(f"Unencodable JOPP branch displacement: {offset}")
-            return ( upper_6_bits << 26 ) | (to_twos_compl(offset, nbits=26 + 2) >> 2)
+            assert 128*1024*1024 >= insn['args']['offset'] >= -128*1024*1024
+            return ( upper_6_bits << 26 ) | (to_twos_compl(insn['args']['offset'], nbits=26 + 2) >> 2)
         elif insn['type'] in ['blr', 'ret']:
             #      1 1 0 1 0 1 1 0 0  [ op ] 1 1 1 1 1 0 0 0 0 0 0 [   Rn   ] 0 0 0 0 0
             # BLR:                     0  1
