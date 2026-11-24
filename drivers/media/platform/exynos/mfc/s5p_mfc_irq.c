@@ -917,7 +917,6 @@ static int mfc_handle_stream(struct s5p_mfc_ctx *ctx)
 {
 	struct s5p_mfc_dev *dev = ctx->dev;
 	struct s5p_mfc_enc *enc = ctx->enc_priv;
-	struct s5p_mfc_raw_info *raw;
 	int slice_type;
 	unsigned int strm_size;
 	unsigned int pic_count;
@@ -940,7 +939,6 @@ static int mfc_handle_stream(struct s5p_mfc_ctx *ctx)
 
 	/* set encoded frame type */
 	enc->frame_type = slice_type;
-	raw = &ctx->raw_buf;
 
 	ctx->sequence++;
 

@@ -40,7 +40,6 @@ int hwfc_request_buffer(struct shared_buffer_info *info, int owner)
 	int ret = 0;
 	struct repeater_context *ctx;
 	int i = 0;
-	int *buf_fd;
 	int idx = REPEATER_CUR_CONTEXTS_NUM;
 	unsigned long flags;
 
@@ -78,7 +77,6 @@ int hwfc_request_buffer(struct shared_buffer_info *info, int owner)
 		ctx->info.buffer_count = MAX_SHARED_BUF_NUM;
 	}
 	info->buffer_count = ctx->info.buffer_count;
-	buf_fd = ctx->info.buf_fd;
 
 	for (i = 0; i < info->buffer_count; i++) {
 		get_dma_buf(ctx->dmabufs[i]);

@@ -167,20 +167,16 @@ static dma_addr_t fimc_is_bufcon_map(struct fimc_is_vb2_buf *vbuf,
 	int idx,
 	struct dma_buf *dmabuf)
 {
-	int ret = 0;
-
 	vbuf->bufs[idx] = dmabuf;
 
 	vbuf->attachment[idx] = dma_buf_attach(dmabuf, dev);
 	if (IS_ERR(vbuf->attachment[idx])) {
-		ret = PTR_ERR(vbuf->attachment[idx]);
 		pr_err("%s: Failed to dma_buf_attach %d\n", __func__, idx);
 		goto err_attach;
 	}
 
 	vbuf->sgt[idx] = dma_buf_map_attachment(vbuf->attachment[idx], DMA_BIDIRECTIONAL);
 	if (IS_ERR(vbuf->sgt[idx])) {
-		ret = PTR_ERR(vbuf->sgt[idx]);
 		pr_err("%s: Failed to dma_buf_map_attachment %d\n", __func__, idx);
 		goto err_map_dmabuf;
 	}
@@ -188,7 +184,6 @@ static dma_addr_t fimc_is_bufcon_map(struct fimc_is_vb2_buf *vbuf,
 	vbuf->dva[idx] = ion_iovmm_map(vbuf->attachment[idx], 0, 0, DMA_BIDIRECTIONAL, 0);
 	if (IS_ERR_VALUE(vbuf->dva[idx])) {
 		pr_err("%s: Failed to ion_iovmm_map %d\n", __func__, idx);
-		ret = -ENOMEM;
 		goto err_ion_map_io;
 	}
 

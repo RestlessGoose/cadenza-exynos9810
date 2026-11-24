@@ -1507,7 +1507,7 @@ static inline enum dma_input_order change_to_input_order(enum dma_output_order o
 		input_order = DMA_INPUT_ORDER_YCbCr;
 		break;
 	default:
-		input_order = output_order;
+		input_order = (enum dma_input_order)output_order;
 		break;
 	}
 

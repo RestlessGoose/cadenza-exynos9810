@@ -670,11 +670,8 @@ static ssize_t store_debug_state(struct device *dev,
 {
 	struct fimc_is_core *core =
 		(struct fimc_is_core *)platform_get_drvdata(to_platform_device(dev));
-	struct fimc_is_resourcemgr *resourcemgr;
 
 	FIMC_BUG(!core);
-
-	resourcemgr = &core->resourcemgr;
 
 	switch (buf[0]) {
 	case '0':
