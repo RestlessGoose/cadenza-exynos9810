@@ -873,6 +873,13 @@ ifdef CONFIG_RKP_CFP_JOPP
 # Don't use jump tables for switch statements, since this generates indirect jump (br) 
 # instructions, which are very dangerous for kernel control flow integrity.
 KBUILD_CFLAGS	+= -fno-jump-tables
+ifeq ($(cc-name),clang)
+# JOPP replaces the instruction at entry - 4. Reserve one prefix NOP
+# and prevent indirect tail calls from escaping the BLR instrumenter.
+KBUILD_CFLAGS_KERNEL += -fpatchable-function-entry=1,1 -fno-optimize-sibling-calls
+export CADENZA_VALIDATE_JOPP := y
+export CADENZA_JOPP_REFERENCE
+endif
 endif 
 
 ifdef CONFIG_DEBUG_INFO_REDUCED
@@ -1146,6 +1153,10 @@ ARCH_POSTLINK := $(wildcard $(srctree)/arch/$(SRCARCH)/Makefile.postlink)
 
 vmlinux: scripts/link-vmlinux.sh vmlinux_prereq $(vmlinux-deps) FORCE
 	+$(call if_changed,link-vmlinux)
+
+ifeq ($(CADENZA_VALIDATE_JOPP),y)
+vmlinux: $(srctree)/scripts/rkp_cfp/validate_jopp.py $(CADENZA_JOPP_REFERENCE)
+endif
 
 # Build samples along the rest of the kernel
 ifdef CONFIG_SAMPLES

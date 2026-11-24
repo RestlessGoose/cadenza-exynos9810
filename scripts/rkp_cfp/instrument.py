@@ -214,6 +214,10 @@ def instrument(objdump, func=None, skip=set([]), skip_stp=set([]), skip_asm=set(
             if objdump.JOPP and func_i != last_func_i[0] and are_nop_insns(ins[1] for ins in last_insns) and curfunc not in skip_magic:
                 # Instrument the nop just before the function.
                 magic_i, magic_insn = last_insns[0]
+                if os.environ.get("CADENZA_VALIDATE_JOPP") == "y":
+                    if (objdump._section_idx(magic_i) != objdump._section_idx(i) or
+                            magic_insn["virt_addr"] + 4 != insn["virt_addr"]):
+                        raise ValueError(f"JOPP slot is not adjacent to {curfunc}")
                 objdump.write(magic_i, objdump.JOPP_MAGIC)
 
             if objdump.JOPP and insn['type'] == 'blr' and curfunc not in skip_blr :
@@ -667,8 +671,10 @@ class Objdump(object):
                 'bl':0b100101,
                  'b':0b000101,
             }[insn['type']]
-            assert 128*1024*1024 >= insn['args']['offset'] >= -128*1024*1024
-            return ( upper_6_bits << 26 ) | (to_twos_compl(insn['args']['offset'], nbits=26 + 2) >> 2)
+            offset = insn['args']['offset']
+            if offset % 4 or not -128 * 1024 * 1024 <= offset < 128 * 1024 * 1024:
+                raise ValueError(f"Unencodable JOPP branch displacement: {offset}")
+            return ( upper_6_bits << 26 ) | (to_twos_compl(offset, nbits=26 + 2) >> 2)
         elif insn['type'] in ['blr', 'ret']:
             #      1 1 0 1 0 1 1 0 0  [ op ] 1 1 1 1 1 0 0 0 0 0 0 [   Rn   ] 0 0 0 0 0
             # BLR:                     0  1

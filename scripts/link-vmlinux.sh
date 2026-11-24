@@ -393,8 +393,17 @@ fi
 
 # CFP instrumentation will change binary, need to be before FIPS
 if [ -n "${CONFIG_RKP_CFP_JOPP}" ]; then
+	if [ "${CADENZA_VALIDATE_JOPP}" = y ] && [ ! -s "${CADENZA_JOPP_REFERENCE}" ]; then
+		echo >&2 'JOPP validation requires an instrumented GCC vmlinux reference'
+		exit 1
+	fi
 	echo '  RKP_CFP : instrumenting vmlinux... '
 	"${srctree}/scripts/rkp_cfp/instrument.py" --vmlinux "${objtree}/vmlinux" --config "${objtree}/.config"  --inplace
+	if [ "${CADENZA_VALIDATE_JOPP}" = y ]; then
+		python3 "${srctree}/scripts/rkp_cfp/validate_jopp.py" \
+			--reference "${CADENZA_JOPP_REFERENCE}" --vmlinux "${objtree}/vmlinux" \
+			--objdump "${CROSS_COMPILE}objdump" --magic "${CONFIG_RKP_CFP_JOPP_MAGIC}"
+	fi
 fi
 
 if [ -n "${CONFIG_CRYPTO_FIPS}" ]; then

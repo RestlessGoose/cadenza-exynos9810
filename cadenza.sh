@@ -20,6 +20,7 @@ Usage: ./cadenza.sh [--clang] [-c|--clean]
 Build the Cadenza Note9 kernel and package a boot image under Cadenza/Product.
 The default uses Samsung GCC in out. --clang uses Clang 23 and GNU binutils
 in out-clang23. Set CADENZA_CLANG_BIN to override the Clang bin directory.
+The Clang JOPP check uses the existing instrumented GCC out/vmlinux.
 -c and --clean run Kbuild mrproper in the selected output directory first.
 Set JOBS to override the number of parallel build jobs.
 EOF
@@ -61,6 +62,7 @@ check_inputs() {
     done
     if [[ $use_clang == true ]]; then
         [[ -x $clang_bin/clang ]] || die "missing Clang executable: $clang_bin/clang"
+        [[ -s $root/out/vmlinux ]] || die "missing instrumented GCC reference: $root/out/vmlinux"
         [[ -x ${toolchain}elfedit ]] || die "missing GNU elfedit for Clang cross-tool discovery"
         local clang_version
         clang_version=$("$clang_bin/clang" --version) || die "Clang failed to run"
@@ -121,6 +123,14 @@ configure() {
                   F2FS_FS F2FS_FS_XATTR F2FS_FS_SECURITY F2FS_FS_ENCRYPTION FS_ENCRYPTION; do
         grep -Fxq "CONFIG_$option=y" "$config" || die "CONFIG_$option must be enabled in $config"
     done
+    if [[ $use_clang == true ]]; then
+        grep -Fxq 'CONFIG_RKP_CFP_JOPP_MAGIC=0x00be7bad' "$config" ||
+            die "unexpected JOPP magic in $config"
+        grep -Fxq 'CONFIG_CC_STACKPROTECTOR_STRONG=y' "$config" ||
+            die "strong stack protection must be enabled in $config"
+        grep -Fxq 'CONFIG_LTO_NONE=y' "$config" ||
+            die "this Clang profile requires LTO to be disabled"
+    fi
     mkdir -p "$out/init"
     local elf
     for elf in uh.8g.elf uh.elf; do
@@ -241,7 +251,8 @@ main() {
            CROSS_COMPILE="$toolchain" KCFLAGS="-I$root" HOSTCFLAGS="$HOST_FLAGS"
            KCONFIG_CONFIG=.config LOCALVERSION="-$version" LLVM= LLVM_IAS=0)
     if [[ $use_clang == true ]]; then
-        kmake+=(CC="$clang_bin/clang" CLANG_TRIPLE=aarch64-linux-gnu-)
+        kmake+=(CC="$clang_bin/clang" CLANG_TRIPLE=aarch64-linux-gnu-
+                 CADENZA_JOPP_REFERENCE="$root/out/vmlinux")
     fi
     configure
     compile

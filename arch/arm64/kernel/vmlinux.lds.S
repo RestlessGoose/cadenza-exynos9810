@@ -121,6 +121,8 @@ SECTIONS
 		EXIT_CALL
 		*(.discard)
 		*(.discard.*)
+		/* JOPP uses the prefix slots, not the tracing entry table. */
+		*(__patchable_function_entries)
 		*(.interp .dynamic)
 		*(.dynsym .dynstr .hash)
 	}
