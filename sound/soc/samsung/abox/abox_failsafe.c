@@ -25,7 +25,6 @@
 
 static int abox_failsafe_reset_count;
 static struct device *abox_failsafe_dev;
-static struct device *abox_failsafe_dev_abox;
 static struct abox_data *abox_failsafe_abox_data;
 static atomic_t abox_failsafe_reported;
 static bool abox_failsafe_service;
@@ -143,7 +142,6 @@ void abox_failsafe_init(struct device *dev)
 {
 	int ret;
 
-	abox_failsafe_dev_abox = dev;
 	abox_failsafe_abox_data = (struct abox_data *)dev_get_drvdata(dev);
 
 	ret = device_create_file(dev, &dev_attr_reset);

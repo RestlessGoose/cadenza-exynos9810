@@ -235,13 +235,10 @@ static int abox_vdma_trigger(struct snd_pcm_substream *substream, int cmd)
 	int id = to_platform_device(dev)->id;
 	ABOX_IPC_MSG msg;
 	struct IPC_PCMTASK_MSG *pcmtask_msg = &msg.msg.pcmtask;
-	struct platform_device *pdev_abox;
 	int ret;
 
 	dev_info(dev, "%s[%d:%c](%d)\n", __func__, id,
 			substream_to_char(substream), cmd);
-
-	pdev_abox = to_platform_device(abox_vdma_dev_abox);
 
 	msg.ipcid = abox_stream_to_ipcid(substream->stream);
 	msg.task_id = pcmtask_msg->channel_id = id;

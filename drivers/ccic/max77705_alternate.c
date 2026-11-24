@@ -1031,7 +1031,6 @@ void max77705_set_enable_alternate_mode(int mode)
 	static int check_is_driver_loaded;
 	static int prev_alternate_mode;
 	int is_first_booting = 0;
-	struct max77705_pd_data *pd_data = NULL;
 	u8 status[11] = {0, };
 
 	usbpd_data = g_usbc_data;
@@ -1039,7 +1038,6 @@ void max77705_set_enable_alternate_mode(int mode)
 	if (!usbpd_data)
 		return;
 	is_first_booting = usbpd_data->is_first_booting;
-	pd_data = usbpd_data->pd_data;
 
 	msg_maxim("is_first_booting  : %x", usbpd_data->is_first_booting);
 #if 0
@@ -1420,7 +1418,6 @@ static int max77705_send_sec_unstructured_long_vdm_message(void *data, void *buf
 	int need_uvdmset_count = 0;
 	int cur_uvdmset_data = 0;
 	int cur_uvdmset_num = 0;
-	int accumulated_data_size = 0;
 	int remained_data_size = 0;
 	uint8_t received_data[MAX_INPUT_DATA] = {0,};
 	int time_left;
@@ -1446,7 +1443,6 @@ static int max77705_send_sec_unstructured_long_vdm_message(void *data, void *buf
 	usbpd_data->is_in_first_sec_uvdm_req = true;
 	usbpd_data->is_in_sec_uvdm_out = DIR_OUT;
 	cur_uvdmset_num = 1;
-	accumulated_data_size = 0;
 	remained_data_size = size;
 	received_data_index = 0;
 	/* 2. Common : Fill the MSGHeader */
@@ -1499,7 +1495,6 @@ static int max77705_send_sec_unstructured_long_vdm_message(void *data, void *buf
 		if (usbpd_data->uvdm_error)
 			return -EBUSY;
 
-		accumulated_data_size += cur_uvdmset_data;
 		remained_data_size -= cur_uvdmset_data;
 		if (usbpd_data->is_in_first_sec_uvdm_req)
 			usbpd_data->is_in_first_sec_uvdm_req = false;
@@ -1654,7 +1649,6 @@ int max77705_sec_uvdm_in_request_message(void *data)
 	int cur_uvdmset_num = 0;
 	int total_uvdmset_num = 0;
 	int received_data_size = 0;
-	int total_received_data_size = 0;
 	int ack = 0;
 	int size = 0;
 	int time_left = 0;
@@ -1735,7 +1729,6 @@ int max77705_sec_uvdm_in_request_message(void *data)
 				for (i = 0; i < SAMSUNGUVDM_MAXDATA_FIRST_UVDMSET; i++)
 					IN_DATA[received_data_size++] = ReadMSG[14 + i];
 
-				total_received_data_size += cur_uvdmset_data;
 				usbpd_data->is_in_first_sec_uvdm_req = false;
 			} else {
 				IN_DATA[received_data_size++] = SEC_RES_HEADER->BITS.data;
@@ -1748,7 +1741,6 @@ int max77705_sec_uvdm_in_request_message(void *data)
 			/* 2. copy data to buffer */
 			for (i = 0 ; i < SAMSUNGUVDM_MAXDATA_NORMAL_UVDMSET ; i++)
 				IN_DATA[received_data_size++] = ReadMSG[10 + i];
-			total_received_data_size += cur_uvdmset_data;
 		}
 		/* 3. Check Checksum */
 		SEC_UVDM_TX_TAILER = (U_SEC_TX_DATA_TAILER *)&ReadMSG[26];
