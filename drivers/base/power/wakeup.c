@@ -1115,8 +1115,6 @@ void pm_wakep_autosleep_enabled(bool set)
 }
 #endif /* CONFIG_PM_AUTOSLEEP */
 
-static struct dentry *wakeup_sources_stats_dentry;
-
 /**
  * print_wakeup_source_stats - Print wakeup source statistics information.
  * @m: seq_file to print the statistics into.
@@ -1202,8 +1200,6 @@ static const struct file_operations wakeup_sources_stats_fops = {
 };
 
 #ifdef CONFIG_SEC_PM_DEBUG
-static struct dentry *wakelock_screen_off_dentry;
-
 static int print_wakelock_screen_off(struct seq_file *m,
 				     struct wakeup_source *ws)
 {
@@ -1276,11 +1272,11 @@ static const struct file_operations wakelock_screen_off_fops = {
 
 static int __init wakeup_sources_debugfs_init(void)
 {
-	wakeup_sources_stats_dentry = debugfs_create_file("wakeup_sources",
-			S_IRUGO, NULL, NULL, &wakeup_sources_stats_fops);
+	debugfs_create_file("wakeup_sources", S_IRUGO, NULL, NULL,
+			    &wakeup_sources_stats_fops);
 #ifdef CONFIG_SEC_PM_DEBUG
-	wakelock_screen_off_dentry = debugfs_create_file("wakelock_screen_off",
-			0444, NULL, NULL, &wakelock_screen_off_fops);
+	debugfs_create_file("wakelock_screen_off", 0444, NULL, NULL,
+			    &wakelock_screen_off_fops);
 	fb_register_client(&fb_block);
 #endif
 	return 0;

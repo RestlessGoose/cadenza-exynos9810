@@ -203,7 +203,6 @@ int parse_dek_packet(char *data,
 {
 	int rc = 0;
 	char temp_comm[PKG_NAME_SIZE]; //test
-	int temp_euid;
 	int sdp_dek_type;
 	int sdp_dek_len;
 
@@ -221,8 +220,8 @@ int parse_dek_packet(char *data,
 	memcpy(temp_comm, &data[*packet_size], PKG_NAME_SIZE);
 	(*packet_size) += PKG_NAME_SIZE;
 
-	temp_euid = get_unaligned_be32(data + *packet_size);
-	(*packet_size) += 4;
+	/* Skip the stored 32-bit effective UID. */
+	(*packet_size) += sizeof(__be32);
 
 	if (crypt_stat->flags & ECRYPTFS_DEK_IS_SENSITIVE) {
 		if (crypt_stat->flags & ECRYPTFS_DEK_MULTI_ENGINE) {
@@ -365,12 +364,13 @@ static int ecryptfs_update_crypt_flag(struct dentry *dentry, enum sdp_op operati
 	inode = dentry->d_inode;
 	lower_inode = ecryptfs_inode_to_lower(inode);
 
-    /*
-     * To update metadata we need to make sure keysig_list contains fekek.
-     * Because our EDEK is stored along with key for protected file.
-     */
-    if (list_empty(&crypt_stat->keysig_list))
-	ecryptfs_dek_copy_mount_wide_sigs_to_inode_sigs(crypt_stat, mount_crypt_stat);
+	/*
+	 * To update metadata we need to make sure keysig_list contains fekek.
+	 * Because our EDEK is stored along with key for protected file.
+	 */
+	if (list_empty(&crypt_stat->keysig_list))
+		ecryptfs_dek_copy_mount_wide_sigs_to_inode_sigs(crypt_stat,
+							      mount_crypt_stat);
 
 	mutex_lock(&crypt_stat->cs_mutex);
 	rc = ecryptfs_get_lower_file(dentry, inode);

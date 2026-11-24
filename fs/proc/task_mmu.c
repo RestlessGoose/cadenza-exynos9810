@@ -1012,7 +1012,6 @@ static int proc_pid_smaps_simple_show(struct seq_file *m, void *v)
 	struct vm_area_struct *vma;
 	struct mem_size_stats mss_total;
 	struct mem_size_stats mss;
-	int ret = 0;
 
 	struct mm_walk smaps_walk = {
 		.pmd_entry = smaps_pte_range,
@@ -1020,16 +1019,12 @@ static int proc_pid_smaps_simple_show(struct seq_file *m, void *v)
 	};
 
 	task = get_pid_task(pid, PIDTYPE_PID);
-	if (!task) {
-		ret = -1;
-		goto error_task;
-	}
+	if (!task)
+		return 0;
 
 	mm = mm_access(task, PTRACE_MODE_READ_FSCREDS);
-	if (!mm || IS_ERR(mm)) {
-		ret = -2;
+	if (!mm || IS_ERR(mm))
 		goto error_mm;
-	}
 
 	memset(&mss_total, 0, sizeof mss_total);
 	down_read(&mm->mmap_sem);
@@ -1054,8 +1049,6 @@ static int proc_pid_smaps_simple_show(struct seq_file *m, void *v)
 
 error_mm:
 	put_task_struct(task);
-
-error_task:
 	return 0;
 }
 

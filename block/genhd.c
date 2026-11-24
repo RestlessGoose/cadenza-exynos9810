@@ -1203,10 +1203,10 @@ static ssize_t iomon_store(struct device *dev,
 		struct device_attribute *attr,
 		const char *buf, size_t count)
 {
-	struct gendisk *disk;
+	struct gendisk *disk __maybe_unused;
 	struct hd_struct *hd = dev_to_part(dev);
 	int cpu;
-	unsigned int nread, nwrite;
+	unsigned int nread __maybe_unused, nwrite __maybe_unused;
 	char action[2];
 	char name[80];
 

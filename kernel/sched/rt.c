@@ -3408,7 +3408,7 @@ static struct kobject *ert_kobj;
 
 static int init_sysfs(void)
 {
-	int ret;
+	int ret __maybe_unused;
 
 	ert_kobj = kobject_create_and_add("ert", kernel_kobj);
 	ret = sysfs_create_group(ert_kobj, &ert_group);

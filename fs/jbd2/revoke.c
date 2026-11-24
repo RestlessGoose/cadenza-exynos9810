@@ -528,7 +528,8 @@ void jbd2_journal_write_revoke_records(transaction_t *transaction,
 	struct jbd2_revoke_record_s *record;
 	struct jbd2_revoke_table_s *revoke;
 	struct list_head *hash_list;
-	int i, offset, count;
+	int i, offset;
+	int count __maybe_unused;
 
 	descriptor = NULL;
 	offset = 0;
