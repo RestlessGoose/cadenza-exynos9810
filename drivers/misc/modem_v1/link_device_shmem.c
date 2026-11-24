@@ -313,7 +313,7 @@ static void shmem_handle_cp_crash(struct mem_link_device *mld,
 	purge_txq(mld);
 
 	if (cp_online(mc))
-		modem_notify_event(state);
+		modem_notify_event((enum modem_event)state);
 
 	if (cp_online(mc) || cp_booting(mc))
 		set_modem_state(mld, state);
@@ -1877,7 +1877,6 @@ static int recv_sbd_ipc_frames(struct mem_link_device *mld,
 	struct sbd_link_device *sl = &mld->sbd_link_dev;
 	int i;
 	int total_ps_rcvd = 0;
-	int total_non_ps_rcvd = 0;
 
 	for (i = 0; i < sl->num_channels; i++) {
 		struct sbd_ring_buffer *rb = sbd_id2rb(sl, i, RX);
@@ -1898,7 +1897,6 @@ static int recv_sbd_ipc_frames(struct mem_link_device *mld,
 				rcvd = rx_ipc_frames_from_zerocopy_adaptor(rb);
 			else
 				rcvd = rx_ipc_frames_from_rb(rb);
-			total_non_ps_rcvd += rcvd;
 		}
 
 		if (rcvd < 0)
@@ -3278,9 +3276,8 @@ static ssize_t zmc_count_store(struct device *dev,
 {
 	struct modem_data *modem;
 	int val = 0;
-	int ret;
 	modem = (struct modem_data *)dev->platform_data;
-	ret = sscanf(buf, "%u", &val);
+	sscanf(buf, "%u", &val);
 
 	if (val == 0) {
 		modem->mld->memcpy_packet_count = 0;
@@ -3316,9 +3313,8 @@ static ssize_t force_use_memcpy_store(struct device *dev,
 
 	struct modem_data *modem;
 	int val = 0;
-	int ret;
 	modem = (struct modem_data *)dev->platform_data;
-	ret = sscanf(buf, "%u", &val);
+	sscanf(buf, "%u", &val);
 
 	if (val == 0)
 		modem->mld->force_use_memcpy = 0;
@@ -3394,9 +3390,8 @@ static ssize_t rx_int_count_store(struct device *dev,
 {
 	struct modem_data *modem;
 	int val = 0;
-	int ret;
 	modem = (struct modem_data *)dev->platform_data;
-	ret = sscanf(buf, "%u", &val);
+	sscanf(buf, "%u", &val);
 
 	if (val == 0)
 		modem->mld->rx_int_count = 0;
@@ -3445,9 +3440,8 @@ static ssize_t rx_int_disabled_time_store(struct device *dev,
 {
 	struct modem_data *modem;
 	int val = 0;
-	int ret;
 	modem = (struct modem_data *)dev->platform_data;
-	ret = sscanf(buf, "%u", &val);
+	sscanf(buf, "%u", &val);
 
 	if (val == 0)
 		modem->mld->rx_int_disabled_time = 0;
