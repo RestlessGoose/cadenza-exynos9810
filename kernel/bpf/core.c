@@ -513,6 +513,104 @@ noinline u64 __bpf_call_base(u64 r1, u64 r2, u64 r3, u64 r4, u64 r5)
 EXPORT_SYMBOL_GPL(__bpf_call_base);
 
 #ifndef CONFIG_BPF_JIT_ALWAYS_ON
+#define BPF_INTERPRETER_OPS(MAP) \
+	/* 32 bit ALU operations */ \
+	MAP(BPF_ALU | BPF_ADD | BPF_X, ALU_ADD_X) \
+	MAP(BPF_ALU | BPF_ADD | BPF_K, ALU_ADD_K) \
+	MAP(BPF_ALU | BPF_SUB | BPF_X, ALU_SUB_X) \
+	MAP(BPF_ALU | BPF_SUB | BPF_K, ALU_SUB_K) \
+	MAP(BPF_ALU | BPF_AND | BPF_X, ALU_AND_X) \
+	MAP(BPF_ALU | BPF_AND | BPF_K, ALU_AND_K) \
+	MAP(BPF_ALU | BPF_OR | BPF_X, ALU_OR_X) \
+	MAP(BPF_ALU | BPF_OR | BPF_K, ALU_OR_K) \
+	MAP(BPF_ALU | BPF_LSH | BPF_X, ALU_LSH_X) \
+	MAP(BPF_ALU | BPF_LSH | BPF_K, ALU_LSH_K) \
+	MAP(BPF_ALU | BPF_RSH | BPF_X, ALU_RSH_X) \
+	MAP(BPF_ALU | BPF_RSH | BPF_K, ALU_RSH_K) \
+	MAP(BPF_ALU | BPF_XOR | BPF_X, ALU_XOR_X) \
+	MAP(BPF_ALU | BPF_XOR | BPF_K, ALU_XOR_K) \
+	MAP(BPF_ALU | BPF_MUL | BPF_X, ALU_MUL_X) \
+	MAP(BPF_ALU | BPF_MUL | BPF_K, ALU_MUL_K) \
+	MAP(BPF_ALU | BPF_MOV | BPF_X, ALU_MOV_X) \
+	MAP(BPF_ALU | BPF_MOV | BPF_K, ALU_MOV_K) \
+	MAP(BPF_ALU | BPF_DIV | BPF_X, ALU_DIV_X) \
+	MAP(BPF_ALU | BPF_DIV | BPF_K, ALU_DIV_K) \
+	MAP(BPF_ALU | BPF_MOD | BPF_X, ALU_MOD_X) \
+	MAP(BPF_ALU | BPF_MOD | BPF_K, ALU_MOD_K) \
+	MAP(BPF_ALU | BPF_NEG, ALU_NEG) \
+	MAP(BPF_ALU | BPF_END | BPF_TO_BE, ALU_END_TO_BE) \
+	MAP(BPF_ALU | BPF_END | BPF_TO_LE, ALU_END_TO_LE) \
+	/* 64 bit ALU operations */ \
+	MAP(BPF_ALU64 | BPF_ADD | BPF_X, ALU64_ADD_X) \
+	MAP(BPF_ALU64 | BPF_ADD | BPF_K, ALU64_ADD_K) \
+	MAP(BPF_ALU64 | BPF_SUB | BPF_X, ALU64_SUB_X) \
+	MAP(BPF_ALU64 | BPF_SUB | BPF_K, ALU64_SUB_K) \
+	MAP(BPF_ALU64 | BPF_AND | BPF_X, ALU64_AND_X) \
+	MAP(BPF_ALU64 | BPF_AND | BPF_K, ALU64_AND_K) \
+	MAP(BPF_ALU64 | BPF_OR | BPF_X, ALU64_OR_X) \
+	MAP(BPF_ALU64 | BPF_OR | BPF_K, ALU64_OR_K) \
+	MAP(BPF_ALU64 | BPF_LSH | BPF_X, ALU64_LSH_X) \
+	MAP(BPF_ALU64 | BPF_LSH | BPF_K, ALU64_LSH_K) \
+	MAP(BPF_ALU64 | BPF_RSH | BPF_X, ALU64_RSH_X) \
+	MAP(BPF_ALU64 | BPF_RSH | BPF_K, ALU64_RSH_K) \
+	MAP(BPF_ALU64 | BPF_XOR | BPF_X, ALU64_XOR_X) \
+	MAP(BPF_ALU64 | BPF_XOR | BPF_K, ALU64_XOR_K) \
+	MAP(BPF_ALU64 | BPF_MUL | BPF_X, ALU64_MUL_X) \
+	MAP(BPF_ALU64 | BPF_MUL | BPF_K, ALU64_MUL_K) \
+	MAP(BPF_ALU64 | BPF_MOV | BPF_X, ALU64_MOV_X) \
+	MAP(BPF_ALU64 | BPF_MOV | BPF_K, ALU64_MOV_K) \
+	MAP(BPF_ALU64 | BPF_ARSH | BPF_X, ALU64_ARSH_X) \
+	MAP(BPF_ALU64 | BPF_ARSH | BPF_K, ALU64_ARSH_K) \
+	MAP(BPF_ALU64 | BPF_DIV | BPF_X, ALU64_DIV_X) \
+	MAP(BPF_ALU64 | BPF_DIV | BPF_K, ALU64_DIV_K) \
+	MAP(BPF_ALU64 | BPF_MOD | BPF_X, ALU64_MOD_X) \
+	MAP(BPF_ALU64 | BPF_MOD | BPF_K, ALU64_MOD_K) \
+	MAP(BPF_ALU64 | BPF_NEG, ALU64_NEG) \
+	/* Call instruction */ \
+	MAP(BPF_JMP | BPF_CALL, JMP_CALL) \
+	MAP(BPF_JMP | BPF_CALL | BPF_X, JMP_TAIL_CALL) \
+	/* Jumps */ \
+	MAP(BPF_JMP | BPF_JA, JMP_JA) \
+	MAP(BPF_JMP | BPF_JEQ | BPF_X, JMP_JEQ_X) \
+	MAP(BPF_JMP | BPF_JEQ | BPF_K, JMP_JEQ_K) \
+	MAP(BPF_JMP | BPF_JNE | BPF_X, JMP_JNE_X) \
+	MAP(BPF_JMP | BPF_JNE | BPF_K, JMP_JNE_K) \
+	MAP(BPF_JMP | BPF_JGT | BPF_X, JMP_JGT_X) \
+	MAP(BPF_JMP | BPF_JGT | BPF_K, JMP_JGT_K) \
+	MAP(BPF_JMP | BPF_JGE | BPF_X, JMP_JGE_X) \
+	MAP(BPF_JMP | BPF_JGE | BPF_K, JMP_JGE_K) \
+	MAP(BPF_JMP | BPF_JSGT | BPF_X, JMP_JSGT_X) \
+	MAP(BPF_JMP | BPF_JSGT | BPF_K, JMP_JSGT_K) \
+	MAP(BPF_JMP | BPF_JSGE | BPF_X, JMP_JSGE_X) \
+	MAP(BPF_JMP | BPF_JSGE | BPF_K, JMP_JSGE_K) \
+	MAP(BPF_JMP | BPF_JSET | BPF_X, JMP_JSET_X) \
+	MAP(BPF_JMP | BPF_JSET | BPF_K, JMP_JSET_K) \
+	/* Program return */ \
+	MAP(BPF_JMP | BPF_EXIT, JMP_EXIT) \
+	/* Store instructions */ \
+	MAP(BPF_STX | BPF_MEM | BPF_B, STX_MEM_B) \
+	MAP(BPF_STX | BPF_MEM | BPF_H, STX_MEM_H) \
+	MAP(BPF_STX | BPF_MEM | BPF_W, STX_MEM_W) \
+	MAP(BPF_STX | BPF_MEM | BPF_DW, STX_MEM_DW) \
+	MAP(BPF_STX | BPF_XADD | BPF_W, STX_XADD_W) \
+	MAP(BPF_STX | BPF_XADD | BPF_DW, STX_XADD_DW) \
+	MAP(BPF_ST | BPF_MEM | BPF_B, ST_MEM_B) \
+	MAP(BPF_ST | BPF_MEM | BPF_H, ST_MEM_H) \
+	MAP(BPF_ST | BPF_MEM | BPF_W, ST_MEM_W) \
+	MAP(BPF_ST | BPF_MEM | BPF_DW, ST_MEM_DW) \
+	/* Load instructions */ \
+	MAP(BPF_LDX | BPF_MEM | BPF_B, LDX_MEM_B) \
+	MAP(BPF_LDX | BPF_MEM | BPF_H, LDX_MEM_H) \
+	MAP(BPF_LDX | BPF_MEM | BPF_W, LDX_MEM_W) \
+	MAP(BPF_LDX | BPF_MEM | BPF_DW, LDX_MEM_DW) \
+	MAP(BPF_LD | BPF_ABS | BPF_W, LD_ABS_W) \
+	MAP(BPF_LD | BPF_ABS | BPF_H, LD_ABS_H) \
+	MAP(BPF_LD | BPF_ABS | BPF_B, LD_ABS_B) \
+	MAP(BPF_LD | BPF_IND | BPF_W, LD_IND_W) \
+	MAP(BPF_LD | BPF_IND | BPF_H, LD_IND_H) \
+	MAP(BPF_LD | BPF_IND | BPF_B, LD_IND_B) \
+	MAP(BPF_LD | BPF_IMM | BPF_DW, LD_IMM_DW)
+
 /**
  *	__bpf_prog_run - run eBPF program on a given context
  *	@ctx: is the data we are operating on
@@ -524,106 +622,14 @@ static unsigned int __bpf_prog_run(const struct sk_buff *ctx, const struct bpf_i
 {
 	u64 stack[MAX_BPF_STACK / sizeof(u64)];
 	u64 regs[MAX_BPF_REG], tmp;
+#if !(defined(CONFIG_RKP_CFP_JOPP) && defined(__clang__))
 	static const void *jumptable[256] = {
 		[0 ... 255] = &&default_label,
-		/* Now overwrite non-defaults ... */
-		/* 32 bit ALU operations */
-		[BPF_ALU | BPF_ADD | BPF_X] = &&ALU_ADD_X,
-		[BPF_ALU | BPF_ADD | BPF_K] = &&ALU_ADD_K,
-		[BPF_ALU | BPF_SUB | BPF_X] = &&ALU_SUB_X,
-		[BPF_ALU | BPF_SUB | BPF_K] = &&ALU_SUB_K,
-		[BPF_ALU | BPF_AND | BPF_X] = &&ALU_AND_X,
-		[BPF_ALU | BPF_AND | BPF_K] = &&ALU_AND_K,
-		[BPF_ALU | BPF_OR | BPF_X]  = &&ALU_OR_X,
-		[BPF_ALU | BPF_OR | BPF_K]  = &&ALU_OR_K,
-		[BPF_ALU | BPF_LSH | BPF_X] = &&ALU_LSH_X,
-		[BPF_ALU | BPF_LSH | BPF_K] = &&ALU_LSH_K,
-		[BPF_ALU | BPF_RSH | BPF_X] = &&ALU_RSH_X,
-		[BPF_ALU | BPF_RSH | BPF_K] = &&ALU_RSH_K,
-		[BPF_ALU | BPF_XOR | BPF_X] = &&ALU_XOR_X,
-		[BPF_ALU | BPF_XOR | BPF_K] = &&ALU_XOR_K,
-		[BPF_ALU | BPF_MUL | BPF_X] = &&ALU_MUL_X,
-		[BPF_ALU | BPF_MUL | BPF_K] = &&ALU_MUL_K,
-		[BPF_ALU | BPF_MOV | BPF_X] = &&ALU_MOV_X,
-		[BPF_ALU | BPF_MOV | BPF_K] = &&ALU_MOV_K,
-		[BPF_ALU | BPF_DIV | BPF_X] = &&ALU_DIV_X,
-		[BPF_ALU | BPF_DIV | BPF_K] = &&ALU_DIV_K,
-		[BPF_ALU | BPF_MOD | BPF_X] = &&ALU_MOD_X,
-		[BPF_ALU | BPF_MOD | BPF_K] = &&ALU_MOD_K,
-		[BPF_ALU | BPF_NEG] = &&ALU_NEG,
-		[BPF_ALU | BPF_END | BPF_TO_BE] = &&ALU_END_TO_BE,
-		[BPF_ALU | BPF_END | BPF_TO_LE] = &&ALU_END_TO_LE,
-		/* 64 bit ALU operations */
-		[BPF_ALU64 | BPF_ADD | BPF_X] = &&ALU64_ADD_X,
-		[BPF_ALU64 | BPF_ADD | BPF_K] = &&ALU64_ADD_K,
-		[BPF_ALU64 | BPF_SUB | BPF_X] = &&ALU64_SUB_X,
-		[BPF_ALU64 | BPF_SUB | BPF_K] = &&ALU64_SUB_K,
-		[BPF_ALU64 | BPF_AND | BPF_X] = &&ALU64_AND_X,
-		[BPF_ALU64 | BPF_AND | BPF_K] = &&ALU64_AND_K,
-		[BPF_ALU64 | BPF_OR | BPF_X] = &&ALU64_OR_X,
-		[BPF_ALU64 | BPF_OR | BPF_K] = &&ALU64_OR_K,
-		[BPF_ALU64 | BPF_LSH | BPF_X] = &&ALU64_LSH_X,
-		[BPF_ALU64 | BPF_LSH | BPF_K] = &&ALU64_LSH_K,
-		[BPF_ALU64 | BPF_RSH | BPF_X] = &&ALU64_RSH_X,
-		[BPF_ALU64 | BPF_RSH | BPF_K] = &&ALU64_RSH_K,
-		[BPF_ALU64 | BPF_XOR | BPF_X] = &&ALU64_XOR_X,
-		[BPF_ALU64 | BPF_XOR | BPF_K] = &&ALU64_XOR_K,
-		[BPF_ALU64 | BPF_MUL | BPF_X] = &&ALU64_MUL_X,
-		[BPF_ALU64 | BPF_MUL | BPF_K] = &&ALU64_MUL_K,
-		[BPF_ALU64 | BPF_MOV | BPF_X] = &&ALU64_MOV_X,
-		[BPF_ALU64 | BPF_MOV | BPF_K] = &&ALU64_MOV_K,
-		[BPF_ALU64 | BPF_ARSH | BPF_X] = &&ALU64_ARSH_X,
-		[BPF_ALU64 | BPF_ARSH | BPF_K] = &&ALU64_ARSH_K,
-		[BPF_ALU64 | BPF_DIV | BPF_X] = &&ALU64_DIV_X,
-		[BPF_ALU64 | BPF_DIV | BPF_K] = &&ALU64_DIV_K,
-		[BPF_ALU64 | BPF_MOD | BPF_X] = &&ALU64_MOD_X,
-		[BPF_ALU64 | BPF_MOD | BPF_K] = &&ALU64_MOD_K,
-		[BPF_ALU64 | BPF_NEG] = &&ALU64_NEG,
-		/* Call instruction */
-		[BPF_JMP | BPF_CALL] = &&JMP_CALL,
-		[BPF_JMP | BPF_CALL | BPF_X] = &&JMP_TAIL_CALL,
-		/* Jumps */
-		[BPF_JMP | BPF_JA] = &&JMP_JA,
-		[BPF_JMP | BPF_JEQ | BPF_X] = &&JMP_JEQ_X,
-		[BPF_JMP | BPF_JEQ | BPF_K] = &&JMP_JEQ_K,
-		[BPF_JMP | BPF_JNE | BPF_X] = &&JMP_JNE_X,
-		[BPF_JMP | BPF_JNE | BPF_K] = &&JMP_JNE_K,
-		[BPF_JMP | BPF_JGT | BPF_X] = &&JMP_JGT_X,
-		[BPF_JMP | BPF_JGT | BPF_K] = &&JMP_JGT_K,
-		[BPF_JMP | BPF_JGE | BPF_X] = &&JMP_JGE_X,
-		[BPF_JMP | BPF_JGE | BPF_K] = &&JMP_JGE_K,
-		[BPF_JMP | BPF_JSGT | BPF_X] = &&JMP_JSGT_X,
-		[BPF_JMP | BPF_JSGT | BPF_K] = &&JMP_JSGT_K,
-		[BPF_JMP | BPF_JSGE | BPF_X] = &&JMP_JSGE_X,
-		[BPF_JMP | BPF_JSGE | BPF_K] = &&JMP_JSGE_K,
-		[BPF_JMP | BPF_JSET | BPF_X] = &&JMP_JSET_X,
-		[BPF_JMP | BPF_JSET | BPF_K] = &&JMP_JSET_K,
-		/* Program return */
-		[BPF_JMP | BPF_EXIT] = &&JMP_EXIT,
-		/* Store instructions */
-		[BPF_STX | BPF_MEM | BPF_B] = &&STX_MEM_B,
-		[BPF_STX | BPF_MEM | BPF_H] = &&STX_MEM_H,
-		[BPF_STX | BPF_MEM | BPF_W] = &&STX_MEM_W,
-		[BPF_STX | BPF_MEM | BPF_DW] = &&STX_MEM_DW,
-		[BPF_STX | BPF_XADD | BPF_W] = &&STX_XADD_W,
-		[BPF_STX | BPF_XADD | BPF_DW] = &&STX_XADD_DW,
-		[BPF_ST | BPF_MEM | BPF_B] = &&ST_MEM_B,
-		[BPF_ST | BPF_MEM | BPF_H] = &&ST_MEM_H,
-		[BPF_ST | BPF_MEM | BPF_W] = &&ST_MEM_W,
-		[BPF_ST | BPF_MEM | BPF_DW] = &&ST_MEM_DW,
-		/* Load instructions */
-		[BPF_LDX | BPF_MEM | BPF_B] = &&LDX_MEM_B,
-		[BPF_LDX | BPF_MEM | BPF_H] = &&LDX_MEM_H,
-		[BPF_LDX | BPF_MEM | BPF_W] = &&LDX_MEM_W,
-		[BPF_LDX | BPF_MEM | BPF_DW] = &&LDX_MEM_DW,
-		[BPF_LD | BPF_ABS | BPF_W] = &&LD_ABS_W,
-		[BPF_LD | BPF_ABS | BPF_H] = &&LD_ABS_H,
-		[BPF_LD | BPF_ABS | BPF_B] = &&LD_ABS_B,
-		[BPF_LD | BPF_IND | BPF_W] = &&LD_IND_W,
-		[BPF_LD | BPF_IND | BPF_H] = &&LD_IND_H,
-		[BPF_LD | BPF_IND | BPF_B] = &&LD_IND_B,
-		[BPF_LD | BPF_IMM | BPF_DW] = &&LD_IMM_DW,
+#define BPF_INSN(opcode, target) [opcode] = &&target,
+		BPF_INTERPRETER_OPS(BPF_INSN)
+#undef BPF_INSN
 	};
+#endif
 	u32 tail_call_cnt = 0;
 	void *ptr;
 	int off;
@@ -635,7 +641,18 @@ static unsigned int __bpf_prog_run(const struct sk_buff *ctx, const struct bpf_i
 	ARG1 = (u64) (unsigned long) ctx;
 
 select_insn:
+#if defined(CONFIG_RKP_CFP_JOPP) && defined(__clang__)
+	/* Clang can duplicate computed-goto dispatch into indirect branches. */
+	switch (insn->code) {
+#define BPF_INSN(opcode, target) case opcode: goto target;
+		BPF_INTERPRETER_OPS(BPF_INSN)
+#undef BPF_INSN
+	default:
+		goto default_label;
+	}
+#else
 	goto *jumptable[insn->code];
+#endif
 
 	/* ALU */
 #define ALU(OPCODE, OP)			\
@@ -976,6 +993,7 @@ load_byte:
 		WARN_RATELIMIT(1, "unknown opcode %02x\n", insn->code);
 		return 0;
 }
+#undef BPF_INTERPRETER_OPS
 STACK_FRAME_NON_STANDARD(__bpf_prog_run); /* jump table */
 
 #else
