@@ -1223,6 +1223,9 @@ static int __dwc3_gadget_ep_queue(struct dwc3_ep *dep, struct dwc3_request *req)
 	struct dwc3		*dwc = dep->dwc;
 	int			ret;
 
+	if (dwc->gadget_resetting)
+		return -ESHUTDOWN;
+
 	if (!dep->endpoint.desc) {
 		dwc3_trace(trace_dwc3_gadget,
 				"trying to queue request %p to disabled %s",
@@ -2898,7 +2901,7 @@ static void dwc3_gadget_reset_interrupt(struct dwc3 *dwc)
 	 * storage, we will need to rely on the call to stop active
 	 * transfers here, and avoid allowing of request queuing.
 	 */
-	dwc->connected = false;
+	dwc->gadget_resetting = true;
 
 	/*
 	 * WORKAROUND: DWC3 revisions <1.88a have an issue which
@@ -2945,6 +2948,7 @@ static void dwc3_gadget_reset_interrupt(struct dwc3 *dwc)
 	dwc->test_mode = false;
 
 	dwc3_stop_active_transfers(dwc);
+	dwc->gadget_resetting = false;
 	dwc3_clear_stall_all_ep(dwc);
 
 	/* Reset device address to zero */

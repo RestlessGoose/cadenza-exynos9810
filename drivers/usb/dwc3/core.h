@@ -869,6 +869,7 @@ struct dwc3_scratchpad_array {
  * @disconnect: signals that Disconnection interrupt happend
  * @suspend_clk_freq: frequency of suspend clock
  * @connected: true when we're connected to a host, false otherwise
+ * @gadget_resetting: true while the bus-reset handler stops active transfers
  * @delayed_status: true when gadget driver asks for delayed status
  * @ep0_bounced: true when we used bounce buffer
  * @ep0_expect_in: true when we expect a DATA IN transfer
@@ -1041,6 +1042,7 @@ struct dwc3 {
 	 */
 	u32			suspend_clk_freq;
 
+	bool			gadget_resetting;
 	unsigned		connected:1;
 	unsigned		delayed_status:1;
 	unsigned		ep0_bounced:1;
