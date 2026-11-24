@@ -361,7 +361,6 @@ static int s2mpb02_pmic_probe(struct platform_device *pdev)
 	struct s2mpb02_platform_data *pdata = iodev->pdata;
 	struct regulator_config config = { };
 	struct s2mpb02_data *s2mpb02;
-	struct i2c_client *i2c;
 	int i, ret;
 
 	dev_info(&pdev->dev, "%s\n", __func__);
@@ -387,7 +386,6 @@ static int s2mpb02_pmic_probe(struct platform_device *pdev)
 	s2mpb02->iodev = iodev;
 	s2mpb02->num_regulators = pdata->num_regulators;
 	platform_set_drvdata(pdev, s2mpb02);
-	i2c = s2mpb02->iodev->i2c;
 
 	for (i = 0; i < pdata->num_regulators; i++) {
 		int id = pdata->regulators[i].id;

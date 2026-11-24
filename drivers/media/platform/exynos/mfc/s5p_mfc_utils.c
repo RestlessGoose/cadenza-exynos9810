@@ -207,8 +207,6 @@ static void mfc_set_linear_stride_size(struct s5p_mfc_ctx *ctx,
 
 void s5p_mfc_dec_calc_dpb_size(struct s5p_mfc_ctx *ctx)
 {
-	struct s5p_mfc_dev *dev;
-	struct s5p_mfc_dec *dec;
 	struct s5p_mfc_raw_info *raw;
 	int i;
 	int extra = MFC_LINEAR_BUF_SIZE;
@@ -218,11 +216,8 @@ void s5p_mfc_dec_calc_dpb_size(struct s5p_mfc_ctx *ctx)
 		return;
 	}
 
-	dev = ctx->dev;
 	raw = &ctx->raw_buf;
 	raw->total_plane_size = 0;
-
-	dec = ctx->dec_priv;
 
 	for (i = 0; i < raw->num_planes; i++) {
 		raw->plane_size[i] = 0;
@@ -329,7 +324,6 @@ void s5p_mfc_dec_calc_dpb_size(struct s5p_mfc_ctx *ctx)
 
 void s5p_mfc_enc_calc_src_size(struct s5p_mfc_ctx *ctx)
 {
-	struct s5p_mfc_dev *dev;
 	struct s5p_mfc_raw_info *raw;
 	unsigned int mb_width, mb_height, default_size;
 	int i, extra;
@@ -339,7 +333,6 @@ void s5p_mfc_enc_calc_src_size(struct s5p_mfc_ctx *ctx)
 		return;
 	}
 
-	dev = ctx->dev;
 	raw = &ctx->raw_buf;
 	raw->total_plane_size = 0;
 	mb_width = WIDTH_MB(ctx->img_width);

@@ -544,7 +544,6 @@ int acpm_ipc_send_data_sync(unsigned int channel_id, struct ipc_config *cfg)
 int acpm_ipc_send_data(unsigned int channel_id, struct ipc_config *cfg)
 {
 	unsigned int front;
-	unsigned int rear;
 	unsigned int tmp_index;
 	struct acpm_ipc_ch *channel;
 	bool timeout_flag = 0;
@@ -560,7 +559,7 @@ int acpm_ipc_send_data(unsigned int channel_id, struct ipc_config *cfg)
 	spin_lock(&channel->tx_lock);
 
 	front = __raw_readl(channel->tx_ch.front);
-	rear = __raw_readl(channel->tx_ch.rear);
+	__raw_readl(channel->tx_ch.rear);
 
 	tmp_index = front + 1;
 

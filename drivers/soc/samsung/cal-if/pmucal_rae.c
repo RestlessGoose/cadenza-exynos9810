@@ -283,14 +283,11 @@ int pmucal_rae_handle_seq(struct pmucal_seq *seq, unsigned int seq_size)
  */
 
 #ifdef CONFIG_CP_PMUCAL
-static unsigned int pmucal_rae_cp_seq_idx;
 int pmucal_rae_handle_cp_seq(struct pmucal_seq *seq, unsigned int seq_size)
 {
 	int ret, i;
 
 	for (i = 0; i < seq_size; i++) {
-		pmucal_rae_cp_seq_idx = i;
-
 		switch (seq[i].access_type) {
 		case PMUCAL_READ:
 			if (unlikely(pmucal_is_cp_smc_regs(&seq[i])))
