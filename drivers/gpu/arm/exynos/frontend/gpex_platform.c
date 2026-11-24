@@ -132,7 +132,7 @@ err_dt:
 	return ret;
 }
 
-void gpex_platform_term()
+void gpex_platform_term(void)
 {
 	gpex_utils_sysfs_term();
 	gpexbe_notifier_term();

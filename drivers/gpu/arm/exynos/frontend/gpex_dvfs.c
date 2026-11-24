@@ -176,7 +176,7 @@ static void gpu_dvfs_timer_control(bool timer_state)
 		cancel_delayed_work_sync(&dvfs.dvfs_work);
 }
 
-void gpex_dvfs_start()
+void gpex_dvfs_start(void)
 {
 	mutex_lock(&dvfs.timer_lock);
 	if (dvfs.status)
@@ -184,7 +184,7 @@ void gpex_dvfs_start()
 	mutex_unlock(&dvfs.timer_lock);
 }
 
-void gpex_dvfs_stop()
+void gpex_dvfs_stop(void)
 {
 	mutex_lock(&dvfs.timer_lock);
 	gpu_dvfs_timer_control(false);
@@ -230,12 +230,12 @@ static int gpu_dvfs_on_off(bool enable)
 	return 0;
 }
 
-int gpex_dvfs_enable()
+int gpex_dvfs_enable(void)
 {
 	return gpu_dvfs_on_off(true);
 }
 
-int gpex_dvfs_disable()
+int gpex_dvfs_disable(void)
 {
 	return gpu_dvfs_on_off(false);
 }
@@ -305,7 +305,7 @@ int gpex_dvfs_init(struct device **dev)
 	return 0;
 }
 
-void gpex_dvfs_term()
+void gpex_dvfs_term(void)
 {
 	/* DVFS stuff */
 	gpu_pm_metrics_term();
@@ -315,7 +315,7 @@ void gpex_dvfs_term()
 	dvfs.kbdev = NULL;
 }
 
-int gpex_dvfs_get_status()
+int gpex_dvfs_get_status(void)
 {
 	return dvfs.status;
 }
