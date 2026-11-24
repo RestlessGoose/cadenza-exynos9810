@@ -15,7 +15,7 @@
 #define FVMAP_SIZE		(SZ_8K)
 #define STEP_UV			(6250)
 
-void __iomem *fvmap_base;
+void *fvmap_base;
 void __iomem *sram_fvmap_base;
 
 static int init_margin_table[MAX_MARGIN_ID];
@@ -207,19 +207,22 @@ early_param("vst_adjust", get_vst_margin_volt);
 
 int fvmap_set_raw_voltage_table(unsigned int id, int uV)
 {
-	struct fvmap_header *fvmap_header;
-	struct rate_volt_header *fv_table;
+	const struct fvmap_header __iomem *fvmap_header = sram_fvmap_base;
+	struct rate_volt_header __iomem *fv_table;
 	int num_of_lv;
 	int idx, i;
 
 	idx = GET_IDX(id);
 
-	fvmap_header = sram_fvmap_base;
-	fv_table = sram_fvmap_base + fvmap_header[idx].o_ratevolt;
-	num_of_lv = fvmap_header[idx].num_of_lv;
+	fv_table = sram_fvmap_base +
+		readw_relaxed(&fvmap_header[idx].o_ratevolt);
+	num_of_lv = readb_relaxed(&fvmap_header[idx].num_of_lv);
 
-	for (i = 0; i < num_of_lv; i++)
-		fv_table->table[i].volt += uV;
+	for (i = 0; i < num_of_lv; i++) {
+		u32 volt = readl_relaxed(&fv_table->table[i].volt);
+
+		writel_relaxed(volt + uV, &fv_table->table[i].volt);
+	}
 
 	return 0;
 }
@@ -249,28 +252,30 @@ int fvmap_get_voltage_table(unsigned int id, unsigned int *table)
 
 int fvmap_get_raw_voltage_table(unsigned int id)
 {
-	struct fvmap_header *fvmap_header;
-	struct rate_volt_header *fv_table;
+	const struct fvmap_header __iomem *fvmap_header = sram_fvmap_base;
+	const struct rate_volt_header __iomem *fv_table;
 	int idx, i;
 	int num_of_lv;
 	unsigned int table[20];
 
 	idx = GET_IDX(id);
 
-	fvmap_header = sram_fvmap_base;
-	fv_table = sram_fvmap_base + fvmap_header[idx].o_ratevolt;
-	num_of_lv = fvmap_header[idx].num_of_lv;
+	fv_table = sram_fvmap_base +
+		readw_relaxed(&fvmap_header[idx].o_ratevolt);
+	num_of_lv = readb_relaxed(&fvmap_header[idx].num_of_lv);
 
 	for (i = 0; i < num_of_lv; i++)
-		table[i] = fv_table->table[i].volt;
+		table[i] = readl_relaxed(&fv_table->table[i].volt);
 
 	for (i = 0; i < num_of_lv; i++)
-		printk("dvfs id : %d  %d Khz : %d uv\n", ACPM_VCLK_TYPE | id, fv_table->table[i].rate, table[i]);
+		printk("dvfs id : %d  %d Khz : %d uv\n", ACPM_VCLK_TYPE | id,
+		       readl_relaxed(&fv_table->table[i].rate), table[i]);
 
 	return 0;
 }
 
-static void check_percent_margin(struct rate_volt_header *head, unsigned int num_of_lv)
+static void check_percent_margin(struct rate_volt_header __iomem *head,
+				 unsigned int num_of_lv)
 {
 	int org_volt;
 	int percent_volt;
@@ -280,9 +285,10 @@ static void check_percent_margin(struct rate_volt_header *head, unsigned int num
 		return;
 
 	for (i = 0; i < num_of_lv; i++) {
-		org_volt = head->table[i].volt;
+		org_volt = readl_relaxed(&head->table[i].volt);
 		percent_volt = org_volt * volt_offset_percent / 100;
-		head->table[i].volt = org_volt + rounddown(percent_volt, STEP_UV);
+		writel_relaxed(org_volt + rounddown(percent_volt, STEP_UV),
+			       &head->table[i].volt);
 	}
 }
 
@@ -438,20 +444,19 @@ static const struct attribute_group percent_margin_group = {
 	.attrs = percent_margin_attrs,
 };
 
-static void fvmap_copy_from_sram(void __iomem *map_base, void __iomem *sram_base)
+static void fvmap_copy_from_sram(void *map_base, void __iomem *sram_base)
 {
-	struct fvmap_header *fvmap_header, *header;
-	struct rate_volt_header *old, *new;
-	struct clocks *clks;
-	struct pll_header *plls;
+	struct fvmap_header *fvmap_header = map_base;
+	const struct fvmap_header __iomem *header = sram_base;
+	struct rate_volt_header __iomem *old;
+	struct rate_volt_header *new;
+	const struct clocks __iomem *clks;
+	const struct pll_header __iomem *plls;
 	struct vclk *vclk;
 	struct cmucal_clk *clk_node;
 	unsigned int paddr_offset, fvaddr_offset;
 	int size, margin;
 	int i, j;
-
-	fvmap_header = map_base;
-	header = sram_base;
 
 	size = cmucal_get_list_size(ACPM_VCLK_TYPE);
 
@@ -460,58 +465,62 @@ static void fvmap_copy_from_sram(void __iomem *map_base, void __iomem *sram_base
 #endif
 
 	for (i = 0; i < size; i++) {
-		/* load fvmap info */
-		fvmap_header[i].dvfs_type = header[i].dvfs_type;
-		fvmap_header[i].num_of_lv = header[i].num_of_lv;
-		fvmap_header[i].num_of_members = header[i].num_of_members;
-		fvmap_header[i].num_of_pll = header[i].num_of_pll;
-		fvmap_header[i].num_of_mux = header[i].num_of_mux;
-		fvmap_header[i].num_of_div = header[i].num_of_div;
-		fvmap_header[i].gearratio = header[i].gearratio;
-		fvmap_header[i].init_lv = header[i].init_lv;
-		fvmap_header[i].num_of_gate = header[i].num_of_gate;
-		fvmap_header[i].reserved[0] = header[i].reserved[0];
-		fvmap_header[i].reserved[1] = header[i].reserved[1];
-		fvmap_header[i].block_addr[0] = header[i].block_addr[0];
-		fvmap_header[i].block_addr[1] = header[i].block_addr[1];
-		fvmap_header[i].block_addr[2] = header[i].block_addr[2];
-		fvmap_header[i].o_members = header[i].o_members;
-		fvmap_header[i].o_ratevolt = header[i].o_ratevolt;
-		fvmap_header[i].o_tables = header[i].o_tables;
+		const struct fvmap_header __iomem *src = &header[i];
+		struct fvmap_header *dst = &fvmap_header[i];
+
+		/* Read each Device-memory field at its own width. */
+		dst->dvfs_type = readb_relaxed(&src->dvfs_type);
+		dst->num_of_lv = readb_relaxed(&src->num_of_lv);
+		dst->num_of_members = readb_relaxed(&src->num_of_members);
+		dst->num_of_pll = readb_relaxed(&src->num_of_pll);
+		dst->num_of_mux = readb_relaxed(&src->num_of_mux);
+		dst->num_of_div = readb_relaxed(&src->num_of_div);
+		dst->gearratio = readw_relaxed(&src->gearratio);
+		dst->init_lv = readb_relaxed(&src->init_lv);
+		dst->num_of_gate = readb_relaxed(&src->num_of_gate);
+		dst->reserved[0] = readb_relaxed(&src->reserved[0]);
+		dst->reserved[1] = readb_relaxed(&src->reserved[1]);
+		dst->block_addr[0] = readw_relaxed(&src->block_addr[0]);
+		dst->block_addr[1] = readw_relaxed(&src->block_addr[1]);
+		dst->block_addr[2] = readw_relaxed(&src->block_addr[2]);
+		dst->o_members = readw_relaxed(&src->o_members);
+		dst->o_ratevolt = readw_relaxed(&src->o_ratevolt);
+		dst->o_tables = readw_relaxed(&src->o_tables);
 
 		vclk = cmucal_get_node(ACPM_VCLK_TYPE | i);
 		if (vclk == NULL)
 			continue;
 		pr_info("dvfs_type : %s - id : %x\n",
-			vclk->name, fvmap_header[i].dvfs_type);
-		pr_info("  num_of_lv      : %d\n", fvmap_header[i].num_of_lv);
-		pr_info("  num_of_members : %d\n", fvmap_header[i].num_of_members);
+			vclk->name, dst->dvfs_type);
+		pr_info("  num_of_lv      : %d\n", dst->num_of_lv);
+		pr_info("  num_of_members : %d\n", dst->num_of_members);
 
-		old = sram_base + fvmap_header[i].o_ratevolt;
-		new = map_base + fvmap_header[i].o_ratevolt;
+		old = sram_base + dst->o_ratevolt;
+		new = map_base + dst->o_ratevolt;
 
-		check_percent_margin(old, fvmap_header[i].num_of_lv);
+		check_percent_margin(old, dst->num_of_lv);
 
 		margin = init_margin_table[vclk->margin_id];
 		if (margin)
 			cal_dfs_set_volt_margin(i | ACPM_VCLK_TYPE, margin);
 
-		for (j = 0; j < fvmap_header[i].num_of_lv; j++) {
-			new->table[j].rate = old->table[j].rate;
-			new->table[j].volt = old->table[j].volt;
+		for (j = 0; j < dst->num_of_lv; j++) {
+			new->table[j].rate = readl_relaxed(&old->table[j].rate);
+			new->table[j].volt = readl_relaxed(&old->table[j].volt);
 			pr_info("  lv : [%7d], volt = %d uV (%d %%) \n",
 				new->table[j].rate, new->table[j].volt,
 				volt_offset_percent);
 		}
 
-		for (j = 0; j < fvmap_header[i].num_of_pll; j++) {
-			clks = sram_base + fvmap_header[i].o_members;
-			plls = sram_base + clks->addr[j];
+		for (j = 0; j < dst->num_of_pll; j++) {
+			clks = sram_base + dst->o_members;
+			plls = sram_base + readw_relaxed(&clks->addr[j]);
 			clk_node = cmucal_get_node(vclk->list[j]);
 			if (clk_node == NULL)
 				continue;
 			paddr_offset = clk_node->paddr & 0xFFFF;
-			fvaddr_offset = plls->addr & 0xFFFF;
+			/* The low halfword is the PLL register offset. */
+			fvaddr_offset = readw_relaxed(&plls->addr);
 			if (paddr_offset == fvaddr_offset)
 				continue;
 
@@ -525,7 +534,7 @@ static void fvmap_copy_from_sram(void __iomem *map_base, void __iomem *sram_base
 
 int fvmap_init(void __iomem *sram_base)
 {
-	void __iomem *map_base;
+	void *map_base;
 	struct kobject *kobj;
 
 	map_base = kzalloc(FVMAP_SIZE, GFP_KERNEL);
