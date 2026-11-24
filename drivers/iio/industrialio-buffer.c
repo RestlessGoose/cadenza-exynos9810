@@ -564,8 +564,11 @@ static int iio_compute_scan_bytes(struct iio_dev *indio_dev,
 		largest = max(largest, length);
 	}
 
-	bytes = ALIGN(bytes, largest);
-	return bytes;
+	/* A single element already has the right stride at any size. */
+	if (bytes == largest)
+		return bytes;
+
+	return ALIGN(bytes, largest);
 }
 
 static void iio_buffer_activate(struct iio_dev *indio_dev,
