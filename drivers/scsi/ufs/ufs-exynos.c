@@ -840,38 +840,24 @@ static void exynos_ufs_set_nexus_t_task_mgmt(struct ufs_hba *hba, int tag, u8 tm
 static void exynos_ufs_hibern8_notify(struct ufs_hba *hba,
 				u8 enter, bool notify)
 {
-	switch (notify) {
-	case PRE_CHANGE:
+	if (notify == PRE_CHANGE)
 		exynos_ufs_pre_hibern8(hba, enter);
-		break;
-	case POST_CHANGE:
+	else
 		exynos_ufs_post_hibern8(hba, enter);
-		break;
-	default:
-		break;
-	}
 }
 
 static int exynos_ufs_hibern8_prepare(struct ufs_hba *hba,
 				u8 enter, bool notify)
 {
 	struct exynos_ufs *ufs = to_exynos_ufs(hba);
-	int ret = 0;
 
-	switch (notify) {
-	case PRE_CHANGE:
-		if(!enter)
-			ret = ufs_pre_h8_exit(ufs);
-		break;
-	case POST_CHANGE:
-		if (enter)
-			ret = ufs_post_h8_enter(ufs);
-		break;
-	default:
-		break;
-	}
+	if (notify == PRE_CHANGE && !enter)
+		return ufs_pre_h8_exit(ufs);
 
-	return ret;
+	if (notify == POST_CHANGE && enter)
+		return ufs_post_h8_enter(ufs);
+
+	return 0;
 }
 
 static int __exynos_ufs_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
