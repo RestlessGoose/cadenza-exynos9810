@@ -1145,7 +1145,6 @@ int fimc_is_csi_open(struct v4l2_subdev *subdev,
 	int ret = 0;
 	int vc;
 	struct fimc_is_device_csi *csi;
-	struct fimc_is_device_sensor *device;
 
 	FIMC_BUG(!subdev);
 
@@ -1163,8 +1162,6 @@ int fimc_is_csi_open(struct v4l2_subdev *subdev,
 		csi->error_id[vc] = 0;
 
 	memset(&csi->image, 0, sizeof(struct fimc_is_image));
-
-	device = container_of(csi->subdev, struct fimc_is_device_sensor, subdev_csi);
 
 	if (!test_bit(CSIS_DMA_ENABLE, &csi->state))
 		goto p_err;
@@ -1184,7 +1181,6 @@ int fimc_is_csi_close(struct v4l2_subdev *subdev)
 {
 	int ret = 0;
 	struct fimc_is_device_csi *csi;
-	struct fimc_is_device_sensor *device;
 
 	FIMC_BUG(!subdev);
 
@@ -1194,8 +1190,6 @@ int fimc_is_csi_close(struct v4l2_subdev *subdev)
 		ret = -EINVAL;
 		goto p_err;
 	}
-
-	device = container_of(csi->subdev, struct fimc_is_device_sensor, subdev_csi);
 
 	if (!test_bit(CSIS_DMA_ENABLE, &csi->state))
 		goto p_err;
@@ -1209,8 +1203,6 @@ static int csi_init(struct v4l2_subdev *subdev, u32 value)
 {
 	int ret = 0;
 	struct fimc_is_device_csi *csi;
-	struct fimc_is_module_enum *module;
-	struct fimc_is_device_sensor *device;
 
 	FIMC_BUG(!subdev);
 
@@ -1220,9 +1212,6 @@ static int csi_init(struct v4l2_subdev *subdev, u32 value)
 		ret = -EINVAL;
 		goto p_err;
 	}
-
-	device = container_of(csi->subdev, struct fimc_is_device_sensor, subdev_csi);
-	module = &device->module_enum[value];
 
 	/* default value */
 	csi->image.framerate = SENSOR_DEFAULT_FRAMERATE; /* default frame rate */
@@ -1285,7 +1274,6 @@ static long csi_ioctl(struct v4l2_subdev *subdev, unsigned int cmd, void *arg)
 {
 	int ret = 0;
 	struct fimc_is_device_csi *csi;
-	struct fimc_is_device_sensor *device;
 
 	FIMC_BUG(!subdev);
 
@@ -1295,8 +1283,6 @@ static long csi_ioctl(struct v4l2_subdev *subdev, unsigned int cmd, void *arg)
 		ret = -EINVAL;
 		goto p_err;
 	}
-
-	device = container_of(csi->subdev, struct fimc_is_device_sensor, subdev_csi);
 
 	switch (cmd) {
 	/* cancel the current and next dma setting */

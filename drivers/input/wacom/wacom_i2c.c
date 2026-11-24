@@ -1753,9 +1753,6 @@ static irqreturn_t wacom_interrupt(int irq, void *dev_id)
 	struct wacom_g5_platform_data *pdata = wac_i2c->pdata;
 	s16 x, y, pressure;
 	s16 tmp;
-	u8 gain = 0;
-	s8 tilt_x = 0;
-	s8 tilt_y = 0;
 	int ret = 0;
 	char data[COM_COORD_NUM + 1] = { 0, };
 
@@ -1832,9 +1829,6 @@ static irqreturn_t wacom_interrupt(int irq, void *dev_id)
 					x = ((u16) data[1] << 8) + (u16) data[2];
 					y = ((u16) data[3] << 8) + (u16) data[4];
 					pressure = ((u16) data[5] << 8) + (u16) data[6];
-					gain = data[7];
-					tilt_x = (s8) data[9];
-					tilt_y = -(s8) data[8];
 
 					/* origin */
 					x = x - pdata->origin[0];

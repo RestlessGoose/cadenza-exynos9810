@@ -921,9 +921,6 @@ static int sec_ts_load_fw_from_ums(struct sec_ts_data *ts)
 	mm_segment_t old_fs;
 	long fw_size, nread;
 	int error = 0;
-#ifdef TCLM_CONCEPT
-	int restore_cal = 0;
-#endif
 	old_fs = get_fs();
 	set_fs(KERNEL_DS);
 
@@ -972,7 +969,6 @@ static int sec_ts_load_fw_from_ums(struct sec_ts_data *ts)
 
 #ifdef TCLM_CONCEPT
 			sec_tclm_root_of_cal(ts->tdata, CALPOSITION_TESTMODE);
-			restore_cal = 1;
 #endif
 			/* use virtual tclm_control - magic cal 1 */
 			if (sec_ts_firmware_update(ts, fw_data, fw_size, 0, 0) < 0) {

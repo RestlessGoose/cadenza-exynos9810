@@ -423,7 +423,6 @@ static int __max77705_usbc_fw_update(
 int max77705_write_jig_on(struct max77705_dev *max77705)
 {
 	u8 write_values[OPCODE_MAX_LENGTH] = { 0, };
-	int ret = 0;
 	int length = 0x2;
 	int i = 0;
 
@@ -435,8 +434,8 @@ int max77705_write_jig_on(struct max77705_dev *max77705)
 		msg_maxim("[%d], 0x[%x]", i, write_values[i]);
 
 	/* Write opcode and data */
-	ret = max77705_bulk_write(max77705->muic, OPCODE_WRITE,
-			length + OPCODE_SIZE, write_values);
+	max77705_bulk_write(max77705->muic, OPCODE_WRITE,
+			    length + OPCODE_SIZE, write_values);
 	/* Write end of data by 0x00 */
 	if (length < OPCODE_DATA_LENGTH)
 		max77705_write_reg(max77705->muic, OPCODE_WRITE_END, 0x00);

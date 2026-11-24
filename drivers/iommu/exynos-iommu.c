@@ -1329,7 +1329,6 @@ static int __init exynos_iommu_create_domain(void)
 	for_each_compatible_node(domain_np, NULL, "samsung,exynos-iommu-bus") {
 		struct device_node *np;
 		struct exynos_iovmm *vmm = NULL;
-		struct exynos_iommu_domain *domain;
 		unsigned int start = IOVA_START, end = IOVA_END;
 		dma_addr_t d_addr;
 		size_t d_size;
@@ -1364,7 +1363,6 @@ static int __init exynos_iommu_create_domain(void)
 				}
 
 				/* HACK: Make one group for one domain */
-				domain = to_exynos_domain(vmm->domain);
 				vmm->group = iommu_group_alloc();
 				iommu_attach_group(vmm->domain, vmm->group);
 			}
