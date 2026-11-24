@@ -261,7 +261,6 @@ static int __score_mmu_context_map_dmabuf(struct score_mmu_context *ctx,
 		struct score_mmu_buffer *kbuf)
 {
 	int ret = 0;
-	struct score_mmu *mmu;
 	struct dma_buf *dbuf;
 
 	score_enter();
@@ -288,7 +287,6 @@ static int __score_mmu_context_map_dmabuf(struct score_mmu_context *ctx,
 		kbuf->size = dbuf->size;
 	}
 
-	mmu = ctx->mmu;
 	ret = __score_mmu_context_add_list_dmabuf(ctx, kbuf);
 	if (ret)
 		goto p_err_list;
@@ -309,7 +307,6 @@ static int __score_mmu_context_map_userptr(struct score_mmu_context *ctx,
 	unsigned long addr;
 	struct vm_area_struct *vma;
 	struct dma_buf *dbuf;
-	struct score_mmu *mmu;
 
 	score_enter();
 	addr = kbuf->m.userptr;
@@ -351,7 +348,6 @@ static int __score_mmu_context_map_userptr(struct score_mmu_context *ctx,
 		kbuf->size = dbuf->size;
 	}
 
-	mmu = ctx->mmu;
 	ret = __score_mmu_context_add_list_dmabuf(ctx, kbuf);
 	if (ret)
 		goto p_err_list;

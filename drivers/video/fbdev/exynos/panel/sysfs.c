@@ -951,14 +951,12 @@ static void clear_gct_mode(struct panel_device *panel)
 static ssize_t gct_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
-	struct panel_info *panel_data;
 	struct panel_device *panel = dev_get_drvdata(dev);
 
 	if (panel == NULL) {
 		panel_err("PANEL:ERR:%s:panel is null\n", __func__);
 		return -EINVAL;
 	}
-	panel_data = &panel->panel_data;
 
 	snprintf(buf, PAGE_SIZE, "%u 0x%x\n",
 			gct_chksum_is_valid(panel) ? 1 : 0,
@@ -1212,7 +1210,6 @@ static ssize_t poc_store(struct device *dev,
 	struct panel_device *panel = dev_get_drvdata(dev);
 	struct panel_info *panel_data;
 	struct panel_poc_device *poc_dev;
-	struct panel_poc_info *poc_info;
 	int rc, ret;
 	unsigned int value;
 
@@ -1222,8 +1219,6 @@ static ssize_t poc_store(struct device *dev,
 	}
 	panel_data = &panel->panel_data;
 	poc_dev = &panel->poc_dev;
-	poc_info = &poc_dev->poc_info;
-
 
 	rc = sscanf(buf, "%d", &value);
 	if (rc < 1) {
@@ -1536,7 +1531,6 @@ static ssize_t hmt_on_store(struct device *dev,
 {
 	int ret;
 	int value, rc;
-	struct backlight_device *bd;
 	struct panel_state *state;
 	struct panel_device *panel = dev_get_drvdata(dev);
 	struct panel_bl_device *panel_bl;
@@ -1547,7 +1541,6 @@ static ssize_t hmt_on_store(struct device *dev,
 	}
 
 	panel_bl = &panel->panel_bl;
-	bd = panel_bl->bd;
 	state = &panel->state;
 
 	rc = kstrtoint(buf, 0, &value);

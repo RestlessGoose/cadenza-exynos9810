@@ -342,7 +342,6 @@ static int dsim_panel_put_ops(struct dsim_device *dsim)
 static int dsim_probe_panel(struct dsim_device *dsim)
 {
 	int ret;
-	struct device *dev;
 	struct device_driver *drv;
 
 	drv = driver_find(PANEL_DRV_NAME, &platform_bus_type);
@@ -351,7 +350,7 @@ static int dsim_probe_panel(struct dsim_device *dsim)
 		return -ENODEV;
 	}
 
-	dev = driver_find_device(drv, NULL, dsim, __match_panel_v4l2_subdev);
+	driver_find_device(drv, NULL, dsim, __match_panel_v4l2_subdev);
 	if (panel_sd == NULL) {
 		dsim_err("DSIM:ERR:%s:failed to fined panel's v4l2 subdev\n", __func__);
 		return -ENODEV;

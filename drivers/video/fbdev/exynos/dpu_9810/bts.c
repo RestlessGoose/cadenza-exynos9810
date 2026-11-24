@@ -93,7 +93,7 @@ static void dpu_bts_sum_all_decon_bw(struct decon_device *decon, u32 ch_bw[])
 static void dpu_bts_find_max_disp_freq(struct decon_device *decon,
 		struct decon_reg_data *regs)
 {
-	int i, idx;
+	int i;
 	u32 disp_ch_bw[BTS_DPU_MAX];
 	u32 max_disp_ch_bw;
 	u32 disp_op_freq = 0, freq = 0;
@@ -137,7 +137,6 @@ static void dpu_bts_find_max_disp_freq(struct decon_device *decon,
 		decon->id, decon->bts.resol_clk);
 
 	for (i = 0; i < MAX_DECON_WIN; ++i) {
-		idx = config[i].idma_type;
 		if (config[i].state != DECON_WIN_STATE_BUFFER)
 			continue;
 
@@ -435,7 +434,6 @@ void dpu_bts_release_bw(struct decon_device *decon)
 
 void dpu_bts_init(struct decon_device *decon)
 {
-	int comp_ratio;
 	int i;
 
 	DPU_DEBUG_BTS("%s +\n", __func__);
@@ -459,11 +457,6 @@ void dpu_bts_init(struct decon_device *decon)
 
 	DPU_DEBUG_BTS("BTS_BW_TYPE(%d) -\n", decon->bts.type);
 
-	if (decon->lcd_info->dsc_enabled)
-		comp_ratio = 3;
-	else
-		comp_ratio = 1;
-
 	if (decon->dt.out_type == DECON_OUT_DP) {
 		/*
 		* Decon2-DP : various resolutions are available
@@ -474,7 +467,7 @@ void dpu_bts_init(struct decon_device *decon)
 	} else {
 		/*
 		 * Resol clock(KHZ) = lcd width x lcd height x 63(refresh rate) x
-		 *               1.1(10% margin) x comp_ratio(1/3 DSC) / 2(2PPC) /
+		 *               1.1(10% margin) /
 		 *		1000(for KHZ) + 1(for raising to a unit)
 		 */
 		decon->bts.resol_clk = (u32)((u64)decon->lcd_info->xres *

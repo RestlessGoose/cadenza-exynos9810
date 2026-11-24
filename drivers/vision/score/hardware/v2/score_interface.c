@@ -258,10 +258,8 @@ static void __score_interface_check_swi(struct score_interface *itf)
 
 static void __score_interface_isr(struct score_interface *itf, int interrupt)
 {
-	struct score_system *system;
 
 	score_enter();
-	system = itf->system;
 
 	if (interrupt & INTERRUPT_BIT(INT_SWI)) {
 		__score_interface_check_swi(itf);

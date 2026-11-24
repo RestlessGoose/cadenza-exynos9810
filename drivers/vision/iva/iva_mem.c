@@ -123,7 +123,6 @@ void iva_mem_show_global_mapped_list_lock(struct iva_dev_data *iva, bool lock)
 	struct list_head	*work_node;
 	struct iva_proc		*proc;
 	struct device		*dev = iva->dev;
-	int			i = 0;
 
 	dev_info(dev, "====================== show global mapped list =====================\n");
 	list_for_each(work_node, &iva->proc_head) {
@@ -133,7 +132,6 @@ void iva_mem_show_global_mapped_list_lock(struct iva_dev_data *iva, bool lock)
 		iva_mem_show_proc_mapped_list_nolock(proc);
 		if (lock)
 			mutex_unlock(&proc->mem_map_lock);
-		i++;
 	}
 	dev_info(dev, "====================================================================\n");
 }
