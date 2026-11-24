@@ -128,7 +128,7 @@ void abox_gic_init_gic(struct device *dev)
 {
 	struct abox_gic_data *data = dev_get_drvdata(dev);
 	unsigned long arg;
-	int i, ret;
+	int i;
 
 	dev_info(dev, "%s\n", __func__);
 
@@ -137,16 +137,16 @@ void abox_gic_init_gic(struct device *dev)
 	writel(0x3, data->gicd_base + GIC_DIST_CTRL);
 #else
 	arg = SMC_REG_ID_SFR_W(data->gicc_base_phys + GIC_CPU_PRIMASK);
-	ret = exynos_smc(SMC_CMD_REG, arg, 0x000000FF, 0);
+	exynos_smc(SMC_CMD_REG, arg, 0x000000FF, 0);
 
 	arg = SMC_REG_ID_SFR_W(data->gicd_base_phys + GIC_DIST_CTRL);
-	ret = exynos_smc(SMC_CMD_REG, arg, 0x3, 0);
+	exynos_smc(SMC_CMD_REG, arg, 0x3, 0);
 #endif
 	if (is_secure_gic()) {
 		for (i = 0; i < 1; i++) {
 			arg = SMC_REG_ID_SFR_W(data->gicd_base_phys +
 					GIC_DIST_IGROUP + (i * 4));
-			ret = exynos_smc(SMC_CMD_REG, arg, 0xFFFFFFFF, 0);
+			exynos_smc(SMC_CMD_REG, arg, 0xFFFFFFFF, 0);
 		}
 	}
 	for (i = 0; i < 40; i++) {
@@ -155,7 +155,7 @@ void abox_gic_init_gic(struct device *dev)
 #else
 		arg = SMC_REG_ID_SFR_W(data->gicd_base_phys +
 				GIC_DIST_PRI + (i * 4));
-		ret = exynos_smc(SMC_CMD_REG, arg, 0x10101010, 0);
+		exynos_smc(SMC_CMD_REG, arg, 0x10101010, 0);
 #endif
 	}
 

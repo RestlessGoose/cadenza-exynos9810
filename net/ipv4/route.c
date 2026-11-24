@@ -861,7 +861,7 @@ void ip_rt_send_redirect(struct sk_buff *skb)
 	struct in_device *in_dev;
 	struct inet_peer *peer;
 	struct net *net;
-	int log_martians;
+	int log_martians __maybe_unused;
 	int vif;
 
 	rcu_read_lock();

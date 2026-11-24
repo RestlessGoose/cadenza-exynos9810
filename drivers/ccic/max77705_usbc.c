@@ -1126,7 +1126,6 @@ static ssize_t max77705_sysfs_set_prop(struct _ccic_data_t *pccic_data,
 	u8 FW_Revision = 0, FW_Minor_Revision = 0;
 	struct max77705_usbc_platform_data *usbpd_data =
 		(struct max77705_usbc_platform_data *)pccic_data->drv_data;
-	int rv;
 
 	if (!usbpd_data) {
 		msg_maxim("usbpd_data is null : request prop = %d", prop);
@@ -1134,7 +1133,7 @@ static ssize_t max77705_sysfs_set_prop(struct _ccic_data_t *pccic_data,
 	}
 	switch (prop) {
 	case CCIC_SYSFS_PROP_LPM_MODE:
-		rv = sscanf(buf, "%d", &mode);
+		sscanf(buf, "%d", &mode);
 		msg_maxim("usb: CCIC_SYSFS_PROP_LPM_MODE mode=%d", mode);
 		switch (mode) {
 		case 0:
@@ -1160,12 +1159,12 @@ static ssize_t max77705_sysfs_set_prop(struct _ccic_data_t *pccic_data,
 			}
 		break;
 	case CCIC_SYSFS_PROP_CTRL_OPTION:
-		rv = sscanf(buf, "%d", &mode);
+		sscanf(buf, "%d", &mode);
 		msg_maxim("usb: CCIC_SYSFS_PROP_CTRL_OPTION mode=%d", mode);
 		max77705_control_option_command(usbpd_data, mode);
 		break;
 	case CCIC_SYSFS_PROP_FW_UPDATE:
-		rv = sscanf(buf, "%d", &mode);
+		sscanf(buf, "%d", &mode);
 		msg_maxim("CCIC_SYSFS_PROP_FW_UPDATE mode=%d", mode);
 
 		retval = max77705_read_reg(usbpd_data->muic, REG_UIC_FW_REV, &FW_Revision);
@@ -1209,18 +1208,18 @@ static ssize_t max77705_sysfs_set_prop(struct _ccic_data_t *pccic_data,
 		pr_info("%s after : FW_REV %02X.%02X\n", __func__, FW_Revision, FW_Minor_Revision);
 	    break;
 	case CCIC_SYSFS_PROP_DEX_FAN_UVDM:
-		rv = sscanf(buf, "%d", &mode);
+		sscanf(buf, "%d", &mode);
 		msg_maxim("CCIC_SYSFS_PROP_DEX_FAN_UVDM mode=%d", mode);
 		max77705_send_dex_fan_unstructured_vdm_message(usbpd_data, mode);
 		break;
 	case CCIC_SYSFS_PROP_DEBUG_OPCODE:
-		rv = sscanf(buf, "%d", &mode);
+		sscanf(buf, "%d", &mode);
 		msg_maxim("CCIC_SYSFS_PROP_DEBUG_OPCODE mode=%d", mode);
 		if (mode)
 			max77705_usbc_debug_function(usbpd_data);
 		break;
 	case CCIC_SYSFS_PROP_CONTROL_GPIO:
-		rv = sscanf(buf, "%d", &mode);
+		sscanf(buf, "%d", &mode);
 		msg_maxim("CCIC_SYSFS_PROP_CONTROL_GPIO mode=%d. do nothing for control gpio.", mode);
 		/* orignal concept : mode 0 : SBU1/SBU2 set as open-drain status
 		 *                         mode 1 : SBU1/SBU2 set as default status - Pull up
