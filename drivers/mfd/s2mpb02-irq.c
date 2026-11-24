@@ -112,13 +112,13 @@ static irqreturn_t s2mpb02_irq_thread(int irq, void *data)
 {
 	struct s2mpb02_dev *s2mpb02 = data;
 	u8 irq_reg[S2MPB02_IRQ_GROUP_NR] = {0};
-	int i, ret;
+	int i;
 
 	pr_debug("%s: irq gpio pre-state(0x%02x)\n", __func__,
 				gpio_get_value(s2mpb02->irq_gpio));
 
 	/* LED_INT */
-	ret = s2mpb02_read_reg(s2mpb02->i2c,
+	s2mpb02_read_reg(s2mpb02->i2c,
 			S2MPB02_REG_INT1, &irq_reg[LED_INT]);
 	pr_info("%s: led interrupt(0x%02x)\n",
 			__func__, irq_reg[LED_INT]);
