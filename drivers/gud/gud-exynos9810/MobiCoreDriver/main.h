@@ -16,6 +16,7 @@
 #define _MC_MAIN_H_
 
 #include <linux/device.h>	/* dev_* macros */
+#include <linux/kref.h>
 #include <linux/slab.h>		/* gfp_t */
 #include <linux/fs.h>		/* struct inode and struct file */
 #include <linux/mutex.h>
@@ -101,12 +102,5 @@ ssize_t debug_generic_read(struct file *file, char __user *user_buf,
 			   int (*function)(struct kasnprintf_buf *buf));
 int debug_generic_open(struct inode *inode, struct file *file);
 int debug_generic_release(struct inode *inode, struct file *file);
-
-#if KERNEL_VERSION(4, 11, 0) > LINUX_VERSION_CODE
-static inline unsigned int kref_read(struct kref *kref)
-{
-	return atomic_read(&kref->refcount);
-}
-#endif
 
 #endif /* _MC_MAIN_H_ */
