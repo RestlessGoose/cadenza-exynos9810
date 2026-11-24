@@ -885,7 +885,8 @@ static int netpm_piecelinear_logbdp(struct tcp_sock *tp)
 
 static void netpm_rwnd_max_adjustment(struct tcp_sock *tp)
 {
-	int rtt_min_ms, srtt_ms, rtt_var_ms;
+	int rtt_min_ms;
+	int srtt_ms __maybe_unused, rtt_var_ms __maybe_unused;
 
 	rtt_min_ms = netpm_rtt_min(tp);
 	srtt_ms = jiffies_to_msecs(netpm_rtt_avg(tp) >> 3);

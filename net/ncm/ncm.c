@@ -718,7 +718,7 @@ static ssize_t ncm_copy_data_user_64(char __user *buf, size_t count)
 	struct knox_socket_metadata kcm = {0};
 	struct knox_user_socket_metadata user_copy = {0};
 
-	unsigned long copied;
+	unsigned long copied __maybe_unused;
 	int read = 0;
 
 	if (mutex_lock_interruptible(&ncm_lock)) {
@@ -764,7 +764,7 @@ static ssize_t ncm_copy_data_user(char __user *buf, size_t count)
 	struct knox_socket_metadata *kcm = NULL;
 	struct knox_user_socket_metadata user_copy = {0};
 
-	unsigned long copied;
+	unsigned long copied __maybe_unused;
 	int read = 0;
 
 	if (mutex_lock_interruptible(&ncm_lock)) {
@@ -840,7 +840,7 @@ static ssize_t ncm_read(struct file *file, char __user *buf, size_t count, loff_
 
 static ssize_t ncm_write(struct file *file, const char __user *buf, size_t count, loff_t *off) {
 	char intermediate_string[6];
-	int ret = 0;
+	int ret __maybe_unused;
 	int intermediate_value = 0;
 	if (!is_system_server()) {
 		NCM_LOGE("ncm_write failed:Caller is a non system process with uid %u \n", (current_uid().val));

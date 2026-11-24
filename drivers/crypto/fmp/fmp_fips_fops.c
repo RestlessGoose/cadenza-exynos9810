@@ -519,7 +519,7 @@ static int fmp_run_AES_CBC_MCT(struct fmp_fips_info *info, struct fcrypt *fcr,
 	char *data = NULL;
 	char __user *src, *dst, *secondLast;
 	struct scatterlist sg;
-	size_t nbytes, bufsize;
+	size_t nbytes;
 	int y = 0;
 
 	if (!info || !info->fmp) {
@@ -600,8 +600,6 @@ static int fmp_run_AES_CBC_MCT(struct fmp_fips_info *info, struct fcrypt *fcr,
 			goto out_err_mem_ct_k;
 		}
 	}
-
-	bufsize = (nbytes > PAGE_SIZE) ? PAGE_SIZE : nbytes;
 
 	src = cop->src;
 	dst = cop->dst;
