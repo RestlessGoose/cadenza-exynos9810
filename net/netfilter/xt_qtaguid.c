@@ -1013,7 +1013,6 @@ static void iface_stat_create_ipv6(struct net_device *net_dev,
 	const char *ifname;
 	struct iface_stat *entry;
 	struct iface_stat *new_iface;
-	int addr_type;
 
 	IF_DEBUG("qtaguid: iface_stat: create6(): ifa=%p netdev=%p->name=%s\n",
 		 ifa, net_dev, net_dev ? net_dev->name : "");
@@ -1038,7 +1037,6 @@ static void iface_stat_create_ipv6(struct net_device *net_dev,
 			 ifname);
 		goto done_put;
 	}
-	addr_type = ipv6_addr_type(&ifa->addr);
 
 	spin_lock_bh(&iface_stat_list_lock);
 	entry = get_iface_entry(ifname);
