@@ -1707,13 +1707,13 @@ int fimc_is_video_prepare(struct file *file,
 	struct v4l2_buffer *buf)
 {
 	int ret = 0;
-	int index = 0;
-	struct fimc_is_device_ischain *device;
 	struct fimc_is_queue *queue;
 	struct vb2_queue *vbq;
 	struct vb2_buffer *vb;
 	struct fimc_is_video *video;
 #ifdef ENABLE_BUFFER_HIDING
+	int index;
+	struct fimc_is_device_ischain *device;
 	struct fimc_is_pipe *pipe;
 #endif
 
@@ -1721,12 +1721,12 @@ int fimc_is_video_prepare(struct file *file,
 	FIMC_BUG(!vctx);
 	FIMC_BUG(!buf);
 
-	device = GET_DEVICE_ISCHAIN(vctx);
 	queue = GET_QUEUE(vctx);
 	vbq = queue->vbq;
 	video = GET_VIDEO(vctx);
-	index = buf->index;
 #ifdef ENABLE_BUFFER_HIDING
+	device = GET_DEVICE_ISCHAIN(vctx);
+	index = buf->index;
 	pipe = &device->pipe;
 
 	if ((pipe->dst) && (pipe->dst->leader.vid == video->id)) {

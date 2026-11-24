@@ -135,7 +135,6 @@ int s5p_mfc_cmd_cache_flush(struct s5p_mfc_dev *dev)
 int s5p_mfc_cmd_dec_init_buffers(struct s5p_mfc_ctx *ctx)
 {
 	struct s5p_mfc_dev *dev;
-	struct s5p_mfc_dec *dec;
 	unsigned int reg = 0, pix_val, mem_type = 0;
 	int ret;
 
@@ -143,7 +142,6 @@ int s5p_mfc_cmd_dec_init_buffers(struct s5p_mfc_ctx *ctx)
 		mfc_err_dev("no mfc context to run\n");
 		return -EINVAL;
 	}
-	dec = ctx->dec_priv;
 	dev = ctx->dev;
 	if (!dev) {
 		mfc_err_ctx("no mfc device to run\n");

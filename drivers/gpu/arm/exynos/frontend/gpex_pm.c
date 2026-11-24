@@ -172,7 +172,7 @@ int gpex_pm_power_on(struct device *dev)
 
 void gpex_pm_power_autosuspend(struct device *dev)
 {
-	int ret = 0;
+	int ret __maybe_unused = 0;
 
 	gpex_ifpo_power_down();
 

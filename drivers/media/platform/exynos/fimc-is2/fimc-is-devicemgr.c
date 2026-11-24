@@ -62,7 +62,6 @@ static void tasklet_sensor_tag(unsigned long data)
 	u32 stream;
 	unsigned long flags;
 	struct fimc_is_framemgr *framemgr;
-	struct v4l2_subdev *subdev;
 	struct camera2_node ldr_node = {0, };
 	struct fimc_is_device_sensor *sensor;
 	struct devicemgr_sensor_tag_data *tag_data;
@@ -74,7 +73,6 @@ static void tasklet_sensor_tag(unsigned long data)
 	stream = tag_data->stream;
 	sensor = tag_data->devicemgr->sensor[stream];
 	group = tag_data->group;
-	subdev = sensor->subdev_csi;
 	gtask = &sensor->groupmgr->gtask[group->id];
 
 	mgrdbgs(5, " DEVICE TASKLET start\n", group->device, group, tag_data);
