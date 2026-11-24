@@ -70,6 +70,7 @@ class ELF:
         self.__readelf_path = readelf_path
         self.__sections = OrderedDict()
         self.__symbols = OrderedDict()
+        self.__symbols_by_name = {}
         self.__relocs = list()
         self.__re_hexdecimal = "\s*[0-9A-Fa-f]+\s*"
         self.__re_sec_name = "\s*[._a-zA-Z]+\s*"
@@ -96,6 +97,7 @@ class ELF:
             self.__elf_file = os.path.abspath(elf_file)
             self.__sections.clear()
             self.__symbols.clear()
+            self.__symbols_by_name.clear()
             self.__relocs.clear()
 
     def get_elf_file(self):
@@ -137,9 +139,13 @@ class ELF:
                         size = int(size, 16)
                     else:
                         size = int(size, 10)
-                    self.__symbols[int(line[0], 16)] = Symbol(addr=int(line[0], 16), size=size, sym_type=line[2],
-                                                              bind=line[3], visibility=line[4], ndx=line[5],
-                                                              name=line[6])
+                    symbol = Symbol(addr=int(line[0], 16), size=size, sym_type=line[2],
+                                    bind=line[3], visibility=line[4], ndx=line[5], name=line[6])
+                    self.__symbols[symbol.addr] = symbol
+                    # A mapping symbol can share the address of a named boundary.
+                    previous = self.__symbols_by_name.get(symbol.name)
+                    if previous is None or symbol.addr <= previous.addr:
+                        self.__symbols_by_name[symbol.name] = symbol
             self.__symbols = OrderedDict(sorted(self.__symbols.items()))
         return self.__symbols
 
@@ -169,15 +175,13 @@ class ELF:
         :return: Symbol() or [Symbol()]
         """
         if isinstance(sym_names, str):
-            for addr, symbol_obj in self.get_symbols().items():
-                if symbol_obj.name == sym_names:
-                    return symbol_obj
+            self.get_symbols()
+            return self.__symbols_by_name.get(sym_names)
         elif isinstance(sym_names, list):
             symbols = [self.get_symbol_by_name(sym_name) for sym_name in sym_names]
             return symbols
         else:
             raise ValueError
-        return None
 
     def get_symbol_by_vaddr(self, vaddrs=None):
         """
