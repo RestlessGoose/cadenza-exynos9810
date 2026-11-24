@@ -206,6 +206,8 @@ static int ra_set_mux_rate(struct cmucal_clk *clk, unsigned int rate)
 		return ret;
 
 	mux = to_mux_clk(clk);
+	if (!mux->pid || !mux->num_parents)
+		return ret;
 
 	for (i = 0; i < mux->num_parents; i++) {
 		p_rate = ra_recalc_rate(mux->pid[i]);
@@ -1052,7 +1054,11 @@ struct cmucal_clk *ra_get_parent(unsigned int id)
 		break;
 	case MUX_TYPE:
 		mux = to_mux_clk(clk);
+		if (!mux->pid)
+			return NULL;
 		val = ra_get_div_mux(clk);
+		if (val >= mux->num_parents)
+			return NULL;
 		parent = cmucal_get_node(mux->pid[val]);
 		break;
 	default:

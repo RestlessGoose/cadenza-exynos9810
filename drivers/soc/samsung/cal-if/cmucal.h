@@ -475,7 +475,7 @@ struct cmucal_clkout {
 	.flock_time	= _ftime,					\
 }
 
-#define CLK_MUX(_id, _pids, _o, _so, _eo)		\
+#define __CLK_MUX(_id, _pids, _num_parents, _o, _so, _eo)	\
 [_id & MASK_OF_ID] = {	\
 	.clk.id		= _id,				\
 	.clk.name	= #_id,				\
@@ -483,8 +483,14 @@ struct cmucal_clkout {
 	.clk.status_idx	= _so,				\
 	.clk.enable_idx	= _eo,				\
 	.pid		= _pids,			\
-	.num_parents	= (sizeof(_pids) / sizeof((_pids)[0])), \
+	.num_parents	= _num_parents,			\
 }
+
+#define CLK_MUX(_id, _pids, _o, _so, _eo)		\
+	__CLK_MUX(_id, _pids, ARRAY_SIZE(_pids), _o, _so, _eo)
+
+#define CLK_MUX_NO_PARENTS(_id, _o, _so, _eo)		\
+	__CLK_MUX(_id, NULL, 0, _o, _so, _eo)
 
 #define CLK_DIV(_id, _pid, _o, _so, _eo)		\
 [_id & MASK_OF_ID] = {	\
