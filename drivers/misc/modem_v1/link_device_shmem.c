@@ -3074,7 +3074,7 @@ static void remap_4mb_map_to_ipc_dev(struct mem_link_device *mld)
 	/* IPC_MAP_FMT */
 	dev = &mld->ipc_dev[IPC_MAP_FMT];
 
-	dev->id = IPC_MAP_FMT;
+	dev->id = (enum dev_format)IPC_MAP_FMT;
 	strcpy(dev->name, "FMT");
 
 	spin_lock_init(&dev->txq.lock);
@@ -3109,7 +3109,7 @@ static void remap_4mb_map_to_ipc_dev(struct mem_link_device *mld)
 	/* IPC_MAP_HPRIO_RAW */
 	dev = &mld->ipc_dev[IPC_MAP_HPRIO_RAW];
 
-	dev->id = IPC_MAP_HPRIO_RAW;
+	dev->id = (enum dev_format)IPC_MAP_HPRIO_RAW;
 	strcpy(dev->name, "HPRIO_RAW");
 
 	spin_lock_init(&dev->txq.lock);
@@ -3144,7 +3144,7 @@ static void remap_4mb_map_to_ipc_dev(struct mem_link_device *mld)
 	/* IPC_MAP_NORM_RAW */
 	dev = &mld->ipc_dev[IPC_MAP_NORM_RAW];
 
-	dev->id = IPC_MAP_NORM_RAW;
+	dev->id = (enum dev_format)IPC_MAP_NORM_RAW;
 	strcpy(dev->name, "NORM_RAW");
 
 	spin_lock_init(&dev->txq.lock);
