@@ -445,6 +445,18 @@ alternative_endif
 	b.ne	9998b
 	.endm
 
+/* Use the same alignment and JOPP padding as ENTRY for weak symbols. */
+#ifdef CONFIG_RKP_CFP_JOPP
+#define WEAK_ENTRY(name)			\
+	nop ASM_NL			\
+	ALIGN ASM_NL			\
+	WEAK(name)
+#else
+#define WEAK_ENTRY(name)			\
+	ALIGN ASM_NL			\
+	WEAK(name)
+#endif
+
 /*
  * Annotate a function as position independent, i.e., safe to be called before
  * the kernel virtual mapping is activated.
