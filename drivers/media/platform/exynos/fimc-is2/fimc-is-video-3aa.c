@@ -583,8 +583,6 @@ static int fimc_is_3aa_video_s_ext_ctrl(struct file *file, void *priv,
 	int i;
 	struct fimc_is_video_ctx *vctx = file->private_data;
 	struct fimc_is_device_ischain *device;
-	struct fimc_is_framemgr *framemgr;
-	struct fimc_is_queue *queue;
 	struct v4l2_ext_control *ext_ctrl;
 	struct v4l2_control ctrl;
 
@@ -601,8 +599,6 @@ static int fimc_is_3aa_video_s_ext_ctrl(struct file *file, void *priv,
 	}
 
 	device = GET_DEVICE(vctx);
-	queue = GET_QUEUE(vctx);
-	framemgr = &queue->framemgr;
 
 	for (i = 0; i < ctrls->count; i++) {
 		ext_ctrl = (ctrls->controls + i);

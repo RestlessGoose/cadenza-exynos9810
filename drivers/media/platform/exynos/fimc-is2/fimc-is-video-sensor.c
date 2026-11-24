@@ -461,12 +461,10 @@ static int fimc_is_ssx_video_s_input(struct file *file, void *priv,
 	u32 scenario, stream, position, vindex, intype, leader;
 	struct fimc_is_video_ctx *vctx = file->private_data;
 	struct fimc_is_device_sensor *device;
-	struct fimc_is_framemgr *framemgr;
 
 	FIMC_BUG(!vctx);
 
 	device = GET_DEVICE(vctx);
-	framemgr = GET_FRAMEMGR(vctx);
 	scenario = (input & SENSOR_SCN_MASK) >> SENSOR_SCN_SHIFT;
 	stream = (input & INPUT_STREAM_MASK) >> INPUT_STREAM_SHIFT;
 	position = (input & INPUT_POSITION_MASK) >> INPUT_POSITION_SHIFT;
@@ -500,14 +498,12 @@ static int fimc_is_ssx_video_s_input(struct file *file, void *priv,
 	u32 scenario;
 	struct fimc_is_video_ctx *vctx = file->private_data;
 	struct fimc_is_device_sensor *device;
-	struct fimc_is_framemgr *framemgr;
 
 	FIMC_BUG(!vctx);
 
 	mdbgv_sensor("%s(input : %08X)\n", vctx, __func__, input);
 
 	device = GET_DEVICE(vctx);
-	framemgr = GET_FRAMEMGR(vctx);
 	scenario = (input & SENSOR_SCENARIO_MASK) >> SENSOR_SCENARIO_SHIFT;
 	input = (input & SENSOR_MODULE_MASK) >> SENSOR_MODULE_SHIFT;
 
