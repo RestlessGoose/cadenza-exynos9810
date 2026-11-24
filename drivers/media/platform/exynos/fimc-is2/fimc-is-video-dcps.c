@@ -370,8 +370,6 @@ static int fimc_is_dcp1s_video_prepare(struct file *file, void *priv,
 	int ret = 0;
 	struct fimc_is_video_ctx *vctx = file->private_data;
 	struct fimc_is_device_ischain *device;
-	struct fimc_is_framemgr *framemgr;
-	struct fimc_is_frame *frame;
 
 	FIMC_BUG(!buf);
 	FIMC_BUG(!vctx);
@@ -380,8 +378,6 @@ static int fimc_is_dcp1s_video_prepare(struct file *file, void *priv,
 	FIMC_BUG(!GET_VIDEO(vctx));
 
 	device = GET_DEVICE(vctx);
-	framemgr = GET_FRAMEMGR(vctx);
-	frame = &framemgr->frames[buf->index];
 
 	ret = fimc_is_video_prepare(file, vctx, buf);
 	if (ret) {
