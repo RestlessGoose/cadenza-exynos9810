@@ -848,7 +848,6 @@ static ssize_t store_sysfs_system_dpmu(struct device *dev,
 {
 	struct score_device *device;
 	struct score_pm *pm;
-	struct score_system *system;
 
 	score_enter();
 	device = dev_get_drvdata(dev);
@@ -862,7 +861,6 @@ static ssize_t store_sysfs_system_dpmu(struct device *dev,
 		goto p_unlock;
 	}
 
-	system = &device->system;
 	if (sysfs_streq(buf, "on")) {
 		score_info("[sysfs] dpmu/stall on\n");
 		score_dpmu_debug_enable_on(1);
@@ -1266,7 +1264,6 @@ static int __score_sysfs_set_asb(struct score_system *system)
 	struct score_firmware *mc, *kc1, *kc2;
 	void *kvaddr;
 	dma_addr_t dvaddr;
-	void *dram_kvaddr;
 	dma_addr_t dram_dvaddr;
 
 	score_enter();
@@ -1321,7 +1318,6 @@ static int __score_sysfs_set_asb(struct score_system *system)
 	kc2->data.kvaddr = kvaddr + SCORE_ASB_KNIGHT2_DATA_ADDR;
 	kc2->data.dvaddr = dvaddr + SCORE_ASB_KNIGHT2_DATA_ADDR;
 
-	dram_kvaddr = kvaddr + SCORE_ASB_DRAM_BIN_ADDR;
 	dram_dvaddr = dvaddr + SCORE_ASB_DRAM_BIN_ADDR;
 
 	ret = score_firmware_load(mc);

@@ -792,14 +792,10 @@ static int copr_fb_notifier_callback(struct notifier_block *self,
 	struct copr_info *copr;
 	struct fb_event *evdata = data;
 	int fb_blank;
-	int early_blank;
 
 	switch (event) {
 	case FB_EVENT_BLANK:
-		early_blank = 0;
-		break;
 	case FB_EARLY_EVENT_BLANK:
-		early_blank = 1;
 		break;
 	default:
 		return 0;
