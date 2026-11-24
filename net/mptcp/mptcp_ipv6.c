@@ -283,7 +283,7 @@ int mptcp_init6_subsockets(struct sock *meta_sk, const struct mptcp_loc6 *loc,
 	struct tcp_sock *tp;
 	struct sock *sk;
 	struct sockaddr_in6 loc_in, rem_in;
-	struct socket_alloc sock_full;
+	struct socket_alloc sock_full = {};
 	struct socket *sock = (struct socket *)&sock_full;
 	int ret;
 

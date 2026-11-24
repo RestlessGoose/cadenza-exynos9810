@@ -289,7 +289,7 @@ int mptcp_init4_subsockets(struct sock *meta_sk, const struct mptcp_loc4 *loc,
 	struct tcp_sock *tp;
 	struct sock *sk;
 	struct sockaddr_in loc_in, rem_in;
-	struct socket_alloc sock_full;
+	struct socket_alloc sock_full = {};
 	struct socket *sock = (struct socket *)&sock_full;
 	int ret;
 
