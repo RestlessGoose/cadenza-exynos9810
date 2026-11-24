@@ -18,8 +18,9 @@ Usage: ./cadenza.sh [--clang] [-c|--clean]
        ./cadenza.sh --help
 
 Build the Cadenza Note9 kernel and package a boot image under Cadenza/Product.
-The default uses Samsung GCC in out. --clang uses Clang 23 and GNU binutils
-in out-clang23. Set CADENZA_CLANG_BIN to override the Clang bin directory.
+The default uses Samsung GCC in out. --clang uses Clang 23 with its integrated
+assembler and GNU linking tools in out-clang23. Set CADENZA_CLANG_BIN to
+override the Clang bin directory.
 The Clang JOPP check uses the existing instrumented GCC out/vmlinux.
 -c and --clean run Kbuild mrproper in the selected output directory first.
 Set JOBS to override the number of parallel build jobs.
@@ -249,10 +250,12 @@ main() {
     # ANDROID_VERSION and ANDROID_MAJOR_VERSION from PLATFORM_VERSION.
     kmake=(make O="$output_name" ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=13
            CROSS_COMPILE="$toolchain" KCFLAGS="-I$root" HOSTCFLAGS="$HOST_FLAGS"
-           KCONFIG_CONFIG=.config LOCALVERSION="-$version" LLVM= LLVM_IAS=0)
+           KCONFIG_CONFIG=.config LOCALVERSION="-$version" LLVM=)
     if [[ $use_clang == true ]]; then
-        kmake+=(CC="$clang_bin/clang" CLANG_TRIPLE=aarch64-linux-gnu-
+        kmake+=(CC="$clang_bin/clang" CLANG_TRIPLE=aarch64-linux-gnu- LLVM_IAS=1
                  CADENZA_JOPP_REFERENCE="$root/out/vmlinux")
+    else
+        kmake+=(LLVM_IAS=0)
     fi
     configure
     compile
