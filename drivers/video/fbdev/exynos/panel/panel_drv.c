@@ -311,13 +311,11 @@ static int __panel_seq_exit(struct panel_device *panel)
 static int __panel_seq_hmd_on(struct panel_device *panel)
 {
 	int ret = 0;
-	struct panel_state *state;
 
 	if (!panel) {
 		panel_err("PANEL:ERR:%s:pane is null\n", __func__);
 		return 0;
 	}
-	state = &panel->state;
 
 	panel_info("PANEK:INFO:%s:hmd was on, setting hmd on seq\n", __func__);
 	ret = panel_do_seqtbl_by_index(panel, PANEL_HMD_ON_SEQ);
@@ -626,7 +624,6 @@ static struct common_panel_info *panel_detect(struct panel_device *panel)
 	int ret = 0;
 	struct common_panel_info *info;
 	struct panel_info *panel_data;
-	bool detect = true;
 
 	if (panel == NULL) {
 		panel_err("%s, panel is null\n", __func__);
@@ -636,16 +633,14 @@ static struct common_panel_info *panel_detect(struct panel_device *panel)
 
 	memset(id, 0, sizeof(id));
 	ret = read_panel_id(panel, id);
-	if (unlikely(ret < 0)) {
+	if (unlikely(ret < 0))
 		panel_err("%s, failed to read id(ret %d)\n", __func__, ret);
-		detect = false;
-	}
 
 	panel_id = (id[0] << 16) | (id[1] << 8) | id[2];
 	memcpy(panel_data->id, id, sizeof(id));
 
 #ifdef CONFIG_SUPPORT_PANEL_SWAP
-	if ((boot_panel_id >= 0) && (detect == true)) {
+	if (boot_panel_id >= 0 && ret >= 0) {
 		boot_panel_id = (id[0] << 16) | (id[1] << 8) | id[2];
 		panel_info("PANEL:INFO:%s:boot_panel_id : 0x%x\n",
 				__func__, boot_panel_id);
@@ -967,7 +962,6 @@ static void panel_update_dim_flash_work(struct work_struct *work)
 int panel_probe(struct panel_device *panel)
 {
 	int i, ret = 0;
-	struct decon_lcd *lcd_info;
 	struct panel_info *panel_data;
 	struct common_panel_info *info;
 
@@ -978,7 +972,6 @@ int panel_probe(struct panel_device *panel)
 		return -EINVAL;
 	}
 
-	lcd_info = &panel->lcd_info;
 	panel_data = &panel->panel_data;
 
 	info = panel_detect(panel);
@@ -1479,7 +1472,6 @@ int panel_set_dsu(struct panel_device *panel, struct dsu_info *dsu)
 	int ret = 0;
 	int xres, yres;
 	int actual_mode;
-	struct panel_state *state;
 	struct decon_lcd *lcd_info;
 	struct lcd_mres_info *dt_lcd_mres;
 
@@ -1498,7 +1490,6 @@ int panel_set_dsu(struct panel_device *panel, struct dsu_info *dsu)
 		__func__, dsu->mode, dsu->left, dsu->top,
 		dsu->right, dsu->bottom);
 
-	state = &panel->state;
 	lcd_info = &panel->lcd_info;
 
 	dt_lcd_mres = &lcd_info->dt_lcd_mres;

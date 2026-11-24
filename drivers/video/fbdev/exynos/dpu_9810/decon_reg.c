@@ -507,28 +507,10 @@ void decon_reg_config_data_path_size(u32 id,
 	u32 width, u32 height, u32 overlap_w,
 	struct decon_dsc *p, struct decon_param *param)
 {
-	u32 dual_dsc = 0;
-	u32 dual_dsi = 0;
-	u32 dsim_if0 = 1;
-	u32 dsim_if1 = 0;
 	u32 width_f;
 	u32 sw, ds_en;
 
-	dual_dsc = decon_reg_get_data_path_cfg(id, PATH_CON_ID_DUAL_DSC);
-	dsim_if0 = decon_reg_get_data_path_cfg(id, PATH_CON_ID_DSIM_IF0);
-	dsim_if1 = decon_reg_get_data_path_cfg(id, PATH_CON_ID_DSIM_IF1);
-	if (dsim_if0 && dsim_if1)
-		dual_dsi = 1;
-
-/* TBD */
-#if 0
-	/* 1. SPLITTER */
-	if (dual_dsi && !dual_dsc)
-		decon_reg_set_splitter(id, width*2, height, width, overlap_w);
-	else
-		decon_reg_set_splitter(id, width, height, width, 0);
-#endif
-	/* 2. OUTFIFO */
+	/* OUTFIFO */
 	if (param->lcd_info->dsc_enabled) {
 		ds_en = dsc_get_dual_slice_mode(param->lcd_info);
 		/* only 8bpp case : check ceil */
@@ -1194,8 +1176,8 @@ void dsc_calc_pps_info(struct decon_lcd *lcd_info, u32 dscc_en,
 	u32 slice_width_byte_unit, comp_slice_width_byte_unit;
 	u32 comp_slice_width_pixel_unit;
 	u32 overlap_w = 0;
-	u32 dsc_enc0_w = 0, dsc_enc0_h;
-	u32 dsc_enc1_w = 0, dsc_enc1_h;
+	u32 dsc_enc0_w = 0;
+	u32 dsc_enc1_w = 0;
 	u32 i, j;
 
 	width = lcd_info->xres;
@@ -1262,17 +1244,13 @@ void dsc_calc_pps_info(struct decon_lcd *lcd_info, u32 dscc_en,
 
 	if (i == 0 && j == 0) {
 		dsc_enc0_w = comp_slice_width_pixel_unit;
-		dsc_enc0_h = pic_height;
 		if (dscc_en) {
 			dsc_enc1_w = comp_slice_width_pixel_unit;
-			dsc_enc1_h = pic_height;
 		}
 	} else if (i == 0 && j != 0) {
 		dsc_enc0_w = comp_slice_width_pixel_unit + 1;
-		dsc_enc0_h = pic_height;
 		if (dscc_en) {
 			dsc_enc1_w = comp_slice_width_pixel_unit + 1;
-			dsc_enc1_h = pic_height;
 		}
 	} else if (i != 0) {
 		while (1) {
@@ -1282,10 +1260,8 @@ void dsc_calc_pps_info(struct decon_lcd *lcd_info, u32 dscc_en,
 				break;
 		}
 		dsc_enc0_w = comp_slice_width_pixel_unit;
-		dsc_enc0_h = pic_height;
 		if (dscc_en) {
 			dsc_enc1_w = comp_slice_width_pixel_unit;
-			dsc_enc1_h = pic_height;
 		}
 	}
 
@@ -2330,8 +2306,8 @@ const unsigned long decon_clocks_table[][CLK_ID_MAX] = {
 	/* VCLK, ECLK, ACLK, PCLK, DISP_PLL, resolution, MIC_ratio, DSC count */
 	{  71,   168, 400, 66,   71, 1080 * 1920,    MIC_COMP_BYPASS,  0},
 	{  63,   168, 400, 66,   63, 1440 * 2560, MIC_COMP_RATIO_1_2,  0},
-	{41.7, 137.5, 400, 66, 62.5, 1440 * 2560, MIC_COMP_RATIO_1_3,  0},
-	{ 141, 137.5, 400, 66,  141, 1440 * 2560,    MIC_COMP_BYPASS,  0},
+	{  41,   137, 400, 66,   62, 1440 * 2560, MIC_COMP_RATIO_1_3,  0},
+	{ 141,   137, 400, 66,  141, 1440 * 2560,    MIC_COMP_BYPASS,  0},
 	{  42,   337, 400, 66,   42, 1440 * 2560,    MIC_COMP_BYPASS,  1},
 	{  42,   168, 400, 66,   42, 1440 * 2560,    MIC_COMP_BYPASS,  2},
 };
@@ -2394,14 +2370,11 @@ void decon_reg_get_clock_ratio(struct decon_clocks *clks,
 void decon_reg_set_dsu(u32 id, enum decon_dsi_mode dsi_mode,
 		struct decon_param *p)
 {
-	u32 width;
 	u32 overlap_w = 0;
 	enum decon_rgb_order rgb_order = DECON_RGB;
 	enum decon_scaler_path s_path = SCALERPATH_OFF;
 	enum decon_data_path d_path = DPATH_DSCENC0_OUTFIFO0_DSIMIF0;
 	struct decon_lcd *lcd_info = p->lcd_info;
-
-	width = lcd_info->xres;
 
 	decon_info("%s: xres : %d, yres : %d\n",
 		__func__, lcd_info->xres, lcd_info->yres);

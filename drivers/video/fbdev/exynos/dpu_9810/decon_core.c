@@ -2916,7 +2916,6 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 	struct decon_hdr_capabilities hdr_capa;
 	struct decon_hdr_capabilities_info hdr_capa_info;
 	struct decon_user_window user_window;	/* cursor async */
-	struct decon_win_config_data __user *argp;
 	struct decon_disp_info __user *argp_info;
 	int ret = 0;
 	u32 crtc;
@@ -2962,7 +2961,6 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 		memset(&win_data, 0, sizeof(struct decon_win_config_data));
 #endif
 	case S3CFB_WIN_CONFIG:
-		argp = (struct decon_win_config_data __user *)arg;
 		DPU_EVENT_LOG(DPU_EVT_WIN_CONFIG, &decon->sd, ktime_set(0, 0));
 		decon_systrace(decon, 'C', "decon_win_config", 1);
 		if (copy_from_user(&win_data,
@@ -3607,7 +3605,6 @@ static int decon_acquire_window(struct decon_device *decon, int idx)
 {
 	struct decon_win *win;
 	struct fb_info *fbinfo;
-	struct fb_var_screeninfo *var;
 	struct decon_lcd *lcd_info = decon->lcd_info;
 	int ret, i;
 
@@ -3621,7 +3618,6 @@ static int decon_acquire_window(struct decon_device *decon, int idx)
 
 	win = fbinfo->par;
 	decon->win[idx] = win;
-	var = &fbinfo->var;
 	win->fbinfo = fbinfo;
 	win->decon = decon;
 	win->idx = idx;
@@ -3771,7 +3767,7 @@ static void decon_parse_dt(struct decon_device *decon)
 		}
 	}
 
-	if ((decon->dt.out_type == DECON_OUT_DSI)) {
+	if (decon->dt.out_type == DECON_OUT_DSI) {
 		te_eint = of_get_child_by_name(decon->dev->of_node, "te_eint");
 		if (!te_eint) {
 			decon_info("No DT node for te_eint\n");

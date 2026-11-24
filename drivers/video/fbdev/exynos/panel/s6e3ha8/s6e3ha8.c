@@ -439,7 +439,7 @@ err:
 static int generate_gamma_table_using_flash(struct panel_info *panel_data, int id)
 {
 	struct maptbl *tbl = NULL;
-	int i, ret;
+	int i;
 	u32 nr_luminance;
 
 #ifndef CONFIG_SUPPORT_HMD
@@ -461,7 +461,7 @@ static int generate_gamma_table_using_flash(struct panel_info *panel_data, int i
 	}
 
 	for (i = 0; i < nr_luminance; i++)
-		ret = copy_from_dim_flash(panel_data,
+		copy_from_dim_flash(panel_data,
 				tbl->arr + maptbl_index(tbl, 0, i, 0),
 				(id == PANEL_BL_SUBDEV_TYPE_HMD) ?
 				DIM_FLASH_HMD_GAMMA : DIM_FLASH_GAMMA,
@@ -763,11 +763,11 @@ static int generate_hbm_gamma(struct panel_info *panel_data,
 	s32 (*out_gamma_tbl)[MAX_COLOR] = NULL;
 	s32 (*nor_gamma_tbl)[MAX_COLOR] = NULL;
 	s32 (*hbm_gamma_tbl)[MAX_COLOR] = NULL;
-	int luminance, nr_luminance, nr_hbm_luminance, nr_extend_hbm_luminance;
+	int luminance, nr_luminance, nr_hbm_luminance;
 	int id, v, c, nr_tp, brightness, ret = 0;
 	int upper_idx, lower_idx, nor_max_idx, hbm_max_idx;
 	u32 upper_lum, lower_lum, nor_max_lum, hbm_max_lum;
-	u32 upper_brt, lower_brt, nor_max_brt, hbm_max_brt;
+	u32 upper_brt, lower_brt;
 
 	id = panel_bl->props.id;
 	panel_dim_info = panel_data->panel_dim_info[id];
@@ -777,7 +777,6 @@ static int generate_hbm_gamma(struct panel_info *panel_data,
 	nr_tp = panel_dim_info->dim_init_info.nr_tp;
 	nr_luminance = panel_dim_info->nr_luminance;
 	nr_hbm_luminance = panel_dim_info->nr_hbm_luminance;
-	nr_extend_hbm_luminance = panel_dim_info->nr_extend_hbm_luminance;
 
 	upper_idx = panel_bl->props.actual_brightness_index;
 	lower_idx = max(0, (upper_idx - 1));
@@ -790,8 +789,6 @@ static int generate_hbm_gamma(struct panel_info *panel_data,
 	nor_max_idx = nr_luminance - 1;
 	hbm_max_lum = brt_tbl->lum[hbm_max_idx];
 	nor_max_lum = brt_tbl->lum[nor_max_idx];
-	hbm_max_brt = brt_tbl->brt[hbm_max_idx];
-	nor_max_brt = brt_tbl->brt[nor_max_idx];
 
 	hbm_gamma_res = find_panel_resource(panel_data, "hbm_gamma");
 	if (unlikely(!hbm_gamma_res)) {
@@ -843,7 +840,7 @@ static void copy_gamma_maptbl(struct maptbl *tbl, u8 *dst)
 {
 	struct panel_device *panel;
 	struct panel_bl_device *panel_bl;
-	int id, brightness, ret;
+	int brightness, ret;
 
 	if (!tbl || !dst) {
 		pr_err("%s, invalid parameter (tbl %p, dst %p\n",
@@ -853,7 +850,6 @@ static void copy_gamma_maptbl(struct maptbl *tbl, u8 *dst)
 
 	panel = (struct panel_device *)tbl->pdata;
 	panel_bl = &panel->panel_bl;
-	id = panel_bl->props.id;
 	brightness = panel_bl->props.brightness;
 
 	if (!is_hbm_brightness(panel_bl, brightness)) {
@@ -872,7 +868,6 @@ static void copy_aor_maptbl(struct maptbl *tbl, u8 *dst)
 {
 	struct panel_device *panel;
 	struct panel_bl_device *panel_bl;
-	struct brightness_table *brt_tbl;
 	int id, aor, brightness;
 
 	if (!tbl || !dst) {
@@ -885,7 +880,6 @@ static void copy_aor_maptbl(struct maptbl *tbl, u8 *dst)
 	panel_bl = &panel->panel_bl;
 	id = panel_bl->props.id;
 	brightness = panel_bl->props.brightness;
-	brt_tbl = &panel_bl->subdev[id].brt_tbl;
 
 	if (is_hbm_brightness(panel_bl, brightness)) {
 		copy_common_maptbl(tbl, dst);
@@ -905,8 +899,7 @@ static void copy_irc_maptbl(struct maptbl *tbl, u8 *dst)
 {
 	struct panel_device *panel;
 	struct panel_bl_device *panel_bl;
-	struct brightness_table *brt_tbl;
-	int id, brightness, ret;
+	int id, ret;
 
 	if (!tbl || !dst) {
 		pr_err("%s, invalid parameter (tbl %p, dst %p\n",
@@ -917,8 +910,6 @@ static void copy_irc_maptbl(struct maptbl *tbl, u8 *dst)
 	panel = (struct panel_device *)tbl->pdata;
 	panel_bl = &panel->panel_bl;
 	id = panel_bl->props.id;
-	brightness = panel_bl->props.brightness;
-	brt_tbl = &panel_bl->subdev[id].brt_tbl;
 
 	ret = panel_bl_irc_interpolation(panel_bl, id,
 			(u8 (*)[MAX_IRC_PARAM])tbl->arr, dst);
@@ -1009,7 +1000,7 @@ static int init_maptbl_from_flash(struct maptbl *tbl, enum dim_flash_items item)
 {
 	struct panel_info *panel_data;
 	struct panel_device *panel;
-	int layer, row, ret;
+	int layer, row;
 
 	if (tbl == NULL || tbl->pdata == NULL) {
 		panel_err("PANEL:ERR:%s:maptbl is null\n", __func__);
@@ -1030,17 +1021,17 @@ static int init_maptbl_from_flash(struct maptbl *tbl, enum dim_flash_items item)
 			if (row >= s6e3ha8_dim_flash_info[item].nrow)
 				continue;
 			if (item == DIM_FLASH_ELVSS) {
-				ret = copy_from_dim_flash(panel_data,
+				copy_from_dim_flash(panel_data,
 						tbl->arr + maptbl_index(tbl, layer, row, 0),
 						item, row, layer, tbl->sz_copy);
 			} else if (item == DIM_FLASH_GAMMA || item == DIM_FLASH_AOR ||
 					item == DIM_FLASH_VINT || item == DIM_FLASH_HMD_GAMMA ||
 					item == DIM_FLASH_HMD_AOR) {
-				ret = copy_from_dim_flash(panel_data,
+				copy_from_dim_flash(panel_data,
 						tbl->arr + maptbl_index(tbl, layer, row, 0),
 						item, row, 0, tbl->sz_copy);
 			} else if (item == DIM_FLASH_IRC) {
-				ret = copy_from_dim_flash(panel_data,
+				copy_from_dim_flash(panel_data,
 						tbl->arr + maptbl_index(tbl, layer, row, 0),
 						item, row, 0, tbl->sz_copy);
 			}

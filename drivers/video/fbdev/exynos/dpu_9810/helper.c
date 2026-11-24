@@ -71,7 +71,6 @@ static int __dpu_match_dev(struct device *dev, void *data)
 int dpu_get_sd_by_drvname(struct decon_device *decon, char *drvname)
 {
 	struct device_driver *drv;
-	struct device *dev;
 
 	drv = driver_find(drvname, &platform_bus_type);
 	if (IS_ERR_OR_NULL(drv)) {
@@ -79,7 +78,7 @@ int dpu_get_sd_by_drvname(struct decon_device *decon, char *drvname)
 		return -ENODEV;
 	}
 
-	dev = driver_find_device(drv, NULL, decon, __dpu_match_dev);
+	driver_find_device(drv, NULL, decon, __dpu_match_dev);
 
 	return 0;
 }
@@ -687,7 +686,7 @@ void decon_set_protected_content(struct decon_device *decon,
 		struct decon_reg_data *regs)
 {
 	bool en;
-	int dma_id, i, ret = 0;
+	int dma_id, i;
 	u32 change = 0;
 	u32 cur_protect_bits = 0;
 
@@ -710,7 +709,7 @@ void decon_set_protected_content(struct decon_device *decon,
 				(decon->prev_protection_bitmask & (1 << dma_id));
 
 			if (change)
-				ret = decon_control_protection(dma_id, en);
+				decon_control_protection(dma_id, en);
 		}
 	}
 
