@@ -105,11 +105,9 @@ static unsigned long invalidate_lower_mapping_pages_retry(struct file *lower_fil
 void ecryptfs_mm_do_sdp_cleanup(struct inode *inode)
 {
 	struct ecryptfs_crypt_stat *crypt_stat;
-	struct ecryptfs_mount_crypt_stat *mount_crypt_stat = NULL;
 	struct ecryptfs_inode_info *inode_info;
 
 	crypt_stat = &ecryptfs_inode_to_private(inode)->crypt_stat;
-	mount_crypt_stat = &ecryptfs_superblock_to_private(inode->i_sb)->mount_crypt_stat;
 	inode_info = ecryptfs_inode_to_private(inode);
 
 	if (crypt_stat->flags & ECRYPTFS_DEK_IS_SENSITIVE) {
@@ -131,7 +129,8 @@ void ecryptfs_mm_do_sdp_cleanup(struct inode *inode)
 			invalidate_mapping_pages_retry(inode->i_mapping, 0, -1, 3);
 		}
 #if defined(CONFIG_FMP_ECRYPT_FS) || defined(CONFIG_MMC_DW_FMP_ECRYPT_FS) || defined(CONFIG_UFS_FMP_ECRYPT_FS)
-		if (mount_crypt_stat->flags & ECRYPTFS_USE_FMP) {
+		if (ecryptfs_superblock_to_private(inode->i_sb)->mount_crypt_stat.flags &
+		    ECRYPTFS_USE_FMP) {
 			DEK_LOGD("%s inode: %p calling invalidate_lower_mapping_pages_retry\n", __func__, inode);
 			invalidate_lower_mapping_pages_retry(inode_info->lower_file, 3);
 		}
@@ -154,7 +153,7 @@ static unsigned long drop_inode_pagecache(struct inode *inode)
 		printk("%s() cleaning [%s] pages: %lu\n", __func__,
 				inode->i_sb->s_type->name, inode->i_mapping->nrpages);
 
-	if ((inode->i_mapping->nrpages == 0)) {
+	if (inode->i_mapping->nrpages == 0) {
 		spin_unlock(&inode->i_lock);
 		printk("%s inode having zero nrpages\n", __func__);
 		return 0;
