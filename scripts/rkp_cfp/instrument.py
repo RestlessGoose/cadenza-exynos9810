@@ -212,16 +212,22 @@ def instrument(objdump, func=None, skip=set([]), skip_stp=set([]), skip_asm=set(
 
         for curfunc, func_i, i, insn, last_insns in each_insn():
             if objdump.JOPP and func_i != last_func_i[0] and are_nop_insns(ins[1] for ins in last_insns) and curfunc not in skip_magic:
-                # Instrument the nop just before the function.
+                # Objdump also prints labels for data in executable sections.
+                # A decoded line after an elided data block is not the entry.
                 magic_i, magic_insn = last_insns[0]
-                if os.environ.get("CADENZA_VALIDATE_JOPP") == "y":
-                    if (objdump._section_idx(magic_i) != objdump._section_idx(i) or
-                            magic_insn["virt_addr"] + 4 != insn["virt_addr"]):
-                        raise ValueError(f"JOPP slot is not adjacent to {curfunc}")
-                objdump.write(magic_i, objdump.JOPP_MAGIC)
+                entry = _int(objdump.get_func(func_i).group("func_addr"))
+                if (not insn["type"].startswith(".") and
+                        entry == insn["virt_addr"] and
+                        objdump._section_idx(magic_i) == objdump._section_idx(i) and
+                        magic_insn["virt_addr"] + BYTES_PER_INSN == entry):
+                    objdump.write(magic_i, objdump.JOPP_MAGIC)
 
             if objdump.JOPP and insn['type'] == 'blr' and curfunc not in skip_blr :
-                springboard_blr = 'jopp_springboard_blr_x{register}'.format(register=insn['args']['dst_reg'])
+                register = insn['args']['dst_reg']
+                if register == 31:
+                    raise ValueError(f"BLR to xzr in {curfunc} at "
+                                     f"{insn['virt_addr']:#x} has no JOPP springboard")
+                springboard_blr = f'jopp_springboard_blr_x{register}'
                 insn = bl_insn(insn,
                         offset=objdump.func_offset(springboard_blr) - objdump.insn_offset(i))
                 objdump.write(i, objdump.encode_insn(insn))
