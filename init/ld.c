@@ -220,7 +220,6 @@ int __init ld_get_size(void *binary, size_t *size)
 {
 	struct _Elf_Ehdr *ehdr;
 	struct _Elf_Phdr *phdr;
-	int set;
 	unsigned int i;
 
 	ld_log("%s\n", __func__);
@@ -233,8 +232,6 @@ int __init ld_get_size(void *binary, size_t *size)
 
 	if (ld_Elf_Ehdr_to_Elf_Phdr(ehdr, &phdr, size))
 		return -1;
-
-	set = 0;
 
 	for (i = 0; i < ehdr->e_phnum; i++) {
 		if (phdr[i].p_type == _PT_LOAD) {
