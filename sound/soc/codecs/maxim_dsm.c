@@ -1280,7 +1280,6 @@ ssize_t maxdsm_log_prepare(char *buf, int chan)
 	uint32_t *int_log_array = maxdsm_int_log_array[chan];
 	uint8_t *afterbyte_log_array = maxdsm_after_prob_byte_log_array[chan];
 	uint32_t *after_int_log_array = maxdsm_after_prob_int_log_array[chan];
-	uint32_t *int_log_max_array = maxdsm_int_log_max_array[chan];
 	int rc = 0;
 
 	uint8_t log_available;
@@ -1300,11 +1299,6 @@ ssize_t maxdsm_log_prepare(char *buf, int chan)
 	uint32_t *after_freq_log_array;
 	uint32_t *excur_after_rdc_log_array;
 	uint32_t *excur_after_freq_log_array;
-
-	uint32_t coil_temp_log_max;
-	uint32_t excur_log_max;
-	uint32_t rdc_log_max;
-	uint32_t freq_log_max;
 
 	int param_excur_limit = PARAM_A_EXCUR_LIMIT;
 	int param_thermal_limit = PARAM_A_THERMAL_LIMIT;
@@ -1389,11 +1383,6 @@ ssize_t maxdsm_log_prepare(char *buf, int chan)
 		= &after_int_log_array[LOG_BUFFER_ARRAY_SIZE*2];
 	excur_after_freq_log_array
 		= &after_int_log_array[LOG_BUFFER_ARRAY_SIZE*3];
-
-	coil_temp_log_max = int_log_max_array[0];
-	excur_log_max     = int_log_max_array[1];
-	rdc_log_max       = int_log_max_array[2];
-	freq_log_max      = int_log_max_array[3];
 
 	if (log_available > 0 &&
 			(ex_seq_count_temp[chan] != seq_count_temp

@@ -1244,13 +1244,11 @@ static int __max98512_spk_enable(struct max98512_priv *max98512)
 	unsigned int pcm_to_monomix_b_l, pcm_to_monomix_b_r;
 	unsigned int dem_l, dem_r;
 	unsigned int vimon = 0;
-	unsigned int interleave_mode;
 	int battery_temp;
 
 	gain_l = max98512->spk_gain_left;
 	gain_r = max98512->spk_gain_right;
 	digital_gain_l = digital_gain_r = max98512->digital_gain;
-	interleave_mode = max98512->interleave_mode;
 
 	enable_l = enable_r = 0x00;
 	dem_l = dem_r = 0x80;
@@ -2842,8 +2840,7 @@ static int max98512_i2c_probe(struct i2c_client *i2c,
 #ifdef CONFIG_SND_SOC_MAXIM_DSM
 	/* If maxdsm module was already registerd, will be ignored. */
 	maxdsm_init();
-	if (pdata->pinfo)
-		maxdsm_update_info(pdata->pinfo);
+	maxdsm_update_info(pdata->pinfo);
 	maxdsm_update_sub_reg(pdata->sub_reg);
 	maxdsm_update_ppr_info(pdata->ppr_info);
 #endif

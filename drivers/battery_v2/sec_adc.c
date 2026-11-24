@@ -50,13 +50,13 @@ static void sec_bat_adc_ap_init(struct platform_device *pdev)
 static int sec_bat_adc_ap_read(int channel)
 {
 	int data = -1;
-	int ret = 0;
 	int retry_cnt = RETRY_CNT;
 
 	if (batt_adc_list[channel].is_used) {
 		do {
-			ret = (batt_adc_list[channel].is_used) ?
-			iio_read_channel_raw(batt_adc_list[channel].channel, &data) : 0;
+			if (batt_adc_list[channel].is_used)
+				iio_read_channel_raw(batt_adc_list[channel].channel,
+						     &data);
 			retry_cnt--;
 		} while ((retry_cnt > 0) && (data < 0));
 	}

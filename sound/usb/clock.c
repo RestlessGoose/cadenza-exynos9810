@@ -375,7 +375,7 @@ static int set_sample_rate_v2(struct snd_usb_audio *chip, int iface,
 	struct uac_clock_source_descriptor *cs_desc;
 	unsigned char ep;
 	unsigned char numEndpoints;
-	int direction;
+	int direction __maybe_unused;
 	int i;
 
 	numEndpoints = get_iface_desc(alts)->bNumEndpoints;

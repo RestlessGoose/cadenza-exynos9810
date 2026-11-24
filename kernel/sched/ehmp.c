@@ -2018,7 +2018,7 @@ static struct kobject *ehmp_kobj;
 
 static int init_sysfs(void)
 {
-	int ret;
+	int ret __maybe_unused;
 
 	ehmp_kobj = kobject_create_and_add("ehmp", kernel_kobj);
 	ret = sysfs_create_group(ehmp_kobj, &ehmp_group);
