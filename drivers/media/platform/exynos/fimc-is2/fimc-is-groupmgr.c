@@ -1877,7 +1877,6 @@ int fimc_is_group_init(struct fimc_is_groupmgr *groupmgr,
 	u32 stream_leader)
 {
 	int ret = 0;
-	u32 slot;
 
 	FIMC_BUG(!groupmgr);
 	FIMC_BUG(!group);
@@ -1891,7 +1890,6 @@ int fimc_is_group_init(struct fimc_is_groupmgr *groupmgr,
 		goto p_err;
 	}
 
-	slot = group->slot;
 	group->source_vid = video_id;
 	clear_bit(FIMC_IS_GROUP_OTF_INPUT, &group->state);
 	clear_bit(FIMC_IS_GROUP_OTF_OUTPUT, &group->state);

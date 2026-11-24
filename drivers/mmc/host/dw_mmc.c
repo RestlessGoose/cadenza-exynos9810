@@ -1972,7 +1972,6 @@ static int dw_mci_switch_voltage(struct mmc_host *mmc, struct mmc_ios *ios)
 	const struct dw_mci_drv_data *drv_data = host->drv_data;
 	u32 uhs;
 	u32 v18 = SDMMC_UHS_18V << slot->id;
-	int min_uv, max_uv;
 	int ret = 0, retry = 10;
 	u32 status;
 
@@ -1985,15 +1984,10 @@ static int dw_mci_switch_voltage(struct mmc_host *mmc, struct mmc_ios *ios)
 	 * does no harm but you need to set the regulator directly.  Try both.
 	 */
 	uhs = mci_readl(host, UHS_REG);
-	if (ios->signal_voltage == MMC_SIGNAL_VOLTAGE_330) {
-		min_uv = 2800000;
-		max_uv = 2800000;
+	if (ios->signal_voltage == MMC_SIGNAL_VOLTAGE_330)
 		uhs &= ~v18;
-	} else {
-		min_uv = 1800000;
-		max_uv = 1800000;
+	else
 		uhs |= v18;
-	}
 
 	if (!(host->quirks & DW_MMC_QUIRK_FIXED_VOLTAGE)) {
 		if (!IS_ERR(mmc->supply.vqmmc)) {

@@ -643,7 +643,6 @@ int tsmux_ioctl_m2m_unmap_buf(struct tsmux_context *ctx,
 {
 	int ret = 0;
 	struct tsmux_device *tsmux_dev;
-	struct ion_client *client;
 	unsigned long flags;
 	struct dma_buf *temp_dmabuf;
 	struct dma_buf_attachment *temp_dmabuf_att;
@@ -655,7 +654,6 @@ int tsmux_ioctl_m2m_unmap_buf(struct tsmux_context *ctx,
 		return -ENOMEM;
 
 	tsmux_dev = ctx->tsmux_dev;
-	client = tsmux_dev->tsmux_ion_client;
 
 	print_tsmux(TSMUX_M2M, "unmap m2m in_buf\n");
 
@@ -2055,11 +2053,8 @@ static const struct file_operations tsmux_fops = {
 #ifdef CONFIG_EXYNOS_ITMON
 static int tsmux_itmon_notifier(struct notifier_block *nb, unsigned long action, void *nb_data)
 {
-	struct tsmux_device *tsmux_dev;
 	struct itmon_notifier *itmon_info = nb_data;
 	int is_port = 0, is_master = 0, is_dest = 0;
-
-	tsmux_dev = container_of(nb, struct tsmux_device, itmon_nb);
 
 	if (IS_ERR_OR_NULL(itmon_info))
 		return NOTIFY_DONE;

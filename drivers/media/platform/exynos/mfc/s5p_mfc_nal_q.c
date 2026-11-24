@@ -975,8 +975,6 @@ static void mfc_nal_q_handle_ref_frame(struct s5p_mfc_ctx *ctx, DecoderOutputStr
 
 static void mfc_nal_q_handle_frame_copy_timestamp(struct s5p_mfc_ctx *ctx, DecoderOutputStr *pOutStr)
 {
-	struct s5p_mfc_dec *dec;
-	struct s5p_mfc_dev *dev;
 	struct s5p_mfc_buf *ref_mb, *src_mb;
 	dma_addr_t dec_y_addr;
 
@@ -986,9 +984,6 @@ static void mfc_nal_q_handle_frame_copy_timestamp(struct s5p_mfc_ctx *ctx, Decod
 		mfc_err_dev("no mfc context to run\n");
 		return;
 	}
-
-	dec = ctx->dec_priv;
-	dev = ctx->dev;
 
 	dec_y_addr = pOutStr->DecodedAddr[0];
 
