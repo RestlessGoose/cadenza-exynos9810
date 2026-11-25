@@ -93,7 +93,7 @@ modversions()
 # ${1} output file
 modpost_link()
 {
-	local objects
+	local objects initcalls
 
 	if [ -n "${CONFIG_THIN_ARCHIVES}" ]; then
 		objects="--whole-archive				\
@@ -113,12 +113,15 @@ modpost_link()
 	if [ -n "${CONFIG_LTO_CLANG}" ]; then
 		# This might take a while, so indicate that we're doing
 		# an LTO link
+		python3 "${srctree}/scripts/generate-lto-initcalls.py" "${NM}" \
+			built-in.o ${KBUILD_VMLINUX_LIBS} > .tmp_initcalls.lds
+		initcalls="-T .tmp_initcalls.lds"
 		info LTO vmlinux.o
 	else
 		info LD vmlinux.o
 	fi
 
-	${LD} ${LDFLAGS} -r -o ${1} $(modversions) ${objects}
+	${LD} ${LDFLAGS} -r -o ${1} ${initcalls} $(modversions) ${objects}
 }
 
 # If CONFIG_LTO_CLANG is selected, we postpone running recordmcount until
@@ -246,6 +249,7 @@ cleanup()
 	rm -f .tmp_kallsyms*
 	rm -f .tmp_version
 	rm -f .tmp_symversions
+	rm -f .tmp_initcalls.lds
 	rm -f .tmp_vmlinux*
 	rm -f built-in.o
 	rm -f System.map

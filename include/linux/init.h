@@ -2,6 +2,7 @@
 #define _LINUX_INIT_H
 
 #include <linux/compiler.h>
+#include <linux/stringify.h>
 #include <linux/types.h>
 
 /* Built-in __init functions needn't be compiled with retpoline */
@@ -151,12 +152,17 @@ extern bool initcall_debug;
 #ifndef __ASSEMBLY__
 
 #ifdef CONFIG_LTO_CLANG
-  /* prepend the variable name with __COUNTER__ to ensure correct ordering */
-  #define ___initcall_name2(c, fn, id) 	__initcall_##c##_##fn##id
-  #define ___initcall_name1(c, fn, id)	___initcall_name2(c, fn, id)
-  #define __initcall_name(fn, id) 	___initcall_name1(__COUNTER__, fn, id)
+#define ___lto_initcall_name(id, file, count) __lto_initcall__##id##__##file##__##count
+#define __lto_initcall_name(id, file, count) ___lto_initcall_name(id, file, count)
+#define __initcall_define(fn, id, section) \
+	___initcall_define(fn, __lto_initcall_name(id, __KBUILD_LTO_FILE, __COUNTER__), section)
+#define ___initcall_define(fn, name, section) \
+	static initcall_t name __used \
+	__attribute__((__section__(section ".." __stringify(name)))) = fn;
 #else
-  #define __initcall_name(fn, id) 	__initcall_##fn##id
+#define __initcall_define(fn, id, section) \
+	static initcall_t __initcall_##fn##id __used \
+	__attribute__((__section__(section))) = fn;
 #endif
 
 /*
@@ -175,9 +181,7 @@ extern bool initcall_debug;
  * as KEEP() in the linker script.
  */
 
-#define __define_initcall(fn, id) \
-	static initcall_t __initcall_name(fn, id) __used \
-	__attribute__((__section__(".initcall" #id ".init"))) = fn;
+#define __define_initcall(fn, id) __initcall_define(fn, id, ".initcall" #id ".init")
 
 /*
  * Early initcalls run before initializing SMP.
@@ -216,6 +220,10 @@ extern bool initcall_debug;
 #define __exitcall(fn)						\
 	static exitcall_t __exitcall_##fn __exit_call = fn
 
+#ifdef CONFIG_LTO_CLANG
+#define console_initcall(fn) __initcall_define(fn, con, ".con_initcall.init")
+#define security_initcall(fn) __initcall_define(fn, security, ".security_initcall.init")
+#else
 #define console_initcall(fn)					\
 	static initcall_t __initcall_##fn			\
 	__used __section(.con_initcall.init) = fn
@@ -223,11 +231,17 @@ extern bool initcall_debug;
 #define security_initcall(fn)					\
 	static initcall_t __initcall_##fn			\
 	__used __section(.security_initcall.init) = fn
+#endif
 
 #ifdef CONFIG_DEFERRED_INITCALLS
+#ifdef CONFIG_LTO_CLANG
+#define deferred_initcall(fn, id) \
+	__initcall_define(fn, deferred##id, ".deferred_initcall" #id ".init")
+#else
 #define deferred_initcall(fn, id) \
 	static initcall_t __initcall_##fn##id __used \
 	__attribute__((__section__(".deferred_initcall" #id ".init"))) = fn
+#endif
 #endif
 
 struct obs_kernel_param {

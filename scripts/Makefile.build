@@ -119,10 +119,15 @@ endif
 # ---------------------------------------------------------------------------
 
 # Default is built-in, unless we know otherwise
+ifdef CONFIG_LTO_CLANG
+lto-initcall-id = $(subst +,_p,$(subst .,_d,$(subst -,_h,$(subst /,_s,$(subst _,_u,$@)))))
+lto-initcall-flags = -D__KBUILD_LTO_FILE=$(lto-initcall-id)
+endif
+
 modkern_cflags =                                          \
 	$(if $(part-of-module),                           \
 		$(KBUILD_CFLAGS_MODULE) $(CFLAGS_MODULE), \
-		$(KBUILD_CFLAGS_KERNEL) $(CFLAGS_KERNEL))
+		$(KBUILD_CFLAGS_KERNEL) $(CFLAGS_KERNEL) $(lto-initcall-flags))
 quiet_modtag := $(empty)   $(empty)
 
 $(real-objs-m)        : part-of-module := y
