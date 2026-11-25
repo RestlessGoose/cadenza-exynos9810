@@ -14,14 +14,15 @@ publish_dir=
 
 usage() {
     cat <<'EOF'
-Usage: ./cadenza.sh [--clang [--lld]] [-c|--clean]
+Usage: ./cadenza.sh [--clang [--lld|--llvm]] [-c|--clean]
        ./cadenza.sh --help
 
 Build the Cadenza Note9 kernel and package a boot image under Cadenza/Product.
 The default uses Samsung GCC in out. --clang uses Clang 23 with its integrated
 assembler and the GNU kernel linker in out-clang23. Add --lld to use Clang
-23's LLD for kernel links in out-clang23-lld. Set CADENZA_CLANG_BIN to override
-the Clang bin directory.
+23's LLD for kernel links in out-clang23-lld, or --llvm for the complete LLVM
+target toolchain in out-clang23-llvm. Set CADENZA_CLANG_BIN to override the
+Clang bin directory.
 -c and --clean run Kbuild mrproper in the selected output directory first.
 Set JOBS to override the number of parallel build jobs.
 EOF
@@ -58,17 +59,25 @@ check_inputs() {
     for tool in make gcc g++ python3 openssl readelf bc sort which cpio gzip flock find clear rev sha256sum; do
         command -v "$tool" >/dev/null || die "missing host tool: $tool"
     done
-    for suffix in as ld ar nm objdump objcopy strip; do
-        [[ -x $toolchain$suffix ]] || die "missing toolchain executable: $toolchain$suffix"
-    done
+    if [[ $use_llvm == true ]]; then
+        for suffix in ar nm objdump objcopy readelf strip; do
+            [[ -x $clang_bin/llvm-$suffix ]] || die "missing LLVM executable: $clang_bin/llvm-$suffix"
+        done
+    else
+        for suffix in as ld ar nm objdump objcopy strip; do
+            [[ -x $toolchain$suffix ]] || die "missing toolchain executable: $toolchain$suffix"
+        done
+    fi
     if [[ $use_clang == true ]]; then
         [[ -x $clang_bin/clang ]] || die "missing Clang executable: $clang_bin/clang"
-        [[ -x ${toolchain}elfedit ]] || die "missing GNU elfedit for Clang cross-tool discovery"
+        if [[ $use_llvm == false ]]; then
+            [[ -x ${toolchain}elfedit ]] || die "missing GNU elfedit for Clang cross-tool discovery"
+        fi
         local clang_version
         clang_version=$("$clang_bin/clang" --version) || die "Clang failed to run"
         [[ ${clang_version%%$'\n'*} == *'clang version 23.0.1 '* ]] ||
             die "expected Clang 23.0.1"
-        if [[ $use_lld == true ]]; then
+        if [[ $use_lld == true || $use_llvm == true ]]; then
             [[ -x $clang_bin/ld.lld ]] || die "missing LLD executable: $clang_bin/ld.lld"
             local lld_version
             lld_version=$("$clang_bin/ld.lld" --version) || die "LLD failed to run"
@@ -195,6 +204,7 @@ main() {
     clean=false
     use_clang=false
     use_lld=false
+    use_llvm=false
     if [[ $# == 1 && $1 == --help ]]; then
         usage
         return
@@ -204,20 +214,25 @@ main() {
         case $option in
             --clang) use_clang=true ;;
             --lld) use_lld=true ;;
+            --llvm) use_llvm=true ;;
             -c|--clean) clean=true ;;
             *) die "unknown option: $option (see --help)" ;;
         esac
     done
     [[ $use_lld == false || $use_clang == true ]] || die "--lld requires --clang"
+    [[ $use_llvm == false || $use_clang == true ]] || die "--llvm requires --clang"
+    [[ $use_llvm == false || $use_lld == false ]] || die "--lld and --llvm select different profiles"
     trap 'printf "Cadenza (%s): command failed at line %s\n" "$stage" "$LINENO" >&2' ERR
     trap cleanup EXIT
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
     cd -- "$root"
-    local output_name=out clang_bin
+    local output_name=out clang_bin llvm=
     if [[ $use_clang == true ]]; then
         output_name=out-clang23
         if [[ $use_lld == true ]]; then
             output_name=out-clang23-lld
+        elif [[ $use_llvm == true ]]; then
+            output_name=out-clang23-llvm
         fi
         local clang_path=${CADENZA_CLANG_BIN:-$HOME/kernels/compiler/clang-23.0.1-r614150/bin}
         clang_bin=$(cd -- "$clang_path" && pwd -P) || die "invalid Clang bin directory: $clang_path"
@@ -229,7 +244,12 @@ main() {
     product=$root/Cadenza/Product
     image=$out/arch/arm64/boot/Image
     boot_tool=$root/scripts/cadenza-boot.py
-    toolchain=$HOME/kernels/compiler/samsung-gcc49/toolchain/gcc-cfp/gcc-ibv-jopp/aarch64-linux-android-4.9/bin/aarch64-linux-android-
+    if [[ $use_llvm == true ]]; then
+        toolchain=
+        llvm=$clang_bin/
+    else
+        toolchain=$HOME/kernels/compiler/samsung-gcc49/toolchain/gcc-cfp/gcc-ibv-jopp/aarch64-linux-android-4.9/bin/aarch64-linux-android-
+    fi
     jobs=${JOBS:-$(nproc)}
     local timestamp
     timestamp=$(date '+%F %H%M%S')
@@ -247,11 +267,16 @@ main() {
     # ANDROID_VERSION and ANDROID_MAJOR_VERSION from PLATFORM_VERSION.
     kmake=(make O="$output_name" ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=13
            CROSS_COMPILE="$toolchain" KCFLAGS="-I$root" HOSTCFLAGS="$HOST_FLAGS"
-           KCONFIG_CONFIG=.config LOCALVERSION="-$version" LLVM=)
+           KCONFIG_CONFIG=.config LOCALVERSION="-$version" LLVM="$llvm")
     if [[ $use_clang == true ]]; then
-        kmake+=(CC="$clang_bin/clang" CLANG_TRIPLE=aarch64-linux-gnu- LLVM_IAS=1)
-        if [[ $use_lld == true ]]; then
-            kmake+=(LD="$clang_bin/ld.lld")
+        kmake+=(CLANG_TRIPLE=aarch64-linux-gnu- LLVM_IAS=1)
+        if [[ $use_llvm == true ]]; then
+            kmake+=(HOSTCC=gcc HOSTCXX=g++)
+        else
+            kmake+=(CC="$clang_bin/clang")
+            if [[ $use_lld == true ]]; then
+                kmake+=(LD="$clang_bin/ld.lld")
+            fi
         fi
     else
         kmake+=(LLVM_IAS=0)

@@ -2,6 +2,7 @@
 /out/
 /out-clang23/
 /out-clang23-lld/
+/out-clang23-llvm/
 *.ll
 
 # Cadenza firmware inputs
