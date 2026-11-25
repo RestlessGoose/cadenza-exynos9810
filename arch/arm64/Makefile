@@ -16,6 +16,10 @@ GZFLAGS		:=-9
 
 arm64-ld-name := $(ld-name)
 
+ifeq ($(arm64-ld-name),lld)
+LDFLAGS_vmlinux		+= -O2
+endif
+
 ifeq ($(CONFIG_RELOCATABLE), y)
 ifeq ($(arm64-ld-name),lld)
 # LLD distinguishes PIE from a shared link. Keep run-time RELA relocation
