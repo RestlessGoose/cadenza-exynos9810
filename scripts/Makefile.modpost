@@ -95,6 +95,8 @@ cmd_cc_lto_link_modules =						\
 
 $(modules:.ko=$(modpost-ext).o): %$(modpost-ext).o: %.o FORCE
 	$(call if_changed,cc_lto_link_modules)
+
+targets += $(modules:.ko=$(modpost-ext).o)
 endif
 
 # We can go over command line length here, so be careful.
