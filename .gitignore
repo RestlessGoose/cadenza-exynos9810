@@ -3,6 +3,7 @@
 /out-clang23/
 /out-clang23-lld/
 /out-clang23-llvm/
+/out-clang23-thinlto/
 *.ll
 
 # Cadenza firmware inputs

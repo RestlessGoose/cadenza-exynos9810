@@ -14,15 +14,16 @@ publish_dir=
 
 usage() {
     cat <<'EOF'
-Usage: ./cadenza.sh [--clang [--lld|--llvm]] [-c|--clean]
+Usage: ./cadenza.sh [--clang [--lld|--llvm [--thinlto]]] [-c|--clean]
        ./cadenza.sh --help
 
 Build the Cadenza Note9 kernel and package a boot image under Cadenza/Product.
 The default uses Samsung GCC in out. --clang uses Clang 23 with its integrated
 assembler and the GNU kernel linker in out-clang23. Add --lld to use Clang
 23's LLD for kernel links in out-clang23-lld, or --llvm for the complete LLVM
-target toolchain in out-clang23-llvm. Set CADENZA_CLANG_BIN to override the
-Clang bin directory.
+target toolchain in out-clang23-llvm. Add --thinlto to --clang --llvm for
+experimental ThinLTO in out-clang23-thinlto. Set CADENZA_CLANG_BIN to override
+the Clang bin directory.
 -c and --clean run Kbuild mrproper in the selected output directory first.
 Set JOBS to override the number of parallel build jobs.
 EOF
@@ -130,6 +131,9 @@ configure() {
        ! grep -Fxq 'CONFIG_LOCALVERSION=""' "$config"; then
         "$root/scripts/config" --file "$config" --disable LOCALVERSION_AUTO --set-str LOCALVERSION ''
     fi
+    if [[ $use_thinlto == true ]] && ! grep -Fxq 'CONFIG_LTO_CLANG=y' "$config"; then
+        "$root/scripts/config" --file "$config" --disable LTO_NONE --enable LTO_CLANG
+    fi
     "${kmake[@]}" olddefconfig
     local option
     for option in DM_VERITY SECURITY_SELINUX \
@@ -140,8 +144,17 @@ configure() {
     if [[ $use_clang == true ]]; then
         grep -Fxq 'CONFIG_CC_STACKPROTECTOR_STRONG=y' "$config" ||
             die "strong stack protection must be enabled in $config"
-        grep -Fxq 'CONFIG_LTO_NONE=y' "$config" ||
-            die "this Clang profile requires LTO to be disabled"
+        if [[ $use_thinlto == true ]]; then
+            for option in LTO_CLANG THIN_ARCHIVES RANDOMIZE_MODULE_REGION_FULL ARM64_MODULE_PLTS; do
+                grep -Fxq "CONFIG_$option=y" "$config" || die "CONFIG_$option must be enabled in $config"
+            done
+            if grep -Fxq 'CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y' "$config"; then
+                die "the ThinLTO profile requires section garbage collection to be disabled"
+            fi
+        else
+            grep -Fxq 'CONFIG_LTO_NONE=y' "$config" ||
+                die "this Clang profile requires LTO to be disabled"
+        fi
     fi
 }
 
@@ -205,6 +218,7 @@ main() {
     use_clang=false
     use_lld=false
     use_llvm=false
+    use_thinlto=false
     if [[ $# == 1 && $1 == --help ]]; then
         usage
         return
@@ -215,6 +229,7 @@ main() {
             --clang) use_clang=true ;;
             --lld) use_lld=true ;;
             --llvm) use_llvm=true ;;
+            --thinlto) use_thinlto=true ;;
             -c|--clean) clean=true ;;
             *) die "unknown option: $option (see --help)" ;;
         esac
@@ -222,6 +237,7 @@ main() {
     [[ $use_lld == false || $use_clang == true ]] || die "--lld requires --clang"
     [[ $use_llvm == false || $use_clang == true ]] || die "--llvm requires --clang"
     [[ $use_llvm == false || $use_lld == false ]] || die "--lld and --llvm select different profiles"
+    [[ $use_thinlto == false || $use_llvm == true ]] || die "--thinlto requires --clang --llvm"
     trap 'printf "Cadenza (%s): command failed at line %s\n" "$stage" "$LINENO" >&2' ERR
     trap cleanup EXIT
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -233,6 +249,9 @@ main() {
             output_name=out-clang23-lld
         elif [[ $use_llvm == true ]]; then
             output_name=out-clang23-llvm
+            if [[ $use_thinlto == true ]]; then
+                output_name=out-clang23-thinlto
+            fi
         fi
         local clang_path=${CADENZA_CLANG_BIN:-$HOME/kernels/compiler/clang-23.0.1-r614150/bin}
         clang_bin=$(cd -- "$clang_path" && pwd -P) || die "invalid Clang bin directory: $clang_path"
