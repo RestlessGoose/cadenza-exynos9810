@@ -55,3 +55,6 @@ KASAN_SANITIZE_sha2-ce-glue.o := n
 
 #Keep this at the bottom
 obj-$(CONFIG_CRYPTO_FIPS) += last_file_asm.o
+ifeq ($(CONFIG_CRYPTO_FIPS)$(CONFIG_LTO_CLANG),yy)
+lto-native-y := $(obj-y)
+endif

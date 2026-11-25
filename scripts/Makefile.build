@@ -52,6 +52,17 @@ endif
 
 include scripts/Makefile.lib
 
+ifneq ($(strip $(lto-native-y)),)
+# Retain original composite membership and KBUILD_MODNAME. Aggregate the
+# measured objects into native ELF before they enter the parent archives.
+lto-native-inputs := $(addprefix $(obj)/,$(lto-native-y))
+lto-native-leaves := $(foreach o,$(lto-native-y),\
+	$(or $($(o:.o=-objs)) $($(o:.o=-y)),$(o)))
+$(foreach o,$(lto-native-leaves),$(eval CFLAGS_$(o) += $(DISABLE_LTO)))
+lto-native-target := $(obj)/fips-native.o
+targets += $(lto-native-target)
+endif
+
 ifdef host-progs
 ifneq ($(hostprogs-y),$(host-progs))
 $(warning kbuild: $(obj)/Makefile - Usage of host-progs is deprecated. Please replace with hostprogs-y!)
@@ -504,16 +515,30 @@ else
 endif
 
 # If the list of objects to link is empty, just create an empty built-in.o
+builtin-inputs = $(foreach o,$(filter $(obj-y),$^),\
+	$(if $(filter $(o),$(lto-native-inputs)),\
+		$(if $(filter $(o),$(firstword $(lto-native-inputs))),$(lto-native-target)),\
+		$(o)))
+
 cmd_link_o_target = $(if $(strip $(obj-y)),\
-		      $(cmd_make_builtin) $@ $(filter $(obj-y), $^) \
+		      $(cmd_make_builtin) $@ $(builtin-inputs) \
 		      $(cmd_secanalysis),\
 		      $(cmd_make_empty_builtin) $@)
 
-$(builtin-target): $(obj-y) FORCE
+$(builtin-target): $(obj-y) $(lto-native-target) FORCE
 	$(call if_changed,link_o_target)
 
 targets += $(builtin-target)
 endif # builtin-target
+
+ifneq ($(lto-native-target),)
+quiet_cmd_link_lto_native = LD      $@
+cmd_link_lto_native = $(update_lto_symversions) \
+	$(LD) $(ld_flags) -r -o $@ $(lto-native-inputs)
+
+$(lto-native-target): $(lto-native-inputs) FORCE
+	$(call if_changed,link_lto_native)
+endif
 
 #
 # Rule to create modules.order file
@@ -631,6 +656,10 @@ endif
 
 $(multi-used-y): FORCE
 	$(call if_changed,link_multi-y)
+
+ifneq ($(filter $(lto-native-inputs),$(multi-used-y)),)
+$(filter $(lto-native-inputs),$(multi-used-y)): cmd_link_multi-y = $(update_lto_symversions) $(cmd_link_multi-link)
+endif
 
 $(multi-used-m): FORCE
 	$(call if_changed,link_multi-m)

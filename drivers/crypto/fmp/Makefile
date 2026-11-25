@@ -13,6 +13,9 @@ endif
 #obj-y += fmp_fips_func_test.o
 obj-$(CONFIG_EXYNOS_FMP_FIPS) += last_file.o
 obj-$(CONFIG_EXYNOS_FMP_FIPS) += fips_out.o
+ifeq ($(CONFIG_EXYNOS_FMP_FIPS)$(CONFIG_LTO_CLANG),yy)
+lto-native-y := $(filter-out smu_dev.o,$(obj-y))
+endif
 obj-$(CONFIG_EXYNOS_FMP) += fmp_derive_iv.o
 
 # KASAN White list

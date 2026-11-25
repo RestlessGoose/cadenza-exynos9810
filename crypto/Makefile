@@ -57,6 +57,10 @@ obj-$(CONFIG_CRYPTO_GHASH) += ghash-generic.o
 # Keep this at the bottom of FIPS boundary
 obj-$(CONFIG_CRYPTO_FIPS) += last_file.o
 obj-$(CONFIG_CRYPTO_FIPS) += fips_out.o
+# Keep the measured objects and the output metadata together under ThinLTO.
+ifeq ($(CONFIG_CRYPTO_FIPS)$(CONFIG_LTO_CLANG),yy)
+lto-native-y := $(obj-y)
+endif
 # ---------------------------------------
 
 obj-$(CONFIG_CRYPTO_ENGINE) += crypto_engine.o
