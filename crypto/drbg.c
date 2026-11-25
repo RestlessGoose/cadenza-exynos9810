@@ -267,11 +267,17 @@ static int drbg_fips_continuous_test(struct drbg_state *drbg,
 	}
 #ifdef CONFIG_CRYPTO_FIPS_FUNC_TEST
 	if (!strcmp("ndrng_crngt", get_fips_functest_mode()))
-		return -EINVAL;
+		entropy = drbg->prev;
 #endif
 	ret = memcmp(drbg->prev, entropy, entropylen);
-	if (!ret)
+	if (!ret) {
+#ifdef CONFIG_CRYPTO_FIPS_FUNC_TEST
+		/* Report the deliberate repeated sample to Samsung's test runner. */
+		if (entropy == drbg->prev)
+			return -EINVAL;
+#endif
 		panic("DRBG continuous self test failed\n");
+	}
 	memcpy(drbg->prev, entropy, entropylen);
 
 	/* the test shall pass when the two values are not equal */
