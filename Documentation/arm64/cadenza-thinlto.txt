@@ -86,7 +86,7 @@ both the guard and failure handler.
 
 Build a matching external test module with this same output tree and toolchain.
 Inspect the intermediate .o and .lto.o with file and inspect the final .ko
-with llvm-readelf -SW -rW. Verify .plt, .init.plt, the __versions table and
+with llvm-readelf -SW -rW. Verify .plt, the __versions table and
 AArch64 relocations. Compare imported CRCs reported by modprobe
 --dump-modversions (if available) against Module.symvers. Before considering
 default enablement, load a module with out-of-range calls into the kernel and
