@@ -110,7 +110,9 @@ endif
 
 # Do section mismatch analysis for each module/built-in.o
 ifdef CONFIG_DEBUG_SECTION_MISMATCH
+ifndef CONFIG_LTO_CLANG
   cmd_secanalysis = ; scripts/mod/modpost $@
+endif
 endif
 
 # Compile C sources (.c)
@@ -212,13 +214,14 @@ ifdef CONFIG_LTO_CLANG
 # Generate .o.symversions files for each .o with exported symbols, and link these
 # to the kernel and/or modules at the end.
 cmd_modversions_c =								\
+	rm -f $@.symversions;					\
 	if $(OBJDUMP) -h $(@D)/.tmp_$(@F) >/dev/null 2>/dev/null; then		\
 		if $(OBJDUMP) -h $(@D)/.tmp_$(@F) | grep -q __ksymtab; then	\
 			$(call cmd_gensymtypes_c,$(KBUILD_SYMTYPES),$(@:.o=.symtypes)) \
 			    > $(@D)/$(@F).symversions;				\
 		fi;								\
 	else									\
-		if $(LLVM_DIS) -o=- $(@D)/.tmp_$(@F) | grep -q __ksymtab; then	\
+		if $(NM) $(@D)/.tmp_$(@F) | grep -q __ksymtab; then	\
 			$(call cmd_gensymtypes_c,$(KBUILD_SYMTYPES),$(@:.o=.symtypes)) \
 			    > $(@D)/$(@F).symversions;				\
 		fi;								\
@@ -482,12 +485,6 @@ ifdef CONFIG_LTO_CLANG
 		fi;					\
 	done;
   endif
-  # rebuild the symbol table with llvm-ar to include IR files
-  update_lto_symtable = ;				\
-	mv -f $@ $@.tmp;				\
-	$(LLVM_AR) rcsT$(KBUILD_ARFLAGS) $@ 		\
-		$$($(AR) t $@.tmp); 			\
-	rm -f $@.tmp
 endif
 
 ifdef CONFIG_THIN_ARCHIVES
@@ -536,8 +533,7 @@ ifdef CONFIG_THIN_ARCHIVES
   cmd_link_l_target = 					\
 	$(update_lto_symversions)			\
 	rm -f $@; 					\
-	$(AR) rcsTP$(KBUILD_ARFLAGS) $@ $(lib-y)	\
-	$(update_lto_symtable)
+	$(AR) rcsTP$(KBUILD_ARFLAGS) $@ $(lib-y)
 else
   cmd_link_l_target = rm -f $@; $(AR) rcs$(KBUILD_ARFLAGS) $@ $(lib-y)
 endif
@@ -574,7 +570,7 @@ cmd_export_list = 					\
 				$(filter_export_list) 	\
 				>>$(ksyms-lds);		\
 		else					\
-			$(LLVM_DIS) -o=- $$o |		\
+			$(NM) $$o |		\
 				$(filter_export_list) 	\
 				>>$(ksyms-lds);		\
 		fi; 					\
@@ -613,8 +609,7 @@ cmd_link_multi-link = $(LD) $(ld_flags) -r -o $@ $(link_multi_deps) $(cmd_secana
 ifdef CONFIG_THIN_ARCHIVES
   quiet_cmd_link_multi-y = AR      $@
   cmd_link_multi-y = $(update_lto_symversions) \
-	rm -f $@; $(AR) rcSTP$(KBUILD_ARFLAGS) $@ $(link_multi_deps) \
-	$(update_lto_symtable)
+	rm -f $@; $(AR) rcSTP$(KBUILD_ARFLAGS) $@ $(link_multi_deps)
 else
   quiet_cmd_link_multi-y = LD      $@
   cmd_link_multi-y = $(cmd_link_multi-link)

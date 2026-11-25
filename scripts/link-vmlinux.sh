@@ -61,11 +61,6 @@ archive_builtin()
 					${KBUILD_VMLINUX_INIT}		\
 					${KBUILD_VMLINUX_MAIN}
 
-		if [ -n "${CONFIG_LTO_CLANG}" ]; then
-			mv -f built-in.o built-in.o.tmp
-			${LLVM_AR} rcsT${KBUILD_ARFLAGS} built-in.o $(${AR} t built-in.o.tmp)
-			rm -f built-in.o.tmp
-		fi
 	fi
 }
 
@@ -81,14 +76,14 @@ modversions()
 		return
 	fi
 
-	rm -f .tmp_symversions
+	: > .tmp_symversions
 
-	for a in built-in.o ${KBUILD_VMLINUX_LIBS}; do
-		for o in $(${AR} t $a); do
-			if [ -f ${o}.symversions ]; then
-				cat ${o}.symversions >> .tmp_symversions
-			fi
-		done
+	# Libraries carry a combined sidecar. Built-in thin archives have
+	# already been flattened to their ordered member list.
+	for o in $(${AR} t built-in.o) ${KBUILD_VMLINUX_LIBS}; do
+		if [ -f ${o}.symversions ]; then
+			cat ${o}.symversions >> .tmp_symversions
+		fi
 	done
 
 	echo "-T .tmp_symversions"
@@ -103,6 +98,7 @@ modpost_link()
 	if [ -n "${CONFIG_THIN_ARCHIVES}" ]; then
 		objects="--whole-archive				\
 			built-in.o					\
+			--no-whole-archive				\
 			--start-group					\
 			${KBUILD_VMLINUX_LIBS}				\
 			--end-group"
@@ -155,7 +151,9 @@ vmlinux_link()
 			ldflags="${LDFLAGS_FINAL_vmlinux} ${LDFLAGS_vmlinux}"
 		fi
 
-		if [ -n "${CONFIG_THIN_ARCHIVES}" ]; then
+		if [ -n "${CONFIG_LTO_CLANG}" ]; then
+			objects="vmlinux.o ${1}"
+		elif [ -n "${CONFIG_THIN_ARCHIVES}" ]; then
 			objects="--whole-archive			\
 				built-in.o				\
 				--start-group				\
@@ -303,6 +301,12 @@ else
 	expr 0$(cat .old_version) + 1 >.version;
 fi;
 
+# ThinLTO materializes a single native vmlinux.o for all subsequent links.
+# Refresh init/version.o before it becomes part of that object.
+if [ -n "${CONFIG_LTO_CLANG}" ]; then
+	${MAKE} -f "${srctree}/scripts/Makefile.build" obj=init GCC_PLUGINS_CFLAGS="${GCC_PLUGINS_CFLAGS}"
+fi
+
 archive_builtin
 
 #link vmlinux.o
@@ -311,17 +315,11 @@ modpost_link vmlinux.o
 # modpost vmlinux.o to check for section mismatches
 ${MAKE} -f "${srctree}/scripts/Makefile.modpost" vmlinux.o
 
-# final build of init/
-${MAKE} -f "${srctree}/scripts/Makefile.build" obj=init GCC_PLUGINS_CFLAGS="${GCC_PLUGINS_CFLAGS}"
-
 if [ -n "${CONFIG_LTO_CLANG}" ]; then
-	# Re-use vmlinux.o, so we can avoid the slow LTO link step in
-	# vmlinux_link
-	KBUILD_VMLINUX_INIT=
-	KBUILD_VMLINUX_MAIN=vmlinux.o
-
 	# Call recordmcount if needed
 	recordmcount vmlinux.o
+else
+	${MAKE} -f "${srctree}/scripts/Makefile.build" obj=init GCC_PLUGINS_CFLAGS="${GCC_PLUGINS_CFLAGS}"
 fi
 
 kallsymso=""

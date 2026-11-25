@@ -501,7 +501,10 @@ config ARCH_SUPPORTS_LTO_CLANG
 	  An architecture should select this option it supports:
 	  - compiling with clang,
 	  - compiling inline assembly with clang's integrated assembler,
-	  - and linking with either lld or GNU gold w/ LLVMgold.
+	  - and linking with LLD.
+
+config ARCH_SUPPORTS_LTO_CLANG_THIN
+	bool
 
 choice
 	prompt "Link-Time Optimization (LTO) (EXPERIMENTAL)"
@@ -513,22 +516,16 @@ config LTO_NONE
 	bool "None"
 
 config LTO_CLANG
-	bool "Use clang Link Time Optimization (LTO) (EXPERIMENTAL)"
-	depends on ARCH_SUPPORTS_LTO_CLANG
+	bool "Use clang ThinLTO (EXPERIMENTAL)"
+	depends on ARCH_SUPPORTS_LTO_CLANG && ARCH_SUPPORTS_LTO_CLANG_THIN
 	depends on !FTRACE_MCOUNT_RECORD || HAVE_C_RECORDMCOUNT
+	depends on !TRIM_UNUSED_KSYMS
 	select LTO
 	select THIN_ARCHIVES
-	select LD_DEAD_CODE_DATA_ELIMINATION
 	help
-          This option enables clang's Link Time Optimization (LTO), which allows
-          the compiler to optimize the kernel globally at link time. If you
-          enable this option, the compiler generates LLVM IR instead of object
-          files, and the actual compilation from IR occurs at the LTO link step,
-          which may take several minutes.
-
-          If you select this option, you must compile the kernel with clang >=
-          5.0 (make CC=clang) and GNU gold from binutils >= 2.27, and have the
-          LLVMgold plug-in in LD_LIBRARY_PATH.
+	  Use Clang's ThinLTO with the integrated assembler, LLD and LLVM
+	  archive and symbol tools. The compiler emits bitcode for eligible
+	  C files, and LLD materializes it before the final kernel links.
 
 endchoice
 
