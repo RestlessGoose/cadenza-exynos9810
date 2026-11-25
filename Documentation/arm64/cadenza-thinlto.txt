@@ -1,0 +1,99 @@
+Cadenza experimental ThinLTO validation
+=======================================
+
+Build with ./cadenza.sh --clang --llvm --thinlto. The experimental artifacts
+are under out-clang23-thinlto. The validated fallback is
+./cadenza.sh --clang --llvm and its artifacts remain under out-clang23-llvm.
+Keep the validated non-LTO vmlinux for the integrity comparison.
+
+Native FIPS inputs for exynos9810-crownlte_defconfig
+--------------------------------------------------
+
+Each list is in leaf object link order. The names have the .o suffix omitted.
+Kbuild expands the existing composites before applying the per-C-file
+-fno-lto override. Three ARM64 assembly inputs are already native. Each
+ordered group is linked into fips-native.o before the vmlinux.o partial link.
+
+crypto/ (40 C inputs)
+
+  first_file fips_integrity api cipher compress memneq crypto_wq fips
+  algapi scatterwalk proc aead ablkcipher blkcipher skcipher seqiv echainiv
+  ahash shash algboss testmgr hmac sha1_generic sha256_generic sha512_generic
+  ecb cbc ctr gcm aes_generic authenc authencesn rng drbg jitterentropy
+  jitterentropy-kcapi tcrypt ghash-generic last_file fips_out
+
+arch/arm64/crypto/ (eight C and three assembly inputs)
+
+  first_file_asm sha1-ce-glue sha1-ce-core sha2-ce-glue sha2-ce-core
+  aes-ce-cipher-glue aes-ce-cipher-core aes-glue-ce aes-ce crc32-arm64
+  last_file_asm
+
+  Assembly inputs are sha1-ce-core, sha2-ce-core and aes-ce. The two marker
+  files with _asm in their names are C inputs.
+
+drivers/crypto/fmp/ (12 C inputs)
+
+  first_file fmp_dev fmp_lib fmp_fips_main fmp_fips_fops fmp_fips_selftest
+  fmp_fips_integrity hmac-sha256 fmp_fips_cipher sha256 last_file fips_out
+
+ELF and coverage checks
+-----------------------
+
+Run from the source tree after the experimental build. Set llvm to the
+Clang 23 bin directory and use the matching LLVM utilities.
+
+  out=out-clang23-thinlto
+  llvm="${CADENZA_CLANG_BIN:-$HOME/kernels/compiler/clang-23.0.1-r614150/bin}"
+  file "$out/init/main.o" "$out/arch/arm64/kernel/head.o" "$out/vmlinux.o"
+  "$llvm/llvm-ar" t "$out/built-in.o" | grep fips-native
+  for d in crypto arch/arm64/crypto drivers/crypto/fmp; do
+      file "$out/$d/fips-native.o"
+      cat "$out/$d/.fips-native.o.cmd"
+  done
+  PYTHONDONTWRITEBYTECODE=1 python3 scripts/crypto/verify-fips-coverage.py \
+      --native-dir "$out" out-clang23-llvm/vmlinux "$out/vmlinux"
+
+Expect ThinLTO bitcode for main.o and AArch64 relocatable ELF for head.o,
+vmlinux.o, the three FIPS aggregates and all 63 input leaves listed above.
+The archive should reference each native FIPS aggregate once. Check the saved
+compile commands for -fno-lto after -flto=thin on the C leaves. The verifier
+checks the named symbols against the validated ELF, the exact marker-relative
+layout against the three native groups, and both embedded HMACs, bases and
+range tables. It also checks the number and placement of RELA exclusions.
+Use --exact for a relink of identical input objects. Recompiled C can change
+instruction counts, so a normal build compares baseline symbol membership
+and uses the candidate native aggregates to check exact layout. A changed
+symbol count or unexpected relocation needs review before testing the image.
+
+Build and runtime gates
+-----------------------
+
+  "$llvm/llvm-nm" -n "$out/vmlinux.o" | grep __lto_initcall__
+  "$llvm/llvm-readelf" -SW -rW "$out/vmlinux.o" | grep -E 'initcall|gnu.linkonce'
+  "$llvm/llvm-nm" "$out/vmlinux" | grep '__stack_chk_'
+  strings "$out/vmlinux" | grep '^Linux version '
+  cat "$out/.version" "$out/include/generated/compile.h"
+  grep -E 'CONFIG_(RANDOMIZE_MODULE_REGION_FULL|ARM64_MODULE_CMODEL_LARGE|ARM64_MODULE_PLTS|MODVERSIONS|CC_STACKPROTECTOR_STRONG)=' "$out/.config"
+
+Compare the vmlinux.o initcall relocations with the generated
+.tmp_initcalls.lds and the validated reference. Within each level, compare
+callback order for generic, deferred, console and security initcalls.
+Kbuild checks final kallsyms against System.map as part of the normal link.
+Confirm an incremental relink updates the embedded version from .version
+and compile.h. Confirm the saved compiler commands retain
+-fstack-protector-strong and that the materialized code still references
+both the guard and failure handler.
+
+Build a matching external test module with this same output tree and toolchain.
+Inspect the intermediate .o and .lto.o with file and inspect the final .ko
+with llvm-readelf -SW -rW. Verify .plt, .init.plt, the __versions table and
+AArch64 relocations. Compare imported CRCs reported by modprobe
+--dump-modversions (if available) against Module.symvers. Before considering
+default enablement, load a module with out-of-range calls into the kernel and
+verify the veneers work. Over several boots compare the module .text address
+from /sys/module/<name>/sections/.text to _stext from /proc/kallsyms with
+sufficient privileges, checking that the relative displacement varies.
+Retain the non-LTO fallback if module loading or full randomization fails.
+
+On hardware, confirm SKC and FMP self-tests and encrypted storage I/O, then
+exercise sensor events, camera UHD60, USB, Wi-Fi, suspend/resume and CPU hotplug.
