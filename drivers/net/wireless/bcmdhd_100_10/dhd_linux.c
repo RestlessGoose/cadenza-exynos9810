@@ -20970,7 +20970,10 @@ int
 dhd_get_random_bytes(uint8 *buf, uint len)
 {
 #ifdef BCMPCIE
-	get_random_bytes_arch(buf, len);
+	size_t filled = get_random_bytes_arch(buf, len);
+
+	if (filled < len)
+		get_random_bytes(buf + filled, len - filled);
 #endif /* BCMPCIE */
 	return BCME_OK;
 }

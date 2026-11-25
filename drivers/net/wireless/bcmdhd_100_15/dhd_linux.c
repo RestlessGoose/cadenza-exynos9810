@@ -20852,15 +20852,10 @@ int
 dhd_get_random_bytes(uint8 *buf, uint len)
 {
 #ifdef BCMPCIE
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0))
-	int rndlen = get_random_bytes_arch(buf, len);
-	if (rndlen != len) {
-		bzero(buf, len);
-		get_random_bytes(buf, len);
-	}
-#else
-	get_random_bytes_arch(buf, len);
-#endif // endif
+	size_t filled = get_random_bytes_arch(buf, len);
+
+	if (filled < len)
+		get_random_bytes(buf + filled, len - filled);
 #endif /* BCMPCIE */
 	return BCME_OK;
 }
