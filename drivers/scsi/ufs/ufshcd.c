@@ -8978,9 +8978,6 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
 	/* Initialize device management tag acquire wait queue */
 	init_waitqueue_head(&hba->dev_cmd.tag_wq);
 
-	/* Clock gating and devfreq callbacks look up hba through dev. */
-	dev_set_drvdata(dev, hba);
-
 	err = ufshcd_init_clk_gating(hba);
 	if (err) {
 		dev_err(hba->dev, "init clk_gating failed\n");
