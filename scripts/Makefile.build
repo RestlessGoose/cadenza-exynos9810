@@ -57,7 +57,7 @@ ifneq ($(strip $(lto-native-y)),)
 # measured objects into native ELF before they enter the parent archives.
 lto-native-inputs := $(addprefix $(obj)/,$(lto-native-y))
 lto-native-leaves := $(foreach o,$(lto-native-y),\
-	$(or $($(o:.o=-objs)) $($(o:.o=-y)),$(o)))
+	$(or $(strip $($(o:.o=-objs)) $($(o:.o=-y))),$(o)))
 $(foreach o,$(lto-native-leaves),$(eval CFLAGS_$(o) += $(DISABLE_LTO)))
 lto-native-target := $(obj)/fips-native.o
 targets += $(lto-native-target)
