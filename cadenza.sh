@@ -14,13 +14,14 @@ publish_dir=
 
 usage() {
     cat <<'EOF'
-Usage: ./cadenza.sh [--clang] [-c|--clean]
+Usage: ./cadenza.sh [--clang [--lld]] [-c|--clean]
        ./cadenza.sh --help
 
 Build the Cadenza Note9 kernel and package a boot image under Cadenza/Product.
 The default uses Samsung GCC in out. --clang uses Clang 23 with its integrated
-assembler and GNU linking tools in out-clang23. Set CADENZA_CLANG_BIN to
-override the Clang bin directory.
+assembler and the GNU kernel linker in out-clang23. Add --lld to use Clang
+23's LLD for kernel links in out-clang23-lld. Set CADENZA_CLANG_BIN to override
+the Clang bin directory.
 -c and --clean run Kbuild mrproper in the selected output directory first.
 Set JOBS to override the number of parallel build jobs.
 EOF
@@ -67,6 +68,12 @@ check_inputs() {
         clang_version=$("$clang_bin/clang" --version) || die "Clang failed to run"
         [[ ${clang_version%%$'\n'*} == *'clang version 23.0.1 '* ]] ||
             die "expected Clang 23.0.1"
+        if [[ $use_lld == true ]]; then
+            [[ -x $clang_bin/ld.lld ]] || die "missing LLD executable: $clang_bin/ld.lld"
+            local lld_version
+            lld_version=$("$clang_bin/ld.lld" --version) || die "LLD failed to run"
+            [[ $lld_version == 'LLD 23.0.1 '* ]] || die "expected LLD 23.0.1"
+        fi
     else
         [[ -x ${toolchain}gcc ]] || die "missing Samsung compiler wrapper"
         "${toolchain}gcc" --version >/dev/null || die "Samsung compiler wrapper failed to run"
@@ -187,6 +194,7 @@ package_image() {
 main() {
     clean=false
     use_clang=false
+    use_lld=false
     if [[ $# == 1 && $1 == --help ]]; then
         usage
         return
@@ -195,10 +203,12 @@ main() {
     for option in "$@"; do
         case $option in
             --clang) use_clang=true ;;
+            --lld) use_lld=true ;;
             -c|--clean) clean=true ;;
             *) die "unknown option: $option (see --help)" ;;
         esac
     done
+    [[ $use_lld == false || $use_clang == true ]] || die "--lld requires --clang"
     trap 'printf "Cadenza (%s): command failed at line %s\n" "$stage" "$LINENO" >&2' ERR
     trap cleanup EXIT
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -206,6 +216,9 @@ main() {
     local output_name=out clang_bin
     if [[ $use_clang == true ]]; then
         output_name=out-clang23
+        if [[ $use_lld == true ]]; then
+            output_name=out-clang23-lld
+        fi
         local clang_path=${CADENZA_CLANG_BIN:-$HOME/kernels/compiler/clang-23.0.1-r614150/bin}
         clang_bin=$(cd -- "$clang_path" && pwd -P) || die "invalid Clang bin directory: $clang_path"
         [[ $clang_bin != *[[:space:]:]* ]] || die "Clang path contains whitespace or colons"
@@ -237,12 +250,15 @@ main() {
            KCONFIG_CONFIG=.config LOCALVERSION="-$version" LLVM=)
     if [[ $use_clang == true ]]; then
         kmake+=(CC="$clang_bin/clang" CLANG_TRIPLE=aarch64-linux-gnu- LLVM_IAS=1)
+        if [[ $use_lld == true ]]; then
+            kmake+=(LD="$clang_bin/ld.lld")
+        fi
     else
         kmake+=(LLVM_IAS=0)
     fi
     configure
     compile
-    # Both compiler profiles use the same AIK staging directories.
+    # All profiles use the same AIK staging directories.
     local package_lock_fd
     exec {package_lock_fd}<"$aik"
     flock "$package_lock_fd"
