@@ -280,6 +280,14 @@ config SOC_EXYNOS9810_EVT1
 	bool "Samsung EXYNOS9810_EVT1"
 	depends on SOC_EXYNOS9810
 
+config ARM64_EXYNOS_M3_TUNING
+	bool "Tune kernel C code for Exynos M3 with Clang"
+	depends on SOC_EXYNOS9810
+	help
+	  Tune instruction scheduling and code generation for the Exynos M3
+	  cores while keeping the shared ARMv8-A instruction set for both
+	  clusters. Disable this option for generic Clang tuning.
+
 config ARCH_EXYNOS9
 	bool "ARMv8 based Samsung Exynos9"
 	select HAVE_ARM_SCU if SMP

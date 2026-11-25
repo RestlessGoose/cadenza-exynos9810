@@ -42,6 +42,8 @@ AFLAGS_aes-neon.o	:= -DINTERLEAVE=4
 CFLAGS_aes-glue-ce.o	:= -DUSE_V8_CRYPTO_EXTENSIONS
 
 obj-$(CONFIG_CRYPTO_CRC32_ARM64) += crc32-arm64.o
+# An explicit -march masks the +crc feature selected by -mcpu.
+CFLAGS_REMOVE_crc32-arm64.o += $(ARM64_EXYNOS_M3_CFLAGS)
 
 CFLAGS_crc32-arm64.o	:= -mcpu=generic+crc
 
