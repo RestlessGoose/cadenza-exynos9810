@@ -122,6 +122,18 @@ static int is_ksym_addr(unsigned long addr)
 	return is_kernel_text(addr) || is_kernel_inittext(addr);
 }
 
+/* The compressed length is stored in one or two ULEB128 bytes. */
+static inline unsigned int kallsyms_read_length(const u8 **name)
+{
+	const u8 *data = *name;
+	unsigned int len = *data++;
+
+	if (len & 0x80)
+		len = (len & 0x7f) | (*data++ << 7);
+	*name = data;
+	return len;
+}
+
 /*
  * Expand a compressed symbol data into the resulting uncompressed string,
  * if uncompressed string is too long (>= maxlen), it will be truncated,
@@ -133,16 +145,14 @@ static unsigned int kallsyms_expand_symbol(unsigned int off,
 	int len, skipped_first = 0;
 	const u8 *tptr, *data;
 
-	/* Get the compressed symbol length from the first symbol byte. */
 	data = &kallsyms_names[off];
-	len = *data;
-	data++;
+	len = kallsyms_read_length(&data);
 
 	/*
 	 * Update the offset to return the offset for the next symbol on
 	 * the compressed stream.
 	 */
-	off += len + 1;
+	off = data - kallsyms_names + len;
 
 	/*
 	 * For every byte on the compressed symbol data, copy the table
@@ -180,11 +190,14 @@ tail:
  */
 static char kallsyms_get_symbol_type(unsigned int off)
 {
+	const u8 *data = &kallsyms_names[off];
+
 	/*
 	 * Get just the first code, look it up in the token table,
 	 * and return the first char from this token.
 	 */
-	return kallsyms_token_table[kallsyms_token_index[kallsyms_names[off + 1]]];
+	kallsyms_read_length(&data);
+	return kallsyms_token_table[kallsyms_token_index[*data]];
 }
 
 
@@ -195,7 +208,7 @@ static char kallsyms_get_symbol_type(unsigned int off)
 static unsigned int get_symbol_offset(unsigned long pos)
 {
 	const u8 *name;
-	int i;
+	unsigned int i, len;
 
 	/*
 	 * Use the closest marker we have. We have markers every 256 positions,
@@ -209,8 +222,10 @@ static unsigned int get_symbol_offset(unsigned long pos)
 	 * so we just need to add the len to the current pointer for every
 	 * symbol we wish to skip.
 	 */
-	for (i = 0; i < (pos & 0xFF); i++)
-		name = name + (*name) + 1;
+	for (i = 0; i < (pos & 0xFF); i++) {
+		len = kallsyms_read_length(&name);
+		name += len;
+	}
 
 	return name - kallsyms_names;
 }

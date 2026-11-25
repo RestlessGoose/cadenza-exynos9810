@@ -28,7 +28,8 @@
 #define ARRAY_SIZE(arr) (sizeof(arr) / sizeof(arr[0]))
 #endif
 
-#define KSYM_NAME_LEN		128
+/* Keep in sync with include/linux/kallsyms.h. */
+#define KSYM_NAME_LEN		512
 
 struct sym_entry {
 	unsigned long long addr;
@@ -112,23 +113,23 @@ static int check_symbol_range(const char *sym, unsigned long long addr,
 	return 1;
 }
 
-static int read_symbol(FILE *in, struct sym_entry *s)
+static int read_symbol(char *line, struct sym_entry *s)
 {
-	char str[500];
-	char *sym, stype;
-	int rc;
+	char *str, *sym, stype;
+	size_t len;
+	int name_start;
 
-	rc = fscanf(in, "%llx %c %499s\n", &s->addr, &stype, str);
-	if (rc != 3) {
-		if (rc != EOF && fgets(str, 500, in) == NULL)
-			fprintf(stderr, "Read error or end of file.\n");
+	if (sscanf(line, "%llx %c %n", &s->addr, &stype, &name_start) != 2)
 		return -1;
-	}
-	if (strlen(str) > KSYM_NAME_LEN) {
-		fprintf(stderr, "Symbol %s too long for kallsyms (%zu vs %d).\n"
-				"Please increase KSYM_NAME_LEN both in kernel and kallsyms.c\n",
-			str, strlen(str), KSYM_NAME_LEN);
+	str = line + name_start;
+	len = strcspn(str, " \t\r\n\v\f");
+	if (!len)
 		return -1;
+	str[len] = '\0';
+	if (len >= KSYM_NAME_LEN) {
+		fprintf(stderr, "Symbol %s too long for kallsyms (%zu >= %d).\n",
+			str, len, KSYM_NAME_LEN);
+		exit(EXIT_FAILURE);
 	}
 
 	sym = str;
@@ -167,7 +168,7 @@ static int read_symbol(FILE *in, struct sym_entry *s)
 
 	/* include the type field in the symbol name, so that it gets
 	 * compressed together */
-	s->len = strlen(str) + 1;
+	s->len = len + 1;
 	s->sym = malloc(s->len + 1);
 	if (!s->sym) {
 		fprintf(stderr, "kallsyms failure: "
@@ -275,7 +276,10 @@ static int symbol_valid(struct sym_entry *s)
 
 static void read_map(FILE *in)
 {
-	while (!feof(in)) {
+	char *line = NULL;
+	size_t line_size = 0;
+
+	while (getline(&line, &line_size, in) >= 0) {
 		if (table_cnt >= table_size) {
 			table_size += 10000;
 			table = realloc(table, sizeof(*table) * table_size);
@@ -284,10 +288,15 @@ static void read_map(FILE *in)
 				exit (1);
 			}
 		}
-		if (read_symbol(in, &table[table_cnt]) == 0) {
+		if (read_symbol(line, &table[table_cnt]) == 0) {
 			table[table_cnt].start_pos = table_cnt;
 			table_cnt++;
 		}
+	}
+	free(line);
+	if (!feof(in) || ferror(in)) {
+		fprintf(stderr, "kallsyms: error reading symbol map\n");
+		exit(EXIT_FAILURE);
 	}
 }
 
@@ -341,7 +350,8 @@ static void write_src(void)
 	unsigned int i, k, off;
 	unsigned int best_idx[256];
 	unsigned int *markers;
-	char buf[KSYM_NAME_LEN];
+	/* Expanded tokens can include the type byte as well as the name. */
+	char buf[KSYM_NAME_LEN + 1];
 
 	printf("#include <asm/types.h>\n");
 	printf("#if BITS_PER_LONG == 64\n");
@@ -433,12 +443,25 @@ static void write_src(void)
 		if ((i & 0xFF) == 0)
 			markers[i >> 8] = off;
 
-		printf("\t.byte 0x%02x", table[i].len);
+		/* One or two ULEB128 bytes encode the compressed length. */
+		if (!table[i].len || table[i].len > 0x3fff) {
+			fprintf(stderr, "kallsyms: invalid compressed length %u\n",
+				table[i].len);
+			exit(EXIT_FAILURE);
+		}
+		if (table[i].len < 0x80) {
+			printf("\t.byte 0x%02x", table[i].len);
+			off++;
+		} else {
+			printf("\t.byte 0x%02x, 0x%02x",
+			       (table[i].len & 0x7f) | 0x80, table[i].len >> 7);
+			off += 2;
+		}
 		for (k = 0; k < table[i].len; k++)
 			printf(", 0x%02x", table[i].sym[k]);
 		printf("\n");
 
-		off += table[i].len + 1;
+		off += table[i].len;
 	}
 	printf("\n");
 
@@ -452,6 +475,10 @@ static void write_src(void)
 	output_label("kallsyms_token_table");
 	off = 0;
 	for (i = 0; i < 256; i++) {
+		if (off > USHRT_MAX) {
+			fprintf(stderr, "kallsyms: token table offset exceeds 16 bits\n");
+			exit(EXIT_FAILURE);
+		}
 		best_idx[i] = off;
 		expand_symbol(best_table[i], best_table_len[i], buf);
 		printf("\t.asciz\t\"%s\"\n", buf);
