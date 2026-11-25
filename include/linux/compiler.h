@@ -331,13 +331,22 @@ static __always_inline void __write_once_size(volatile void *p, void *res, int s
 		__read_once_size_nocheck(&(x), __u.__c, sizeof(x));	\
 	__u.__val;							\
 })
+#if defined(CONFIG_ARM64) && defined(CONFIG_LTO)
+#include <asm/rwonce.h>
+#define READ_ONCE(x) __arm64_read_once(x, 1)
+#else
 #define READ_ONCE(x) __READ_ONCE(x, 1)
+#endif
 
 /*
  * Use READ_ONCE_NOCHECK() instead of READ_ONCE() if you need
  * to hide memory access from KASAN.
  */
+#if defined(CONFIG_ARM64) && defined(CONFIG_LTO)
+#define READ_ONCE_NOCHECK(x) __arm64_read_once(x, 0)
+#else
 #define READ_ONCE_NOCHECK(x) __READ_ONCE(x, 0)
+#endif
 
 static __no_kasan_or_inline
 unsigned long read_word_at_a_time(const void *addr)
