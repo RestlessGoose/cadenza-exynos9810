@@ -347,14 +347,15 @@ include scripts/Kbuild.include
 # Make variables (CC, etc...)
 CPP		= $(CC) -E
 ifneq ($(LLVM),)
-CC		= clang
-LD		= ld.lld
-AR		= llvm-ar
+LLVM_PREFIX	:= $(filter %/,$(LLVM))
+CC		= $(LLVM_PREFIX)clang
+LD		= $(LLVM_PREFIX)ld.lld
+AR		= $(LLVM_PREFIX)llvm-ar
 NM		= llvm-nm
-OBJCOPY		= llvm-objcopy
-OBJDUMP		= llvm-objdump
-READELF		= llvm-readelf
-STRIP		= llvm-strip
+OBJCOPY		= $(LLVM_PREFIX)llvm-objcopy
+OBJDUMP		= $(LLVM_PREFIX)llvm-objdump
+READELF		= $(LLVM_PREFIX)llvm-readelf
+STRIP		= $(LLVM_PREFIX)llvm-strip
 else
 CC		= $(CROSS_COMPILE)gcc
 LD		= $(CROSS_COMPILE)ld
@@ -680,9 +681,11 @@ export LLVM_AR LLVM_DIS
 endif
 
 ifeq ($(cc-name),clang)
-ifneq ($(CROSS_COMPILE),)
 CLANG_TRIPLE    ?= $(CROSS_COMPILE)
+ifneq ($(CLANG_TRIPLE),)
 CLANG_FLAGS	+= --target=$(notdir $(CLANG_TRIPLE:%-=%))
+endif
+ifneq ($(CROSS_COMPILE),)
 GCC_TOOLCHAIN_DIR := $(dir $(shell which $(CROSS_COMPILE)elfedit))
 CLANG_FLAGS	+= --prefix=$(GCC_TOOLCHAIN_DIR)$(notdir $(CROSS_COMPILE))
 GCC_TOOLCHAIN	:= $(realpath $(GCC_TOOLCHAIN_DIR)/..)
