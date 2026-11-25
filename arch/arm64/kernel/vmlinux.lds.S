@@ -64,6 +64,12 @@ jiffies = jiffies_64;
 #define HIBERNATE_TEXT
 #endif
 
+#ifdef ARM64_LD_IS_LLD
+#define ARM64_RELA_SECTION .rela.dyn
+#else
+#define ARM64_RELA_SECTION .rela
+#endif
+
 #ifdef CONFIG_UNMAP_KERNEL_AT_EL0
 #define TRAMP_TEXT					\
 	. = ALIGN(PAGE_SIZE);				\
@@ -123,6 +129,9 @@ SECTIONS
 		*(.discard.*)
 		*(.interp .dynamic)
 		*(.dynsym .dynstr .hash)
+#ifdef ARM64_LD_IS_LLD
+		*(.gnu.hash .eh_frame)
+#endif
 	}
 
 	. = KIMAGE_VADDR + TEXT_OFFSET;
@@ -240,14 +249,14 @@ SECTIONS
 		KEEP(*(.altinstr_replacement))
 	}
 	. = ALIGN(0x1000);
-	.rela : {
+	ARM64_RELA_SECTION : {
 		__reloc_start = .;
 		*(.rela .rela*)
 		__reloc_end = .;
 	}
 
-	__rela_offset	= ABSOLUTE(ADDR(.rela) - KIMAGE_VADDR);
-	__rela_size	= SIZEOF(.rela);
+	__rela_offset	= ABSOLUTE(ADDR(ARM64_RELA_SECTION) - KIMAGE_VADDR);
+	__rela_size	= SIZEOF(ARM64_RELA_SECTION);
 
 	. = ALIGN(SEGMENT_ALIGN);
 	__init_end = .;

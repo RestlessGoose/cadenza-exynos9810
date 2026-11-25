@@ -3,6 +3,9 @@
 #
 
 CPPFLAGS_vmlinux.lds	:= -DTEXT_OFFSET=$(TEXT_OFFSET)
+ifeq ($(ld-name),lld)
+CPPFLAGS_vmlinux.lds	+= -DARM64_LD_IS_LLD
+endif
 AFLAGS_head.o		:= -DTEXT_OFFSET=$(TEXT_OFFSET)
 CFLAGS_armv8_deprecated.o := -I$(src)
 

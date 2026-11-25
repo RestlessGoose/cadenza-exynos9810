@@ -14,12 +14,20 @@ LDFLAGS_vmlinux	:=--no-undefined -X
 CPPFLAGS_vmlinux.lds = -DTEXT_OFFSET=$(TEXT_OFFSET)
 GZFLAGS		:=-9
 
+arm64-ld-name := $(ld-name)
+
 ifeq ($(CONFIG_RELOCATABLE), y)
+ifeq ($(arm64-ld-name),lld)
+# LLD distinguishes PIE from a shared link. Keep run-time RELA relocation
+# and allow the kernel's text relocations and section layout.
+LDFLAGS_vmlinux		+= -shared -Bsymbolic -z notext -z norelro
+else
 # Pass --no-apply-dynamic-relocs to restore pre-binutils-2.27 behaviour
 # for relative relocs, since this leads to better Image compression
 # with the relocation offsets always being zero.
 LDFLAGS_vmlinux		+= -pie -shared -Bsymbolic \
 			$(call ld-option, --no-apply-dynamic-relocs)
+endif
 endif
 
 ifneq ($(CONFIG_RELOCATABLE_KERNEL),)
@@ -28,6 +36,9 @@ endif
 
 ifeq ($(CONFIG_ARM64_ERRATUM_843419),y)
   ifeq ($(call ld-option, --fix-cortex-a53-843419),)
+    ifeq ($(arm64-ld-name),lld)
+$(error LLD must support --fix-cortex-a53-843419 for CONFIG_ARM64_ERRATUM_843419)
+    endif
 $(warning ld does not support --fix-cortex-a53-843419; kernel may be susceptible to erratum)
   else
     ifeq ($(call gold-ifversion, -lt, 114000000, y), y)
@@ -37,7 +48,7 @@ $(warning This version of GNU gold may generate incorrect code with --fix-cortex
 LDFLAGS_vmlinux	+= --fix-cortex-a53-843419
   endif
 else
-  ifeq ($(ld-name),gold)
+  ifeq ($(arm64-ld-name),gold)
 # Pass --no-fix-cortex-a53-843419 to ensure the erratum fix is disabled
 LDFLAGS	+= --no-fix-cortex-a53-843419
   endif
@@ -70,13 +81,22 @@ KBUILD_AFLAGS	+= $(lseinstr)
 ifeq ($(CONFIG_CPU_BIG_ENDIAN), y)
 KBUILD_CPPFLAGS	+= -mbig-endian
 AS		+= -EB
-LD		+= -EB
 UTS_MACHINE	:= aarch64_be
+arm64-ld-endian	:= -EB
+arm64-lld-emulation := aarch64elfb
 else
 KBUILD_CPPFLAGS	+= -mlittle-endian
 AS		+= -EL
-LD		+= -EL
 UTS_MACHINE	:= aarch64
+arm64-ld-endian	:= -EL
+arm64-lld-emulation := aarch64elf
+endif
+
+# Keep the LLD command-line override as a plain executable for sub-makes.
+ifeq ($(arm64-ld-name),lld)
+LDFLAGS		+= -m $(arm64-lld-emulation) $(arm64-ld-endian)
+else
+LD		+= $(arm64-ld-endian)
 endif
 
 CHECKFLAGS	+= -D__aarch64__
