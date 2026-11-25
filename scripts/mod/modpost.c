@@ -84,14 +84,6 @@ PRINTF void merror(const char *fmt, ...)
 	va_end(arglist);
 }
 
-static inline bool strends(const char *str, const char *postfix)
-{
-	if (strlen(str) < strlen(postfix))
-		return false;
-
-	return strcmp(str + strlen(str) - strlen(postfix), postfix) == 0;
-}
-
 static int is_vmlinux(const char *modname)
 {
 	const char *myname;
@@ -138,7 +130,11 @@ static struct module *new_module(const char *modname)
 
 	/* strip trailing .o */
 	if (strends(p, ".o")) {
+		int lto = strends(p, ".lto.o");
+
 		p[strlen(p) - 2] = '\0';
+		if (lto)
+			p[strlen(p) - 4] = '\0';
 		mod->is_dot_o = 1;
 	}
 

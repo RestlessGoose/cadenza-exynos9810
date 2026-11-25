@@ -417,7 +417,8 @@ void get_src_version(const char *modname, char sum[], unsigned sumlen)
 	else
 		basename = modname;
 	snprintf(filelist, sizeof(filelist), "%s/%.*s.mod", modverdir,
-		(int) strlen(basename) - 2, basename);
+		(int)strlen(basename) - (strends(basename, ".lto.o") ? 6 : 2),
+		basename);
 
 	file = grab_file(filelist, &len);
 	if (!file)
