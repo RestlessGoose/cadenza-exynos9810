@@ -192,6 +192,8 @@ def dts_cells(source, node, property_name):
 
 
 def power_at(rows, capacity):
+    if not rows[0][0] <= capacity <= rows[-1][0]:
+        raise ValueError(f"legacy OPP capacity {capacity} is outside DTS rows")
     for idx, (upper, cost) in enumerate(rows):
         if capacity == upper:
             return cost
@@ -200,7 +202,7 @@ def power_at(rows, capacity):
             width = upper - lower
             return (low_cost * (upper - capacity) + cost * (capacity - lower)
                     + width - 1) // width
-    raise ValueError(f"legacy OPP capacity {capacity} is outside DTS rows")
+    raise ValueError(f"legacy OPP capacity {capacity} was not mapped")
 
 
 def legacy_groups(source, rows):
