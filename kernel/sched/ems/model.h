@@ -16,6 +16,9 @@ struct ems_group {
 	cpumask_t possible_cpus;
 	struct ems_energy_states core;
 	struct ems_energy_states shared;
+	unsigned int ref_freq;
+	unsigned int qos_min_class;
+	unsigned int qos_max_class;
 };
 
 struct ems_model {
@@ -23,11 +26,12 @@ struct ems_model {
 	struct ems_group groups[];
 };
 
-/* Sleepable. Build once after SMP and CPUFreq initialization, or retry. */
-int ems_model_prepare(void);
-
 /* The complete model and its boot-time tables live for the kernel lifetime. */
 const struct ems_model *ems_model_get(void);
+int ems_model_error(void);
+
+/* Lockless, coherent policy min/max in kHz. Zero means unavailable. */
+u64 ems_policy_range(int cpu);
 
 /* Sleepable, with get_online_cpus() held. Runtime policy availability only. */
 int ems_group_check_policy(const struct cpumask *group);

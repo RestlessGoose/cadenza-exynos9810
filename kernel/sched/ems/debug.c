@@ -30,13 +30,12 @@ static int ems_model_show(struct seq_file *m, void *unused)
 	unsigned int i;
 	int ret;
 
-	ret = ems_model_prepare();
-	if (ret) {
-		seq_printf(m, "model=unavailable error=%d\n", ret);
+	model = ems_model_get();
+	if (!model) {
+		seq_printf(m, "model=unavailable error=%d\n", ems_model_error());
 		return 0;
 	}
 
-	model = ems_model_get();
 	seq_printf(m, "model=ready groups=%u capacity_scale=%lu cost=relative\n",
 		   model->nr_groups, (unsigned long)SCHED_CAPACITY_SCALE);
 	get_online_cpus();

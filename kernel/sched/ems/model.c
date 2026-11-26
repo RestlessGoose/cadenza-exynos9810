@@ -10,23 +10,67 @@
 #include <linux/cpu.h>
 #include <linux/cpufreq.h>
 #include <linux/init.h>
-#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/overflow.h>
 #include <linux/sched_energy.h>
 #include <linux/topology.h>
+#include <linux/workqueue.h>
 
 #include "model.h"
 
-static DEFINE_MUTEX(ems_model_lock);
 static const struct ems_model *model;
+static int model_error = -EAGAIN;
+static DEFINE_PER_CPU(u64, policy_ranges);
+
+#define EMS_MODEL_RETRIES 5
+static unsigned int retries = EMS_MODEL_RETRIES;
 
 const struct ems_model *ems_model_get(void)
 {
 	return smp_load_acquire(&model);
 }
 
-int ems_group_check_policy(const struct cpumask *group)
+int ems_model_error(void)
+{
+	return READ_ONCE(model_error);
+}
+
+u64 ems_policy_range(int cpu)
+{
+	return READ_ONCE(per_cpu(policy_ranges, cpu));
+}
+
+static void ems_store_policy(const struct cpufreq_policy *policy, u64 range)
+{
+	int cpu;
+
+	for_each_cpu(cpu, policy->related_cpus)
+		WRITE_ONCE(per_cpu(policy_ranges, cpu), range);
+}
+
+static u64 ems_read_policy(const struct cpufreq_policy *policy)
+{
+	return ((u64)policy->max << 32) | policy->min;
+}
+
+static int ems_policy_notify(struct notifier_block *nb, unsigned long event,
+			     void *data)
+{
+	const struct cpufreq_policy *policy = data;
+
+	/* NOTIFY sees the verified limits after all ADJUST notifiers. */
+	if (event == CPUFREQ_NOTIFY)
+		ems_store_policy(policy, ems_read_policy(policy));
+	else if (event == CPUFREQ_REMOVE_POLICY)
+		ems_store_policy(policy, 0);
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block ems_policy_notifier = {
+	.notifier_call = ems_policy_notify,
+};
+
+static int ems_check_policy(const struct cpumask *group, unsigned int *ref_freq)
 {
 	struct cpufreq_policy *policy;
 	bool matches;
@@ -40,6 +84,14 @@ int ems_group_check_policy(const struct cpumask *group)
 
 		down_read(&policy->rwsem);
 		matches = cpumask_equal(policy->related_cpus, group);
+		if (matches && ref_freq) {
+			matches = policy->cpuinfo.max_freq &&
+				  (!*ref_freq || *ref_freq == policy->cpuinfo.max_freq);
+			if (matches) {
+				*ref_freq = policy->cpuinfo.max_freq;
+				ems_store_policy(policy, ems_read_policy(policy));
+			}
+		}
 		up_read(&policy->rwsem);
 		cpufreq_cpu_put(policy);
 		if (!matches)
@@ -48,6 +100,11 @@ int ems_group_check_policy(const struct cpumask *group)
 	}
 
 	return ret;
+}
+
+int ems_group_check_policy(const struct cpumask *group)
+{
+	return ems_check_policy(group, NULL);
 }
 
 static int ems_read_states(struct device_node *node, int cpu, int level,
@@ -118,7 +175,11 @@ static int ems_read_group(struct ems_group *group, const struct cpumask *cpus)
 	unsigned int i;
 	int cpu, ret;
 
-	ret = ems_group_check_policy(cpus);
+	ret = ems_check_policy(cpus, &group->ref_freq);
+	if (ret)
+		return ret;
+	ret = exynos_cpufreq_qos_classes(cpus, &group->qos_min_class,
+				       &group->qos_max_class);
 	if (ret)
 		return ret;
 
@@ -196,41 +257,57 @@ static int ems_build_model(struct ems_model *candidate)
 	return cpumask_equal(&covered, cpu_possible_mask) ? 0 : -ENODATA;
 }
 
-int ems_model_prepare(void)
+static int ems_model_prepare(void)
 {
 	struct ems_model *candidate;
-	int ret = 0;
+	int ret;
 
-	mutex_lock(&ems_model_lock);
-	if (model)
-		goto out;
-
-	if (!sched_energy_costs_loaded) {
-		ret = -ENODATA;
-		goto out;
-	}
+	if (!sched_energy_costs_loaded)
+		return -ENODATA;
 
 	candidate = kzalloc(struct_size(candidate, groups, num_possible_cpus()),
 			    GFP_KERNEL);
-	if (!candidate) {
-		ret = -ENOMEM;
-		goto out;
-	}
+	if (!candidate)
+		return -ENOMEM;
 
 	ret = ems_build_model(candidate);
-	if (ret)
+	if (ret) {
 		kfree(candidate);
-	else
-		smp_store_release(&model, candidate);
-out:
-	mutex_unlock(&ems_model_lock);
-	return ret;
+		return ret;
+	}
+	smp_store_release(&model, candidate);
+	return 0;
+}
+
+static void ems_model_retry(struct work_struct *work);
+static DECLARE_DELAYED_WORK(ems_model_work, ems_model_retry);
+
+static void ems_model_retry(struct work_struct *work)
+{
+	int ret = ems_model_prepare();
+
+	WRITE_ONCE(model_error, ret);
+	if ((ret == -EAGAIN || ret == -ENOMEM) && retries) {
+		retries--;
+		schedule_delayed_work(&ems_model_work, HZ);
+	}
 }
 
 static int __init ems_model_init(void)
 {
-	/* ACME registers at device_initcall. A debugfs read can retry. */
-	ems_model_prepare();
+	int ret;
+
+	if (!sched_energy_costs_loaded) {
+		WRITE_ONCE(model_error, -ENODATA);
+		return 0;
+	}
+	ret = cpufreq_register_notifier(&ems_policy_notifier, CPUFREQ_POLICY_NOTIFIER);
+	if (ret) {
+		WRITE_ONCE(model_error, ret);
+		return 0;
+	}
+	/* ACME is initialized at device_initcall level. */
+	ems_model_retry(NULL);
 	return 0;
 }
 late_initcall(ems_model_init);

@@ -87,6 +87,25 @@ struct exynos_cpufreq_domain *find_domain_dm_type(enum exynos_dm_type dm_type)
 	return NULL;
 }
 
+#ifdef CONFIG_SCHED_EMS
+/* Called at model construction, after the built-in driver's device initcall. */
+int exynos_cpufreq_qos_classes(const struct cpumask *cpus, unsigned int *min,
+			      unsigned int *max)
+{
+	struct exynos_cpufreq_domain *domain = find_domain_cpumask(cpus);
+
+	if (!domain || !cpumask_equal(cpus, &domain->cpus) ||
+	    !domain->pm_qos_min_class || !domain->pm_qos_max_class ||
+	    domain->pm_qos_min_class >= PM_QOS_NUM_CLASSES ||
+	    domain->pm_qos_max_class >= PM_QOS_NUM_CLASSES)
+		return -EINVAL;
+
+	*min = domain->pm_qos_min_class;
+	*max = domain->pm_qos_max_class;
+	return 0;
+}
+#endif
+
 struct list_head *get_domain_list(void)
 {
 	return &domains;
