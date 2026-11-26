@@ -119,6 +119,7 @@ SHIMS = {
 typedef uint64_t u64;
 typedef uint32_t u32;
 typedef int32_t s32;
+typedef int64_t s64;
 #define SCHED_CAPACITY_SCALE 1024
 #define min_t(t, a, b) ((t)(a) < (t)(b) ? (t)(a) : (t)(b))
 #define max_t(t, a, b) ((t)(a) > (t)(b) ? (t)(a) : (t)(b))
@@ -149,6 +150,22 @@ def main():
         subprocess.run(
             cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS, source,
                   EMS / "opp.c", EMS / "energy.c", "-o", binary],
+            check=True,
+        )
+        subprocess.run([binary], check=True)
+
+        text = (EMS.parent / "ehmp.c").read_text()
+        helpers = text.split("static bool ems_ontime_passthrough(", 1)[1]
+        helpers = helpers.split("\n#endif\n\nint exynos_select_cpu", 1)[0]
+        dispatcher = text.split("int exynos_select_cpu(struct task_struct *p", 1)[1]
+        dispatcher = dispatcher.split("\n}\n", 1)[0]
+        (tmp / "dispatcher.inc").write_text(
+            "static bool ems_ontime_passthrough(" + helpers
+            + "\nint exynos_select_cpu(struct task_struct *p" + dispatcher + "\n}\n"
+        )
+        subprocess.run(
+            cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS,
+                  ROOT / "scripts/cadenza-ems-dispatch-fixture.c", "-o", binary],
             check=True,
         )
         subprocess.run([binary], check=True)

@@ -1,5 +1,8 @@
 # EMS stage 2A shadow placement
 
+[Stage 2B](ems-active.md) adds a default-off active feature. Keep
+`NO_EMS_ACTIVE` set during the Stage 2A comparison captures below.
+
 ## Boundary and provenance
 
 Samsung N975F OSRC Linux 4.14.113 dispatches wakeups in
@@ -47,8 +50,8 @@ describe the unconstrained ranking result before hysteresis.
 `margin_valid=1` marks a usable `prev_total` in relative Q10 units.
 `ems_candidate` and `delta` describe the post-hysteresis shadow result.
 
-The trace wrapper returns void. The dispatcher returns its existing CPU
-through the existing scheduler core validation path.
+The shadow trace wrapper returns void. In shadow mode the dispatcher
+returns its existing CPU through the scheduler core validation path.
 
 ## Load snapshot and capacity
 
@@ -172,6 +175,7 @@ I=$T/instances/ems-stage2a
 mkdir -p "$I"
 echo 0 > "$I/tracing_on"
 : > "$I/trace"
+echo NO_EMS_ACTIVE > "$D/sched_features"
 echo NO_EMS_SHADOW > "$D/sched_features"
 echo 1 > "$I/events/ems/ems_shadow/enable"
 echo 1 > "$I/events/sched/sched_wakeup/enable"
@@ -193,6 +197,7 @@ T=$D/tracing
 I=$T/instances/ems-stage2a
 echo 0 > "$I/tracing_on"
 : > "$I/trace"
+echo NO_EMS_ACTIVE > "$D/sched_features"
 echo EMS_SHADOW > "$D/sched_features"
 echo 1 > "$I/tracing_on"
 DEVICE
@@ -292,6 +297,7 @@ echo 1 > "$I/events/power/cpu_frequency_limits/enable"
 echo 'pm_qos_class >= 3 && pm_qos_class <= 6' > "$I/events/power/pm_qos_update_request/filter"
 echo 1 > "$I/events/power/pm_qos_update_request/enable"
 echo 1 > "$I/events/cpuhp/cpuhp_exit/enable"
+echo NO_EMS_ACTIVE > "$D/sched_features"
 echo EMS_SHADOW > "$D/sched_features"
 echo 1 > "$I/tracing_on"
 DEVICE
@@ -338,6 +344,7 @@ echo 0 > "$I/events/enable"
 : > "$I/trace"
 echo 1 > "$I/events/ems/ems_shadow/enable"
 echo 1 > "$I/events/ems/ems_shadow_timing/enable"
+echo NO_EMS_ACTIVE > "$D/sched_features"
 echo EMS_SHADOW > "$D/sched_features"
 echo 1 > "$I/tracing_on"
 DEVICE
