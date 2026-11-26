@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: GPL-2.0 */
+#ifndef _SCHED_EMS_PLACEMENT_H
+#define _SCHED_EMS_PLACEMENT_H
+
+enum ems_shadow_reason {
+	EMS_SHADOW_SELECTED,
+	EMS_SHADOW_NO_MODEL,
+	EMS_SHADOW_ZERO_UTIL,
+	EMS_SHADOW_UNSUPPORTED_UTIL,
+	EMS_SHADOW_SOURCE_THROTTLED,
+	EMS_SHADOW_NO_LIMITS,
+	EMS_SHADOW_NO_ELIGIBLE_CPU,
+	EMS_SHADOW_NO_FIT,
+	EMS_SHADOW_SNAPSHOT_CHANGED,
+};
+
+struct sched_domain;
+struct task_struct;
+
+struct ems_shadow_result {
+	enum ems_shadow_reason reason;
+	int cpu;
+	unsigned int task_util;
+	unsigned int capacity;
+	unsigned int ceiling;
+	unsigned int current_capacity;
+	unsigned int spare_capacity;
+	unsigned int ehmp_capacity;
+	unsigned int ehmp_ceiling;
+	unsigned int ehmp_spare_capacity;
+	bool ehmp_cost_valid;
+	bool prev_cost_valid;
+	s64 delta;
+	s64 ehmp_delta;
+};
+
+void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
+		       int prev_cpu, int ehmp_cpu, struct ems_shadow_result *result);
+void ems_shadow_wakeup(struct sched_domain *sd, struct task_struct *p,
+		       int prev_cpu, int ehmp_cpu);
+
+#endif

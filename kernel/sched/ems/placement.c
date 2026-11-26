@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Candidate ranking adapted from find_min_util_cpu() and select_eco_cpu()
+ * in Samsung N975F OSRC 4.14.113, kernel/sched/ems/energy.c.
+ */
+#include <linux/cpufreq.h>
+#include <linux/math64.h>
+#include <linux/pm_qos.h>
+
+#include "../sched.h"
+#include "energy.h"
+#include "placement.h"
+
+/* eHMP's unboosted PELT value. */
+extern unsigned long task_util(struct task_struct *p);
+
+struct ems_candidate {
+	int cpu;
+	unsigned int util;
+	unsigned int old_util;
+	unsigned int capacity;
+	unsigned int ceiling;
+	unsigned int current_capacity;
+	unsigned int spare_capacity;
+	s64 gain;
+};
+
+struct ems_wake {
+	struct task_struct *task;
+	struct sched_domain *sd;
+	const struct root_domain *rd;
+	const struct cpumask *active;
+	int prev_cpu;
+	int ehmp_cpu;
+	unsigned int util;
+	bool has_eligible;
+	struct ems_candidate best;
+	struct ems_candidate prev;
+	struct ems_candidate ehmp;
+};
+
+static bool ems_cpu_throttled(struct task_struct *p, int cpu)
+{
+#ifdef CONFIG_CFS_BANDWIDTH
+	return READ_ONCE(task_group(p)->cfs_rq[cpu]->throttle_count);
+#else
+	return false;
+#endif
+}
+
+static bool ems_cpu_eligible(const struct ems_wake *wake, int cpu)
+{
+	return cpumask_test_cpu(cpu, tsk_cpus_allowed(wake->task)) &&
+	       cpumask_test_cpu(cpu, sched_domain_span(wake->sd)) &&
+	       READ_ONCE(cpu_rq(cpu)->rd) == wake->rd &&
+	       !ems_cpu_throttled(wake->task, cpu);
+}
+
+static s64 ems_placement_gain(const struct ems_group *group,
+			      const struct ems_state_range *range,
+			      struct ems_group_load load,
+			      const struct ems_candidate *candidate, u64 base)
+{
+	unsigned int ceiling = group->core.cap_states[range->last].cap;
+
+	ems_energy_add(&load, candidate->old_util, min(candidate->util, ceiling));
+	return (s64)ems_group_energy(group, range, &load) - (s64)base;
+}
+
+static bool ems_is_better(const struct ems_wake *wake,
+			  const struct ems_candidate *candidate)
+{
+	const struct ems_candidate *best = &wake->best;
+
+	if (best->cpu < 0 || candidate->gain < best->gain)
+		return true;
+	if (candidate->gain != best->gain || best->cpu == wake->prev_cpu)
+		return false;
+	return candidate->cpu == wake->prev_cpu || candidate->cpu < best->cpu;
+}
+
+static void ems_test_candidate(struct ems_wake *wake, const struct ems_group *group,
+			       const struct ems_state_range *range,
+			       const struct ems_group_load *load, u64 base,
+			       struct ems_candidate *candidate)
+{
+	candidate->gain = ems_placement_gain(group, range, *load, candidate, base);
+	if (ems_is_better(wake, candidate))
+		wake->best = *candidate;
+}
+
+/* cpu_capacity is already reduced for RT/DL. Scale its remaining fraction
+ * to the fresh ceiling, then compare it with CFS demand alone.
+ */
+static unsigned int ems_fair_capacity(struct rq *rq, unsigned int ceiling)
+{
+	unsigned long orig = READ_ONCE(rq->cpu_capacity_orig);
+	unsigned long fair = READ_ONCE(rq->cpu_capacity);
+
+	if (!orig)
+		return 0;
+	return div64_ul((u64)min(orig, fair) * ceiling, orig);
+}
+
+static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
+					      const struct ems_group *group,
+					      bool accounted)
+{
+	struct ems_candidate least = { .cpu = -1 };
+	struct ems_state_range range;
+	struct ems_group_load load = {};
+	unsigned int policy_max, min_freq, max_freq, high, original, current_cap;
+	int cpu, first, qos_min, qos_max;
+	bool prev_fits = false;
+	u64 policy, base;
+
+	first = cpumask_first_and(wake->active, &group->possible_cpus);
+	if (first >= nr_cpu_ids)
+		return EMS_SHADOW_SELECTED;
+
+	policy = ems_policy_range(first);
+	policy_max = policy >> 32;
+	qos_min = pm_qos_request(group->qos_min_class);
+	qos_max = pm_qos_request(group->qos_max_class);
+	if (!policy || qos_min < 0 || qos_max <= 0)
+		return EMS_SHADOW_NO_LIMITS;
+
+	min_freq = max_t(unsigned int, (u32)policy, qos_min);
+	max_freq = min_t(unsigned int, policy_max, qos_max);
+	if (!ems_energy_range(group, min_freq, max_freq, &range))
+		return EMS_SHADOW_NO_LIMITS;
+
+	high = group->core.cap_states[range.last].cap;
+	original = group->core.cap_states[group->core.nr_cap_states - 1].cap;
+	/* freq_scale is cur/policy_max, independent of ACME's QoS ceiling. */
+	current_cap = div_u64((u64)original * min(policy_max, group->ref_freq),
+			      group->ref_freq);
+	current_cap = current_cap *
+		      min_t(unsigned long, cpufreq_scale_freq_capacity(NULL, first),
+			    SCHED_CAPACITY_SCALE) >> SCHED_CAPACITY_SHIFT;
+
+	for_each_cpu_and(cpu, wake->active, &group->possible_cpus) {
+		struct ems_candidate candidate = { .cpu = cpu };
+		struct rq *rq = cpu_rq(cpu);
+		unsigned long fair, rt;
+
+		if (!cpu_online(cpu) || ems_policy_range(cpu) != policy)
+			return EMS_SHADOW_SNAPSHOT_CHANGED;
+
+		fair = READ_ONCE(rq->cfs.avg.util_avg);
+		if (accounted && cpu == task_cpu(wake->task))
+			fair -= min_t(unsigned long, fair, wake->util);
+		fair = min_t(unsigned long, fair, original);
+		rt = min_t(unsigned long, READ_ONCE(rq->rt.avg.util_avg), original);
+		candidate.util = fair + rt + wake->util;
+		candidate.old_util = min_t(unsigned long, fair + rt, high);
+		candidate.capacity = ems_fair_capacity(rq, range.ceiling);
+		candidate.ceiling = range.ceiling;
+		candidate.current_capacity = current_cap;
+		candidate.spare_capacity = candidate.capacity -
+					  min_t(unsigned long, fair, candidate.capacity);
+		load.active++;
+		ems_energy_add(&load, 0, candidate.old_util);
+
+		if (cpu == wake->prev_cpu)
+			wake->prev = candidate;
+		if (cpu == wake->ehmp_cpu)
+			wake->ehmp = candidate;
+		if (!ems_cpu_eligible(wake, cpu))
+			continue;
+
+		wake->has_eligible = true;
+		if (wake->util >= candidate.spare_capacity ||
+		    candidate.util >= range.ceiling || candidate.util > high)
+			continue;
+
+		if (cpu == wake->prev_cpu) {
+			prev_fits = true;
+			continue;
+		}
+		if (least.cpu < 0 || candidate.util < least.util)
+			least = candidate;
+	}
+
+	base = ems_group_energy(group, &range, &load);
+	if (wake->prev.cpu >= 0 && cpumask_test_cpu(wake->prev.cpu, &group->possible_cpus)) {
+		if (prev_fits)
+			ems_test_candidate(wake, group, &range, &load, base, &wake->prev);
+		else
+			wake->prev.gain = ems_placement_gain(group, &range, load, &wake->prev, base);
+	}
+	if (least.cpu >= 0)
+		ems_test_candidate(wake, group, &range, &load, base, &least);
+	if (wake->ehmp.cpu >= 0 && cpumask_test_cpu(wake->ehmp.cpu, &group->possible_cpus))
+		wake->ehmp.gain = ems_placement_gain(group, &range, load, &wake->ehmp, base);
+
+	if (ems_policy_range(first) != policy ||
+	    pm_qos_request(group->qos_min_class) != qos_min ||
+	    pm_qos_request(group->qos_max_class) != qos_max)
+		return EMS_SHADOW_SNAPSHOT_CHANGED;
+	return EMS_SHADOW_SELECTED;
+}
+
+void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
+		       int prev_cpu, int ehmp_cpu, struct ems_shadow_result *result)
+{
+	const struct ems_model *model = ems_model_get();
+	cpumask_t active;
+	struct ems_wake wake = {
+		.task = p,
+		.sd = sd,
+		.rd = READ_ONCE(cpu_rq(prev_cpu)->rd),
+		.active = &active,
+		.prev_cpu = prev_cpu,
+		.ehmp_cpu = ehmp_cpu,
+		.best.cpu = -1,
+		.prev.cpu = -1,
+		.ehmp.cpu = -1,
+	};
+	unsigned int i;
+	bool accounted;
+
+	result->cpu = -1;
+	result->task_util = wake.util = min_t(unsigned long, task_util(p),
+					     SCHED_CAPACITY_SCALE);
+	if (!model) {
+		result->reason = EMS_SHADOW_NO_MODEL;
+		return;
+	}
+	if (!wake.util) {
+		result->reason = EMS_SHADOW_ZERO_UTIL;
+		return;
+	}
+#ifdef CONFIG_SCHED_WALT
+	if (!READ_ONCE(walt_disabled) && READ_ONCE(sysctl_sched_use_walt_cpu_util)) {
+		result->reason = EMS_SHADOW_UNSUPPORTED_UTIL;
+		return;
+	}
+#endif
+	cpumask_copy(&active, cpu_active_mask);
+	accounted = READ_ONCE(p->se.avg.last_update_time) &&
+		    cpumask_test_cpu(task_cpu(p), &active);
+	if (accounted && ems_cpu_throttled(p, task_cpu(p))) {
+		result->reason = EMS_SHADOW_SOURCE_THROTTLED;
+		return;
+	}
+
+	for (i = 0; i < model->nr_groups; i++) {
+		result->reason = ems_eval_group(&wake, &model->groups[i], accounted);
+		if (result->reason != EMS_SHADOW_SELECTED)
+			return;
+	}
+
+	if (!cpumask_equal(&active, cpu_active_mask) ||
+	    READ_ONCE(cpu_rq(prev_cpu)->rd) != wake.rd ||
+	    (wake.best.cpu >= 0 &&
+	     (!cpu_online(wake.best.cpu) || !ems_cpu_eligible(&wake, wake.best.cpu)))) {
+		result->reason = EMS_SHADOW_SNAPSHOT_CHANGED;
+		return;
+	}
+
+	result->prev_cost_valid = wake.prev.cpu >= 0;
+	result->ehmp_cost_valid = wake.ehmp.cpu >= 0;
+	if (result->ehmp_cost_valid) {
+		result->ehmp_delta = wake.ehmp.gain - wake.prev.gain;
+		result->ehmp_capacity = wake.ehmp.capacity;
+		result->ehmp_ceiling = wake.ehmp.ceiling;
+		result->ehmp_spare_capacity = wake.ehmp.spare_capacity;
+	}
+	if (wake.best.cpu < 0) {
+		result->reason = wake.has_eligible ? EMS_SHADOW_NO_FIT :
+						   EMS_SHADOW_NO_ELIGIBLE_CPU;
+		return;
+	}
+
+	result->cpu = wake.best.cpu;
+	result->capacity = wake.best.capacity;
+	result->ceiling = wake.best.ceiling;
+	result->current_capacity = wake.best.current_capacity;
+	result->spare_capacity = wake.best.spare_capacity;
+	result->delta = wake.best.gain - wake.prev.gain;
+}
