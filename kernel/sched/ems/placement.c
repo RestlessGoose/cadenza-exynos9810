@@ -6,6 +6,7 @@
 #include <linux/cpufreq.h>
 #include <linux/math64.h>
 #include <linux/pm_qos.h>
+#include <linux/sched/sysctl.h>
 
 #include "../sched.h"
 #include "energy.h"
@@ -264,7 +265,9 @@ void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
 		return;
 	}
 #ifdef CONFIG_SCHED_WALT
-	if (!READ_ONCE(walt_disabled) && READ_ONCE(sysctl_sched_use_walt_cpu_util)) {
+	if (!READ_ONCE(walt_disabled) &&
+	    (READ_ONCE(sysctl_sched_use_walt_cpu_util) ||
+	     READ_ONCE(sysctl_sched_use_walt_task_util))) {
 		result->reason = EMS_SHADOW_UNSUPPORTED_UTIL;
 		return;
 	}

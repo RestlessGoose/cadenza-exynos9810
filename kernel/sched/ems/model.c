@@ -286,10 +286,14 @@ static void ems_model_retry(struct work_struct *work)
 {
 	int ret = ems_model_prepare();
 
+	if (!ret)
+		return;
 	WRITE_ONCE(model_error, ret);
 	if ((ret == -EAGAIN || ret == -ENOMEM) && retries) {
 		retries--;
 		schedule_delayed_work(&ems_model_work, HZ);
+	} else {
+		cpufreq_unregister_notifier(&ems_policy_notifier, CPUFREQ_POLICY_NOTIFIER);
 	}
 }
 
