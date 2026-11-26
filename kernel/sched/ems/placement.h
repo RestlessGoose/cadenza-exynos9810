@@ -42,6 +42,7 @@ struct task_struct;
 struct ems_shadow_result {
 	enum ems_shadow_reason reason;
 	int cpu;
+	int raw_cpu;
 	unsigned int task_util;
 	unsigned int capacity;
 	unsigned int ceiling;
@@ -50,9 +51,16 @@ struct ems_shadow_result {
 	unsigned int ehmp_capacity;
 	unsigned int ehmp_ceiling;
 	unsigned int ehmp_spare_capacity;
+	unsigned int ehmp_util;
+	bool ehmp_eligible;
+	bool ehmp_fits;
+	bool ehmp_ranked;
 	bool ehmp_cost_valid;
 	bool prev_cost_valid;
+	bool margin_valid;
+	u64 prev_total;
 	s64 delta;
+	s64 raw_delta;
 	s64 ehmp_delta;
 	struct ems_limit_sample limits;
 };

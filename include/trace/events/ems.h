@@ -31,10 +31,15 @@ TRACE_EVENT(ems_shadow,
 		__field(int,	accounting_cpu)
 		__field(int,	ehmp_cpu)
 		__field(int,	ems_cpu)
+		__field(int,	raw_cpu)
 		__field(int,	reason)
 		__field(bool,	agree)
 		__field(bool,	prev_cost_valid)
 		__field(bool,	ehmp_cost_valid)
+		__field(bool,	margin_valid)
+		__field(bool,	ehmp_eligible)
+		__field(bool,	ehmp_fits)
+		__field(bool,	ehmp_ranked)
 		__field(u32,	task_util)
 		__field(u32,	capacity)
 		__field(u32,	ceiling)
@@ -43,7 +48,10 @@ TRACE_EVENT(ems_shadow,
 		__field(u32,	ehmp_capacity)
 		__field(u32,	ehmp_ceiling)
 		__field(u32,	ehmp_spare_capacity)
+		__field(u32,	ehmp_util)
+		__field(u64,	prev_total)
 		__field(s64,	delta)
+		__field(s64,	raw_delta)
 		__field(s64,	ehmp_delta)
 	),
 
@@ -53,10 +61,15 @@ TRACE_EVENT(ems_shadow,
 		__entry->accounting_cpu = task_cpu(p);
 		__entry->ehmp_cpu = ehmp_cpu;
 		__entry->ems_cpu = r->cpu;
+		__entry->raw_cpu = r->raw_cpu;
 		__entry->reason = r->reason;
 		__entry->agree = r->reason == EMS_SHADOW_SELECTED && r->cpu == ehmp_cpu;
 		__entry->prev_cost_valid = r->prev_cost_valid;
 		__entry->ehmp_cost_valid = r->ehmp_cost_valid;
+		__entry->margin_valid = r->margin_valid;
+		__entry->ehmp_eligible = r->ehmp_eligible;
+		__entry->ehmp_fits = r->ehmp_fits;
+		__entry->ehmp_ranked = r->ehmp_ranked;
 		__entry->task_util = r->task_util;
 		__entry->capacity = r->capacity;
 		__entry->ceiling = r->ceiling;
@@ -65,11 +78,14 @@ TRACE_EVENT(ems_shadow,
 		__entry->ehmp_capacity = r->ehmp_capacity;
 		__entry->ehmp_ceiling = r->ehmp_ceiling;
 		__entry->ehmp_spare_capacity = r->ehmp_spare_capacity;
+		__entry->ehmp_util = r->ehmp_util;
+		__entry->prev_total = r->prev_total;
 		__entry->delta = r->delta;
+		__entry->raw_delta = r->raw_delta;
 		__entry->ehmp_delta = r->ehmp_delta;
 	),
 
-	TP_printk("pid=%d prev_cpu=%d accounting_cpu=%d ehmp_candidate=%d ems_candidate=%d reason=%s agree=%d task_util=%u capacity=%u ceiling=%u current_capacity=%u spare=%u ehmp_capacity=%u ehmp_ceiling=%u ehmp_spare=%u prev_cost_valid=%d ehmp_cost_valid=%d delta=%lld ehmp_delta=%lld",
+	TP_printk("pid=%d prev_cpu=%d accounting_cpu=%d ehmp_candidate=%d ems_candidate=%d reason=%s agree=%d task_util=%u capacity=%u ceiling=%u current_capacity=%u spare=%u ehmp_capacity=%u ehmp_ceiling=%u ehmp_spare=%u prev_cost_valid=%d ehmp_cost_valid=%d delta=%lld ehmp_delta=%lld raw_candidate=%d raw_delta=%lld margin_valid=%d prev_total=%llu ehmp_util=%u ehmp_eligible=%d ehmp_fits=%d ehmp_ranked=%d",
 		__entry->pid, __entry->prev_cpu, __entry->accounting_cpu,
 		__entry->ehmp_cpu, __entry->ems_cpu,
 		__print_symbolic(__entry->reason,
@@ -86,7 +102,10 @@ TRACE_EVENT(ems_shadow,
 		__entry->ceiling, __entry->current_capacity, __entry->spare_capacity,
 		__entry->ehmp_capacity, __entry->ehmp_ceiling, __entry->ehmp_spare_capacity,
 		__entry->prev_cost_valid, __entry->ehmp_cost_valid,
-		__entry->delta, __entry->ehmp_delta)
+		__entry->delta, __entry->ehmp_delta, __entry->raw_cpu,
+		__entry->raw_delta, __entry->margin_valid, __entry->prev_total,
+		__entry->ehmp_util, __entry->ehmp_eligible, __entry->ehmp_fits,
+		__entry->ehmp_ranked)
 );
 
 TRACE_DEFINE_ENUM(EMS_LIMIT_NO_POLICY);

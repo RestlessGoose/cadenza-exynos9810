@@ -23,6 +23,8 @@ struct ems_candidate {
 	unsigned int ceiling;
 	unsigned int current_capacity;
 	unsigned int spare_capacity;
+	bool eligible;
+	bool fits;
 	s64 gain;
 };
 
@@ -35,6 +37,9 @@ struct ems_wake {
 	int ehmp_cpu;
 	unsigned int util;
 	bool has_eligible;
+	bool ehmp_ranked;
+	bool incomplete_cost;
+	u64 base_total;
 	struct ems_candidate best;
 	struct ems_candidate prev;
 	struct ems_candidate ehmp;
@@ -169,7 +174,7 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 	struct ems_group_load load = {};
 	unsigned int original, current_cap;
 	int cpu, first;
-	bool prev_here = false, ehmp_here = false, prev_fits = false;
+	bool prev_here = false, ehmp_here = false, eligible = false;
 	u64 policy, base;
 
 	first = cpumask_first_and(wake->active, &group->possible_cpus);
@@ -186,8 +191,10 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 	};
 	limits.issue = ems_group_range(group, &limits, &range);
 	if (limits.issue != EMS_LIMIT_OK) {
-		if (!ems_group_needed(wake, group))
+		if (!ems_group_needed(wake, group)) {
+			wake->incomplete_cost = true;
 			return EMS_SHADOW_SELECTED;
+		}
 		if (ems_limits_changed(group, &limits, policy))
 			return EMS_SHADOW_SNAPSHOT_CHANGED;
 		limits.group = group_idx;
@@ -224,6 +231,10 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 		candidate.current_capacity = current_cap;
 		candidate.spare_capacity = candidate.capacity -
 					  min_t(unsigned long, fair, candidate.capacity);
+		candidate.eligible = ems_cpu_eligible(wake, cpu);
+		candidate.fits = candidate.eligible &&
+				 wake->util < candidate.spare_capacity &&
+				 candidate.util < range.ceiling;
 		load.active++;
 		ems_energy_add(&load, 0, candidate.old_util);
 
@@ -235,28 +246,17 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 			wake->ehmp = candidate;
 			ehmp_here = true;
 		}
-		if (!ems_cpu_eligible(wake, cpu))
+		eligible |= candidate.eligible;
+		if (!candidate.fits || cpu == wake->prev_cpu)
 			continue;
-
-		wake->has_eligible = true;
-		if (wake->util >= candidate.spare_capacity ||
-		    candidate.util >= range.ceiling)
-			continue;
-
-		if (cpu == wake->prev_cpu) {
-			prev_fits = true;
-			continue;
-		}
 		if (least.cpu < 0 || candidate.util < least.util)
 			least = candidate;
 	}
 
-	if (!prev_here && !ehmp_here && least.cpu < 0)
-		return EMS_SHADOW_SELECTED;
-
+	wake->has_eligible |= eligible;
 	base = ems_group_energy(group, &range, &load);
 	if (prev_here) {
-		if (prev_fits)
+		if (wake->prev.fits)
 			ems_test_candidate(wake, group, &range, &load, base, &wake->prev);
 		else
 			wake->prev.gain = ems_placement_gain(group, &range, load, &wake->prev, base);
@@ -264,6 +264,8 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 	if (least.cpu >= 0)
 		ems_test_candidate(wake, group, &range, &load, base, &least);
 	if (ehmp_here) {
+		wake->ehmp_ranked = (wake->ehmp.cpu == wake->prev.cpu && wake->prev.fits) ||
+				    wake->ehmp.cpu == least.cpu;
 		if (wake->ehmp.cpu == wake->prev.cpu)
 			wake->ehmp.gain = wake->prev.gain;
 		else if (wake->ehmp.cpu == least.cpu)
@@ -273,8 +275,13 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 							     &wake->ehmp, base);
 	}
 
-	if (ems_limits_changed(group, &limits, policy))
-		return EMS_SHADOW_SNAPSHOT_CHANGED;
+	if (ems_limits_changed(group, &limits, policy)) {
+		if (eligible || prev_here || ehmp_here)
+			return EMS_SHADOW_SNAPSHOT_CHANGED;
+		wake->incomplete_cost = true;
+	} else {
+		wake->base_total += base;
+	}
 	return EMS_SHADOW_SELECTED;
 }
 
@@ -296,10 +303,38 @@ static bool ems_active_changed(const struct cpumask *active)
 	return false;
 }
 
+static bool ems_candidate_changed(const struct ems_wake *wake,
+				  const struct ems_candidate *candidate)
+{
+	int cpu = candidate->cpu;
+
+	return !cpu_online(cpu) || !ems_cpu_eligible(wake, cpu) ||
+	       ems_fair_capacity(cpu_rq(cpu), candidate->ceiling) != candidate->capacity;
+}
+
+static const struct ems_candidate *ems_apply_margin(const struct ems_wake *wake,
+						    struct ems_shadow_result *result)
+{
+	u64 prev_total, best_total;
+
+	/* The donor compares absolute costs over the whole active system. */
+	if (wake->incomplete_cost || !wake->prev.fits)
+		return &wake->best;
+
+	prev_total = (s64)wake->base_total + wake->prev.gain;
+	best_total = (s64)wake->base_total + wake->best.gain;
+	result->prev_total = prev_total;
+	result->margin_valid = true;
+	if (best_total < prev_total - (prev_total >> 6))
+		return &wake->best;
+	return &wake->prev;
+}
+
 void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
 		       int prev_cpu, int ehmp_cpu, struct ems_shadow_result *result)
 {
 	const struct ems_model *model = ems_model_get();
+	const struct ems_candidate *selected;
 	cpumask_t active;
 	struct ems_wake wake = {
 		.task = p,
@@ -316,6 +351,7 @@ void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
 	bool accounted;
 
 	result->cpu = -1;
+	result->raw_cpu = -1;
 	result->task_util = wake.util = min_t(unsigned long, task_util(p),
 					     SCHED_CAPACITY_SCALE);
 	if (!model) {
@@ -351,9 +387,7 @@ void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
 
 	if (ems_active_changed(&active) ||
 	    READ_ONCE(cpu_rq(prev_cpu)->rd) != wake.rd ||
-	    (wake.best.cpu >= 0 &&
-	     (!cpu_online(wake.best.cpu) || !ems_cpu_eligible(&wake, wake.best.cpu) ||
-	      ems_fair_capacity(cpu_rq(wake.best.cpu), wake.best.ceiling) != wake.best.capacity))) {
+	    (wake.best.cpu >= 0 && ems_candidate_changed(&wake, &wake.best))) {
 		result->reason = EMS_SHADOW_SNAPSHOT_CHANGED;
 		return;
 	}
@@ -365,6 +399,10 @@ void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
 		result->ehmp_capacity = wake.ehmp.capacity;
 		result->ehmp_ceiling = wake.ehmp.ceiling;
 		result->ehmp_spare_capacity = wake.ehmp.spare_capacity;
+		result->ehmp_util = wake.ehmp.util;
+		result->ehmp_eligible = wake.ehmp.eligible;
+		result->ehmp_fits = wake.ehmp.fits;
+		result->ehmp_ranked = wake.ehmp_ranked;
 	}
 	if (wake.best.cpu < 0) {
 		result->reason = wake.has_eligible ? EMS_SHADOW_NO_FIT :
@@ -372,10 +410,19 @@ void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
 		return;
 	}
 
-	result->cpu = wake.best.cpu;
-	result->capacity = wake.best.capacity;
-	result->ceiling = wake.best.ceiling;
-	result->current_capacity = wake.best.current_capacity;
-	result->spare_capacity = wake.best.spare_capacity;
-	result->delta = wake.best.gain - wake.prev.gain;
+	if (!wake.incomplete_cost && wake.prev.fits && wake.prev.cpu != wake.best.cpu &&
+	    ems_candidate_changed(&wake, &wake.prev)) {
+		result->reason = EMS_SHADOW_SNAPSHOT_CHANGED;
+		return;
+	}
+
+	selected = ems_apply_margin(&wake, result);
+	result->raw_cpu = wake.best.cpu;
+	result->raw_delta = wake.best.gain - wake.prev.gain;
+	result->cpu = selected->cpu;
+	result->capacity = selected->capacity;
+	result->ceiling = selected->ceiling;
+	result->current_capacity = selected->current_capacity;
+	result->spare_capacity = selected->spare_capacity;
+	result->delta = selected->gain - wake.prev.gain;
 }
