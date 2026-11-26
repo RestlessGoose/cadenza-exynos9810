@@ -139,6 +139,28 @@ TRACE_EVENT(ems_shadow_limits,
 		__entry->qos_max, __entry->ref_freq)
 );
 
+TRACE_EVENT(ems_shadow_timing,
+
+	TP_PROTO(pid_t pid, int reason, u64 duration_ns),
+
+	TP_ARGS(pid, reason, duration_ns),
+
+	TP_STRUCT__entry(
+		__field(pid_t,	pid)
+		__field(int,	reason)
+		__field(u64,	duration_ns)
+	),
+
+	TP_fast_assign(
+		__entry->pid = pid;
+		__entry->reason = reason;
+		__entry->duration_ns = duration_ns;
+	),
+
+	TP_printk("pid=%d reason=%d duration_ns=%llu",
+		__entry->pid, __entry->reason, __entry->duration_ns)
+);
+
 #endif
 
 #include <trace/define_trace.h>
