@@ -39,39 +39,45 @@ void ems_energy_add(struct ems_group_load *load, unsigned int old_util,
 		load->busy++;
 }
 
-u64 ems_group_energy(const struct ems_group *group,
-		     const struct ems_state_range *range,
+unsigned int ems_energy_state(const struct ems_group *group,
+			      const struct ems_state_range *range,
+			      const struct ems_group_load *load)
+{
+	unsigned int idx = range->first;
+
+	while (idx < range->last && group->opps[idx].capacity < load->peak)
+		idx++;
+	return idx;
+}
+
+u64 ems_group_energy(const struct ems_group *group, unsigned int state,
 		     const struct ems_group_load *load)
 {
 	const struct ems_energy_states *core = &group->core;
 	const struct ems_energy_states *shared = &group->shared;
-	const struct ems_opp *opps = group->opps;
-	unsigned int idx = range->first;
+	const struct ems_opp *opp = &group->opps[state];
 	u64 busy, shared_busy, energy;
 
 	if (!load->active)
 		return 0;
-
-	while (idx < range->last && opps[idx].capacity < load->peak)
-		idx++;
 
 	/*
 	 * Q10 busy time across cores. For a shared domain, cap the sum at one
 	 * (the pessimistic non-overlap estimate in legacy EAS).
 	 */
 	busy = div_u64((u64)load->sum * SCHED_CAPACITY_SCALE,
-		       opps[idx].capacity);
+		       opp->capacity);
 	shared_busy = min_t(u64, busy, SCHED_CAPACITY_SCALE);
 
 	/* Unknown residency: use deepest idle for zero load and shallow
 	 * idle for the unused fraction of a busy core or shared domain.
 	 */
-	energy = busy * opps[idx].core_power;
+	energy = busy * opp->core_power;
 	energy += (load->busy * (u64)SCHED_CAPACITY_SCALE - busy) *
 		  core->idle_states[0].power;
 	energy += (load->active - load->busy) * (u64)SCHED_CAPACITY_SCALE *
 		  core->idle_states[core->nr_idle_states - 1].power;
-	energy += shared_busy * opps[idx].shared_power;
+	energy += shared_busy * opp->shared_power;
 	energy += (SCHED_CAPACITY_SCALE - shared_busy) *
 		  shared->idle_states[load->busy ? 0 : shared->nr_idle_states - 1].power;
 

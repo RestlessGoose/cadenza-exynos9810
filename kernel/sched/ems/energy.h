@@ -23,8 +23,10 @@ int ems_energy_range(const struct ems_group *group, unsigned int min_freq,
 /* The caller clips each utilization to the highest modeled reachable state. */
 void ems_energy_add(struct ems_group_load *load, unsigned int old_util,
 		    unsigned int new_util);
-u64 ems_group_energy(const struct ems_group *group,
-		     const struct ems_state_range *range,
+unsigned int ems_energy_state(const struct ems_group *group,
+			      const struct ems_state_range *range,
+			      const struct ems_group_load *load);
+u64 ems_group_energy(const struct ems_group *group, unsigned int state,
 		     const struct ems_group_load *load);
 
 #endif

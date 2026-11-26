@@ -80,10 +80,14 @@ static s64 ems_placement_gain(const struct ems_group *group,
 			      struct ems_group_load load,
 			      const struct ems_candidate *candidate, u64 base)
 {
-	unsigned int ceiling = range->ceiling;
+	unsigned int new_util = min(candidate->util, range->ceiling);
+	unsigned int state;
 
-	ems_energy_add(&load, candidate->old_util, min(candidate->util, ceiling));
-	return (s64)ems_group_energy(group, range, &load) - (s64)base;
+	if (new_util == candidate->old_util)
+		return 0;
+	ems_energy_add(&load, candidate->old_util, new_util);
+	state = ems_energy_state(group, range, &load);
+	return (s64)ems_group_energy(group, state, &load) - (s64)base;
 }
 
 static bool ems_is_better(const struct ems_wake *wake,
@@ -118,7 +122,9 @@ static unsigned int ems_fair_capacity(struct rq *rq, unsigned int ceiling)
 
 	if (!orig)
 		return 0;
-	return div64_ul((u64)min(orig, fair) * ceiling, orig);
+	if (fair >= orig)
+		return ceiling;
+	return div64_ul((u64)fair * ceiling, orig);
 }
 
 static enum ems_limit_issue ems_group_range(const struct ems_group *group,
@@ -254,7 +260,9 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 	}
 
 	wake->has_eligible |= eligible;
-	base = ems_group_energy(group, &range, &load);
+	/* Placement only adds demand, so a candidate never needs a lower state. */
+	range.first = ems_energy_state(group, &range, &load);
+	base = ems_group_energy(group, range.first, &load);
 	if (prev_here) {
 		if (wake->prev.fits)
 			ems_test_candidate(wake, group, &range, &load, base, &wake->prev);
