@@ -14,6 +14,27 @@ enum ems_shadow_reason {
 	EMS_SHADOW_SNAPSHOT_CHANGED,
 };
 
+enum ems_limit_issue {
+	EMS_LIMIT_OK,
+	EMS_LIMIT_NO_POLICY,
+	EMS_LIMIT_QOS_MIN,
+	EMS_LIMIT_QOS_MAX,
+	EMS_LIMIT_CONFLICT,
+	EMS_LIMIT_ABOVE_REFERENCE,
+	EMS_LIMIT_NO_ROW,
+};
+
+struct ems_limit_sample {
+	enum ems_limit_issue issue;
+	unsigned int group;
+	int cpu;
+	u32 policy_min;
+	u32 policy_max;
+	s32 qos_min;
+	s32 qos_max;
+	u32 ref_freq;
+};
+
 struct sched_domain;
 struct task_struct;
 
@@ -32,6 +53,7 @@ struct ems_shadow_result {
 	bool prev_cost_valid;
 	s64 delta;
 	s64 ehmp_delta;
+	struct ems_limit_sample limits;
 };
 
 void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,

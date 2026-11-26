@@ -89,6 +89,56 @@ TRACE_EVENT(ems_shadow,
 		__entry->delta, __entry->ehmp_delta)
 );
 
+TRACE_DEFINE_ENUM(EMS_LIMIT_NO_POLICY);
+TRACE_DEFINE_ENUM(EMS_LIMIT_QOS_MIN);
+TRACE_DEFINE_ENUM(EMS_LIMIT_QOS_MAX);
+TRACE_DEFINE_ENUM(EMS_LIMIT_CONFLICT);
+TRACE_DEFINE_ENUM(EMS_LIMIT_ABOVE_REFERENCE);
+TRACE_DEFINE_ENUM(EMS_LIMIT_NO_ROW);
+
+TRACE_EVENT(ems_shadow_limits,
+
+	TP_PROTO(pid_t pid, const struct ems_limit_sample *s),
+
+	TP_ARGS(pid, s),
+
+	TP_STRUCT__entry(
+		__field(pid_t,	pid)
+		__field(int,	issue)
+		__field(u32,	group)
+		__field(int,	active_cpu)
+		__field(u32,	policy_min)
+		__field(u32,	policy_max)
+		__field(s32,	qos_min)
+		__field(s32,	qos_max)
+		__field(u32,	ref_freq)
+	),
+
+	TP_fast_assign(
+		__entry->pid = pid;
+		__entry->issue = s->issue;
+		__entry->group = s->group;
+		__entry->active_cpu = s->cpu;
+		__entry->policy_min = s->policy_min;
+		__entry->policy_max = s->policy_max;
+		__entry->qos_min = s->qos_min;
+		__entry->qos_max = s->qos_max;
+		__entry->ref_freq = s->ref_freq;
+	),
+
+	TP_printk("pid=%d group=%u active_cpu=%d issue=%s policy_min=%u policy_max=%u qos_min=%d qos_max=%d ref_freq=%u",
+		__entry->pid, __entry->group, __entry->active_cpu,
+		__print_symbolic(__entry->issue,
+			{ EMS_LIMIT_NO_POLICY, "no_policy" },
+			{ EMS_LIMIT_QOS_MIN, "invalid_qos_min" },
+			{ EMS_LIMIT_QOS_MAX, "invalid_qos_max" },
+			{ EMS_LIMIT_CONFLICT, "conflicting_bounds" },
+			{ EMS_LIMIT_ABOVE_REFERENCE, "above_reference" },
+			{ EMS_LIMIT_NO_ROW, "no_modeled_row" }),
+		__entry->policy_min, __entry->policy_max, __entry->qos_min,
+		__entry->qos_max, __entry->ref_freq)
+);
+
 #endif
 
 #include <trace/define_trace.h>

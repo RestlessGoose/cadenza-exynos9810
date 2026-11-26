@@ -116,15 +116,49 @@ static unsigned int ems_fair_capacity(struct rq *rq, unsigned int ceiling)
 	return div64_ul((u64)min(orig, fair) * ceiling, orig);
 }
 
+static enum ems_limit_issue ems_group_range(const struct ems_group *group,
+					     const struct ems_limit_sample *limits,
+					     struct ems_state_range *range)
+{
+	unsigned int min_freq, max_freq;
+
+	if (!limits->policy_max)
+		return EMS_LIMIT_NO_POLICY;
+	if (limits->qos_min < 0)
+		return EMS_LIMIT_QOS_MIN;
+	if (limits->qos_max <= 0)
+		return EMS_LIMIT_QOS_MAX;
+
+	min_freq = max_t(unsigned int, limits->policy_min, limits->qos_min);
+	max_freq = min_t(unsigned int, limits->policy_max, limits->qos_max);
+	if (min_freq > max_freq)
+		return EMS_LIMIT_CONFLICT;
+	if (max_freq > group->ref_freq)
+		return EMS_LIMIT_ABOVE_REFERENCE;
+	if (!ems_energy_range(group, min_freq, max_freq, range))
+		return EMS_LIMIT_NO_ROW;
+	return EMS_LIMIT_OK;
+}
+
+static bool ems_limits_changed(const struct ems_group *group,
+			       const struct ems_limit_sample *limits, u64 policy)
+{
+	return !cpu_online(limits->cpu) || ems_policy_range(limits->cpu) != policy ||
+	       pm_qos_request(group->qos_min_class) != limits->qos_min ||
+	       pm_qos_request(group->qos_max_class) != limits->qos_max;
+}
+
 static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 					      const struct ems_group *group,
-					      bool accounted)
+					      bool accounted, unsigned int group_idx,
+					      struct ems_limit_sample *failure)
 {
 	struct ems_candidate least = { .cpu = -1 };
 	struct ems_state_range range;
+	struct ems_limit_sample limits;
 	struct ems_group_load load = {};
-	unsigned int policy_max, min_freq, max_freq, high, original, current_cap;
-	int cpu, first, qos_min, qos_max;
+	unsigned int high, original, current_cap;
+	int cpu, first;
 	bool prev_here = false, ehmp_here = false, prev_fits = false;
 	u64 policy, base;
 
@@ -133,23 +167,29 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 		return EMS_SHADOW_SELECTED;
 
 	policy = ems_policy_range(first);
-	policy_max = policy >> 32;
-	qos_min = pm_qos_request(group->qos_min_class);
-	qos_max = pm_qos_request(group->qos_max_class);
-	if (!policy || qos_min < 0 || qos_max <= 0)
-		return ems_group_needed(wake, group) ? EMS_SHADOW_NO_LIMITS :
-						     EMS_SHADOW_SELECTED;
-
-	min_freq = max_t(unsigned int, (u32)policy, qos_min);
-	max_freq = min_t(unsigned int, policy_max, qos_max);
-	if (!ems_energy_range(group, min_freq, max_freq, &range))
-		return ems_group_needed(wake, group) ? EMS_SHADOW_NO_LIMITS :
-						     EMS_SHADOW_SELECTED;
+	limits = (struct ems_limit_sample) {
+		.cpu = first,
+		.policy_min = (u32)policy,
+		.policy_max = policy >> 32,
+		.qos_min = pm_qos_request(group->qos_min_class),
+		.qos_max = pm_qos_request(group->qos_max_class),
+	};
+	limits.issue = ems_group_range(group, &limits, &range);
+	if (limits.issue != EMS_LIMIT_OK) {
+		if (!ems_group_needed(wake, group))
+			return EMS_SHADOW_SELECTED;
+		if (ems_limits_changed(group, &limits, policy))
+			return EMS_SHADOW_SNAPSHOT_CHANGED;
+		limits.group = group_idx;
+		limits.ref_freq = group->ref_freq;
+		*failure = limits;
+		return EMS_SHADOW_NO_LIMITS;
+	}
 
 	high = group->core.cap_states[range.last].cap;
 	original = group->core.cap_states[group->core.nr_cap_states - 1].cap;
 	/* freq_scale is cur/policy_max, independent of ACME's QoS ceiling. */
-	current_cap = div_u64((u64)original * min(policy_max, group->ref_freq),
+	current_cap = div_u64((u64)original * min(limits.policy_max, group->ref_freq),
 			      group->ref_freq);
 	current_cap = current_cap *
 		      min_t(unsigned long, cpufreq_scale_freq_capacity(NULL, first),
@@ -224,9 +264,7 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 							     &wake->ehmp, base);
 	}
 
-	if (ems_policy_range(first) != policy ||
-	    pm_qos_request(group->qos_min_class) != qos_min ||
-	    pm_qos_request(group->qos_max_class) != qos_max)
+	if (ems_limits_changed(group, &limits, policy))
 		return EMS_SHADOW_SNAPSHOT_CHANGED;
 	return EMS_SHADOW_SELECTED;
 }
@@ -296,7 +334,8 @@ void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
 	}
 
 	for (i = 0; i < model->nr_groups; i++) {
-		result->reason = ems_eval_group(&wake, &model->groups[i], accounted);
+		result->reason = ems_eval_group(&wake, &model->groups[i], accounted,
+						i, &result->limits);
 		if (result->reason != EMS_SHADOW_SELECTED)
 			return;
 	}
