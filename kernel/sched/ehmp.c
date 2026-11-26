@@ -17,6 +17,10 @@
 #include "sched.h"
 #include "tune.h"
 
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#include "ems/placement.h"
+#endif
+
 unsigned long task_util(struct task_struct *p)
 {
 	if (rt_task(p))
@@ -1870,6 +1874,9 @@ int exynos_select_cpu(struct task_struct *p, int prev_cpu, int sync, int sd_flag
 {
 	struct sched_domain *sd;
 	int target_cpu = -1;
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+	int shadow_candidate = -1;
+#endif
 	bool boosted, prefer_idle;
 	unsigned long min_util;
 	struct boost_trigger trigger = {
@@ -1917,12 +1924,22 @@ int exynos_select_cpu(struct task_struct *p, int prev_cpu, int sync, int sd_flag
 
 	if (sched_feat(ENERGY_AWARE) && !(cpu_rq(prev_cpu)->rd->overutilized)) {
 		target_cpu = select_energy_cpu(sd, p, prev_cpu, sd_flag, boosted);
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+		if (sched_feat(EMS_SHADOW) && (sd_flag & SD_BALANCE_WAKE) &&
+		    !sync && !boosted && !prefer_idle && cpu_selected(target_cpu))
+			shadow_candidate = target_cpu;
+#endif
 		if (cpu_selected(target_cpu))
 			goto check_ontime;
 	}
 
 check_ontime:
 	target_cpu = ontime_wakeup(p, target_cpu);
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+	/* Only observe the energy candidate if ontime kept it. */
+	if (shadow_candidate >= 0 && shadow_candidate == target_cpu)
+		ems_shadow_wakeup(sd, p, prev_cpu, shadow_candidate);
+#endif
 unlock:
 	rcu_read_unlock();
 

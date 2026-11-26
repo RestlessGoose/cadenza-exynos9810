@@ -88,6 +88,9 @@ SCHED_FEAT(ENERGY_FILTER, false)
 
 #ifdef CONFIG_SCHED_EHMP
 SCHED_FEAT(EXYNOS_HMP, true)
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+SCHED_FEAT(EMS_SHADOW, false)
+#endif
 #else
 SCHED_FEAT(EXYNOS_HMP, false)
 #endif

@@ -111,7 +111,7 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 	struct ems_group_load load = {};
 	unsigned int policy_max, min_freq, max_freq, high, original, current_cap;
 	int cpu, first, qos_min, qos_max;
-	bool prev_fits = false;
+	bool prev_here = false, ehmp_here = false, prev_fits = false;
 	u64 policy, base;
 
 	first = cpumask_first_and(wake->active, &group->possible_cpus);
@@ -162,10 +162,14 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 		load.active++;
 		ems_energy_add(&load, 0, candidate.old_util);
 
-		if (cpu == wake->prev_cpu)
+		if (cpu == wake->prev_cpu) {
 			wake->prev = candidate;
-		if (cpu == wake->ehmp_cpu)
+			prev_here = true;
+		}
+		if (cpu == wake->ehmp_cpu) {
 			wake->ehmp = candidate;
+			ehmp_here = true;
+		}
 		if (!ems_cpu_eligible(wake, cpu))
 			continue;
 
@@ -182,8 +186,11 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 			least = candidate;
 	}
 
+	if (!prev_here && !ehmp_here && least.cpu < 0)
+		return EMS_SHADOW_SELECTED;
+
 	base = ems_group_energy(group, &range, &load);
-	if (wake->prev.cpu >= 0 && cpumask_test_cpu(wake->prev.cpu, &group->possible_cpus)) {
+	if (prev_here) {
 		if (prev_fits)
 			ems_test_candidate(wake, group, &range, &load, base, &wake->prev);
 		else
@@ -191,14 +198,39 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 	}
 	if (least.cpu >= 0)
 		ems_test_candidate(wake, group, &range, &load, base, &least);
-	if (wake->ehmp.cpu >= 0 && cpumask_test_cpu(wake->ehmp.cpu, &group->possible_cpus))
-		wake->ehmp.gain = ems_placement_gain(group, &range, load, &wake->ehmp, base);
+	if (ehmp_here) {
+		if (wake->ehmp.cpu == wake->prev.cpu)
+			wake->ehmp.gain = wake->prev.gain;
+		else if (wake->ehmp.cpu == least.cpu)
+			wake->ehmp.gain = least.gain;
+		else
+			wake->ehmp.gain = ems_placement_gain(group, &range, load,
+							     &wake->ehmp, base);
+	}
 
 	if (ems_policy_range(first) != policy ||
 	    pm_qos_request(group->qos_min_class) != qos_min ||
 	    pm_qos_request(group->qos_max_class) != qos_max)
 		return EMS_SHADOW_SNAPSHOT_CHANGED;
 	return EMS_SHADOW_SELECTED;
+}
+
+static void ems_active_snapshot(struct cpumask *active)
+{
+	unsigned int i;
+
+	for (i = 0; i < BITS_TO_LONGS(nr_cpumask_bits); i++)
+		cpumask_bits(active)[i] = READ_ONCE(cpumask_bits(cpu_active_mask)[i]);
+}
+
+static bool ems_active_changed(const struct cpumask *active)
+{
+	unsigned int i;
+
+	for (i = 0; i < BITS_TO_LONGS(nr_cpumask_bits); i++)
+		if (cpumask_bits(active)[i] != READ_ONCE(cpumask_bits(cpu_active_mask)[i]))
+			return true;
+	return false;
 }
 
 void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
@@ -237,7 +269,7 @@ void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
 		return;
 	}
 #endif
-	cpumask_copy(&active, cpu_active_mask);
+	ems_active_snapshot(&active);
 	accounted = READ_ONCE(p->se.avg.last_update_time) &&
 		    cpumask_test_cpu(task_cpu(p), &active);
 	if (accounted && ems_cpu_throttled(p, task_cpu(p))) {
@@ -251,10 +283,11 @@ void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
 			return;
 	}
 
-	if (!cpumask_equal(&active, cpu_active_mask) ||
+	if (ems_active_changed(&active) ||
 	    READ_ONCE(cpu_rq(prev_cpu)->rd) != wake.rd ||
 	    (wake.best.cpu >= 0 &&
-	     (!cpu_online(wake.best.cpu) || !ems_cpu_eligible(&wake, wake.best.cpu)))) {
+	     (!cpu_online(wake.best.cpu) || !ems_cpu_eligible(&wake, wake.best.cpu) ||
+	      ems_fair_capacity(cpu_rq(wake.best.cpu), wake.best.ceiling) != wake.best.capacity))) {
 		result->reason = EMS_SHADOW_SNAPSHOT_CHANGED;
 		return;
 	}
