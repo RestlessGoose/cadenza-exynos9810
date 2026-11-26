@@ -17,9 +17,18 @@ enum ems_shadow_reason {
 };
 
 struct sched_domain;
+struct root_domain;
 struct task_struct;
 
-struct ems_shadow_result {
+struct ems_placement_guard {
+	const struct ems_group *group;
+	const struct root_domain *rd;
+	u64 policy;
+	int qos_min;
+	int qos_max;
+};
+
+struct ems_placement_result {
 	enum ems_shadow_reason reason;
 	int cpu;
 	int raw_cpu;
@@ -43,10 +52,15 @@ struct ems_shadow_result {
 	s64 raw_delta;
 	s64 ehmp_delta;
 	struct ems_limit_sample limits;
+	struct ems_placement_guard guard;
 };
 
-void ems_select_shadow(struct sched_domain *sd, struct task_struct *p,
-		       int prev_cpu, int ehmp_cpu, struct ems_shadow_result *result);
+/* An ehmp_cpu of -1 omits the comparison. Caller holds sched wakeup context. */
+void ems_select_placement(struct sched_domain *sd, struct task_struct *p,
+			  int prev_cpu, int ehmp_cpu, bool report,
+			  struct ems_placement_result *result);
+bool ems_placement_valid(struct sched_domain *sd, struct task_struct *p,
+			 int prev_cpu, const struct ems_placement_result *result);
 void ems_shadow_wakeup(struct sched_domain *sd, struct task_struct *p,
 		       int prev_cpu, int ehmp_cpu);
 

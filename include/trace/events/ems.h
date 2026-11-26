@@ -21,7 +21,7 @@ TRACE_DEFINE_ENUM(EMS_SHADOW_SNAPSHOT_CHANGED);
 TRACE_EVENT(ems_shadow,
 
 	TP_PROTO(struct task_struct *p, int prev_cpu, int ehmp_cpu,
-		 const struct ems_shadow_result *r),
+		 const struct ems_placement_result *r),
 
 	TP_ARGS(p, prev_cpu, ehmp_cpu, r),
 

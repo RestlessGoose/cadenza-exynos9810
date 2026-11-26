@@ -9,18 +9,18 @@
 void ems_shadow_wakeup(struct sched_domain *sd, struct task_struct *p,
 		       int prev_cpu, int ehmp_cpu)
 {
-	struct ems_shadow_result result;
+	struct ems_placement_result result;
 	u64 start = 0;
 	bool timed;
 
 	if (!trace_ems_shadow_enabled())
 		return;
 
-	result = (struct ems_shadow_result){};
+	result = (struct ems_placement_result){};
 	timed = trace_ems_shadow_timing_enabled();
 	if (timed)
 		start = sched_clock();
-	ems_select_shadow(sd, p, prev_cpu, ehmp_cpu, &result);
+	ems_select_placement(sd, p, prev_cpu, ehmp_cpu, true, &result);
 	if (timed) {
 		u64 end = sched_clock();
 
