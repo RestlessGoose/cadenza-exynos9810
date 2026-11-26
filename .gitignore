@@ -14,6 +14,7 @@
 # Cadenza generated products
 /Cadenza/Product/*
 !/Cadenza/Product/.gitkeep
+/Cadenza/Logs/
 
 # Python cache files
 __pycache__/

@@ -15,29 +15,45 @@ publish_dir=
 
 usage() {
     cat <<'EOF'
-Usage: ./cadenza.sh [--clang [--lld|--llvm [--thinlto]]] [-c|--clean]
+Usage: ./cadenza.sh
+       ./cadenza.sh [--gcc | --clang [--lld|--llvm [--thinlto]]]
+                    [--selinux=enforcing|--selinux=permissive] [-c|--clean]
        ./cadenza.sh --help
 
+With no arguments, an interactive terminal opens the build wizard. Pass
+at least one option to build unattended.
+
 Build the Cadenza Note9 kernel and package a boot image under Cadenza/Product.
+The Galaxy S9, S9+, multi-device ZIPs and KernelSU Next are unavailable in
+this checkout. EMS and eHMP are enabled in the shipped configuration.
+
 The default compiler is Samsung GCC. --clang uses Clang 23 with its integrated
 assembler and the GNU kernel linker. Add --lld to use Clang 23's LLD for kernel
 links, or --llvm for the complete LLVM target toolchain. Add --thinlto to
 --clang --llvm for experimental ThinLTO. Set CADENZA_CLANG_BIN to override
 the Clang bin directory.
 
-Builds use out-cadenza/crownlte/<profile>/template. The previous out and
-out-clang23* directories are retained as reference builds.
+Builds use out-cadenza/crownlte/<profile>/<selinux-mode>. Command-line builds
+keep the template's original permissive boot arguments unless --selinux is
+specified. The wizard defaults to enforcing. The previous out and
+out-clang23* directories remain available as reference builds.
 -c and --clean run Kbuild mrproper in the selected output directory first.
 Set JOBS to override the number of parallel build jobs.
 EOF
 }
 
-log() {
-    if [[ -t 1 ]]; then
-        printf '\033[1;36m[Cadenza]\033[0m %s\n' "$*"
-    else
-        printf '[Cadenza] %s\n' "$*"
+init_style() {
+    accent= reset=
+    local colors
+    if [[ -t 1 && ! -v NO_COLOR && ${TERM:-dumb} != dumb ]] &&
+       colors=$(tput colors 2>/dev/null) && [[ $colors =~ ^[0-9]+$ ]] && (( colors >= 8 )); then
+        accent=$'\033[1;36m'
+        reset=$'\033[0m'
     fi
+}
+
+log() {
+    printf '%s[Cadenza]%s %s\n' "$accent" "$reset" "$*"
 }
 
 die() {
@@ -103,7 +119,7 @@ check_inputs() {
     for suffix in base board cmdline dttype hashtype imgtype kernel_offset os_patch_level os_version \
                   pagesize ramdisk.cpio.gz ramdisk_offset ramdiskcomp second_offset tags_offset tailtype; do
         tf=$template/split_img/boot.img-$suffix
-        [[ -s $tf && -r $tf ]] || die "missing template input: $tf"
+        [[ ! -L $tf && -s $tf && -r $tf ]] || die "missing or unsafe template input: $tf"
     done
     [[ ! -e $template/split_img/boot.img-kernel && ! -L $template/split_img/boot.img-kernel ]] ||
         die "Template must not contain a kernel"
@@ -145,6 +161,18 @@ configure() {
                   F2FS_FS F2FS_FS_XATTR F2FS_FS_SECURITY F2FS_FS_ENCRYPTION FS_ENCRYPTION; do
         grep -Fxq "CONFIG_$option=y" "$config" || die "CONFIG_$option must be enabled in $config"
     done
+    if [[ $selinux != template ]]; then
+        grep -Fxq 'CONFIG_SECURITY_SELINUX_DEVELOP=y' "$config" ||
+            die "SELinux mode selection requires CONFIG_SECURITY_SELINUX_DEVELOP=y"
+        if grep -Fxq 'CONFIG_CMDLINE_FORCE=y' "$config"; then
+            die "CONFIG_CMDLINE_FORCE overrides the staged SELinux boot arguments"
+        fi
+        if [[ $selinux == permissive && ${SEC_BUILD_OPTION_VTS:-} == false &&
+              ${TARGET_BUILD_VARIANT:-} == user && ${SEC_BUILD_OPTION_PRODUCT_SHIP:-} == true &&
+              ${SEC_BUILD_OPTION_SELINUX_ENFORCE:-} == true ]]; then
+            die "Samsung build settings force SELinux enforcing"
+        fi
+    fi
     if [[ $use_clang == true ]]; then
         grep -Fxq 'CONFIG_CC_STACKPROTECTOR_STRONG=y' "$config" ||
             die "strong stack protection must be enabled in $config"
@@ -180,13 +208,19 @@ stage_image() {
     scratch=$(mktemp -d "$aik/.cadenza-repack.XXXXXXXX")
     mkdir "$scratch/ramdisk" "$scratch/split_img"
     cp -a -- "$template/ramdisk/." "$scratch/ramdisk/"
-    local file split=$scratch/split_img
+    local file split=$scratch/split_img dtc=$out/scripts/dtc/dtc
+    local dtb=$out/arch/arm64/boot/dts/$DTB_TARGET
     for file in "$template/split_img/"*; do
         [[ ${file##*/} != boot.img-dt ]] || continue
         cp -a -- "$file" "$split/"
     done
-    python3 "$boot_tool" pack-dtbh "$out/arch/arm64/boot/dts/$DTB_TARGET" \
-        "$out/scripts/dtc/dtc" "$DTB_HW_REV_START" "$DTB_HW_REV_END" "$split/boot.img-dt"
+    if [[ $selinux != template ]]; then
+        python3 "$boot_tool" set-selinux "$selinux" "$dtb" "$dtc" \
+            "$split/boot.img-cmdline" "$scratch/selected.dtb"
+        dtb=$scratch/selected.dtb
+    fi
+    python3 "$boot_tool" pack-dtbh "$dtb" "$dtc" \
+        "$DTB_HW_REV_START" "$DTB_HW_REV_END" "$split/boot.img-dt"
     cp -- "$image" "$split/boot.img-kernel"
 }
 
@@ -199,11 +233,18 @@ package_image() {
     [[ -s $candidate ]] || die "AIK did not create an image"
 
     stage=validation
-    python3 "$boot_tool" validate-boot "$candidate" "$template/boot-header.bin" \
-        "$image" "$split/boot.img-ramdisk.cpio.gz" "$split/boot.img-dt"
+    local validation=(validate-boot "$candidate" "$template/boot-header.bin"
+        "$image" "$split/boot.img-ramdisk.cpio.gz" "$split/boot.img-dt")
+    if [[ $selinux != template ]]; then
+        validation+=(--cmdline "$split/boot.img-cmdline")
+    fi
+    python3 "$boot_tool" "${validation[@]}"
 
     stage=publishing
     local destination=$product/$version-$build_time.img
+    if [[ $selinux != template ]]; then
+        destination=$product/$version-$build_time-$device-$profile-$selinux.img
+    fi
     publish_dir=$(mktemp -d "$product/.cadenza-publish.XXXXXXXX")
     cp -- "$candidate" "$publish_dir/image"
     # A hard link publishes the already validated image atomically and rejects collisions.
@@ -217,6 +258,8 @@ defaults() {
     device=crownlte
     selinux=template
     clean=false
+    save_log=false
+    use_gcc=false
     use_clang=false
     use_lld=false
     use_llvm=false
@@ -227,14 +270,17 @@ parse_args() {
     local option
     for option in "$@"; do
         case $option in
+            --gcc) use_gcc=true ;;
             --clang) use_clang=true ;;
             --lld) use_lld=true ;;
             --llvm) use_llvm=true ;;
             --thinlto) use_thinlto=true ;;
+            --selinux=enforcing|--selinux=permissive) selinux=${option#*=} ;;
             -c|--clean) clean=true ;;
             *) die "unknown option: $option (see --help)" ;;
         esac
     done
+    [[ $use_gcc == false || $use_clang == false ]] || die "--gcc and --clang select different compilers"
     [[ $use_lld == false || $use_clang == true ]] || die "--lld requires --clang"
     [[ $use_llvm == false || $use_clang == true ]] || die "--llvm requires --clang"
     [[ $use_llvm == false || $use_lld == false ]] || die "--lld and --llvm select different profiles"
@@ -242,23 +288,152 @@ parse_args() {
 }
 
 select_output() {
-    profile=out
+    profile=gcc
+    profile_label="Samsung GCC"
     if [[ $use_thinlto == true ]]; then
-        profile=out-clang23-thinlto
+        profile=clang23-thinlto
+        profile_label="Clang 23.0.1 with LLVM tools and ThinLTO"
     elif [[ $use_llvm == true ]]; then
-        profile=out-clang23-llvm
+        profile=clang23-llvm
+        profile_label="Clang 23.0.1 with LLVM tools"
     elif [[ $use_lld == true ]]; then
-        profile=out-clang23-lld
+        profile=clang23-lld
+        profile_label="Clang 23.0.1 with LLD and GNU utilities"
     elif [[ $use_clang == true ]]; then
-        profile=out-clang23
+        profile=clang23
+        profile_label="Clang 23.0.1 with GNU linker and utilities"
     fi
     output_name=$BUILD_ROOT/$device/$profile/$selinux
     out=$root/$output_name
 }
 
+heading() {
+    printf '\n%s%s%s\n' "$accent" "$*" "$reset"
+}
+
+ask() {
+    local prompt=$1 default=$2 accepted=$3
+    while true; do
+        printf '%s ' "$prompt"
+        IFS= read -r answer || return 1
+        answer=${answer:-$default}
+        case $answer in
+            $accepted) return 0 ;;
+            *) printf 'Invalid selection. Try again.\n' ;;
+        esac
+    done
+}
+
+wizard() {
+    local kernel branch answer= build_kind=Incremental thinlto=Off logs=Off
+    kernel=$(awk -F '[[:space:]]*=[[:space:]]*' '
+        $1 == "VERSION" { major = $2 }
+        $1 == "PATCHLEVEL" { minor = $2 }
+        $1 == "SUBLEVEL" { patch = $2 }
+        $1 == "EXTRAVERSION" { print major "." minor "." patch $2; exit }
+    ' Makefile)
+    branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null ||
+             git rev-parse --short HEAD 2>/dev/null) || branch=unknown
+    heading "Cadenza | Build configuration"
+    printf 'Linux %s  ·  %s\n' "$kernel" "$branch"
+    printf '%s\n' '----------------------------------------'
+
+    heading "1 / 7  Target device"
+    printf '%s\n' '  1) Galaxy S9 (starlte) — unavailable' \
+                   '  2) Galaxy S9+ (star2lte) — unavailable' \
+                   '  3) Galaxy Note9 (crownlte)' \
+                   '  4) All devices (ZIP) — unavailable'
+    while true; do
+        ask 'Select a device [1–4]:' '' '[1-4]' || return 1
+        case $answer in
+            3) device=crownlte; break ;;
+            1|2) printf 'This checkout lacks a device-specific DTS and boot template for that target.\n' ;;
+            4) printf 'This checkout lacks multi-device ZIP packaging.\n' ;;
+        esac
+    done
+
+    heading "2 / 7  Compiler profile"
+    printf '%s\n' '  1) Clang 23.0.1 (GNU linker and utilities)' \
+                   '  2) Clang 23.0.1 LLVM' \
+                   '  3) Clang 23.0.1 LLVM ThinLTO (default)'
+    ask 'Select a compiler [3]:' 3 '[1-3]' || return 1
+    case $answer in
+        1) parse_args --clang ;;
+        2) parse_args --clang --llvm ;;
+        3) parse_args --clang --llvm --thinlto; thinlto=On ;;
+    esac
+
+    heading "3 / 7  SELinux"
+    printf '%s\n' '  1) Permissive' '  2) Enforcing (default)'
+    ask 'Select policy mode [2]:' 2 '[12]' || return 1
+    case $answer in
+        1) selinux=permissive ;;
+        2) selinux=enforcing ;;
+    esac
+
+    heading "4 / 7  KernelSU Next"
+    while true; do
+        ask 'Enable KernelSU Next? [y/N]' n '[yYnN]' || return 1
+        case $answer in
+            [nN]) break ;;
+            *) printf 'Unavailable. This branch has no KernelSU Next source or build integration.\n' ;;
+        esac
+    done
+
+    heading "5 / 7  Clean build"
+    ask 'Clean build? [y/N]' n '[yYnN]' || return 1
+    if [[ $answer == [yY] ]]; then
+        clean=true
+        build_kind=Clean
+    fi
+
+    heading "6 / 7  Build logs"
+    ask 'Save build logs? [y/N]' n '[yYnN]' || return 1
+    if [[ $answer == [yY] ]]; then
+        save_log=true
+        logs="On (Cadenza/Logs)"
+    fi
+
+    select_output
+    heading "7 / 7  Build summary"
+    printf '%-16s %s\n' \
+        'Target' 'Galaxy Note9 (crownlte)' \
+        'Compiler' "$profile_label" \
+        'ThinLTO' "$thinlto" \
+        'SELinux' "$selinux" \
+        'KernelSU Next' 'Off' \
+        'Build' "$build_kind" \
+        'Logs' "$logs" \
+        'Output' "$output_name" \
+        'Scheduler' 'eHMP + EMS model adapter (debugfs)'
+    printf '%s\n' '----------------------------------------'
+    ask 'Proceed with build? [Y/n]' y '[yYnN]' || return 1
+    [[ $answer == [yY] ]]
+}
+
+build_with_log() {
+    local logs=$root/Cadenza/Logs logfile stamp
+    local -a statuses
+    [[ ! -L $root/Cadenza && ! -L $logs ]] || die "expected a real log directory: $logs"
+    mkdir -p -- "$logs"
+    stamp=$(date '+%F-%H%M%S')
+    logfile=$(mktemp -- "$logs/$device-$profile-$selinux-$stamp-XXXXXXXX.log")
+    log "Build log: $logfile"
+    accent= reset=
+    set +e
+    (set -e; build) 2>&1 | tee -- "$logfile"
+    statuses=("${PIPESTATUS[@]}")
+    set -e
+    if (( statuses[0] != 0 )); then
+        return "${statuses[0]}"
+    fi
+    return "${statuses[1]}"
+}
+
 build() {
     trap 'printf "Cadenza (%s): command failed at line %s\n" "$stage" "$LINENO" >&2' ERR
     trap cleanup EXIT
+    log "Building $device with $profile ($selinux SELinux mode)"
     local clang_bin llvm=
     if [[ $use_clang == true ]]; then
         local clang_path=${CADENZA_CLANG_BIN:-$HOME/kernels/compiler/clang-23.0.1-r614150/bin}
@@ -294,6 +469,9 @@ build() {
     kmake=(make O="$output_name" ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=13
            CROSS_COMPILE="$toolchain" KCFLAGS="-I$root" HOSTCFLAGS="$HOST_FLAGS"
            KCONFIG_CONFIG=.config LOCALVERSION="-$version" LLVM="$llvm")
+    if [[ $selinux != template ]]; then
+        kmake+=(CADENZA_DTB_TOOLS=1)
+    fi
     if [[ $use_clang == true ]]; then
         kmake+=(CLANG_TRIPLE=aarch64-linux-gnu- LLVM_IAS=1)
         if [[ $use_llvm == true ]]; then
@@ -324,10 +502,28 @@ main() {
     fi
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
     cd -- "$root"
+    init_style
     defaults
-    parse_args "$@"
-    select_output
-    build
+    if (( $# == 0 )); then
+        if [[ ! -t 0 || ! -t 1 ]]; then
+            usage >&2
+            die "no interactive terminal. Pass a command-line build option"
+        fi
+        trap 'printf "\nBuild cancelled.\n"; exit 130' INT
+        if ! wizard; then
+            printf '\nBuild cancelled.\n'
+            return 0
+        fi
+        trap - INT
+    else
+        parse_args "$@"
+        select_output
+    fi
+    if [[ $save_log == true ]]; then
+        build_with_log
+    else
+        build
+    fi
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
