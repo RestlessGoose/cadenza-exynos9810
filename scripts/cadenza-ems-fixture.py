@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""Exercise the EMS arithmetic and the seven Note9 limit combinations on a host."""
+
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+EMS = ROOT / "kernel/sched/ems"
+
+
+def note9_tables():
+    dts = ROOT / "arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dts"
+    for name, cells in re.findall(
+        r"(core-core[01]|cluster-core[01])\s*\{\s*busy-cost-data = <([^>]+)>",
+        dts.read_text(),
+    ):
+        values = [int(cell, 0) for cell in cells.split()]
+        rows = ", ".join(f"{{ {cap}, {cost} }}" for cap, cost in zip(values[::2], values[1::2]))
+        yield f"static const struct capacity_state {name.replace('-', '_')}[] = {{ {rows} }};"
+
+
+TEST = r"""
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+
+struct fixture {
+	unsigned int group, qos_min, qos_max, first, last;
+};
+
+static void check_limits(void)
+{
+	struct ems_opp a55[] = { { .freq = 455000 }, { .freq = 1690000 }, { .freq = 1794000 } };
+	struct ems_opp m3[] = { { .freq = 650000 }, { .freq = 1690000 }, { .freq = 1794000 },
+			      { .freq = 1924000 }, { .freq = 2704000 } };
+	struct ems_group groups[] = {
+		{ .core = { COUNT(core_core1), core_core1 }, .shared = { COUNT(cluster_core1), cluster_core1 },
+		  .opps = a55, .nr_opps = COUNT(a55), .ref_freq = 1794000, .dm_ready = true },
+		{ .core = { COUNT(core_core0), core_core0 }, .shared = { COUNT(cluster_core0), cluster_core0 },
+		  .opps = m3, .nr_opps = COUNT(m3), .ref_freq = 2704000, .dm_ready = true },
+	};
+	const struct fixture cases[] = {
+		{ 1, 1924000, 1924000, 2, 2 },
+		{ 1, 1690000, 1690000, 1, 1 },
+		{ 1, 1690000, 2704000, 1, 2 },
+		{ 1, 1794000, 1924000, 2, 2 },
+		{ 1, 1794000, 2704000, 2, 2 },
+		{ 1, 1690000, 1924000, 1, 2 },
+		{ 0, 1950000, 1794000, 2, 2 },
+	};
+	struct ems_limit_sample limits = { .policy_min = 650000, .policy_max = 1794000 };
+	struct ems_state_range range;
+	unsigned int i, j;
+
+	for (i = 0; i < COUNT(a55); i++)
+		ems_map_opp(&groups[0], &a55[i]);
+	for (i = 0; i < COUNT(m3); i++)
+		ems_map_opp(&groups[1], &m3[i]);
+	assert(m3[1].capacity == 640 && m3[1].core_power == 1475 && m3[1].shared_power == 471);
+	assert(m3[2].capacity == 679 && m3[2].core_power == 1768 && m3[2].shared_power == 569);
+	assert(a55[2].capacity == 198 && a55[2].core_power == 250 && a55[2].shared_power == 58);
+
+	for (i = 0; i < COUNT(cases); i++) {
+		const struct fixture *f = &cases[i];
+		const struct ems_group *g = &groups[f->group];
+		struct ems_state_range candidate_range;
+		struct ems_group_load base = { .active = 4 }, load;
+		unsigned int peak;
+
+		limits.policy_min = f->group ? 650000 : 455000;
+		limits.qos_min = f->qos_min;
+		limits.qos_max = f->qos_max;
+		assert(ems_group_range(g, &limits, &range) == EMS_LIMIT_OK);
+		assert(range.first == f->first && range.last == f->last);
+		assert(range.ceiling == g->opps[f->last].capacity);
+
+		/* Starting a search at the base state preserves every added-load result. */
+		for (peak = 0; peak <= range.ceiling; peak++) {
+			base.peak = peak;
+			candidate_range = range;
+			candidate_range.first = ems_energy_state(g, &range, &base);
+			for (j = peak; j <= range.ceiling; j++) {
+				load = base;
+				load.peak = j;
+				assert(ems_energy_state(g, &range, &load) ==
+				       ems_energy_state(g, &candidate_range, &load));
+			}
+		}
+	}
+
+	limits.policy_min = 650000;
+	limits.qos_min = limits.qos_max = 1750000;
+	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_NO_OPP);
+	limits.qos_min = limits.qos_max = 1924000;
+	groups[1].dm_ready = false;
+	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_CONFLICT);
+	groups[1].dm_ready = true;
+	limits.qos_min = limits.qos_max = 600000;
+	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_CONFLICT);
+	limits.qos_min = limits.qos_max = 650000;
+	m3[0].capacity = 0;
+	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_UNMODELED_OPP);
+}
+
+int main(void)
+{
+	check_limits();
+	puts("PASS: seven Note9 limits, interpolation, conservative declines, and exact OPP search");
+}
+"""
+
+SHIMS = {
+    "cpumask.h": "typedef struct cpumask { unsigned long bits; } cpumask_t;\n",
+    "sched.h": """#include <stdbool.h>
+#include <stdint.h>
+typedef uint64_t u64;
+typedef uint32_t u32;
+typedef int32_t s32;
+#define SCHED_CAPACITY_SCALE 1024
+#define min_t(t, a, b) ((t)(a) < (t)(b) ? (t)(a) : (t)(b))
+#define max_t(t, a, b) ((t)(a) > (t)(b) ? (t)(a) : (t)(b))
+#define max(a, b) ((a) > (b) ? (a) : (b))
+struct capacity_state { unsigned long cap, power; };
+struct idle_state { unsigned long power; };
+""",
+    "math64.h": """#define div_u64(a, b) ((a) / (b))
+#define DIV_ROUND_UP_ULL(a, b) (((a) + (b) - 1) / (b))
+""",
+    "errno.h": "#define ENOENT 2\n#define ERANGE 34\n",
+}
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="cadenza-ems-") as path:
+        tmp = Path(path)
+        (tmp / "linux").mkdir()
+        for name, content in SHIMS.items():
+            (tmp / "linux" / name).write_text(content)
+        source = tmp / "fixture.c"
+        source.write_text(
+            '#include <assert.h>\n#include <stdio.h>\n#include "energy.h"\n'
+            + "\n".join(note9_tables()) + "\n" + TEST
+        )
+        binary = tmp / "fixture"
+        cc = shlex.split(os.environ.get("CC", "cc"))
+        subprocess.run(
+            cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS, source,
+                  EMS / "opp.c", EMS / "energy.c", "-o", binary],
+            check=True,
+        )
+        subprocess.run([binary], check=True)
+
+
+if __name__ == "__main__":
+    main()

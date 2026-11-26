@@ -4,6 +4,28 @@
 
 #include "model.h"
 
+enum ems_limit_issue {
+	EMS_LIMIT_OK,
+	EMS_LIMIT_NO_POLICY,
+	EMS_LIMIT_QOS_MIN,
+	EMS_LIMIT_QOS_MAX,
+	EMS_LIMIT_CONFLICT,
+	EMS_LIMIT_ABOVE_REFERENCE,
+	EMS_LIMIT_NO_OPP,
+	EMS_LIMIT_UNMODELED_OPP,
+};
+
+struct ems_limit_sample {
+	enum ems_limit_issue issue;
+	unsigned int group;
+	int cpu;
+	u32 policy_min;
+	u32 policy_max;
+	s32 qos_min;
+	s32 qos_max;
+	u32 ref_freq;
+};
+
 struct ems_state_range {
 	unsigned int first;
 	unsigned int last;
@@ -17,6 +39,9 @@ struct ems_group_load {
 	unsigned int busy;
 };
 
+enum ems_limit_issue ems_group_range(const struct ems_group *group,
+				     const struct ems_limit_sample *limits,
+				     struct ems_state_range *range);
 int ems_energy_range(const struct ems_group *group, unsigned int min_freq,
 		     unsigned int max_freq, struct ems_state_range *range);
 

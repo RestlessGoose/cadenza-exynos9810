@@ -9,7 +9,6 @@
 #include <linux/sched/sysctl.h>
 
 #include "../sched.h"
-#include "energy.h"
 #include "placement.h"
 
 /* eHMP's unboosted PELT value. */
@@ -125,40 +124,6 @@ static unsigned int ems_fair_capacity(struct rq *rq, unsigned int ceiling)
 	if (fair >= orig)
 		return ceiling;
 	return div64_ul((u64)fair * ceiling, orig);
-}
-
-static enum ems_limit_issue ems_group_range(const struct ems_group *group,
-					     const struct ems_limit_sample *limits,
-					     struct ems_state_range *range)
-{
-	unsigned int min_freq, max_freq;
-	int ret;
-
-	if (!limits->policy_max)
-		return EMS_LIMIT_NO_POLICY;
-	if (limits->qos_min < 0)
-		return EMS_LIMIT_QOS_MIN;
-	if (limits->qos_max <= 0)
-		return EMS_LIMIT_QOS_MAX;
-
-	min_freq = max_t(unsigned int, limits->policy_min, limits->qos_min);
-	max_freq = min_t(unsigned int, limits->policy_max, limits->qos_max);
-	if (max_freq < limits->policy_min)
-		return EMS_LIMIT_CONFLICT;
-	if (min_freq > max_freq) {
-		if (!group->dm_ready)
-			return EMS_LIMIT_CONFLICT;
-		/* Match __policy_update_call_to_DM() for a crossed minimum. */
-		min_freq = max_freq;
-	}
-	if (max_freq > group->ref_freq)
-		return EMS_LIMIT_ABOVE_REFERENCE;
-	ret = ems_energy_range(group, min_freq, max_freq, range);
-	if (ret == -ENOENT)
-		return EMS_LIMIT_NO_OPP;
-	if (ret)
-		return EMS_LIMIT_UNMODELED_OPP;
-	return EMS_LIMIT_OK;
 }
 
 static bool ems_limits_changed(const struct ems_group *group,

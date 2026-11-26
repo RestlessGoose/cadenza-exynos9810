@@ -2,6 +2,8 @@
 #ifndef _SCHED_EMS_PLACEMENT_H
 #define _SCHED_EMS_PLACEMENT_H
 
+#include "energy.h"
+
 enum ems_shadow_reason {
 	EMS_SHADOW_SELECTED,
 	EMS_SHADOW_NO_MODEL,
@@ -12,28 +14,6 @@ enum ems_shadow_reason {
 	EMS_SHADOW_NO_ELIGIBLE_CPU,
 	EMS_SHADOW_NO_FIT,
 	EMS_SHADOW_SNAPSHOT_CHANGED,
-};
-
-enum ems_limit_issue {
-	EMS_LIMIT_OK,
-	EMS_LIMIT_NO_POLICY,
-	EMS_LIMIT_QOS_MIN,
-	EMS_LIMIT_QOS_MAX,
-	EMS_LIMIT_CONFLICT,
-	EMS_LIMIT_ABOVE_REFERENCE,
-	EMS_LIMIT_NO_OPP,
-	EMS_LIMIT_UNMODELED_OPP,
-};
-
-struct ems_limit_sample {
-	enum ems_limit_issue issue;
-	unsigned int group;
-	int cpu;
-	u32 policy_min;
-	u32 policy_max;
-	s32 qos_min;
-	s32 qos_max;
-	u32 ref_freq;
 };
 
 struct sched_domain;
