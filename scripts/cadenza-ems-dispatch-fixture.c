@@ -23,7 +23,8 @@ static struct { bool overutilized; } root;
 static struct { __typeof__(root) *rd; } rq = { &root };
 static int sysctl_sched_sync_hint_enable = 1, up_threshold = 20;
 static bool ENERGY_AWARE = true, EMS_SHADOW, EMS_ACTIVE;
-static bool boosted, prefer, trigger, override, invalid, flip_ontime, rebuild;
+static int boost;
+static bool prefer, trigger, override, invalid, flip_ontime, rebuild;
 static bool choice_enabled, shadow_enabled, timing_enabled;
 static enum ems_shadow_reason decline;
 static int ehmp_target = 3;
@@ -45,7 +46,7 @@ static struct {
 #define ontime_load_avg(p) ((p)->load)
 
 static unsigned long boosted_task_util(struct task_struct *p) { return 10; }
-static int schedtune_task_boost(struct task_struct *p) { return boosted; }
+static int schedtune_task_boost(struct task_struct *p) { return boost; }
 static int schedtune_prefer_idle(struct task_struct *p) { return prefer; }
 static int smp_processor_id(void) { return 2; }
 static bool check_boost_trigger(struct task_struct *p, struct boost_trigger *t) { return trigger; }
@@ -189,9 +190,11 @@ int main(void)
 	run(&p, 0, SD_BALANCE_FORK, 3, 0, 1, 1, 0);
 	run(&p, 0, SD_BALANCE_EXEC, 3, 0, 1, 1, 0);
 	run(&p, 1, SD_BALANCE_WAKE, 2, 0, 0, 0, 0);
-	boosted = true;
+	boost = 10;
 	run(&p, 0, SD_BALANCE_WAKE, 3, 0, 1, 1, 0);
-	boosted = false; trigger = true;
+	boost = -10;
+	run(&p, 0, SD_BALANCE_WAKE, 3, 0, 1, 1, 1);
+	boost = 0; trigger = true;
 	run(&p, 0, SD_BALANCE_WAKE, 5, 0, 0, 1, 0);
 	trigger = false; prefer = true;
 	run(&p, 0, SD_BALANCE_WAKE, 6, 0, 0, 1, 0);

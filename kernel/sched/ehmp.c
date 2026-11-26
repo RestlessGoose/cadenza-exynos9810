@@ -1955,6 +1955,11 @@ int exynos_select_cpu(struct task_struct *p, int prev_cpu, int sync, int sd_flag
 	int shadow_candidate = -1;
 #endif
 	bool boosted, prefer_idle;
+#ifdef CONFIG_CGROUP_SCHEDTUNE
+	int task_boost;
+#else
+	unsigned int task_boost;
+#endif
 	unsigned long min_util;
 	struct boost_trigger trigger = {
 		.trigger = 0,
@@ -1969,12 +1974,13 @@ int exynos_select_cpu(struct task_struct *p, int prev_cpu, int sync, int sd_flag
 		goto unlock;
 
 #ifdef CONFIG_CGROUP_SCHEDTUNE
-	boosted = schedtune_task_boost(p) > 0;
+	task_boost = schedtune_task_boost(p);
 	prefer_idle = schedtune_prefer_idle(p) > 0;
 #else
-	boosted = get_sysctl_sched_cfs_boost() > 0;
+	task_boost = get_sysctl_sched_cfs_boost();
 	prefer_idle = 0;
 #endif
+	boosted = task_boost > 0;
 
 	min_util = boosted_task_util(p);
 
@@ -2001,7 +2007,8 @@ int exynos_select_cpu(struct task_struct *p, int prev_cpu, int sync, int sd_flag
 
 	if (sched_feat(ENERGY_AWARE) && !(cpu_rq(prev_cpu)->rd->overutilized)) {
 #if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
-		if (sd_flag == SD_BALANCE_WAKE && !sync && !boosted && !prefer_idle) {
+		/* Negative boost also changes eHMP's schedtune payoff. */
+		if (sd_flag == SD_BALANCE_WAKE && !sync && !task_boost && !prefer_idle) {
 			if (sched_feat(EMS_ACTIVE)) {
 				target_cpu = ems_active_energy_cpu(sd, p, prev_cpu, sd_flag);
 				goto unlock;

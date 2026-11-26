@@ -23,7 +23,9 @@ result using its original domain and wake-affinity paths.
 
 With active mode on, the new hook runs at that energy-aware branch for
 ordinary fair wakeups without synchronous, boost, or prefer-idle
-requests. The existing fork and exec paths remain in place. EMS can
+requests. Both positive and negative SchedTune values use eHMP because
+both can change its payoff. The existing fork and exec paths remain in
+place. EMS can
 return a CPU directly only on the same side-effect-free branch of
 `ontime_wakeup()` that returns its argument unchanged: `NOT_ONTIME`
 and ontime load at or below the up threshold.
