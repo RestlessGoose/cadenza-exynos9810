@@ -31,8 +31,9 @@ static struct workqueue_struct *update_log_wq;
 static struct acpm_debug_info *acpm_debug;
 static bool is_acpm_stop_log = false;
 static bool acpm_stop_log_req = false;
-struct acpm_framework *acpm_initdata;
+const struct acpm_framework __iomem *acpm_initdata;
 void __iomem *acpm_srambase;
+size_t acpm_sram_size;
 struct regulator_ss_info regulator_ss[REGULATOR_SS_MAX];
 char reg_map[0x100] = {0};
 bool is_set_regmap = false;
@@ -771,8 +772,9 @@ static int acpm_ipc_probe(struct platform_device *pdev)
 {
 	struct device_node *node = pdev->dev.of_node;
 	struct resource *res;
-	int ret = 0, len;
-	const __be32 *prop;
+	size_t sram_size;
+	u32 offset;
+	int ret;
 
 	if (!node) {
 		dev_err(&pdev->dev, "driver doesnt support"
@@ -810,16 +812,20 @@ static int acpm_ipc_probe(struct platform_device *pdev)
 	if (IS_ERR(acpm_ipc->sram_base))
 		return PTR_ERR(acpm_ipc->sram_base);
 
-	prop = of_get_property(node, "initdata-base", &len);
-	if (prop) {
-		acpm_ipc->initdata_base = be32_to_cpup(prop);
-	} else {
-		dev_err(&pdev->dev, "Parsing initdata_base failed.\n");
+	sram_size = resource_size(res);
+	if (of_property_read_u32(node, "initdata-base", &offset) ||
+	    offset > sram_size ||
+	    sizeof(*acpm_ipc->initdata) > sram_size - offset ||
+	    !IS_ALIGNED(offset, sizeof(u32))) {
+		dev_err(&pdev->dev, "invalid ACPM initdata-base\n");
 		return -EINVAL;
 	}
-	acpm_ipc->initdata = (struct acpm_framework *)(acpm_ipc->sram_base + acpm_ipc->initdata_base);
-	acpm_initdata = acpm_ipc->initdata;
+
+	acpm_ipc->initdata_base = offset;
 	acpm_srambase = acpm_ipc->sram_base;
+	acpm_sram_size = sram_size;
+	acpm_initdata = acpm_srambase + offset;
+	acpm_ipc->initdata = (struct acpm_framework __force *)acpm_initdata;
 
 	acpm_ipc->dev = &pdev->dev;
 

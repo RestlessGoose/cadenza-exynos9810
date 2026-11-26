@@ -65,108 +65,189 @@ static int handle_dynamic_plugin(struct device_node *node, unsigned int id, unsi
 	return ret;
 }
 
-static void firmware_load(void *base, const char *firmware, int size)
+static int firmware_update(struct device *dev, u32 offset, const char *fw_name)
 {
-	memcpy(base, firmware, size);
-}
-
-static int firmware_update(struct device *dev, void *fw_base, const char *fw_name)
-{
-	const struct firmware *fw_entry = NULL;
+	const struct firmware *fw_entry;
 	int err;
 
 	dev_info(dev, "Loading %s firmware ... ", fw_name);
 	err = request_firmware(&fw_entry, fw_name, dev);
-	if (err || !fw_entry) {
+	if (err) {
 		dev_err(dev, "firmware request FAIL \n");
 		return err;
 	}
 
-	firmware_load(fw_base, fw_entry->data, fw_entry->size);
-
-	dev_info(dev, "OK \n");
+	if (offset >= acpm_sram_size ||
+	    fw_entry->size > acpm_sram_size - offset) {
+		dev_err(dev, "firmware %s exceeds ACPM SRAM\n", fw_name);
+		err = -EFBIG;
+	} else {
+		memcpy_toio(acpm_srambase + offset, fw_entry->data,
+			    fw_entry->size);
+		dev_info(dev, "OK \n");
+	}
 
 	release_firmware(fw_entry);
+	return err;
+}
 
+static char *acpm_read_fw_name(u32 offset)
+{
+	const u8 __iomem *src;
+	size_t len, i;
+	char *name;
+
+	if (offset >= acpm_sram_size)
+		return ERR_PTR(-EINVAL);
+
+	src = acpm_srambase + offset;
+	/* Firmware names are byte strings in Device memory. */
+	for (len = 0; len < acpm_sram_size - offset; len++) {
+		if (!readb_relaxed(src + len))
+			break;
+	}
+	if (len == acpm_sram_size - offset)
+		return ERR_PTR(-EINVAL);
+
+	name = kmalloc(len + 1, GFP_KERNEL);
+	if (!name)
+		return ERR_PTR(-ENOMEM);
+
+	for (i = 0; i < len; i++)
+		name[i] = readb_relaxed(src + i);
+	name[len] = '\0';
+
+	return name;
+}
+
+static int acpm_upload_plugin(struct device *dev, u32 index, u32 base,
+			      const char *fw_name, bool *dvfs)
+{
+	struct device_node *node, *child;
+	char name[50];
+	u32 plugin_id;
+
+	strlcpy(name, fw_name, sizeof(name));
+	*dvfs = !!strstr(fw_name, "dvfs");
+
+	node = of_get_child_by_name(dev->of_node, "dynamic-plugins");
+	for_each_child_of_node(node, child) {
+		if (of_property_read_u32(child, "plugin-id", &plugin_id) ||
+		    plugin_id != index)
+			continue;
+
+		if (of_property_read_string(child, "fw-name", &fw_name)) {
+			dev_err(dev, "fw name of plugin %u is invalid in DT\n",
+				index);
+			of_node_put(child);
+			of_node_put(node);
+			return -EINVAL;
+		}
+
+		strlcpy(name, fw_name, sizeof(name));
+		*dvfs = !!strstr(fw_name, "dvfs");
+	}
+	of_node_put(node);
+
+	/* Still request attachment if the upload fails, as before. */
+	firmware_update(dev, base, name);
 	return 0;
+}
+
+static void acpm_plugin_init_fvmap(struct device *dev, u32 base, u32 offset)
+{
+	if (base >= acpm_sram_size || offset >= acpm_sram_size - base ||
+	    !IS_ALIGNED((size_t)base + offset, sizeof(u32))) {
+		dev_err(dev, "invalid ACPM FVMAP address\n");
+		return;
+	}
+
+	fvmap_init(acpm_srambase + base + offset);
 }
 
 static int plugins_init(void)
 {
-	struct plugin *plugins;
-	int i, len, ret = 0;
-	unsigned int plugin_id;
-	char name[50];
-	const char *fw_name = NULL;
-	void __iomem *fw_base_addr;
-	struct device_node *node, *child;
-	const __be32 *prop;
-	unsigned int offset;
+	const struct plugin __iomem *plugins, *plugin;
+	struct device *dev;
+	u32 i, count, offset;
+	int ret = 0;
 
-	plugins = (struct plugin *)(acpm_srambase + acpm_initdata->plugins);
+	dev = exynos_acpm->dev;
 
-	for (i = 0; i < acpm_initdata->num_plugins; i++) {
-		if ((plugins[i].is_attached == 0 && plugins[i].stay_attached == 1) ||
-			(plugins[i].is_attached == 1 && plugins[i].stay_attached == 0)) {
+	offset = readl_relaxed(&acpm_initdata->plugins);
+	count = readl_relaxed(&acpm_initdata->num_plugins);
+	if (offset > acpm_sram_size || !IS_ALIGNED(offset, sizeof(u32)) ||
+	    count > (acpm_sram_size - offset) / sizeof(*plugins)) {
+		dev_err(dev, "invalid ACPM plugin table\n");
+		return -EINVAL;
+	}
+	plugins = acpm_srambase + offset;
 
-			if (plugins[i].is_attached == 0 && plugins[i].stay_attached == 1) {
-				fw_name = (const char *)(acpm_srambase + plugins[i].fw_name);
-				if (!plugins[i].fw_name) {
-					dev_err(exynos_acpm->dev, "fw_name missing on plugins %d.\n", plugins[i].id);
-					return -ENOENT;
-				}
+	for (i = 0; i < count; i++) {
+		u32 id, base, name_offset;
+		u8 attached, stay;
+		char *name;
+		bool dvfs;
 
-				fw_base_addr = acpm_srambase + (plugins[i].base_addr & ~0x1);
-				if (!plugins[i].base_addr) {
-					dev_err(exynos_acpm->dev, "base_addr missing on plugins %d.\n", plugins[i].id);
-					return -ENOENT;
-				}
+		plugin = &plugins[i];
+		attached = readb_relaxed(&plugin->is_attached);
+		stay = readb_relaxed(&plugin->stay_attached);
+		if (attached > 1 || stay > 1 || (!attached && !stay))
+			continue;
 
-				/* Override fw_name from acpm firmware if it is described on DT. */
-				node = of_get_child_by_name(exynos_acpm->dev->of_node, "dynamic-plugins");
-				for_each_child_of_node(node, child) {
-					prop = of_get_property(child, "plugin-id", &len);
-					if (!prop)
-						continue;
-					plugin_id = be32_to_cpup(prop);
-
-					if (plugin_id != i)
-						continue;
-
-					if (of_property_read_string(child, "fw-name", &fw_name)) {
-						dev_err(exynos_acpm->dev, "fw name of plugin %d is invalid in DT.\n", i);
-						return -EINVAL;
-					}
-				}
-
-				strncpy(name, fw_name, 50);
-				name[49]= 0;
-
-				firmware_update(exynos_acpm->dev, fw_base_addr, name);
-			}
-
-			ret = handle_dynamic_plugin(exynos_acpm->dev->of_node, plugins[i].id, plugins[i].stay_attached);
+		id = readl_relaxed(&plugin->id);
+		if (!stay) {
+			ret = handle_dynamic_plugin(dev->of_node, id, stay);
 			if (ret < 0)
-				dev_err(exynos_acpm->dev, "plugin attach/detach:%u fail! plugin_id:%d, ret:%d",
-						plugins[i].stay_attached, plugins[i].id, ret);
-
-			if (fw_name && strstr(fw_name, "dvfs"))
-				fvmap_init(fw_base_addr + plugins[i].size);
-
-		} else if (plugins[i].is_attached == 1 && plugins[i].stay_attached == 1) {
-			fw_name = (const char *)(acpm_srambase + plugins[i].fw_name);
-
-			if (plugins[i].fw_name && fw_name &&
-					(strstr(fw_name, "DVFS") || strstr(fw_name, "dvfs"))) {
-
-				fw_base_addr = acpm_srambase + (plugins[i].base_addr & ~0x1);
-				prop = of_get_property(exynos_acpm->dev->of_node, "fvmap_offset", &len);
-				if (prop) {
-					offset = be32_to_cpup(prop);
-					fvmap_init(fw_base_addr + offset);
-				}
-			}
+				dev_err(dev, "plugin detach failed, id:%u, ret:%d\n",
+					id, ret);
+			continue;
 		}
+
+		name_offset = readl_relaxed(&plugin->fw_name);
+		if (!name_offset) {
+			if (attached)
+				continue;
+			dev_err(dev, "fw_name missing on plugin %u\n", id);
+			return -ENOENT;
+		}
+
+		base = readl_relaxed(&plugin->base_addr);
+		if (!attached && !base) {
+			dev_err(dev, "base_addr missing on plugin %u\n", id);
+			return -ENOENT;
+		}
+		base &= ~1U;
+
+		name = acpm_read_fw_name(name_offset);
+		if (IS_ERR(name)) {
+			dev_err(dev, "cannot read fw_name for plugin %u: %ld\n",
+				id, PTR_ERR(name));
+			return PTR_ERR(name);
+		}
+
+		if (attached) {
+			dvfs = strstr(name, "DVFS") || strstr(name, "dvfs");
+			kfree(name);
+			if (dvfs && !of_property_read_u32(dev->of_node,
+							 "fvmap_offset", &offset))
+				acpm_plugin_init_fvmap(dev, base, offset);
+			continue;
+		}
+
+		ret = acpm_upload_plugin(dev, i, base, name, &dvfs);
+		kfree(name);
+		if (ret)
+			return ret;
+
+		ret = handle_dynamic_plugin(dev->of_node, id, stay);
+		if (ret < 0)
+			dev_err(dev, "plugin attach failed, id:%u, ret:%d\n",
+				id, ret);
+
+		if (dvfs)
+			acpm_plugin_init_fvmap(dev, base,
+					      readl_relaxed(&plugin->size));
 	}
 
 	return ret;
@@ -406,12 +487,11 @@ arch_initcall_sync(exynos_acpm_init);
 
 static int __init exynos_acpm_binary_update(void)
 {
-	int ret;
+	if (!exynos_acpm || !acpm_initdata)
+		return -ENODEV;
 
 	acpm_ipc_set_waiting_mode(BUSY_WAIT);
 
-	ret = plugins_init();
-
-	return ret;
+	return plugins_init();
 }
 fs_initcall_sync(exynos_acpm_binary_update);
