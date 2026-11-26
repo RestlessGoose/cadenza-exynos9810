@@ -131,8 +131,14 @@ static enum ems_limit_issue ems_group_range(const struct ems_group *group,
 
 	min_freq = max_t(unsigned int, limits->policy_min, limits->qos_min);
 	max_freq = min_t(unsigned int, limits->policy_max, limits->qos_max);
-	if (min_freq > max_freq)
+	if (max_freq < limits->policy_min)
 		return EMS_LIMIT_CONFLICT;
+	if (min_freq > max_freq) {
+		if (!group->dm_ready)
+			return EMS_LIMIT_CONFLICT;
+		/* Match __policy_update_call_to_DM() for a crossed minimum. */
+		min_freq = max_freq;
+	}
 	if (max_freq > group->ref_freq)
 		return EMS_LIMIT_ABOVE_REFERENCE;
 	if (!ems_energy_range(group, min_freq, max_freq, range))

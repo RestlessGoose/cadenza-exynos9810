@@ -19,6 +19,7 @@ struct ems_group {
 	unsigned int ref_freq;
 	unsigned int qos_min_class;
 	unsigned int qos_max_class;
+	bool dm_ready;
 };
 
 struct ems_model {

@@ -74,6 +74,9 @@ struct exynos_cpufreq_domain {
 
 	/* list head of DVFS Manager constraints */
 	struct list_head		dm_list;
+#ifdef CONFIG_SCHED_EMS
+	bool				ems_dm_ready;
+#endif
 
 	/* list head of User cpuFreq Ctrl (UFC) */
 	struct list_head                ufc_list;

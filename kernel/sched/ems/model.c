@@ -179,7 +179,7 @@ static int ems_read_group(struct ems_group *group, const struct cpumask *cpus)
 	if (ret)
 		return ret;
 	ret = exynos_cpufreq_qos_classes(cpus, &group->qos_min_class,
-				       &group->qos_max_class);
+				       &group->qos_max_class, &group->dm_ready);
 	if (ret)
 		return ret;
 

@@ -90,7 +90,7 @@ struct exynos_cpufreq_domain *find_domain_dm_type(enum exynos_dm_type dm_type)
 #ifdef CONFIG_SCHED_EMS
 /* Called at model construction, after the built-in driver's device initcall. */
 int exynos_cpufreq_qos_classes(const struct cpumask *cpus, unsigned int *min,
-			      unsigned int *max)
+			      unsigned int *max, bool *dm_ready)
 {
 	struct exynos_cpufreq_domain *domain = find_domain_cpumask(cpus);
 
@@ -102,6 +102,7 @@ int exynos_cpufreq_qos_classes(const struct cpumask *cpus, unsigned int *min,
 
 	*min = domain->pm_qos_min_class;
 	*max = domain->pm_qos_max_class;
+	*dm_ready = domain->ems_dm_ready;
 	return 0;
 }
 #endif
@@ -1133,11 +1134,15 @@ static __init int init_domain(struct exynos_cpufreq_domain *domain,
 	 * Initialize CPUFreq DVFS Manager
 	 * DVFS Manager is the optional function, it does not check return value
 	 */
-	init_dm(domain, dn);
+	ret = init_dm(domain, dn);
+#ifdef CONFIG_SCHED_EMS
+	domain->ems_dm_ready = IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER) &&
+			       !ret && !list_empty(&domain->dm_list);
+#endif
 
 	pr_info("Complete to initialize cpufreq-domain%d\n", domain->id);
 
-	return ret;
+	return 0;
 }
 
 static __init int early_init_domain(struct exynos_cpufreq_domain *domain,
