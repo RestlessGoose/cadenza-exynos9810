@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: GPL-2.0 */
+#ifndef _SCHED_EMS_MODEL_H
+#define _SCHED_EMS_MODEL_H
+
+#include <linux/cpumask.h>
+#include <linux/sched.h>
+
+struct ems_energy_states {
+	unsigned int nr_cap_states;
+	const struct capacity_state *cap_states;
+	unsigned int nr_idle_states;
+	const struct idle_state *idle_states;
+};
+
+struct ems_group {
+	cpumask_t possible_cpus;
+	struct ems_energy_states core;
+	struct ems_energy_states shared;
+};
+
+struct ems_model {
+	unsigned int nr_groups;
+	struct ems_group groups[];
+};
+
+/* Sleepable. Build once after SMP and CPUFreq initialization, or retry. */
+int ems_model_prepare(void);
+
+/* The complete model and its boot-time tables live for the kernel lifetime. */
+const struct ems_model *ems_model_get(void);
+
+/* Sleepable, with get_online_cpus() held. Runtime policy availability only. */
+int ems_group_check_policy(const struct cpumask *group);
+
+#endif

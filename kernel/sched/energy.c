@@ -29,6 +29,10 @@
 
 struct sched_group_energy *sge_array[NR_CPUS][NR_SD_LEVELS];
 
+#ifdef CONFIG_SCHED_EMS
+bool sched_energy_costs_loaded __ro_after_init;
+#endif
+
 static void free_resources(void)
 {
 	int cpu, sd_level;
@@ -116,6 +120,10 @@ void init_sched_energy_costs(void)
 		}
 	}
 
+#ifdef CONFIG_SCHED_EMS
+	/* Readers may inspect the boot tables only after the success path. */
+	sched_energy_costs_loaded = true;
+#endif
 	pr_info("Sched-energy-costs installed from DT\n");
 	return;
 

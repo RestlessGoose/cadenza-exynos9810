@@ -1407,6 +1407,15 @@ config SCHED_EHMP
 
 	  If unsure, say N.
 
+config SCHED_EMS
+	bool "Exynos9810 EMS model adapter (experimental)"
+	depends on ARM64 && SOC_EXYNOS9810 && SMP && SCHED_MC
+	depends on ARM_EXYNOS_ACME && OF
+	help
+	  Validate and expose the existing Exynos9810 topology and scheduler
+	  energy costs for future EMS policies. This does not affect task
+	  placement, frequency selection or the existing eHMP scheduler.
+
 config DEFAULT_USE_ENERGY_AWARE
 	bool "Default to enabling the Energy Aware Scheduler feature"
 	default n

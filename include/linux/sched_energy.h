@@ -33,6 +33,10 @@
 
 extern struct sched_group_energy *sge_array[NR_CPUS][NR_SD_LEVELS];
 
+#ifdef CONFIG_SCHED_EMS
+extern bool sched_energy_costs_loaded;
+#endif
+
 void init_sched_energy_costs(void);
 
 #else
