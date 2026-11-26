@@ -74,6 +74,23 @@ def pack_dtbh(args):
     args.output.write_bytes(table)
 
 
+def selinux_cmdline(cmdline, mode):
+    params = r'(?<!\S)(?:androidboot\.selinux|enforcing)=[^\s]+'
+    cmdline = re.sub(params, '', cmdline).rstrip()
+    enforcing = int(mode == 'enforcing')
+    return f'{cmdline} androidboot.selinux={mode} enforcing={enforcing}'.lstrip()
+
+
+def set_selinux(args):
+    bootargs = args.dtc.with_name('cadenza-bootargs')
+    old = subprocess.check_output([bootargs, args.dtb], text=True).rstrip('\n')
+    new = selinux_cmdline(old, args.mode)
+    subprocess.run([bootargs, args.dtb, args.output, new], check=True, capture_output=True)
+    require(subprocess.check_output([bootargs, args.output], text=True).rstrip('\n') == new,
+            'staged /chosen/bootargs differ from the requested command line')
+    args.cmdline.write_text(selinux_cmdline(args.cmdline.read_text(), args.mode) + '\n')
+
+
 def validate_boot(args):
     image = args.image.read_bytes()
     header = args.header.read_bytes()
@@ -82,8 +99,16 @@ def validate_boot(args):
     sizes_and_params = struct.unpack_from('<10I', image, 8)
     kernel, ramdisk, second, page, dtbh = (sizes_and_params[i] for i in (0, 2, 4, 7, 8))
     require(page == PAGE_SIZE and second == 0, 'unexpected Android page size or second stage')
-    # The original header must match outside of component sizes and the SHA-1 ID.
-    for start, end in [(0, 8), (12, 16), (20, 40), (44, 576), (596, PAGE_SIZE)]:
+    # Allow a staged command-line change only when explicitly requested.
+    header_ranges = [(0, 8), (12, 16), (20, 40), (44, 576), (596, PAGE_SIZE)]
+    if args.cmdline:
+        cmdline = args.cmdline.read_bytes().rstrip(b'\n')
+        require(len(cmdline) < 512 and b'\0' not in cmdline, 'invalid staged boot command line')
+        require(image[64:576] == cmdline.ljust(512, b'\0') and
+                not any(image[608:1632]), 'Android boot command line differs from staging')
+        header_ranges = [(0, 8), (12, 16), (20, 40), (44, 64), (596, 608),
+                         (1632, PAGE_SIZE)]
+    for start, end in header_ranges:
         require(image[start:end] == header[start:end], 'Android boot header metadata changed')
 
     offset = page
@@ -109,17 +134,25 @@ def main():
     pack.add_argument('hw_rev_start', type=int)
     pack.add_argument('hw_rev_end', type=int)
     pack.add_argument('output', type=Path)
+    selinux = commands.add_parser('set-selinux')
+    selinux.add_argument('mode', choices=('enforcing', 'permissive'))
+    for name in ('dtb', 'dtc', 'cmdline', 'output'):
+        selinux.add_argument(name, type=Path)
     validate = commands.add_parser('validate-boot')
     for name in ('image', 'header', 'kernel', 'ramdisk', 'dtbh'):
         validate.add_argument(name, type=Path)
+    validate.add_argument('--cmdline', type=Path)
     args = parser.parse_args()
     try:
         if args.command == 'pack-dtbh':
             pack_dtbh(args)
+        elif args.command == 'set-selinux':
+            set_selinux(args)
         else:
             validate_boot(args)
     except subprocess.CalledProcessError as exc:
-        parser.exit(1, f'Cadenza boot image: DTC failed: {exc.stderr.decode().strip()}\n')
+        detail = exc.stderr.decode().strip() if exc.stderr else str(exc)
+        parser.exit(1, f'Cadenza boot image: {detail}\n')
     except (OSError, ValueError, struct.error) as exc:
         parser.exit(1, f'Cadenza boot image: {exc}\n')
 
