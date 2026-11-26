@@ -57,6 +57,19 @@ static bool ems_cpu_eligible(const struct ems_wake *wake, int cpu)
 	       !ems_cpu_throttled(wake->task, cpu);
 }
 
+static bool ems_group_needed(const struct ems_wake *wake, const struct ems_group *group)
+{
+	int cpu;
+
+	for_each_cpu_and(cpu, wake->active, &group->possible_cpus)
+		if (cpu == wake->prev_cpu || cpu == wake->ehmp_cpu ||
+		    ems_cpu_eligible(wake, cpu))
+			return true;
+
+	/* This group's unchanged cost cancels in every placement delta. */
+	return false;
+}
+
 static s64 ems_placement_gain(const struct ems_group *group,
 			      const struct ems_state_range *range,
 			      struct ems_group_load load,
@@ -124,12 +137,14 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 	qos_min = pm_qos_request(group->qos_min_class);
 	qos_max = pm_qos_request(group->qos_max_class);
 	if (!policy || qos_min < 0 || qos_max <= 0)
-		return EMS_SHADOW_NO_LIMITS;
+		return ems_group_needed(wake, group) ? EMS_SHADOW_NO_LIMITS :
+						     EMS_SHADOW_SELECTED;
 
 	min_freq = max_t(unsigned int, (u32)policy, qos_min);
 	max_freq = min_t(unsigned int, policy_max, qos_max);
 	if (!ems_energy_range(group, min_freq, max_freq, &range))
-		return EMS_SHADOW_NO_LIMITS;
+		return ems_group_needed(wake, group) ? EMS_SHADOW_NO_LIMITS :
+						     EMS_SHADOW_SELECTED;
 
 	high = group->core.cap_states[range.last].cap;
 	original = group->core.cap_states[group->core.nr_cap_states - 1].cap;
