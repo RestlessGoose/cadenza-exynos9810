@@ -75,7 +75,7 @@ static s64 ems_placement_gain(const struct ems_group *group,
 			      struct ems_group_load load,
 			      const struct ems_candidate *candidate, u64 base)
 {
-	unsigned int ceiling = group->core.cap_states[range->last].cap;
+	unsigned int ceiling = range->ceiling;
 
 	ems_energy_add(&load, candidate->old_util, min(candidate->util, ceiling));
 	return (s64)ems_group_energy(group, range, &load) - (s64)base;
@@ -121,6 +121,7 @@ static enum ems_limit_issue ems_group_range(const struct ems_group *group,
 					     struct ems_state_range *range)
 {
 	unsigned int min_freq, max_freq;
+	int ret;
 
 	if (!limits->policy_max)
 		return EMS_LIMIT_NO_POLICY;
@@ -141,8 +142,11 @@ static enum ems_limit_issue ems_group_range(const struct ems_group *group,
 	}
 	if (max_freq > group->ref_freq)
 		return EMS_LIMIT_ABOVE_REFERENCE;
-	if (!ems_energy_range(group, min_freq, max_freq, range))
-		return EMS_LIMIT_NO_ROW;
+	ret = ems_energy_range(group, min_freq, max_freq, range);
+	if (ret == -ENOENT)
+		return EMS_LIMIT_NO_OPP;
+	if (ret)
+		return EMS_LIMIT_UNMODELED_OPP;
 	return EMS_LIMIT_OK;
 }
 
@@ -163,7 +167,7 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 	struct ems_state_range range;
 	struct ems_limit_sample limits;
 	struct ems_group_load load = {};
-	unsigned int high, original, current_cap;
+	unsigned int original, current_cap;
 	int cpu, first;
 	bool prev_here = false, ehmp_here = false, prev_fits = false;
 	u64 policy, base;
@@ -192,7 +196,6 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 		return EMS_SHADOW_NO_LIMITS;
 	}
 
-	high = group->core.cap_states[range.last].cap;
 	original = group->core.cap_states[group->core.nr_cap_states - 1].cap;
 	/* freq_scale is cur/policy_max, independent of ACME's QoS ceiling. */
 	current_cap = div_u64((u64)original * min(limits.policy_max, group->ref_freq),
@@ -215,7 +218,7 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 		fair = min_t(unsigned long, fair, original);
 		rt = min_t(unsigned long, READ_ONCE(rq->rt.avg.util_avg), original);
 		candidate.util = fair + rt + wake->util;
-		candidate.old_util = min_t(unsigned long, fair + rt, high);
+		candidate.old_util = min_t(unsigned long, fair + rt, range.ceiling);
 		candidate.capacity = ems_fair_capacity(rq, range.ceiling);
 		candidate.ceiling = range.ceiling;
 		candidate.current_capacity = current_cap;
@@ -237,7 +240,7 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 
 		wake->has_eligible = true;
 		if (wake->util >= candidate.spare_capacity ||
-		    candidate.util >= range.ceiling || candidate.util > high)
+		    candidate.util >= range.ceiling)
 			continue;
 
 		if (cpu == wake->prev_cpu) {

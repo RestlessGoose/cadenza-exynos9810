@@ -1,34 +1,32 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #include <linux/math64.h>
+#include <linux/errno.h>
 
 #include "energy.h"
 
-bool ems_energy_range(const struct ems_group *group, unsigned int min_freq,
-		      unsigned int max_freq, struct ems_state_range *range)
+int ems_energy_range(const struct ems_group *group, unsigned int min_freq,
+		     unsigned int max_freq, struct ems_state_range *range)
 {
-	const struct capacity_state *states = group->core.cap_states;
-	unsigned int nr = group->core.nr_cap_states;
-	unsigned int cap = states[nr - 1].cap;
-	unsigned int floor, i;
+	const struct ems_opp *opps = group->opps;
+	unsigned int nr = group->nr_opps;
+	unsigned int i;
 
 	if (!max_freq || min_freq > max_freq || max_freq > group->ref_freq)
-		return false;
+		return -ERANGE;
 
-	/*
-	 * As in ARM64's scheduler scaling, use capacity proportional to the
-	 * policy frequency. These model rows do not identify actual OPPs.
-	 */
-	floor = DIV_ROUND_UP_ULL((u64)cap * min_freq, group->ref_freq);
-	range->ceiling = div_u64((u64)cap * max_freq, group->ref_freq);
-	for (i = 0; i < nr && states[i].cap < floor; i++)
+	for (i = 0; i < nr && opps[i].freq < min_freq; i++)
 		;
 	range->first = i;
-	for (; i < nr && states[i].cap <= range->ceiling; i++)
+	for (; i < nr && opps[i].freq <= max_freq; i++)
 		;
 	if (i == range->first)
-		return false;
+		return -ENOENT;
 	range->last = i - 1;
-	return true;
+	/* All mappable OPPs form a contiguous interval in frequency order. */
+	if (!opps[range->first].capacity || !opps[range->last].capacity)
+		return -ERANGE;
+	range->ceiling = opps[range->last].capacity;
+	return 0;
 }
 
 void ems_energy_add(struct ems_group_load *load, unsigned int old_util,
@@ -47,13 +45,14 @@ u64 ems_group_energy(const struct ems_group *group,
 {
 	const struct ems_energy_states *core = &group->core;
 	const struct ems_energy_states *shared = &group->shared;
+	const struct ems_opp *opps = group->opps;
 	unsigned int idx = range->first;
 	u64 busy, shared_busy, energy;
 
 	if (!load->active)
 		return 0;
 
-	while (idx < range->last && core->cap_states[idx].cap < load->peak)
+	while (idx < range->last && opps[idx].capacity < load->peak)
 		idx++;
 
 	/*
@@ -61,18 +60,18 @@ u64 ems_group_energy(const struct ems_group *group,
 	 * (the pessimistic non-overlap estimate in legacy EAS).
 	 */
 	busy = div_u64((u64)load->sum * SCHED_CAPACITY_SCALE,
-		       core->cap_states[idx].cap);
+		       opps[idx].capacity);
 	shared_busy = min_t(u64, busy, SCHED_CAPACITY_SCALE);
 
 	/* Unknown residency: use deepest idle for zero load and shallow
 	 * idle for the unused fraction of a busy core or shared domain.
 	 */
-	energy = busy * core->cap_states[idx].power;
+	energy = busy * opps[idx].core_power;
 	energy += (load->busy * (u64)SCHED_CAPACITY_SCALE - busy) *
 		  core->idle_states[0].power;
 	energy += (load->active - load->busy) * (u64)SCHED_CAPACITY_SCALE *
 		  core->idle_states[core->nr_idle_states - 1].power;
-	energy += shared_busy * shared->cap_states[idx].power;
+	energy += shared_busy * opps[idx].shared_power;
 	energy += (SCHED_CAPACITY_SCALE - shared_busy) *
 		  shared->idle_states[load->busy ? 0 : shared->nr_idle_states - 1].power;
 

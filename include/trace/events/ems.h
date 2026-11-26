@@ -94,7 +94,8 @@ TRACE_DEFINE_ENUM(EMS_LIMIT_QOS_MIN);
 TRACE_DEFINE_ENUM(EMS_LIMIT_QOS_MAX);
 TRACE_DEFINE_ENUM(EMS_LIMIT_CONFLICT);
 TRACE_DEFINE_ENUM(EMS_LIMIT_ABOVE_REFERENCE);
-TRACE_DEFINE_ENUM(EMS_LIMIT_NO_ROW);
+TRACE_DEFINE_ENUM(EMS_LIMIT_NO_OPP);
+TRACE_DEFINE_ENUM(EMS_LIMIT_UNMODELED_OPP);
 
 TRACE_EVENT(ems_shadow_limits,
 
@@ -134,7 +135,8 @@ TRACE_EVENT(ems_shadow_limits,
 			{ EMS_LIMIT_QOS_MAX, "invalid_qos_max" },
 			{ EMS_LIMIT_CONFLICT, "conflicting_bounds" },
 			{ EMS_LIMIT_ABOVE_REFERENCE, "above_reference" },
-			{ EMS_LIMIT_NO_ROW, "no_modeled_row" }),
+			{ EMS_LIMIT_NO_OPP, "no_opp" },
+			{ EMS_LIMIT_UNMODELED_OPP, "unmodeled_opp" }),
 		__entry->policy_min, __entry->policy_max, __entry->qos_min,
 		__entry->qos_max, __entry->ref_freq)
 );

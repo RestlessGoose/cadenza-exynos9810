@@ -13,6 +13,7 @@
 #include <linux/of.h>
 #include <linux/overflow.h>
 #include <linux/sched_energy.h>
+#include <linux/sort.h>
 #include <linux/topology.h>
 #include <linux/workqueue.h>
 
@@ -168,6 +169,60 @@ static bool ems_same_states(const struct ems_energy_states *a,
 	return true;
 }
 
+static int ems_opp_cmp(const void *a, const void *b)
+{
+	const struct ems_opp *oa = a, *ob = b;
+
+	return (oa->freq > ob->freq) - (oa->freq < ob->freq);
+}
+
+static int ems_read_opps(struct ems_group *group, const struct cpumask *cpus)
+{
+	struct cpufreq_frequency_table *entry;
+	struct cpufreq_policy *policy;
+	struct ems_opp *opps;
+	unsigned int count = 0, i = 0;
+	int cpu, ret = -EAGAIN;
+
+	cpu = cpumask_first_and(cpus, cpu_online_mask);
+	if (cpu >= nr_cpu_ids)
+		return ret;
+	policy = cpufreq_cpu_get(cpu);
+	if (!policy)
+		return ret;
+
+	down_read(&policy->rwsem);
+	if (!policy->freq_table || policy->cpuinfo.max_freq != group->ref_freq ||
+	    !cpumask_equal(policy->related_cpus, cpus))
+		goto out;
+	cpufreq_for_each_valid_entry(entry, policy->freq_table)
+		count++;
+	if (!count) {
+		ret = -ENODATA;
+		goto out;
+	}
+	opps = kcalloc(count, sizeof(*opps), GFP_KERNEL);
+	if (!opps) {
+		ret = -ENOMEM;
+		goto out;
+	}
+	cpufreq_for_each_valid_entry(entry, policy->freq_table)
+		opps[i++].freq = entry->frequency;
+	up_read(&policy->rwsem);
+	cpufreq_cpu_put(policy);
+
+	sort(opps, count, sizeof(*opps), ems_opp_cmp, NULL);
+	for (i = 0; i < count; i++)
+		ems_map_opp(group, &opps[i]);
+	group->opps = opps;
+	group->nr_opps = count;
+	return 0;
+out:
+	up_read(&policy->rwsem);
+	cpufreq_cpu_put(policy);
+	return ret;
+}
+
 static int ems_read_group(struct ems_group *group, const struct cpumask *cpus)
 {
 	unsigned int first = cpumask_first(cpus);
@@ -217,7 +272,7 @@ static int ems_read_group(struct ems_group *group, const struct cpumask *cpus)
 	}
 
 	cpumask_copy(&group->possible_cpus, cpus);
-	return 0;
+	return ems_read_opps(group, cpus);
 }
 
 static int ems_build_model(struct ems_model *candidate)
@@ -260,6 +315,7 @@ static int ems_build_model(struct ems_model *candidate)
 static int ems_model_prepare(void)
 {
 	struct ems_model *candidate;
+	unsigned int i;
 	int ret;
 
 	if (!sched_energy_costs_loaded)
@@ -272,6 +328,8 @@ static int ems_model_prepare(void)
 
 	ret = ems_build_model(candidate);
 	if (ret) {
+		for (i = 0; i < candidate->nr_groups; i++)
+			kfree(candidate->groups[i].opps);
 		kfree(candidate);
 		return ret;
 	}

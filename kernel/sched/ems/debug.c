@@ -42,6 +42,7 @@ static int ems_model_show(struct seq_file *m, void *unused)
 	for (i = 0; i < model->nr_groups; i++) {
 		const struct ems_group *group = &model->groups[i];
 		const struct cpumask *cpus = &group->possible_cpus;
+		unsigned int j;
 
 		seq_printf(m, "group=%u possible=%*pbl", i, cpumask_pr_args(cpus));
 		cpumask_and(&mask, cpus, cpu_online_mask);
@@ -54,6 +55,15 @@ static int ems_model_show(struct seq_file *m, void *unused)
 
 		ems_show_states(m, "core", &group->core);
 		ems_show_states(m, "shared", &group->shared);
+		seq_printf(m, "  opps=%u ref_freq=%u dm_ready=%d\n",
+			   group->nr_opps, group->ref_freq, group->dm_ready);
+		for (j = 0; j < group->nr_opps; j++) {
+			const struct ems_opp *opp = &group->opps[j];
+
+			seq_printf(m, "    opp[%u] khz=%u capacity=%u core_cost=%u shared_cost=%u\n",
+				   j, opp->freq, opp->capacity, opp->core_power,
+				   opp->shared_power);
+		}
 	}
 	put_online_cpus();
 	return 0;

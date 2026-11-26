@@ -12,10 +12,19 @@ struct ems_energy_states {
 	const struct idle_state *idle_states;
 };
 
+struct ems_opp {
+	unsigned int freq;
+	unsigned int capacity;
+	u32 core_power;
+	u32 shared_power;
+};
+
 struct ems_group {
 	cpumask_t possible_cpus;
 	struct ems_energy_states core;
 	struct ems_energy_states shared;
+	const struct ems_opp *opps;
+	unsigned int nr_opps;
 	unsigned int ref_freq;
 	unsigned int qos_min_class;
 	unsigned int qos_max_class;
@@ -29,6 +38,7 @@ struct ems_model {
 
 /* The complete model and its boot-time tables live for the kernel lifetime. */
 const struct ems_model *ems_model_get(void);
+void ems_map_opp(const struct ems_group *group, struct ems_opp *opp);
 int ems_model_error(void);
 
 /* Lockless, coherent policy min/max in kHz. Zero means unavailable. */

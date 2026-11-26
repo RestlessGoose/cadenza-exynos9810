@@ -21,7 +21,8 @@ enum ems_limit_issue {
 	EMS_LIMIT_QOS_MAX,
 	EMS_LIMIT_CONFLICT,
 	EMS_LIMIT_ABOVE_REFERENCE,
-	EMS_LIMIT_NO_ROW,
+	EMS_LIMIT_NO_OPP,
+	EMS_LIMIT_UNMODELED_OPP,
 };
 
 struct ems_limit_sample {
