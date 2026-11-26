@@ -13,12 +13,14 @@
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/ehmp.h>
+#undef CREATE_TRACE_POINTS
 
 #include "sched.h"
 #include "tune.h"
 
 #if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
 #include "ems/placement.h"
+#include <trace/events/ems.h>
 #endif
 
 unsigned long task_util(struct task_struct *p)
@@ -1878,26 +1880,70 @@ static bool ems_ontime_passthrough(struct task_struct *p)
 	       READ_ONCE(ontime_load_avg(p)) <= READ_ONCE(up_threshold);
 }
 
+static void ems_trace_elapsed(struct task_struct *p, enum ems_energy_path path,
+			      u64 start)
+{
+	u64 end = sched_clock();
+
+	if (end >= start)
+		trace_ems_energy_timing(p->pid, path, end - start);
+}
+
+static int ehmp_timed_energy_cpu(struct sched_domain *sd, struct task_struct *p,
+				 int prev_cpu, int sd_flag, enum ems_energy_path path)
+{
+	u64 start = sched_clock();
+	int cpu = select_energy_cpu(sd, p, prev_cpu, sd_flag, false);
+
+	ems_trace_elapsed(p, path, start);
+	return cpu;
+}
+
 static int ems_active_energy_cpu(struct sched_domain *sd, struct task_struct *p,
 				 int prev_cpu, int sd_flag)
 {
-	struct ems_placement_result result = {};
-	int target_cpu;
+	struct ems_placement_result result = { .cpu = -1, .raw_cpu = -1 };
+	enum ems_active_outcome outcome = EMS_ACTIVE_ONTIME_BYPASS;
+	bool timed = trace_ems_energy_timing_enabled();
+	int ehmp_cpu = -1, target_cpu;
+	u64 start = 0;
 
 	/*
 	 * Ontime can classify a task or end an ontime residency depending on
 	 * the target. Keep that evaluation on the original eHMP candidate.
 	 */
 	if (ems_ontime_passthrough(p)) {
+		if (timed)
+			start = sched_clock();
 		ems_select_placement(sd, p, prev_cpu, -1, false, &result);
-		if (sd == rcu_dereference(per_cpu(sd_ea, 0)) &&
-		    ems_placement_valid(sd, p, prev_cpu, &result) &&
-		    ems_ontime_passthrough(p))
-			return result.cpu;
+		if (result.reason != EMS_SHADOW_SELECTED)
+			outcome = EMS_ACTIVE_DECLINED;
+		else if (sd != rcu_dereference(per_cpu(sd_ea, 0)) ||
+			 !ems_placement_valid(sd, p, prev_cpu, &result))
+			outcome = EMS_ACTIVE_INVALID;
+		else if (!ems_ontime_passthrough(p))
+			outcome = EMS_ACTIVE_ONTIME_OVERRIDE;
+		else
+			outcome = EMS_ACTIVE_ACCEPTED;
+		if (timed)
+			ems_trace_elapsed(p, EMS_ENERGY_ACTIVE, start);
+		if (outcome == EMS_ACTIVE_ACCEPTED) {
+			target_cpu = result.cpu;
+			goto trace;
+		}
 	}
 
-	target_cpu = select_energy_cpu(sd, p, prev_cpu, sd_flag, false);
-	return ontime_wakeup(p, target_cpu);
+	if (timed)
+		ehmp_cpu = ehmp_timed_energy_cpu(sd, p, prev_cpu, sd_flag,
+						EMS_ENERGY_EHMP_FALLBACK);
+	else
+		ehmp_cpu = select_energy_cpu(sd, p, prev_cpu, sd_flag, false);
+	target_cpu = ontime_wakeup(p, ehmp_cpu);
+trace:
+	trace_ems_active_choice(p, prev_cpu, ehmp_cpu, target_cpu, outcome, &result);
+	if (outcome == EMS_ACTIVE_DECLINED && result.reason == EMS_SHADOW_NO_LIMITS)
+		trace_ems_shadow_limits(p->pid, &result.limits);
+	return target_cpu;
 }
 #endif
 
@@ -1955,14 +2001,21 @@ int exynos_select_cpu(struct task_struct *p, int prev_cpu, int sync, int sd_flag
 
 	if (sched_feat(ENERGY_AWARE) && !(cpu_rq(prev_cpu)->rd->overutilized)) {
 #if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
-		if (sd_flag == SD_BALANCE_WAKE && !sync && !boosted && !prefer_idle &&
-		    sched_feat(EMS_ACTIVE)) {
-			target_cpu = ems_active_energy_cpu(sd, p, prev_cpu, sd_flag);
-			goto unlock;
+		if (sd_flag == SD_BALANCE_WAKE && !sync && !boosted && !prefer_idle) {
+			if (sched_feat(EMS_ACTIVE)) {
+				target_cpu = ems_active_energy_cpu(sd, p, prev_cpu, sd_flag);
+				goto unlock;
+			}
+			if (trace_ems_energy_timing_enabled()) {
+				target_cpu = ehmp_timed_energy_cpu(sd, p, prev_cpu, sd_flag,
+								   EMS_ENERGY_EHMP);
+				goto energy_selected;
+			}
 		}
 #endif
 		target_cpu = select_energy_cpu(sd, p, prev_cpu, sd_flag, boosted);
 #if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+energy_selected:
 		if (sched_feat(EMS_SHADOW) && (sd_flag & SD_BALANCE_WAKE) &&
 		    !sync && !boosted && !prefer_idle && cpu_selected(target_cpu))
 			shadow_candidate = target_cpu;

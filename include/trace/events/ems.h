@@ -182,6 +182,82 @@ TRACE_EVENT(ems_shadow_timing,
 		__entry->pid, __entry->reason, __entry->duration_ns)
 );
 
+TRACE_DEFINE_ENUM(EMS_ACTIVE_ACCEPTED);
+TRACE_DEFINE_ENUM(EMS_ACTIVE_DECLINED);
+TRACE_DEFINE_ENUM(EMS_ACTIVE_INVALID);
+TRACE_DEFINE_ENUM(EMS_ACTIVE_ONTIME_BYPASS);
+TRACE_DEFINE_ENUM(EMS_ACTIVE_ONTIME_OVERRIDE);
+
+TRACE_EVENT(ems_active_choice,
+	TP_PROTO(struct task_struct *p, int prev, int ehmp, int target,
+		 enum ems_active_outcome outcome,
+		 const struct ems_placement_result *r),
+	TP_ARGS(p, prev, ehmp, target, outcome, r),
+	TP_STRUCT__entry(
+		__field(pid_t, pid)
+		__field(int, prev_cpu)
+		__field(int, ehmp_cpu)
+		__field(int, dispatcher_cpu)
+		__field(int, outcome)
+		__field(int, reason)
+		__field(int, raw_cpu)
+		__field(int, ems_cpu)
+		__field(u32, task_util)
+		__field(u32, capacity)
+		__field(bool, margin_valid)
+	),
+	TP_fast_assign(
+		__entry->pid = p->pid;
+		__entry->prev_cpu = prev;
+		__entry->ehmp_cpu = ehmp;
+		__entry->dispatcher_cpu = target;
+		__entry->outcome = outcome;
+		__entry->reason = outcome == EMS_ACTIVE_ONTIME_BYPASS ? -1 :
+				  (int)r->reason;
+		__entry->raw_cpu = r->raw_cpu;
+		__entry->ems_cpu = r->cpu;
+		__entry->task_util = r->task_util;
+		__entry->capacity = r->capacity;
+		__entry->margin_valid = r->margin_valid;
+	),
+	TP_printk("pid=%d prev_cpu=%d outcome=%s reason=%d raw_candidate=%d ems_candidate=%d ehmp_candidate=%d dispatcher_cpu=%d task_util=%u capacity=%u margin_valid=%d",
+		__entry->pid, __entry->prev_cpu,
+		__print_symbolic(__entry->outcome,
+			{ EMS_ACTIVE_ACCEPTED, "accepted" },
+			{ EMS_ACTIVE_DECLINED, "declined_fallback" },
+			{ EMS_ACTIVE_INVALID, "invalid_fallback" },
+			{ EMS_ACTIVE_ONTIME_BYPASS, "ontime_bypass" },
+			{ EMS_ACTIVE_ONTIME_OVERRIDE, "ontime_override_fallback" }),
+		__entry->reason, __entry->raw_cpu, __entry->ems_cpu,
+		__entry->ehmp_cpu, __entry->dispatcher_cpu, __entry->task_util,
+		__entry->capacity, __entry->margin_valid)
+);
+
+TRACE_DEFINE_ENUM(EMS_ENERGY_ACTIVE);
+TRACE_DEFINE_ENUM(EMS_ENERGY_EHMP);
+TRACE_DEFINE_ENUM(EMS_ENERGY_EHMP_FALLBACK);
+
+TRACE_EVENT(ems_energy_timing,
+	TP_PROTO(pid_t pid, enum ems_energy_path path, u64 duration_ns),
+	TP_ARGS(pid, path, duration_ns),
+	TP_STRUCT__entry(
+		__field(pid_t, pid)
+		__field(int, path)
+		__field(u64, duration_ns)
+	),
+	TP_fast_assign(
+		__entry->pid = pid;
+		__entry->path = path;
+		__entry->duration_ns = duration_ns;
+	),
+	TP_printk("pid=%d path=%s duration_ns=%llu",
+		__entry->pid, __print_symbolic(__entry->path,
+			{ EMS_ENERGY_ACTIVE, "active" },
+			{ EMS_ENERGY_EHMP, "ehmp" },
+			{ EMS_ENERGY_EHMP_FALLBACK, "ehmp_fallback" }),
+		__entry->duration_ns)
+);
+
 #endif
 
 #include <trace/define_trace.h>

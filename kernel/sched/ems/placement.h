@@ -16,6 +16,20 @@ enum ems_shadow_reason {
 	EMS_SHADOW_SNAPSHOT_CHANGED,
 };
 
+enum ems_active_outcome {
+	EMS_ACTIVE_ACCEPTED,
+	EMS_ACTIVE_DECLINED,
+	EMS_ACTIVE_INVALID,
+	EMS_ACTIVE_ONTIME_BYPASS,
+	EMS_ACTIVE_ONTIME_OVERRIDE,
+};
+
+enum ems_energy_path {
+	EMS_ENERGY_ACTIVE,
+	EMS_ENERGY_EHMP,
+	EMS_ENERGY_EHMP_FALLBACK,
+};
+
 struct sched_domain;
 struct root_domain;
 struct task_struct;
