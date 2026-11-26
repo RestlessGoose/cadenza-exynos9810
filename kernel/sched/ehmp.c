@@ -1870,6 +1870,37 @@ out:
 	return target_cpu;
 }
 
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+/* This is the only branch of ontime_wakeup() independent of the candidate. */
+static bool ems_ontime_passthrough(struct task_struct *p)
+{
+	return (READ_ONCE(ontime_flag(p)) & NOT_ONTIME) &&
+	       READ_ONCE(ontime_load_avg(p)) <= READ_ONCE(up_threshold);
+}
+
+static int ems_active_energy_cpu(struct sched_domain *sd, struct task_struct *p,
+				 int prev_cpu, int sd_flag)
+{
+	struct ems_placement_result result = {};
+	int target_cpu;
+
+	/*
+	 * Ontime can classify a task or end an ontime residency depending on
+	 * the target. Keep that evaluation on the original eHMP candidate.
+	 */
+	if (ems_ontime_passthrough(p)) {
+		ems_select_placement(sd, p, prev_cpu, -1, false, &result);
+		if (sd == rcu_dereference(per_cpu(sd_ea, 0)) &&
+		    ems_placement_valid(sd, p, prev_cpu, &result) &&
+		    ems_ontime_passthrough(p))
+			return result.cpu;
+	}
+
+	target_cpu = select_energy_cpu(sd, p, prev_cpu, sd_flag, false);
+	return ontime_wakeup(p, target_cpu);
+}
+#endif
+
 int exynos_select_cpu(struct task_struct *p, int prev_cpu, int sync, int sd_flag)
 {
 	struct sched_domain *sd;
@@ -1923,6 +1954,13 @@ int exynos_select_cpu(struct task_struct *p, int prev_cpu, int sync, int sd_flag
 	}
 
 	if (sched_feat(ENERGY_AWARE) && !(cpu_rq(prev_cpu)->rd->overutilized)) {
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+		if (sd_flag == SD_BALANCE_WAKE && !sync && !boosted && !prefer_idle &&
+		    sched_feat(EMS_ACTIVE)) {
+			target_cpu = ems_active_energy_cpu(sd, p, prev_cpu, sd_flag);
+			goto unlock;
+		}
+#endif
 		target_cpu = select_energy_cpu(sd, p, prev_cpu, sd_flag, boosted);
 #if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
 		if (sched_feat(EMS_SHADOW) && (sd_flag & SD_BALANCE_WAKE) &&
