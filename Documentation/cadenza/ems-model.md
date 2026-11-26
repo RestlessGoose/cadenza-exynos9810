@@ -58,8 +58,9 @@ Capacity values are legacy normalized compute capacity states on the
 raw model rows, before dynamic policy and thermal limits. Active rows pair
 a capacity with a legacy relative power cost. Idle rows carry the legacy
 relative cost by idle-state index. The source assigns no physical unit of
-watts or joules to these costs. The state indices are not CPUFreq OPP
-indices, and have no frequency attached by this adapter.
+watts or joules to these costs. The legacy rows contain no frequency or
+CPUFreq OPP index. Stage 2A also exposes a separate map of valid hardware
+OPPs and interpolated costs derived at initialization.
 
 ## Manual test build
 

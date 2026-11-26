@@ -31,10 +31,22 @@ be sampled. Fair balancing and Fluid RT use their existing paths.
 The selector compares one minimum-predicted-utilization alternative per
 group with a separately eligible previous CPU. It ranks those candidates
 by modeled energy and breaks ties in favor of the previous CPU, then by
-CPU number. The donor's percentage threshold and Samsung 4.14 load
-tracking and power tables are omitted. This is a comparison of a small
-set of donor-style candidates. With nonmonotonic costs or varying idle
-states, a different CPU in the same group could have a lower estimate.
+CPU number. Samsung 4.14 load tracking and power tables are omitted.
+With nonmonotonic costs or varying idle states, another fitting CPU in
+the same group can cost less than the minimum-utilization alternative.
+The eHMP candidate is priced for comparison and the trace reports its
+eligibility, combined demand, fitness and whether it was ranked.
+
+The N975F donor's strict test is applied to absolute placements:
+`best_total < prev_total - (prev_total >> 6)`. Each total uses the same
+task-removed baseline from every active group, then adds that placement's
+signed gain. The previous CPU must remain eligible and fitting. If an
+unrelated active group cannot be priced, the raw comparison can still
+proceed, but the margin is unavailable. `raw_candidate` and `raw_delta`
+describe the unconstrained ranking result before hysteresis.
+`margin_valid=1` marks a usable `prev_total` in relative Q10 units.
+`ems_candidate` and `delta` describe the post-hysteresis shadow result.
+
 The trace wrapper returns void. The dispatcher returns its existing CPU
 through the existing scheduler core validation path.
 
@@ -61,21 +73,28 @@ payoffs. It declines when configured WALT utilization is active.
 The final verified CPUFreq policy limits are cached as one aligned
 min/max pair in kHz. A notifier updates it after CPUFreq's policy
 adjustment and verification, including thermal cooling. ACME applies
-domain PM QoS limits separately. The estimator intersects both ranges.
-The raw model ceiling is its highest capacity row. To bound the allowed
-rows, map the frequency limits proportionally against the policy's
-hardware reference maximum, as ARM64 scheduler capacity scaling does,
-rounding the lower bound up and the upper bound down. The legacy table
-has no row-to-OPP metadata. A missing policy, conflicting bounds, or a
-range with no modeled row causes a decline when a candidate or an active
-comparison CPU depends on the group. An offline group or an unrelated
-group contributes the same cost to every placement delta and does not
-block the comparison. This maps scheduler capacity
-units and approximates reachable rows. It cannot reproduce exact ACME OPP
-rounding, static-governor policy, or downstream DVFS Manager effects.
+domain PM QoS limits separately. Under the shipped schedutil path, ACME
+passes the greater minimum and the lesser maximum to DVFS Manager.
+For a registered DM domain EMS mirrors the manager clamping a crossed
+minimum to that maximum when it lies inside CPUFreq's verified policy.
+It declines a ceiling below the policy minimum because reproducing
+the driver's final rounding there would require leaving the requested
+envelope. The sample does not predict incoming DM dependencies, remote
+firmware limits, or the non-DM static-governor path.
 
-The fit test uses the smaller modeled range and the live policy/QoS
-ceiling for combined CFS and RT demand. It also requires enough fair
+The model copies valid frequencies from ACME's CAL-backed CPUFreq table
+under the policy semaphore at initialization. For each hardware OPP it
+estimates scheduler capacity as `floor(model_max * freq / cpuinfo_max)`.
+Legacy rows have no frequency field. At an exact capacity it uses the
+row's costs. Between rows it interpolates the per-core and shared costs
+separately and rounds each up. It never extrapolates or uses a legacy row
+as a hardware frequency. The shadow path chooses only copied OPPs inside
+the sampled local limits. A pinned frequency must exist in the table.
+An unmapped OPP or unavailable required group causes a decline. An
+offline or unrelated group does not block the relative comparison.
+
+The fit test uses the capacity of the highest allowed modeled OPP for
+combined CFS and RT demand. It also requires enough fair
 headroom. For that check, multiply the sampled rq ratio
 `cpu_capacity / cpu_capacity_orig` by the new ceiling and subtract
 existing CFS load. The rq ratio already reserves RT and DL capacity,
@@ -94,11 +113,13 @@ A concurrent update can still change a later read or happen after a
 check. Those estimates remain observational. There are no allocations,
 CPUFreq references, or sleeping locks in the wakeup path. The work on
 the eight-core device is one group-member pass with at most the base,
-previous, alternative and eHMP cost estimated per relevant group.
+previous, alternative and eHMP cost estimated per active group. Candidate
+searches start at the base OPP, since placement only increases peak demand.
+A candidate with unchanged clipped demand reuses the base cost.
 
 ## Relative energy calculation
 
-Use `S = 1024` and pick the first allowed capacity state `C` that fits
+Use `S = 1024` and pick the first allowed OPP capacity `C` that fits
 the group's peak demand. The forecast clips background demand to the
 highest allowed state. For the active CPU set, let `N` be its size,
 `A` the number of CPUs with nonzero demand, and `U` the sum of demand.
@@ -212,24 +233,46 @@ A modeled decrease does not establish physical energy savings.
 
 ## Follow-up for limit failures and overhead
 
-The Stage 2A UI capture contained 4,065 `no_limits` results among 11,933
-nonzero-utilization samples. The original event lacks the failing
-group and the bounds, so these results cannot be attributed to hotplug,
-policy or QoS conflicts, or gaps between capacity rows.
+The second Stage 2A UI capture attributed all 4,417 `no_limits` results
+to crossed minima (2,116) and M3 legacy-row gaps (2,301).
+All seven combinations are covered by `python3 scripts/cadenza-ems-fixture.py`.
+The fixture uses rev 26 legacy costs and representative table OPPs at the
+observed bounds. On hardware, verify the copied OPPs in debugfs.
 `ems:ems_shadow_limits` now records the first required group that
 blocked evaluation, the CPU sampled in that group, both raw policy and
 QoS bounds in kHz, and the policy reference maximum. Its issue names
 are `no_policy` (zero cached maximum), `invalid_qos_min` (negative),
 `invalid_qos_max` (zero or negative), `conflicting_bounds`,
-`above_reference` (effective upper bound beyond the reference), and
-`no_modeled_row`. A pinned or narrow interval can admit a real CPUFreq
-OPP yet contain no legacy model row. The estimator still declines that
-case. An observed limit change during the sample reports
+`above_reference` (effective upper bound beyond the reference),
+`no_opp` (no hardware OPP inside the envelope), and `unmodeled_opp`
+(the OPP cannot be priced without extrapolation). A pinned frequency
+can now be priced without a matching legacy row. An observed limit
+change during the sample reports
 `snapshot_changed` in the main event.
 
 For a limit capture, mount debugfs as above, run this setup, then repeat
 the UI workload. Start a separate short run for timing so other events
 do not consume the timing buffer.
+
+```sh
+adb shell 'su -c "sh -s"' <<'DEVICE'
+cat /sys/kernel/debug/ems/model
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+    printf '\n%s\n' "$p"
+    cat "$p/related_cpus" "$p/scaling_available_frequencies" \
+        "$p/scaling_min_freq" "$p/scaling_max_freq" "$p/scaling_governor"
+done
+DEVICE
+```
+
+For the Note9 snapshots, check `dm_ready=1` and the M3 map entries at
+1690000 and 1794000 kHz, with modeled capacities 640 and 679.
+Repeat the same workload to measure remaining limit failures, the
+post-margin retention rate, and costlier raw or adjusted recommendations.
+Use `ehmp_fits` and `ehmp_ranked` for the raw comparison. A raw candidate
+can cost more than a fitting eHMP CPU pruned by minimum-utilization
+ranking. A post-margin retention can trade a small modeled saving for
+locality. Measure timing again before considering an active switch.
 
 ```sh
 adb shell 'su -c "sh -s"' <<'DEVICE'
