@@ -124,11 +124,7 @@ static unsigned int ems_fair_capacity(struct rq *rq, unsigned int ceiling)
 	unsigned long orig = READ_ONCE(rq->cpu_capacity_orig);
 	unsigned long fair = READ_ONCE(rq->cpu_capacity);
 
-	if (!orig)
-		return 0;
-	if (fair >= orig)
-		return ceiling;
-	return div64_ul((u64)fair * ceiling, orig);
+	return ems_scale_fair_capacity(orig, fair, ceiling);
 }
 
 static bool ems_limits_changed(const struct ems_group *group,

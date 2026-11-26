@@ -2,6 +2,8 @@
 #ifndef _SCHED_EMS_ENERGY_H
 #define _SCHED_EMS_ENERGY_H
 
+#include <linux/math64.h>
+
 #include "model.h"
 
 enum ems_limit_issue {
@@ -44,6 +46,18 @@ enum ems_limit_issue ems_group_range(const struct ems_group *group,
 				     struct ems_state_range *range);
 int ems_energy_range(const struct ems_group *group, unsigned int min_freq,
 		     unsigned int max_freq, struct ems_state_range *range);
+
+/* Preserve the fraction left after RT/DL on a fresh policy/QoS ceiling. */
+static inline unsigned int ems_scale_fair_capacity(unsigned long orig,
+						   unsigned long fair,
+						   unsigned int ceiling)
+{
+	if (!orig)
+		return 0;
+	if (fair >= orig)
+		return ceiling;
+	return div64_ul((u64)fair * ceiling, orig);
+}
 
 /* The caller clips each utilization to the highest modeled reachable state. */
 void ems_energy_add(struct ems_group_load *load, unsigned int old_util,

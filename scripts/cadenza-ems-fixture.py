@@ -128,6 +128,7 @@ struct capacity_state { unsigned long cap, power; };
 struct idle_state { unsigned long power; };
 """,
     "math64.h": """#define div_u64(a, b) ((a) / (b))
+#define div64_ul(a, b) ((a) / (b))
 #define DIV_ROUND_UP_ULL(a, b) (((a) + (b) - 1) / (b))
 """,
     "errno.h": "#define ENOENT 2\n#define ERANGE 34\n",
@@ -170,6 +171,25 @@ def main():
         )
         subprocess.run([binary], check=True)
 
+
+        text = (EMS / "migration.c").read_text()
+        types = text[text.index("enum ems_balance_reason {"):text.index("#define CREATE_TRACE_POINTS")]
+        predicates = text[text.index("static bool ems_balance_eligible("):
+                          text.index("static void ems_sample_balance(")]
+        (tmp / "balance.inc").write_text(types + predicates)
+        subprocess.run(
+            cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS,
+                  ROOT / "scripts/cadenza-ems-balance-fixture.c", "-o", binary],
+            check=True,
+        )
+        subprocess.run([binary], check=True)
+
+        fair = (EMS.parent / "fair.c").read_text()
+        start = fair.index("static struct task_struct *detach_one_task(")
+        stopper_pick = fair[start:fair.index("static const unsigned int sched_nr_migrate_break", start)]
+        assert stopper_pick.index("if (!can_migrate_task(p, env))") < stopper_pick.index(
+            "ems_observe_active_balance(") < stopper_pick.index("detach_task(p, env)")
+        assert "throttled_lb_pair(task_group(p), env->src_cpu, env->dst_cpu)" in fair
 
 if __name__ == "__main__":
     main()

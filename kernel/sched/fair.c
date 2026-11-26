@@ -41,6 +41,11 @@
 #include "tune.h"
 #include "walt.h"
 
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_EHMP) && \
+    defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
+#include "ems/migration.h"
+#endif
+
 /*
  * Targeted preemption latency for CPU-bound tasks:
  * (default: 6ms * (1 + ilog(ncpus)), units: nanoseconds)
@@ -7953,6 +7958,11 @@ static struct task_struct *detach_one_task(struct lb_env *env)
 		if (!can_migrate_task(p, env))
 			continue;
 
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_EHMP) && \
+    defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
+		if (sched_feat(EMS_BALANCE_SHADOW))
+			ems_observe_active_balance(env->sd, p, env->src_cpu, env->dst_cpu);
+#endif
 		detach_task(p, env);
 
 		/*
