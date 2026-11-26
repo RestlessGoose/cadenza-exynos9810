@@ -241,14 +241,11 @@ package_image() {
     python3 "$boot_tool" "${validation[@]}"
 
     stage=publishing
-    local destination=$product/$version-$build_time.img
-    if [[ $selinux != template ]]; then
-        destination=$product/$version-$build_time-$device-$profile-$selinux.img
-    fi
+    local destination=$product/$version-$device.img
     publish_dir=$(mktemp -d "$product/.cadenza-publish.XXXXXXXX")
     cp -- "$candidate" "$publish_dir/image"
-    # A hard link publishes the already validated image atomically and rejects collisions.
-    ln -T -- "$publish_dir/image" "$destination" || die "cannot publish $destination"
+    # Rename the validated image on the same filesystem to replace a same-day build atomically.
+    mv -fT -- "$publish_dir/image" "$destination" || die "cannot publish $destination"
     log "Boot image: $destination"
     printf 'Size: %s bytes\n' "$(stat -c %s "$destination")"
     sha256sum -- "$destination"
@@ -452,9 +449,8 @@ build() {
         toolchain=$HOME/kernels/compiler/samsung-gcc49/toolchain/gcc-cfp/gcc-ibv-jopp/aarch64-linux-android-4.9/bin/aarch64-linux-android-
     fi
     jobs=${JOBS:-$(nproc)}
-    local timestamp
-    timestamp=$(date '+%F %H%M%S')
-    read -r build_date build_time <<< "$timestamp"
+    local build_date
+    build_date=$(date '+%F')
     version=cadenza-R$CADENZA_REVISION-$build_date
     check_inputs
     mkdir -p -- "$out" "$product"

@@ -47,8 +47,9 @@ different tree. Incremental builds reuse the selected tree. `-c` and
 `--clean` run Kbuild `mrproper` only in that tree. The old top-level
 `out` and `out-clang23*` trees remain available as references.
 
-Validated boot images are published to `Cadenza/Product`. Explicit
-SELinux builds include the device, profile, and mode in the filename.
+Validated boot images are published to `Cadenza/Product` as
+`cadenza-R00-YYYY-MM-DD-DEVICE.img`. A successful same-day rebuild replaces
+the previous image for that device.
 Wizard log capture streams stdout and stderr to the terminal and saves
 them in `Cadenza/Logs` under unique, timestamped filenames. A failed
 compiler run returns its exit status and stops before packaging.
