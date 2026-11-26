@@ -17,15 +17,16 @@ data or new binding is needed.
 ARM64 loads the legacy cost tables during SMP preparation. The adapter uses
 the loader's success flag before inspecting the tables. SMP topology is
 populated during CPU bring-up and ACME registers at device initcall level.
-The adapter attempts construction at late initcall level. A sleepable
-`ems_model_prepare()` call, including a debugfs read, can retry if information
-was unavailable. Failures do not publish a partial model and do not fail
-the boot initcall. This gate is for the adapter. The legacy loader and eHMP
-still have their original assumptions about boot data.
+The adapter attempts construction at late initcall level and retries
+transient policy, hotplug, or allocation failures up to five times at
+one-second intervals. Debugfs reports the current state without initiating
+construction. Failures leave the model unpublished and the boot initcall
+successful. The legacy loader and eHMP keep their boot-time assumptions.
 
-During construction the adapter holds its mutex, then the CPU hotplug read
-lock. It takes a CPUFreq policy reference for each online CPU and checks
-`related_cpus` under the policy read semaphore. The possible-CPU topology
+The late initcall and a single delayed work item serialize construction.
+Construction holds the CPU hotplug read lock. It takes a CPUFreq policy
+reference for each online CPU and checks `related_cpus` under the policy
+read semaphore. The possible-CPU topology
 must form disjoint groups and every group's policy must match its possible
 mask. If the first CPU is offline, the online siblings still supply the
 policy. A group whose complete physical topology or policy has never been
@@ -121,7 +122,5 @@ CPUs, reread the model. The possible masks and cost rows should stay fixed,
 and the displayed online and active masks should reflect the sample. A
 fully offline group can report an unavailable policy.
 
-Stage 2 may consume the validated model for opt-in fair energy selection.
-It should keep an explicit fallback to existing eHMP behavior when inputs
-are unavailable and should leave boost, ontime, balancing, and governor
-policies under their current owners.
+[Stage 2A](ems-shadow.md) reads the published model for hypothetical fair
+placement decisions and leaves scheduling under the existing eHMP policy.
