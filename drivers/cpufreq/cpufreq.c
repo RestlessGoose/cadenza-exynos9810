@@ -333,7 +333,7 @@ scale_freq_capacity(struct cpufreq_policy *policy, struct cpufreq_freqs *freqs)
 		 cpumask_pr_args(policy->cpus), cur, policy->max, scale);
 
 	for_each_cpu(cpu, policy->related_cpus)
-		per_cpu(freq_scale, cpu) = scale;
+		WRITE_ONCE(per_cpu(freq_scale, cpu), scale);
 
 	if (freqs)
 		return;
@@ -350,7 +350,7 @@ scale_freq_capacity(struct cpufreq_policy *policy, struct cpufreq_freqs *freqs)
 
 unsigned long cpufreq_scale_freq_capacity(struct sched_domain *sd, int cpu)
 {
-	return per_cpu(freq_scale, cpu);
+	return READ_ONCE(per_cpu(freq_scale, cpu));
 }
 
 unsigned long cpufreq_scale_max_freq_capacity(int cpu)
