@@ -1,7 +1,8 @@
 # Exynos9810 EMS model adapter
 
-`CONFIG_SCHED_EMS` defaults to off. It depends on ARM64, Exynos9810, SMP,
-SCHED_MC, OF and the Exynos ACME CPUFreq driver. eHMP remains selectable and
+`CONFIG_SCHED_EMS` defaults to off in Kconfig and is enabled by Cadenza's
+shipped crownlte defconfig. It depends on ARM64, Exynos9810, SMP,
+SCHED_MC, OF and the Exynos ACME CPUFreq driver. eHMP remains enabled and
 continues to own placement, migration, and load balancing. EMS also leaves
 schedtune and schedutil in place.
 
@@ -61,9 +62,9 @@ indices, and have no frequency attached by this adapter.
 
 ## Manual test build
 
-Run from the repository root. These commands copy the tested configurations
-to a fresh output root and build only kernel images and the Note9 DTB.
-The wrapper and its packaging path are not used.
+For normal builds see the [Cadenza build guide](build.md). The commands
+below generate configurations from the shipped defconfig in a fresh
+directory and build only kernel images and the Note9 DTB.
 
 ```bash
 set -e
@@ -76,13 +77,15 @@ printf 'EMS builds in %s\n' "$ems_out"
 for profile in llvm thinlto; do
     out=$ems_out/$profile
     mkdir -p "$out"
-    cp "$repo/out-clang23-$profile/.config" "$out/.config"
-    "$repo/scripts/config" --file "$out/.config" --enable SCHED_EMS \
-        --disable LOCALVERSION_AUTO
     build=(make O="$out" ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=13
            LLVM="$llvm/" LLVM_IAS=1 CLANG_TRIPLE=aarch64-linux-gnu-
            HOSTCC=gcc HOSTCXX=g++ KCFLAGS="-I$repo" LOCALVERSION="-cadenza-ems-$profile"
            HOSTCFLAGS="-Wall -Wmissing-prototypes -Wstrict-prototypes -O2 -fomit-frame-pointer -std=gnu89 -fcommon")
+    "${build[@]}" exynos9810-crownlte_defconfig
+    "$repo/scripts/config" --file "$out/.config" --disable LOCALVERSION_AUTO
+    if [[ $profile == thinlto ]]; then
+        "$repo/scripts/config" --file "$out/.config" --disable LTO_NONE --enable LTO_CLANG
+    fi
     "${build[@]}" olddefconfig
     grep -Fx CONFIG_SCHED_EMS=y "$out/.config"
     grep -Fx CONFIG_SCHED_EHMP=y "$out/.config"
