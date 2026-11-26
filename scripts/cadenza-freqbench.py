@@ -181,6 +181,189 @@ def log_checks(directory, rows):
     print(f"Kernel thermal readings (boot seconds, zone, mC): {temps}", file=sys.stderr)
 
 
+def dts_cells(source, node, property_name):
+    match = re.search(rf"\b{re.escape(node)}\s*\{{([^{{}}]*)\}}", source)
+    if not match:
+        raise ValueError(f"missing {node} in DTS")
+    cells = re.search(rf"\b{re.escape(property_name)}\s*=\s*<([^>]+)>", match[1])
+    if not cells:
+        raise ValueError(f"missing {property_name} in {node}")
+    return [int(cell, 0) for cell in cells[1].split()]
+
+
+def power_at(rows, capacity):
+    for idx, (upper, cost) in enumerate(rows):
+        if capacity == upper:
+            return cost
+        if capacity < upper and idx:
+            lower, low_cost = rows[idx - 1]
+            width = upper - lower
+            return (low_cost * (upper - capacity) + cost * (capacity - lower)
+                    + width - 1) // width
+    raise ValueError(f"legacy OPP capacity {capacity} is outside DTS rows")
+
+
+def legacy_groups(source, rows):
+    groups, idles = [], []
+    for cpu, suffix in ((1, "core1"), (4, "core0")):
+        samples = [r for r in rows if r["cpu"] == cpu]
+        if not samples:
+            raise ValueError(f"missing CPU{cpu} benchmark OPPs")
+        tables, idle = [], []
+        for prefix in ("core", "cluster"):
+            node = f"{prefix}-{suffix}"
+            cells = dts_cells(source, node, "busy-cost-data")
+            tables.append(list(zip(cells[::2], cells[1::2])))
+            idle.append(dts_cells(source, node, "idle-cost-data"))
+        reference = samples[-1]["khz"]
+        group = []
+        for sample in samples:
+            freq = sample["khz"]
+            cap = tables[0][-1][0] * freq // reference
+            group.append((freq, cap, tuple(power_at(table, cap) for table in tables)))
+        groups.append(group)
+        idles.append(idle)
+    return groups, idles
+
+
+def split_group(group, measured, cpu, shared_percent):
+    output = []
+    for freq, cap, _ in group:
+        value = measured[cpu, freq]
+        costs = None
+        if value is not None:
+            aggregate = round(value * 1000)  # mW to integer µW before Q10 weighting
+            shared = aggregate * shared_percent // 100
+            costs = aggregate - shared, shared
+        output.append((freq, cap, costs))
+    return output
+
+
+def group_energy(opps, idle, loads):
+    if not loads:
+        return 0, None
+    peak = max(loads)
+    freq, cap, costs = next((opp for opp in opps if opp[1] >= peak), opps[-1])
+    if costs is None:
+        return (None if peak else 0), freq
+    busy = sum(min(util, cap) for util in loads) * 1024 // cap
+    shared_busy = min(busy, 1024)
+    busy_cores = sum(util > 0 for util in loads)
+    core_idle, cluster_idle = idle
+    core = (busy * costs[0] + (busy_cores * 1024 - busy) * core_idle[0]
+            + (len(loads) - busy_cores) * 1024 * core_idle[-1])
+    shared = (shared_busy * costs[1]
+              + (1024 - shared_busy) * cluster_idle[0 if busy_cores else -1])
+    return core + shared, freq
+
+
+def compare(groups, idles, loads, request, prev, minimums, maximums):
+    # Each input is a post-subtraction background load. None means offline.
+    # Synthetic fixtures assume no RT/DL reservation and permit every online CPU.
+    by_group = [[(cpu, util) for cpu, util in enumerate(loads)
+                 if cpu // 4 == group and util is not None] for group in range(2)]
+    ranges = [[opp for opp in group if low <= opp[0] <= high]
+              for group, low, high in zip(groups, minimums, maximums)]
+    base_costs, trials = [], {}
+    for cpus, opps, idle in zip(by_group, ranges, idles):
+        if cpus and not opps:
+            raise ValueError("scenario contains no OPP for an online group")
+        if not cpus:
+            base_costs.append(0)
+            continue
+        ceiling = opps[-1][1]
+        initial = [min(util, ceiling) for _, util in cpus]
+        base, _ = group_energy(opps, idle, initial)
+        base_costs.append(base)
+        fitting = [(util, cpu, idx) for idx, (cpu, util) in enumerate(cpus)
+                   if util + request < ceiling]
+        other = [item for item in fitting if item[1] != prev]
+        candidates = [item for item in fitting if item[1] == prev]
+        if other:
+            candidates.append(min(other))
+        for util, cpu, idx in candidates:
+            placed = initial.copy()
+            placed[idx] = util + request
+            cost, freq = group_energy(opps, idle, placed)
+            trials[cpu] = (None if cost is None or base is None else cost - base, freq)
+
+    if any(base is None for base in base_costs) or any(cost is None for cost, _ in trials.values()):
+        return "unmeasured", None, None, None, None, trials
+    if not trials:
+        return "no_fit", None, None, None, None, trials
+    base = sum(base_costs)
+    best = min(trials, key=lambda cpu: (trials[cpu][0], cpu != prev, cpu))
+    best_total = base + trials[best][0]
+    prev_total = base + trials[prev][0] if prev in trials else None
+    keep = prev_total is not None and best_total >= prev_total - (prev_total >> 6)
+    return "ok", best, prev if keep else best, best_total, prev_total, trials
+
+
+def scenario_rows(rows):
+    board = (Path(__file__).resolve().parents[1] / "arch/arm64/boot/dts/exynos"
+             / "exynos9810-crownlte_eur_open_26.dts").read_text()
+    legacy, idles = legacy_groups(board, rows)
+    measured = {(r["cpu"], r["khz"]): r["fitted_aggregate_mw"] for r in rows}
+    models = [("legacy_relative", legacy, idles)]
+    for fraction in (0, 50, 100):
+        split = [split_group(group, measured, cpu, fraction)
+                 for cpu, group in zip((1, 4), legacy)]
+        models.append((f"fit_{fraction}pct_shared", split, [((0, 0), (0, 0))] * 2))
+
+    default = 1794000, 1794000
+    floor = 455000, 650000
+    fixtures = [
+        ("idle_periodic", (0, 0, 0, 0, 0, 0, 0, 0), 5, 0, floor, default),
+        ("idle_periodic_A55_floor_598", (0, 0, 0, 0, 0, 0, 0, 0),
+         5, 0, (598000, 650000), default),
+        ("M3_already_active", (5, 0, 0, 0, 220, 0, 0, 0), 5, 0, floor, default),
+        ("M3_active_A55_floor_598", (5, 0, 0, 0, 220, 0, 0, 0),
+         5, 0, (598000, 650000), default),
+        ("A55_light_background", (70, 10, 8, 9, 0, 0, 0, 0),
+         30, 1, (598000, 650000), default),
+        ("A55_saturated", (194, 194, 194, 194, 0, 0, 0, 0), 12, 0, floor, default),
+        ("A55_crosses_832_OPP", (91, 94, 94, 94, 0, 0, 0, 0), 1, 0, floor, default),
+        ("M3_shared_activation", (80, 80, 80, 80, 0, 0, 0, 0), 36, 0, floor, default),
+        ("tiny_wake_hysteresis", (57,) * 4 + (100,) * 4,
+         10, 0, (598000, 650000), default),
+        ("M3_QoS_pinned", (80, 80, 80, 80, 220, 0, 0, 0),
+         36, 0, (455000, 1690000), (1794000, 1690000)),
+    ]
+    # Board's nominal hotplug ceilings, still subordinate to live policy/QoS.
+    # Single uses the observed CAL maximum; the driver uses the quad cap for
+    # three online cores. These are calculation bounds, not safety evidence.
+    ceiling = [legacy[1][-1][0],
+               dts_cells(board, "hotplug_governor", "dual_freq")[0],
+               dts_cells(board, "hotplug_governor", "quad_freq")[0],
+               dts_cells(board, "hotplug_governor", "quad_freq")[0]]
+    for online, cap in enumerate(ceiling, 1):
+        loads = (100,) * 4 + (190,) * online + (None,) * (4 - online)
+        fixtures.append((f"M3_{online}_online", loads, 80, 0, floor, (1794000, cap)))
+        loads = (100,) * 4 + (650,) * online + (None,) * (4 - online)
+        fixtures.append((f"M3_{online}_online_ceiling", loads, 100, 4, floor, (1794000, cap)))
+
+    for name, loads, request, prev, minimums, maximums in fixtures:
+        for model, groups, idle in models:
+            # Empty cells denote unavailable quantities; signed costs and zeros are kept.
+            status, best, selected, best_total, prev_total, trials = compare(
+                groups, idle, loads, request, prev, minimums, maximums
+            )
+            yield {
+                "scenario": name, "model": model, "status": status,
+                "background_cpu0_to_7": " ".join("-" if u is None else str(u) for u in loads),
+                "task_util": request, "prev_cpu": prev,
+                "a55_min_khz": minimums[0], "m3_min_khz": minimums[1],
+                "a55_max_khz": maximums[0], "m3_max_khz": maximums[1],
+                "raw_best_cpu": best, "selected_cpu": selected,
+                "best_total": best_total, "prev_total": prev_total,
+                "margin": prev_total >> 6 if prev_total is not None else None,
+                "candidate_cpu_gain_khz": " ".join(
+                    f"{cpu}:{gain if gain is not None else '?'}:{freq}"
+                    for cpu, (gain, freq) in sorted(trials.items())
+                ),
+            }
+
+
 def write_csv(rows):
     stream = io.StringIO()
     writer = csv.DictWriter(stream, rows[0], lineterminator="\n")
@@ -196,6 +379,7 @@ def write_csv(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="directory holding the unchanged freqbench capture")
+    parser.add_argument("--scenarios", action="store_true", help="emit offline placement scenarios")
     args = parser.parse_args()
     try:
         data, baseline, rows = read_capture(args.directory)
@@ -204,7 +388,7 @@ def main():
         print(f"Housekeeping (restored offset is median_mw): {baseline}", file=sys.stderr)
         log_checks(args.directory, rows)
         fit_rows(rows)
-        write_csv(rows)
+        write_csv(list(scenario_rows(rows)) if args.scenarios else rows)
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 
