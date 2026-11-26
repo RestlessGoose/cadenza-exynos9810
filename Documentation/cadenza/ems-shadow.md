@@ -67,7 +67,10 @@ rows, map the frequency limits proportionally against the policy's
 hardware reference maximum, as ARM64 scheduler capacity scaling does,
 rounding the lower bound up and the upper bound down. The legacy table
 has no row-to-OPP metadata. A missing policy, conflicting bounds, or a
-range with no modeled row causes a decline. This maps scheduler capacity
+range with no modeled row causes a decline when a candidate or an active
+comparison CPU depends on the group. An offline group or an unrelated
+group contributes the same cost to every placement delta and does not
+block the comparison. This maps scheduler capacity
 units and approximates reachable rows. It cannot reproduce exact ACME OPP
 rounding, static-governor policy, or downstream DVFS Manager effects.
 
@@ -206,3 +209,99 @@ workloads, and sustained thermal or QoS limits. Observe normal hotplug
 to sample offline groups and leaders. Compare the off and on captures
 for distribution and overhead, allowing for normal load variation.
 A modeled decrease does not establish physical energy savings.
+
+## Follow-up for limit failures and overhead
+
+The Stage 2A UI capture contained 4,065 `no_limits` results among 11,933
+nonzero-utilization samples. The original event lacks the failing
+group and the bounds, so these results cannot be attributed to hotplug,
+policy or QoS conflicts, or gaps between capacity rows.
+`ems:ems_shadow_limits` now records the first required group that
+blocked evaluation, the CPU sampled in that group, both raw policy and
+QoS bounds in kHz, and the policy reference maximum. Its issue names
+are `no_policy` (zero cached maximum), `invalid_qos_min` (negative),
+`invalid_qos_max` (zero or negative), `conflicting_bounds`,
+`above_reference` (effective upper bound beyond the reference), and
+`no_modeled_row`. A pinned or narrow interval can admit a real CPUFreq
+OPP yet contain no legacy model row. The estimator still declines that
+case. An observed limit change during the sample reports
+`snapshot_changed` in the main event.
+
+For a limit capture, mount debugfs as above, run this setup, then repeat
+the UI workload. Start a separate short run for timing so other events
+do not consume the timing buffer.
+
+```sh
+adb shell 'su -c "sh -s"' <<'DEVICE'
+set -e
+D=/sys/kernel/debug
+T=$D/tracing
+[ -d "$T/instances" ] || T=/sys/kernel/tracing
+I=$T/instances/ems-stage2a
+mkdir -p "$I"
+echo 0 > "$I/tracing_on"
+echo 0 > "$I/events/enable"
+echo mono > "$I/trace_clock"
+: > "$I/trace"
+echo 1 > "$I/events/ems/ems_shadow/enable"
+echo 1 > "$I/events/ems/ems_shadow_limits/enable"
+echo 1 > "$I/events/power/cpu_frequency_limits/enable"
+echo 'pm_qos_class >= 3 && pm_qos_class <= 6' > "$I/events/power/pm_qos_update_request/filter"
+echo 1 > "$I/events/power/pm_qos_update_request/enable"
+echo 1 > "$I/events/cpuhp/cpuhp_exit/enable"
+echo EMS_SHADOW > "$D/sched_features"
+echo 1 > "$I/tracing_on"
+DEVICE
+```
+
+After the workload, disable recording and collect the limit trace.
+Where possible, repeat with a workload restricted to the A55 cluster
+and let normal hotplug run. Both the previous and eHMP comparison CPUs
+must be outside the affected group for the unrelated-group shortcut.
+The sample's raw bounds are stronger evidence than nearby asynchronous
+sysfs reads. Policy, QoS, and hotplug events help explain transitions.
+
+```sh
+adb shell 'su -c "sh -s"' > ems-limits.trace <<'DEVICE'
+set -e
+D=/sys/kernel/debug
+T=$D/tracing
+[ -d "$T/instances" ] || T=/sys/kernel/tracing
+I=$T/instances/ems-stage2a
+echo NO_EMS_SHADOW > "$D/sched_features"
+echo 0 > "$I/tracing_on"
+cat "$I/trace"
+echo 0 > "$I/events/enable"
+DEVICE
+grep 'ems_shadow_limits:' ems-limits.trace
+```
+
+For timing, enable only `ems_shadow` and `ems_shadow_timing` in the same
+instance. The timing event reads `sched_clock()` immediately before and
+after the selector on the same CPU. It reports elapsed nanoseconds,
+including timestamp overhead and excluding trace emission. The clock
+reads are skipped when the timing event has no listener. The interval
+between the shadow and wakeup events includes later scheduler work.
+
+```sh
+adb shell 'su -c "sh -s"' <<'DEVICE'
+set -e
+D=/sys/kernel/debug
+T=$D/tracing
+[ -d "$T/instances" ] || T=/sys/kernel/tracing
+I=$T/instances/ems-stage2a
+echo 0 > "$I/tracing_on"
+echo 0 > "$I/events/enable"
+: > "$I/trace"
+echo 1 > "$I/events/ems/ems_shadow/enable"
+echo 1 > "$I/events/ems/ems_shadow_timing/enable"
+echo EMS_SHADOW > "$D/sched_features"
+echo 1 > "$I/tracing_on"
+DEVICE
+```
+
+Repeat the same workload briefly and use the stop-and-collect command
+above with `ems-timing.trace` as the destination. Compare median, p95,
+and p99 `duration_ns` by result. Timing reason 0 is selected, 2 is
+zero utilization, and 5 is no limits. Check the trace header for lost
+entries before comparing captures.
