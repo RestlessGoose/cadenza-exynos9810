@@ -7,6 +7,7 @@ readonly DEFCONFIG=exynos9810-crownlte_defconfig
 readonly DTB_TARGET=exynos/exynos9810-crownlte_eur_open_26.dtb
 readonly DTB_HW_REV_START=26
 readonly DTB_HW_REV_END=255
+readonly BUILD_ROOT=out-cadenza
 
 stage=initialization
 scratch=
@@ -18,12 +19,14 @@ Usage: ./cadenza.sh [--clang [--lld|--llvm [--thinlto]]] [-c|--clean]
        ./cadenza.sh --help
 
 Build the Cadenza Note9 kernel and package a boot image under Cadenza/Product.
-The default uses Samsung GCC in out. --clang uses Clang 23 with its integrated
-assembler and the GNU kernel linker in out-clang23. Add --lld to use Clang
-23's LLD for kernel links in out-clang23-lld, or --llvm for the complete LLVM
-target toolchain in out-clang23-llvm. Add --thinlto to --clang --llvm for
-experimental ThinLTO in out-clang23-thinlto. Set CADENZA_CLANG_BIN to override
+The default compiler is Samsung GCC. --clang uses Clang 23 with its integrated
+assembler and the GNU kernel linker. Add --lld to use Clang 23's LLD for kernel
+links, or --llvm for the complete LLVM target toolchain. Add --thinlto to
+--clang --llvm for experimental ThinLTO. Set CADENZA_CLANG_BIN to override
 the Clang bin directory.
+
+Builds use out-cadenza/crownlte/<profile>/template. The previous out and
+out-clang23* directories are retained as reference builds.
 -c and --clean run Kbuild mrproper in the selected output directory first.
 Set JOBS to override the number of parallel build jobs.
 EOF
@@ -88,7 +91,8 @@ check_inputs() {
         [[ -x ${toolchain}gcc ]] || die "missing Samsung compiler wrapper"
         "${toolchain}gcc" --version >/dev/null || die "Samsung compiler wrapper failed to run"
     fi
-    for path in "$out" "$out/init" "$root/Cadenza" "$aik" "$template" "$product" \
+    for path in "$root/$BUILD_ROOT" "$root/$BUILD_ROOT/$device" \
+                "$root/$BUILD_ROOT/$device/$profile" "$out" "$out/init" "$root/Cadenza" "$aik" "$template" "$product" \
                 "$template/ramdisk" "$template/split_img"; do
         [[ ! -L $path ]] || die "expected a real directory: $path"
     done
@@ -136,7 +140,7 @@ configure() {
     fi
     "${kmake[@]}" olddefconfig
     local option
-    for option in DM_VERITY SECURITY_SELINUX \
+    for option in SCHED_EMS SCHED_EHMP DEBUG_FS DM_VERITY SECURITY_SELINUX \
                   CRYPTO_FIPS EXYNOS_FMP_FIPS TRUSTONIC_TEE \
                   F2FS_FS F2FS_FS_XATTR F2FS_FS_SECURITY F2FS_FS_ENCRYPTION FS_ENCRYPTION; do
         grep -Fxq "CONFIG_$option=y" "$config" || die "CONFIG_$option must be enabled in $config"
@@ -163,6 +167,7 @@ compile() {
     log "Building Image and $DTB_TARGET with $jobs jobs"
     "${kmake[@]}" -j"$jobs" Image "$DTB_TARGET"
     [[ -s $image ]] || die "missing compiled Image: $image"
+    [[ -s $out/arch/arm64/boot/dts/$DTB_TARGET ]] || die "missing compiled DTB: $DTB_TARGET"
     local release
     read -r release < "$out/include/config/kernel.release"
     [[ $release == *-"$version" ]] || die "unexpected kernel release: $release"
@@ -183,19 +188,14 @@ stage_image() {
     python3 "$boot_tool" pack-dtbh "$out/arch/arm64/boot/dts/$DTB_TARGET" \
         "$out/scripts/dtc/dtc" "$DTB_HW_REV_START" "$DTB_HW_REV_END" "$split/boot.img-dt"
     cp -- "$image" "$split/boot.img-kernel"
-    rm -rf -- "$aik/ramdisk" "$aik/split_img"
-    mv -T -- "$scratch/ramdisk" "$aik/ramdisk"
-    mv -T -- "$split" "$aik/split_img"
-    ln -s -- "$aik/ramdisk" "$scratch/ramdisk"
-    ln -s -- "$aik/split_img" "$split"
 }
 
 package_image() {
     stage=packaging
     log "Repacking with the template ramdisk and newly built kernel and DTBs"
     # AIK writes image-new.img in this fresh working directory.
-    (cd "$scratch" && TERM="${TERM:-dumb}" "$aik/repackimg.sh" --local --original)
-    local candidate=$scratch/image-new.img split=$aik/split_img
+    (cd "$scratch" && TERM=dumb "$aik/repackimg.sh" --local --original)
+    local candidate=$scratch/image-new.img split=$scratch/split_img
     [[ -s $candidate ]] || die "AIK did not create an image"
 
     stage=validation
@@ -213,16 +213,17 @@ package_image() {
     sha256sum -- "$destination"
 }
 
-main() {
+defaults() {
+    device=crownlte
+    selinux=template
     clean=false
     use_clang=false
     use_lld=false
     use_llvm=false
     use_thinlto=false
-    if [[ $# == 1 && $1 == --help ]]; then
-        usage
-        return
-    fi
+}
+
+parse_args() {
     local option
     for option in "$@"; do
         case $option in
@@ -238,26 +239,32 @@ main() {
     [[ $use_llvm == false || $use_clang == true ]] || die "--llvm requires --clang"
     [[ $use_llvm == false || $use_lld == false ]] || die "--lld and --llvm select different profiles"
     [[ $use_thinlto == false || $use_llvm == true ]] || die "--thinlto requires --clang --llvm"
+}
+
+select_output() {
+    profile=out
+    if [[ $use_thinlto == true ]]; then
+        profile=out-clang23-thinlto
+    elif [[ $use_llvm == true ]]; then
+        profile=out-clang23-llvm
+    elif [[ $use_lld == true ]]; then
+        profile=out-clang23-lld
+    elif [[ $use_clang == true ]]; then
+        profile=out-clang23
+    fi
+    output_name=$BUILD_ROOT/$device/$profile/$selinux
+    out=$root/$output_name
+}
+
+build() {
     trap 'printf "Cadenza (%s): command failed at line %s\n" "$stage" "$LINENO" >&2' ERR
     trap cleanup EXIT
-    root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-    cd -- "$root"
-    local output_name=out clang_bin llvm=
+    local clang_bin llvm=
     if [[ $use_clang == true ]]; then
-        output_name=out-clang23
-        if [[ $use_lld == true ]]; then
-            output_name=out-clang23-lld
-        elif [[ $use_llvm == true ]]; then
-            output_name=out-clang23-llvm
-            if [[ $use_thinlto == true ]]; then
-                output_name=out-clang23-thinlto
-            fi
-        fi
         local clang_path=${CADENZA_CLANG_BIN:-$HOME/kernels/compiler/clang-23.0.1-r614150/bin}
         clang_bin=$(cd -- "$clang_path" && pwd -P) || die "invalid Clang bin directory: $clang_path"
         [[ $clang_bin != *[[:space:]:]* ]] || die "Clang path contains whitespace or colons"
     fi
-    out=$root/$output_name
     aik=$root/Cadenza/AIK
     template=$root/Cadenza/Template
     product=$root/Cadenza/Product
@@ -302,12 +309,25 @@ main() {
     fi
     configure
     compile
-    # All profiles use the same AIK staging directories.
+    # AIK adjusts permissions on its shared helper binaries.
     local package_lock_fd
     exec {package_lock_fd}<"$aik"
     flock "$package_lock_fd"
     stage_image
     package_image
+}
+
+main() {
+    if [[ $# == 1 && $1 == --help ]]; then
+        usage
+        return
+    fi
+    root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+    cd -- "$root"
+    defaults
+    parse_args "$@"
+    select_output
+    build
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
