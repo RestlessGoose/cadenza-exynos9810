@@ -107,8 +107,10 @@ static bool ems_is_better(const struct ems_wake *wake,
 static void ems_test_candidate(struct ems_wake *wake, const struct ems_group *group,
 			       const struct ems_state_range *range,
 			       const struct ems_group_load *load, u64 base,
+			       const struct ems_placement_guard *guard,
 			       struct ems_candidate *candidate)
 {
+	candidate->guard = *guard;
 	candidate->gain = ems_placement_gain(group, range, *load, candidate, base);
 	if (ems_is_better(wake, candidate))
 		wake->best = *candidate;
@@ -137,6 +139,13 @@ static bool ems_limits_changed(const struct ems_group *group,
 	       pm_qos_request(group->qos_max_class) != limits->qos_max;
 }
 
+static bool ems_guard_changed(const struct ems_placement_guard *guard, int cpu)
+{
+	return ems_policy_range(cpu) != guard->policy ||
+	       pm_qos_request(guard->group->qos_min_class) != guard->qos_min ||
+	       pm_qos_request(guard->group->qos_max_class) != guard->qos_max;
+}
+
 static unsigned long ems_cfs_util(int cpu, struct task_struct *p,
 				 unsigned int task_util, bool accounted,
 				 unsigned int original)
@@ -156,6 +165,7 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 	struct ems_candidate least = { .cpu = -1 };
 	struct ems_state_range range;
 	struct ems_limit_sample limits;
+	struct ems_placement_guard guard;
 	struct ems_group_load load = {};
 	unsigned int original, current_cap = 0;
 	int cpu, first;
@@ -189,6 +199,13 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 	}
 
 	original = group->core.cap_states[group->core.nr_cap_states - 1].cap;
+	guard = (struct ems_placement_guard) {
+		.group = group,
+		.rd = wake->rd,
+		.policy = policy,
+		.qos_min = limits.qos_min,
+		.qos_max = limits.qos_max,
+	};
 	if (wake->report) {
 		/* freq_scale is cur/policy_max, independent of ACME QoS. */
 		current_cap = div_u64((u64)original * min(limits.policy_max, group->ref_freq),
@@ -219,13 +236,6 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 		candidate.fits = candidate.eligible &&
 				 wake->util < candidate.spare_capacity &&
 				 candidate.util < range.ceiling;
-		candidate.guard = (struct ems_placement_guard) {
-			.group = group,
-			.rd = wake->rd,
-			.policy = policy,
-			.qos_min = limits.qos_min,
-			.qos_max = limits.qos_max,
-		};
 		load.active++;
 		ems_energy_add(&load, 0, candidate.old_util);
 
@@ -250,12 +260,12 @@ static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
 	base = ems_group_energy(group, range.first, &load);
 	if (prev_here) {
 		if (wake->prev.fits)
-			ems_test_candidate(wake, group, &range, &load, base, &wake->prev);
+			ems_test_candidate(wake, group, &range, &load, base, &guard, &wake->prev);
 		else
 			wake->prev.gain = ems_placement_gain(group, &range, load, &wake->prev, base);
 	}
 	if (least.cpu >= 0)
-		ems_test_candidate(wake, group, &range, &load, base, &least);
+		ems_test_candidate(wake, group, &range, &load, base, &guard, &least);
 	if (ehmp_here) {
 		wake->ehmp_ranked = (wake->ehmp.cpu == wake->prev.cpu && wake->prev.fits) ||
 				    wake->ehmp.cpu == least.cpu;
@@ -303,7 +313,8 @@ static bool ems_candidate_changed(const struct ems_wake *wake,
 
 	return !cpu_online(cpu) ||
 	       !ems_cpu_eligible(wake->task, wake->sd, wake->rd, cpu) ||
-	       ems_fair_capacity(cpu_rq(cpu), candidate->ceiling) != candidate->capacity;
+	       ems_fair_capacity(cpu_rq(cpu), candidate->ceiling) != candidate->capacity ||
+	       (wake->ehmp_cpu < 0 && ems_guard_changed(&candidate->guard, cpu));
 }
 
 static const struct ems_candidate *ems_apply_margin(const struct ems_wake *wake,
@@ -454,8 +465,6 @@ bool ems_placement_valid(struct sched_domain *sd, struct task_struct *p,
 
 	return fair + result->task_util < fair_cap &&
 	       fair + rt + result->task_util < result->ceiling &&
-	       ems_policy_range(cpu) == guard->policy &&
-	       pm_qos_request(group->qos_min_class) == guard->qos_min &&
-	       pm_qos_request(group->qos_max_class) == guard->qos_max &&
+	       !ems_guard_changed(guard, cpu) &&
 	       cpu_active(cpu);
 }
