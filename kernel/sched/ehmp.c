@@ -393,61 +393,15 @@ bool ehmp_trigger_lb(int src_cpu, int dst_cpu)
 /**********************************************************************
  * Global boost                                                       *
  **********************************************************************/
-static unsigned long gb_value = 0;
-static unsigned long gb_max_value = 0;
 static struct gb_qos_request gb_req_user =
 {
 	.name = "ehmp_gb_req_user",
 };
 
-static struct plist_head gb_list = PLIST_HEAD_INIT(gb_list);
-
-static DEFINE_SPINLOCK(gb_lock);
-
-static int gb_qos_max_value(void)
-{
-	return plist_last(&gb_list)->prio;
-}
-
-static int gb_qos_req_value(struct gb_qos_request *req)
-{
-	return req->node.prio;
-}
-
-void gb_qos_update_request(struct gb_qos_request *req, u32 new_value)
-{
-	unsigned long flags;
-
-	if (req->node.prio == new_value)
-		return;
-
-	spin_lock_irqsave(&gb_lock, flags);
-
-	if (req->active)
-		plist_del(&req->node, &gb_list);
-	else
-		req->active = 1;
-
-	plist_node_init(&req->node, new_value);
-	plist_add(&req->node, &gb_list);
-
-	gb_value = gb_max_value * gb_qos_max_value() / 100;
-	trace_ehmp_global_boost(req->name, new_value);
-
-	spin_unlock_irqrestore(&gb_lock, flags);
-}
-
 static ssize_t show_global_boost(struct kobject *kobj,
 		struct kobj_attribute *attr, char *buf)
 {
-	struct gb_qos_request *req;
-	int ret = 0;
-
-	plist_for_each_entry(req, &gb_list, node)
-		ret += snprintf(buf + ret, 30, "%s : %d\n",
-				req->name, gb_qos_req_value(req));
-
-	return ret;
+	return sched_show_global_boost(buf);
 }
 
 static ssize_t store_global_boost(struct kobject *kobj,
@@ -467,54 +421,6 @@ static ssize_t store_global_boost(struct kobject *kobj,
 static struct kobj_attribute global_boost_attr =
 __ATTR(global_boost, 0644, show_global_boost, store_global_boost);
 
-#define BOOT_BOOST_DURATION 40000000	/* microseconds */
-unsigned long global_boost(void)
-{
-	u64 now = ktime_to_us(ktime_get());
-
-	if (now < BOOT_BOOST_DURATION)
-		return gb_max_value;
-
-	return gb_value;
-}
-
-int find_second_max_cap(void)
-{
-	struct sched_domain *sd;
-	struct sched_group *sg;
-	int max_cap = 0, second_max_cap = 0;
-
-	rcu_read_lock();
-
-	sd = rcu_dereference(per_cpu(sd_ea, 0));
-	if (!sd)
-		goto unlock;
-
-	sg = sd->groups;
-	do {
-		int i;
-
-		for_each_cpu(i, sched_group_cpus(sg)) {
-			if (max_cap < cpu_rq(i)->cpu_capacity_orig) {
-				second_max_cap = max_cap;
-				max_cap = cpu_rq(i)->cpu_capacity_orig;
-			}
-		}
-	} while (sg = sg->next, sg != sd->groups);
-
-unlock:
-	rcu_read_unlock();
-
-	return second_max_cap;
-}
-
-static int __init init_global_boost(void)
-{
-	gb_max_value = find_second_max_cap() + 1;
-
-	return 0;
-}
-pure_initcall(init_global_boost);
 
 /**********************************************************************
  * Boost cpu selection (global boost, schedtune.prefer_perf)          *

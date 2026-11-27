@@ -46,9 +46,6 @@ extern void exynos_init_entity_util_avg(struct sched_entity *se);
 extern enum active_balance_reason exynos_need_active_balance(enum cpu_idle_type idle,
 		struct sched_domain *sd, int src_cpu, int dst_cpu);
 
-extern unsigned long global_boost(void);
-extern int find_second_max_cap(void);
-
 extern int exynos_select_cpu(struct task_struct *p, int prev_cpu,
 					int sync, int sd_flag);
 
@@ -64,7 +61,7 @@ extern void ehmp_update_max_cpu_capacity(int cpu, unsigned long val);
 extern void ehmp_update_overutilized(int cpu, unsigned long capacity);
 extern bool ehmp_trigger_lb(int src_cpu, int dst_cpu);
 
-extern void gb_qos_update_request(struct gb_qos_request *req, u32 new_value);
+ssize_t sched_show_global_boost(char *buf);
 
 #else
 static inline void exynos_init_entity_util_avg(struct sched_entity *se) { }
@@ -74,9 +71,6 @@ exynos_need_active_balance(enum cpu_idle_type idle, struct sched_domain *sd,
 {
 	return ACTIVE_BALANCE_NONE;
 }
-
-static inline unsigned long global_boost(void) { return 0; }
-static inline int find_second_max_cap(void) { return -EINVAL; }
 
 static inline int exynos_select_cpu(struct task_struct *p, int prev_cpu,
 					int sync, int sd_flag) { return -EINVAL; }
@@ -94,9 +88,17 @@ static inline void ehmp_update_max_cpu_capacity(int cpu, unsigned long val) { }
 static inline void ehmp_update_overutilized(int cpu, unsigned long capacity) { }
 static inline bool ehmp_trigger_lb(int src_cpu, int dst_cpu) { return false; }
 
-static inline void gb_qos_update_request(struct gb_qos_request *req, u32 new_value) { }
-
 #endif /* CONFIG_SCHED_EHMP */
+
+#if defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS)
+unsigned long global_boost(void);
+int find_second_max_cap(void);
+void gb_qos_update_request(struct gb_qos_request *req, u32 new_value);
+#else
+static inline unsigned long global_boost(void) { return 0; }
+static inline int find_second_max_cap(void) { return -EINVAL; }
+static inline void gb_qos_update_request(struct gb_qos_request *req, u32 new_value) { }
+#endif
 
 #if defined(CONFIG_CGROUP_SCHEDTUNE) && (defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS))
 void request_kernel_prefer_perf(int grp_idx, int enable);
