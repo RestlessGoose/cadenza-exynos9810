@@ -7,7 +7,7 @@ readonly DEFCONFIG=exynos9810-crownlte_defconfig
 readonly DTB_TARGET=exynos/exynos9810-crownlte_eur_open_26.dtb
 readonly DTB_HW_REV_START=26
 readonly DTB_HW_REV_END=255
-readonly BUILD_ROOT=out-cadenza
+readonly BUILD_ROOT=out-cadenza-ems
 
 stage=initialization
 scratch=
@@ -25,7 +25,7 @@ at least one option to build unattended.
 
 Build the Cadenza Note9 kernel and package a boot image under Cadenza/Product.
 The Galaxy S9, S9+, multi-device ZIPs and KernelSU Next are unavailable in
-this checkout. EMS and eHMP are enabled in the shipped configuration.
+this checkout. Native EMS is the shipped scheduler policy.
 
 The default compiler is Samsung GCC. --clang uses Clang 23 with its integrated
 assembler and the GNU kernel linker. Add --lld to use Clang 23's LLD for kernel
@@ -33,7 +33,7 @@ links, or --llvm for the complete LLVM target toolchain. Add --thinlto to
 --clang --llvm for experimental ThinLTO. Set CADENZA_CLANG_BIN to override
 the Clang bin directory.
 
-Builds use out-cadenza/crownlte/<profile>/<selinux-mode>. Command-line builds
+Builds use out-cadenza-ems/crownlte/<profile>/<selinux-mode>. Command-line builds
 keep the template's original permissive boot arguments unless --selinux is
 specified. The wizard defaults to enforcing. The previous out and
 out-clang23* directories remain available as reference builds.
@@ -143,6 +143,10 @@ configure() {
         stage=configuration
     fi
     [[ ! -L $config ]] || die "refusing a symlink for $config"
+    if [[ -e $out/kernel/sched/ehmp.o || -e $out/kernel/sched/.ehmp.o.cmd ]] ||
+       { [[ -f $config ]] && grep -Fxq 'CONFIG_SCHED_EHMP=y' "$config"; }; then
+        die "legacy scheduler artifacts in $out; use --clean for this output directory"
+    fi
     if [[ ! -s $config || $root/arch/arm64/configs/$DEFCONFIG -nt $config ]]; then
         log "Configuring $DEFCONFIG"
         "${kmake[@]}" "$DEFCONFIG"
@@ -156,7 +160,8 @@ configure() {
     fi
     "${kmake[@]}" olddefconfig
     local option
-    for option in SCHED_EMS SCHED_EHMP DEBUG_FS DM_VERITY SECURITY_SELINUX \
+    for option in SCHED_EMS SCHED_USE_FLUID_RT CGROUP_SCHEDTUNE ARM_EXYNOS_ACME \
+                  EXYNOS_HOTPLUG_GOVERNOR DEBUG_FS DM_VERITY SECURITY_SELINUX \
                   CRYPTO_FIPS EXYNOS_FMP_FIPS TRUSTONIC_TEE \
                   F2FS_FS F2FS_FS_XATTR F2FS_FS_SECURITY F2FS_FS_ENCRYPTION FS_ENCRYPTION; do
         grep -Fxq "CONFIG_$option=y" "$config" || die "CONFIG_$option must be enabled in $config"
@@ -402,7 +407,7 @@ wizard() {
         'Build' "$build_kind" \
         'Logs' "$logs" \
         'Output' "$output_name" \
-        'Scheduler' 'eHMP + EMS model adapter (debugfs)'
+        'Scheduler' 'Native EMS'
     printf '%s\n' '----------------------------------------'
     ask 'Proceed with build? [Y/n]' y '[yYnN]' || return 1
     [[ $answer == [yY] ]]
