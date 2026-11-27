@@ -214,6 +214,15 @@ def main():
         queue = queue.split("/* We've kicked active balancing", 1)[0]
         assert queue.index("tsk_cpus_allowed(busiest->curr)") < queue.index(
             "busiest->active_balance = 1") < queue.index("stop_one_cpu_nowait(")
+        assert queue.index("if (!queued)") < queue.index("busiest->active_balance = 0;")
+        legacy = (EMS.parent / "ehmp.c").read_text()
+        producer = legacy.split("void ontime_migration(void)", 1)[1].split("\n}\n", 1)[0]
+        assert producer.index("env->native_epoch = epoch;") < producer.index(
+            "if (!stop_one_cpu_nowait") < producer.index("rq->active_balance = 0;") < producer.index(
+            "put_task_struct(p)")
+        consumer = legacy.split("static int ontime_migration_cpu_stop", 1)[1].split("\n}\n", 1)[0]
+        assert consumer.index("double_lock_balance(") < consumer.index(
+            "env->native_epoch == ems_native_epoch()") < consumer.index("move_specific_task(")
         stop = fair.split("static int active_load_balance_cpu_stop(void *data)\n{", 1)[1]
         stop = stop.split("\n}\n", 1)[0]
         assert stop.index("p = detach_one_task(&env);") < stop.index(

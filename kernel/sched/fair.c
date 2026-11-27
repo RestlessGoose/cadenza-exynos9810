@@ -9740,6 +9740,12 @@ more_balance:
 				queued = stop_one_cpu_nowait(cpu_of(busiest),
 					active_load_balance_cpu_stop, busiest,
 					&busiest->active_balance_work);
+				if (!queued) {
+					raw_spin_lock_irqsave(&busiest->lock, flags);
+					busiest->active_balance = 0;
+					raw_spin_unlock_irqrestore(&busiest->lock, flags);
+					active_balance = 0;
+				}
 				observe_balance_initiation(&env, this_cpu, reason, queued ?
 					EMS_BALANCE_QUEUED : EMS_BALANCE_QUEUE_FAILED);
 			} else {
@@ -9982,9 +9988,10 @@ static int active_load_balance_cpu_stop(void *data)
 	ontime = busiest_rq->ems_ontime_task;
 #endif
 
-	/* make sure the requested cpu hasn't gone down in the meantime */
+	/* Optional pushes require both runqueues to remain schedulable. */
 	if (unlikely(busiest_cpu != smp_processor_id() ||
-		     !busiest_rq->active_balance))
+		     !busiest_rq->active_balance ||
+		     !cpu_active(busiest_cpu) || !cpu_active(target_cpu)))
 		goto out_unlock;
 
 	outcome = EMS_BALANCE_STOP_NO_RUNNABLE;
@@ -10030,7 +10037,8 @@ static int active_load_balance_cpu_stop(void *data)
 			    ontime->sched_class == &fair_sched_class &&
 			    !(ontime->flags & PF_EXITING) && ontime->se.ems_ontime_started &&
 			    ems_native_ontime_cpu(ontime, busiest_cpu, target_cpu) == target_cpu &&
-			    can_migrate_task(ontime, &env)) {
+			    can_migrate_task(ontime, &env) && ems_native_enabled() &&
+			    busiest_rq->ems_ontime_epoch == ems_native_epoch()) {
 				p = ontime;
 				detach_active_task(p, &env);
 			}

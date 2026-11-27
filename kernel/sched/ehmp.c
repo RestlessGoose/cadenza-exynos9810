@@ -1045,6 +1045,7 @@ struct ontime_env {
 	int			src_cpu;
 	struct task_struct	*target_task;
 	int			boost_migration;
+	unsigned int		native_epoch;
 };
 DEFINE_PER_CPU(struct ontime_env, ontime_env);
 
@@ -1108,7 +1109,7 @@ static int ontime_migration_cpu_stop(void *data)
 	raw_spin_lock_irq(&src_rq->lock);
 
 	/* An eHMP request queued before the policy switched still owns cleanup. */
-	if (ems_native_enabled())
+	if (ems_native_enabled() || env->native_epoch != ems_native_epoch())
 		goto out_unlock;
 
 	if (!(ontime_flag(p) & ONTIME_MIGRATING))
@@ -1135,7 +1136,9 @@ static int ontime_migration_cpu_stop(void *data)
 		if (cpumask_test_cpu(src_cpu, sched_domain_span(sd)))
 			break;
 
-	if (likely(sd) && move_specific_task(p, env)) {
+	if (likely(sd) && cpu_active(src_cpu) && cpu_active(dst_cpu) &&
+	    !ems_native_enabled() && env->native_epoch == ems_native_epoch() &&
+	    move_specific_task(p, env)) {
 		if (boost_migration) {
 			/* boost task is not classified as ontime task */
 			exclude_ontime_task(p);
@@ -1174,9 +1177,10 @@ void ontime_migration(void)
 {
 	struct sched_domain *sd;
 	struct sched_group *src_sg, *dst_sg;
+	unsigned int epoch = ems_native_epoch();
 	int cpu;
 
-	if (!spin_trylock(&om_lock))
+	if (ems_native_enabled() || !spin_trylock(&om_lock))
 		return;
 
 	rcu_read_lock();
@@ -1261,6 +1265,11 @@ void ontime_migration(void)
 				}
 			}
 
+			if (ems_native_enabled() || epoch != ems_native_epoch()) {
+				raw_spin_unlock_irqrestore(&rq->lock, flags);
+				goto ontime_migration_exit;
+			}
+
 			ontime_flag(p) = ONTIME_MIGRATING;
 			get_task_struct(p);
 
@@ -1269,6 +1278,7 @@ void ontime_migration(void)
 			env->src_rq = rq;
 			env->target_task = p;
 			env->boost_migration = boost_migration;
+			env->native_epoch = epoch;
 
 			/* Prevent active balance to use stopper for migration */
 			rq->active_balance = 1;
@@ -1278,9 +1288,15 @@ void ontime_migration(void)
 			raw_spin_unlock_irqrestore(&rq->lock, flags);
 
 			/* Migrate task through stopper */
-			stop_one_cpu_nowait(cpu,
-				ontime_migration_cpu_stop, env,
-				&per_cpu(ontime_migration_work, cpu));
+			if (!stop_one_cpu_nowait(cpu, ontime_migration_cpu_stop, env,
+						 &per_cpu(ontime_migration_work, cpu))) {
+				raw_spin_lock_irqsave(&rq->lock, flags);
+				exclude_ontime_task(p);
+				rq->active_balance = 0;
+				cpu_rq(dst_cpu)->ontime_migrating = 0;
+				raw_spin_unlock_irqrestore(&rq->lock, flags);
+				put_task_struct(p);
+			}
 		}
 	} while (src_sg = src_sg->next, src_sg->next != sd->groups);
 

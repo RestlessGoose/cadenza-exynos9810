@@ -124,16 +124,17 @@ static int sched_feat_set(char *cmp)
 	for (i = 0; i < __SCHED_FEAT_NR; i++) {
 		if (strcmp(cmp, sched_feat_names[i]) == 0) {
 #if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
-			bool native = i == __SCHED_FEAT_EMS_NATIVE;
+			bool native_changed = i == __SCHED_FEAT_EMS_NATIVE &&
+				!!(sysctl_sched_features & (1UL << i)) == neg;
 
-			if (native && !neg && !(sysctl_sched_features & (1UL << i)))
+			if (native_changed && !neg)
 				ems_native_advance_epoch();
 #endif
 			if (neg) {
 				sysctl_sched_features &= ~(1UL << i);
 				sched_feat_disable(i);
 #if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
-				if (native)
+				if (native_changed)
 					ems_native_advance_epoch();
 #endif
 			} else {
