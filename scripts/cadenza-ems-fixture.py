@@ -218,5 +218,16 @@ def main():
             "observe_balance_stop(") < stop.index("busiest_rq->active_balance = 0;")
 
 
+        util = (EMS / "util.h").read_text()
+        util = util[util.index("static inline unsigned long ems_remove_util("):].split("\n}\n", 1)[0]
+        (tmp / "util.inc").write_text(util + "\n}\n")
+        subprocess.run(
+            cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS,
+                  ROOT / "scripts/cadenza-ems-native-fixture.c", "-o", binary],
+            check=True,
+        )
+        subprocess.run([binary], check=True)
+
+
 if __name__ == "__main__":
     main()

@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: GPL-2.0 */
+#ifndef _SCHED_EMS_NATIVE_H
+#define _SCHED_EMS_NATIVE_H
+
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#include "model.h"
+
+static inline bool ems_native_enabled(void)
+{
+	return sched_feat(EMS_NATIVE) && ems_model_get();
+}
+
+int ems_native_wakeup(struct task_struct *p, int prev_cpu, bool sync);
+bool ems_native_can_migrate(struct task_struct *p, int src, int dst);
+#else
+static inline bool ems_native_enabled(void) { return false; }
+static inline int ems_native_wakeup(struct task_struct *p, int prev_cpu, bool sync)
+{
+	return -1;
+}
+static inline bool ems_native_can_migrate(struct task_struct *p, int src, int dst)
+{
+	return true;
+}
+#endif
+
+#endif

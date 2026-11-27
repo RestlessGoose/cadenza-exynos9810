@@ -17,6 +17,7 @@
 
 #include "sched.h"
 #include "tune.h"
+#include "ems/native.h"
 
 #if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
 #include "ems/placement.h"
@@ -1231,6 +1232,10 @@ static int ontime_migration_cpu_stop(void *data)
 	boost_migration = env->boost_migration;
 
 	raw_spin_lock_irq(&src_rq->lock);
+
+	/* An eHMP request queued before the policy switched still owns cleanup. */
+	if (ems_native_enabled())
+		goto out_unlock;
 
 	if (!(ontime_flag(p) & ONTIME_MIGRATING))
 		goto out_unlock;

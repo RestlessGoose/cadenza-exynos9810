@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Cadenza's single-signal adaptation of N975F Android 12 OSRC 4.14.113.
+ * Wake ordering follows ems/core.c:exynos_wakeup_balance(); the performance,
+ * idle and cross-group choices follow ems/pcf.c, st_addon.c and ontime.c.
+ */
+#include <linux/pm_qos.h>
+#include <linux/ehmp.h>
+
+#include "../sched.h"
+#include "../tune.h"
+#include "native.h"
+#include "native-policy.h"
+#include "placement.h"
+#include "util.h"
+
+extern unsigned int sysctl_sched_sync_hint_enable;
+
+enum ems_native_pick {
+	EMS_PICK_PROMOTE,
+	EMS_PICK_PERFORMANCE,
+	EMS_PICK_IDLE,
+	EMS_PICK_SPARE,
+};
+
+struct ems_native_limits {
+	u64 policy;
+	int qos_min, qos_max;
+	unsigned int ceiling;
+};
+
+struct ems_native_cpu {
+	int cpu;
+	unsigned int nominal, fair, spare;
+	bool idle;
+	const struct ems_group *group;
+	struct ems_native_limits limits;
+};
+
+static unsigned int ems_nominal_capacity(const struct ems_group *group)
+{
+	return group->core.cap_states[group->core.nr_cap_states - 1].cap;
+}
+
+static bool ems_native_limits_valid(const struct ems_group *group, int cpu,
+				    const struct ems_native_limits *limits)
+{
+	return ems_policy_range(cpu) == limits->policy &&
+	       pm_qos_request(group->qos_min_class) == limits->qos_min &&
+	       pm_qos_request(group->qos_max_class) == limits->qos_max;
+}
+
+static bool ems_native_read_limits(const struct ems_group *group, int cpu,
+				   struct ems_native_limits *limits)
+{
+	struct ems_limit_sample sample;
+	struct ems_state_range range;
+
+	limits->policy = ems_policy_range(cpu);
+	limits->qos_min = pm_qos_request(group->qos_min_class);
+	limits->qos_max = pm_qos_request(group->qos_max_class);
+	sample = (struct ems_limit_sample) {
+		.policy_min = (u32)limits->policy,
+		.policy_max = limits->policy >> 32,
+		.qos_min = limits->qos_min,
+		.qos_max = limits->qos_max,
+	};
+	if (ems_group_range(group, &sample, &range) != EMS_LIMIT_OK)
+		return false;
+	limits->ceiling = range.ceiling;
+	return true;
+}
+
+static bool ems_native_rank(enum ems_native_pick pick,
+			    const struct ems_native_cpu *trial,
+			    const struct ems_native_cpu *best, int prev)
+{
+	if (best->cpu < 0)
+		return true;
+	if (pick == EMS_PICK_PERFORMANCE && trial->fair != best->fair)
+		return trial->fair > best->fair;
+	if ((pick == EMS_PICK_PROMOTE || pick == EMS_PICK_IDLE) &&
+	    trial->nominal != best->nominal)
+		return trial->nominal < best->nominal;
+	if (pick != EMS_PICK_SPARE && trial->idle != best->idle)
+		return trial->idle;
+	if (trial->spare != best->spare)
+		return trial->spare > best->spare;
+	return trial->cpu == prev || (best->cpu != prev && trial->cpu < best->cpu);
+}
+
+/* Caller holds the wakeup serialization and domain RCU read-side section. */
+static bool ems_native_sample(struct task_struct *p, struct sched_domain *sd,
+			      const struct root_domain *rd,
+			      struct ems_native_cpu *trial, unsigned int task,
+			      bool accounted)
+{
+	int cpu = trial->cpu;
+	struct rq *rq = cpu_rq(cpu);
+	unsigned long cfs, rt;
+
+	if (!cpu_active(cpu) || !cpu_online(cpu) || !ems_cpu_eligible(p, sd, rd, cpu))
+		return false;
+	trial->fair = ems_fair_capacity(rq, trial->limits.ceiling);
+	cfs = ems_cfs_util(cpu, p, task, accounted, trial->nominal);
+	rt = READ_ONCE(rq->rt.avg.util_avg);
+	if (!ems_native_fit(task, cfs, rt, trial->fair, trial->limits.ceiling))
+		return false;
+	trial->idle = idle_cpu(cpu);
+	trial->spare = trial->fair - cfs - task;
+	return true;
+}
+
+static int ems_native_pick_cpu(const struct ems_model *model,
+			       struct sched_domain *sd, struct task_struct *p,
+			       int prev, unsigned int task, bool accounted,
+			       enum ems_native_pick pick, unsigned int min_nominal)
+{
+	const struct root_domain *rd = READ_ONCE(cpu_rq(prev)->rd);
+	struct ems_native_cpu best = { .cpu = -1 };
+	unsigned int i;
+
+	for (i = 0; i < model->nr_groups; i++) {
+		const struct ems_group *group = &model->groups[i];
+		unsigned int nominal = ems_nominal_capacity(group);
+		struct ems_native_limits limits;
+		int cpu, first;
+
+		if (nominal <= min_nominal)
+			continue;
+		first = cpumask_first_and(cpu_active_mask, &group->possible_cpus);
+		if (first >= nr_cpu_ids || !ems_native_read_limits(group, first, &limits))
+			continue;
+
+		for_each_cpu_and(cpu, tsk_cpus_allowed(p), &group->possible_cpus) {
+			struct ems_native_cpu trial = {
+				.cpu = cpu, .group = group, .nominal = nominal, .limits = limits,
+			};
+
+			if (ems_policy_range(cpu) != limits.policy ||
+			    !ems_native_sample(p, sd, rd, &trial, task, accounted))
+				continue;
+			if (ems_native_rank(pick, &trial, &best, prev))
+				best = trial;
+		}
+	}
+
+	if (best.cpu < 0 || READ_ONCE(cpu_rq(prev)->rd) != rd ||
+	    !ems_native_limits_valid(best.group, best.cpu, &best.limits) ||
+	    !ems_native_sample(p, sd, rd, &best, task, accounted))
+		return -1;
+	return best.cpu;
+}
+
+static int ems_native_select(struct task_struct *p, int prev, bool sync,
+			     struct sched_domain *sd, const struct ems_model *model)
+{
+	int source = task_cpu(p), target = -1;
+	unsigned int task = ems_task_util(p);
+	const struct ems_group *group = ems_group_for_cpu(model, source);
+	struct ems_native_limits limits;
+	bool accounted = READ_ONCE(p->se.avg.last_update_time) && cpu_active(source);
+	long boost = schedtune_task_boost(p);
+	bool perf = boost > 0, idle = false;
+
+	if (accounted && ems_cpu_throttled(p, source))
+		return -1;
+
+	/* Ontime promotion takes priority over preferences on ordinary wakes. */
+	if (group && cpu_active(source) && ems_native_read_limits(group, source, &limits) &&
+	    ems_ontime_promote(task, limits.ceiling, model->ontime_up_pct) &&
+	    ems_native_limits_valid(group, source, &limits))
+		target = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
+					     EMS_PICK_PROMOTE, ems_nominal_capacity(group));
+	if (target >= 0)
+		return target;
+
+#ifdef CONFIG_CGROUP_SCHEDTUNE
+	perf |= schedtune_prefer_perf(p) > 0;
+	idle = schedtune_prefer_idle(p) > 0;
+#endif
+	if (perf || global_boost()) {
+		target = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
+					     EMS_PICK_PERFORMANCE, 0);
+		if (target >= 0)
+			return target;
+	}
+	if (idle || boost < 0) {
+		target = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
+					     EMS_PICK_IDLE, 0);
+		if (target >= 0)
+			return target;
+	}
+
+	if (sync && READ_ONCE(sysctl_sched_sync_hint_enable)) {
+		int cpu = smp_processor_id();
+		const struct root_domain *rd = READ_ONCE(cpu_rq(prev)->rd);
+
+		if (cpu_active(cpu) && cpu_online(cpu) && ems_cpu_eligible(p, sd, rd, cpu))
+			return cpu;
+	}
+
+	if (task && sched_feat(ENERGY_AWARE) && !READ_ONCE(cpu_rq(prev)->rd->overutilized)) {
+		struct ems_placement_result result = {};
+
+		ems_select_placement(sd, p, prev, -1, false, &result);
+		if (sd == rcu_dereference(per_cpu(sd_ea, prev)) &&
+		    ems_placement_valid(sd, p, prev, &result))
+			return result.cpu;
+	}
+
+	/* Last resort on known demand; generic fair handles unknown/no-fit. */
+	if (!task)
+		return -1;
+	return ems_native_pick_cpu(model, sd, p, prev, task, accounted, EMS_PICK_SPARE, 0);
+}
+
+int ems_native_wakeup(struct task_struct *p, int prev, bool sync)
+{
+	const struct ems_model *model = ems_model_get();
+	struct sched_domain *sd;
+	int cpu = -1;
+
+	rcu_read_lock();
+	sd = rcu_dereference(per_cpu(sd_ea, prev));
+	if (sd && model)
+		cpu = ems_native_select(p, prev, sync, sd, model);
+	rcu_read_unlock();
+	return cpu;
+}
+
+/* Called only for optional fair balancing with the source rq already locked. */
+bool ems_native_can_migrate(struct task_struct *p, int src, int dst)
+{
+	const struct ems_model *model = ems_model_get();
+	const struct ems_group *from, *to;
+	struct rq *rq = cpu_rq(src);
+	unsigned int task = ems_task_util(p);
+
+	if (!model)
+		return true;
+	from = ems_group_for_cpu(model, src);
+	to = ems_group_for_cpu(model, dst);
+	if (!from || !to || from == to || ems_nominal_capacity(from) <= ems_nominal_capacity(to))
+		return true;
+#ifdef CONFIG_CGROUP_SCHEDTUNE
+	if (schedtune_prefer_perf(p) > 0)
+		return false;
+#endif
+	/*
+	 * The source lock covers the queued task and source count. Use cached
+	 * rq capacity here: an OPP search for every detach candidate would
+	 * grow the IRQ-off scanning cost. A missing policy is not a veto.
+	 */
+	if (!ems_policy_range(src) || !ems_policy_range(dst))
+		return true;
+	return ems_ontime_allow_demote(task, READ_ONCE(cpu_rq(dst)->cpu_capacity),
+				       model->ontime_down_pct, rq->cfs.h_nr_running,
+				       READ_ONCE(rq->cfs.avg.util_avg),
+				       READ_ONCE(rq->cpu_capacity));
+}

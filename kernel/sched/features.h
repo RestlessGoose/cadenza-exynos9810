@@ -98,3 +98,7 @@ SCHED_FEAT(EMS_BALANCE_SHADOW, false)
 #else
 SCHED_FEAT(EXYNOS_HMP, false)
 #endif
+
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+SCHED_FEAT(EMS_NATIVE, false)
+#endif

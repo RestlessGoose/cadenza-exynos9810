@@ -42,6 +42,7 @@
 #include "walt.h"
 
 #include "ems/migration.h"
+#include "ems/native.h"
 
 /*
  * Targeted preemption latency for CPU-bound tasks:
@@ -7063,7 +7064,16 @@ select_task_rq_fair(struct task_struct *p, int prev_cpu, int sd_flag, int wake_f
 			cpumask_test_cpu(cpu, tsk_cpus_allowed(p)));
 	}
 
-	if (sched_feat(EXYNOS_HMP)) {
+	if (ems_native_enabled()) {
+		int selected_cpu;
+
+		/* The native dispatcher owns wakes; generic fair owns fork/exec. */
+		if (sd_flag == SD_BALANCE_WAKE) {
+			selected_cpu = ems_native_wakeup(p, prev_cpu, sync);
+			if (selected_cpu >= 0)
+				return selected_cpu;
+		}
+	} else if (sched_feat(EXYNOS_HMP)) {
 		int selected_cpu;
 
 		selected_cpu = exynos_select_cpu(p, prev_cpu, sync, sd_flag);
@@ -7727,6 +7737,7 @@ struct lb_env {
 	struct cpumask		*dst_grpmask;
 	int			new_dst_cpu;
 	enum cpu_idle_type	idle;
+	bool			ems;
 	long			imbalance;
 	unsigned int		src_grp_nr_running;
 	/* The set of CPUs under consideration for load-balancing */
@@ -7854,10 +7865,14 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 	 * 3) running (obviously), or
 	 * 4) are cache-hot on their current CPU.
 	 */
+	if (env->ems) {
+		if (!ems_native_can_migrate(p, env->src_cpu, env->dst_cpu))
+			return 0;
+	}
 #ifdef CONFIG_CGROUP_SCHEDTUNE
-	if (smaller_cpu_capacity(env->dst_cpu, env->src_cpu) &&
-	    (schedtune_prefer_perf(p) ||
-	     !ontime_can_migration(p, env->dst_cpu)))
+	else if (smaller_cpu_capacity(env->dst_cpu, env->src_cpu) &&
+		 (schedtune_prefer_perf(p) ||
+		  !ontime_can_migration(p, env->dst_cpu)))
 		return 0;
 #endif
 
@@ -9432,6 +9447,7 @@ static int load_balance(int this_cpu, struct rq *this_rq,
 		.dst_rq		= this_rq,
 		.dst_grpmask    = sched_group_cpus(sd->groups),
 		.idle		= idle,
+		.ems		= ems_native_enabled(),
 		.loop_break	= sched_nr_migrate_break,
 		.cpus		= cpus,
 		.fbq_type	= all,
@@ -9903,6 +9919,7 @@ static int active_load_balance_cpu_stop(void *data)
 			.src_cpu	= busiest_rq->cpu,
 			.src_rq		= busiest_rq,
 			.idle		= CPU_IDLE,
+			.ems		= ems_native_enabled(),
 		};
 
 		schedstat_inc(sd->alb_count);
@@ -10351,7 +10368,8 @@ static __latent_entropy void run_rebalance_domains(struct softirq_action *h)
 	nohz_idle_balance(this_rq, idle);
 	rebalance_domains(this_rq, idle);
 
-	ontime_migration();
+	if (!ems_native_enabled())
+		ontime_migration();
 	schedtune_group_util_update();
 }
 
