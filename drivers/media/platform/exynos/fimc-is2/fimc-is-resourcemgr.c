@@ -58,7 +58,7 @@
 #include "hardware/fimc-is-hw-control.h"
 #endif
 
-#ifdef CONFIG_SCHED_EHMP
+#if defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS)
 #include <linux/ehmp.h>
 struct gb_qos_request gb_req = {
 	.name = "camera_ehmp_boost",
