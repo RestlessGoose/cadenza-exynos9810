@@ -127,7 +127,8 @@ check_cpu_capacity(struct rq *rq, struct sched_domain *sd)
 }
 
 unsigned long global_boost(void);
-int exynos_need_active_balance(enum cpu_idle_type idle, struct sched_domain *sd,
+enum active_balance_reason
+exynos_need_active_balance(enum cpu_idle_type idle, struct sched_domain *sd,
 					int src_cpu, int dst_cpu)
 {
 	unsigned int src_imb_pct = lb_sd_parent(sd) ? sd->imbalance_pct : 1;
@@ -139,22 +140,26 @@ int exynos_need_active_balance(enum cpu_idle_type idle, struct sched_domain *sd,
 	    (cpu_rq(src_cpu)->cfs.h_nr_running == 1)) {
 		if ((check_cpu_capacity(cpu_rq(src_cpu), sd)) &&
 		    (src_cap * sd->imbalance_pct < dst_cap * 100)) {
-			return 1;
+			return ACTIVE_BALANCE_REDUCED_CAPACITY;
 		}
 
-		if (!lb_sd_parent(sd) && src_cap < dst_cap)
-			if (cpu_overutilized(src_cpu) || global_boost())
-				return 1;
+		if (!lb_sd_parent(sd) && src_cap < dst_cap) {
+			if (cpu_overutilized(src_cpu))
+				return ACTIVE_BALANCE_TOP_PRESSURE;
+			if (global_boost())
+				return ACTIVE_BALANCE_TOP_BOOST;
+		}
 	}
 
 	if ((src_cap * src_imb_pct < dst_cap * dst_imb_pct) &&
 			cpu_rq(src_cpu)->cfs.h_nr_running == 1 &&
 			cpu_overutilized(src_cpu) &&
 			!cpu_overutilized(dst_cpu)) {
-		return 1;
+		return ACTIVE_BALANCE_UPWARD_PRESSURE;
 	}
 
-	return unlikely(sd->nr_balance_failed > sd->cache_nice_tries + 2);
+	return unlikely(sd->nr_balance_failed > sd->cache_nice_tries + 2) ?
+		ACTIVE_BALANCE_FAILED_PASSIVE : ACTIVE_BALANCE_NONE;
 }
 
 /**********************************************************************

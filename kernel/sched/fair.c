@@ -41,10 +41,7 @@
 #include "tune.h"
 #include "walt.h"
 
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_EHMP) && \
-    defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
 #include "ems/migration.h"
-#endif
 
 /*
  * Targeted preemption latency for CPU-bound tasks:
@@ -9312,7 +9309,7 @@ static struct rq *find_busiest_queue(struct lb_env *env,
  */
 #define MAX_PINNED_INTERVAL	512
 
-static int need_active_balance(struct lb_env *env)
+static enum active_balance_reason need_active_balance(struct lb_env *env)
 {
 	struct sched_domain *sd = env->sd;
 
@@ -9324,7 +9321,7 @@ static int need_active_balance(struct lb_env *env)
 		 * lowest numbered CPUs.
 		 */
 		if ((sd->flags & SD_ASYM_PACKING) && env->src_cpu > env->dst_cpu)
-			return 1;
+			return ACTIVE_BALANCE_ASYM_PACKING;
 	}
 
 	if (sched_feat(EXYNOS_HMP))
@@ -9340,20 +9337,45 @@ static int need_active_balance(struct lb_env *env)
 	    (env->src_rq->cfs.h_nr_running == 1)) {
 		if ((check_cpu_capacity(env->src_rq, sd)) &&
 		    (capacity_of(env->src_cpu)*sd->imbalance_pct < capacity_of(env->dst_cpu)*100))
-			return 1;
+			return ACTIVE_BALANCE_REDUCED_CAPACITY;
 	}
 
 	if ((capacity_of(env->src_cpu) < capacity_of(env->dst_cpu)) &&
 				env->src_rq->cfs.h_nr_running == 1 &&
 				cpu_overutilized(env->src_cpu) &&
 				!cpu_overutilized(env->dst_cpu)) {
-			return 1;
+			return ACTIVE_BALANCE_UPWARD_PRESSURE;
 	}
 
-	return unlikely(sd->nr_balance_failed > sd->cache_nice_tries+2);
+	return unlikely(sd->nr_balance_failed > sd->cache_nice_tries+2) ?
+		ACTIVE_BALANCE_FAILED_PASSIVE : ACTIVE_BALANCE_NONE;
 }
 
 static int active_load_balance_cpu_stop(void *data);
+
+static inline void observe_balance_initiation(struct lb_env *env, int target,
+					      enum active_balance_reason reason,
+					      enum ems_balance_request outcome)
+{
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_EHMP) && \
+    defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
+	if (sched_feat(EMS_BALANCE_SHADOW))
+		ems_observe_balance_initiation(env->sd, env->src_cpu, env->dst_cpu,
+			target, env->idle, env->busiest_group_type,
+			env->src_grp_nr_running, reason, outcome);
+#endif
+}
+
+static inline void observe_balance_stop(int src, int dst,
+				       enum ems_balance_stop outcome,
+				       struct task_struct *p)
+{
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_EHMP) && \
+    defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
+	if (sched_feat(EMS_BALANCE_SHADOW))
+		ems_observe_balance_stop(src, dst, outcome, p ? p->pid : 0);
+#endif
+}
 
 static int should_we_balance(struct lb_env *env)
 {
@@ -9561,6 +9583,8 @@ more_balance:
 	}
 
 	if (!ld_moved) {
+		enum active_balance_reason reason;
+
 		schedstat_inc(sd->lb_failed[idle]);
 		/*
 		 * Increment the failure counter only on periodic balance.
@@ -9572,7 +9596,8 @@ more_balance:
 			if (env.src_grp_nr_running > 1)
 				sd->nr_balance_failed++;
 
-		if (need_active_balance(&env)) {
+		reason = need_active_balance(&env);
+		if (reason != ACTIVE_BALANCE_NONE) {
 			raw_spin_lock_irqsave(&busiest->lock, flags);
 
 			/* don't kick the active_load_balance_cpu_stop,
@@ -9583,6 +9608,8 @@ more_balance:
 					tsk_cpus_allowed(busiest->curr))) {
 				raw_spin_unlock_irqrestore(&busiest->lock,
 							    flags);
+				observe_balance_initiation(&env, this_cpu, reason,
+							   EMS_BALANCE_CURRENT_PINNED);
 				env.flags |= LBF_ALL_PINNED;
 				goto out_one_pinned;
 			}
@@ -9600,9 +9627,16 @@ more_balance:
 			raw_spin_unlock_irqrestore(&busiest->lock, flags);
 
 			if (active_balance) {
-				stop_one_cpu_nowait(cpu_of(busiest),
+				bool queued;
+
+				queued = stop_one_cpu_nowait(cpu_of(busiest),
 					active_load_balance_cpu_stop, busiest,
 					&busiest->active_balance_work);
+				observe_balance_initiation(&env, this_cpu, reason, queued ?
+					EMS_BALANCE_QUEUED : EMS_BALANCE_QUEUE_FAILED);
+			} else {
+				observe_balance_initiation(&env, this_cpu, reason,
+							   EMS_BALANCE_PENDING);
 			}
 
 			/* We've kicked active balancing, force task migration. */
@@ -9830,6 +9864,7 @@ static int active_load_balance_cpu_stop(void *data)
 	int target_cpu = busiest_rq->push_cpu;
 	struct rq *target_rq = cpu_rq(target_cpu);
 	struct sched_domain *sd;
+	enum ems_balance_stop outcome = EMS_BALANCE_STOP_INVALID;
 	struct task_struct *p = NULL;
 
 	raw_spin_lock_irq(&busiest_rq->lock);
@@ -9839,6 +9874,7 @@ static int active_load_balance_cpu_stop(void *data)
 		     !busiest_rq->active_balance))
 		goto out_unlock;
 
+	outcome = EMS_BALANCE_STOP_NO_RUNNABLE;
 	/* Is there any task to move? */
 	if (busiest_rq->nr_running <= 1)
 		goto out_unlock;
@@ -9850,6 +9886,7 @@ static int active_load_balance_cpu_stop(void *data)
 	 */
 	BUG_ON(busiest_rq == target_rq);
 
+	outcome = EMS_BALANCE_STOP_NO_DOMAIN;
 	/* Search for an sd spanning us and the target CPU. */
 	rcu_read_lock();
 	for_each_domain(target_cpu, sd) {
@@ -9870,8 +9907,10 @@ static int active_load_balance_cpu_stop(void *data)
 
 		schedstat_inc(sd->alb_count);
 
+		outcome = EMS_BALANCE_STOP_NO_CANDIDATE;
 		p = detach_one_task(&env);
 		if (p) {
+			outcome = EMS_BALANCE_STOP_DETACHED;
 			schedstat_inc(sd->alb_pushed);
 			/*
 			 * We want to potentially lower env.src_cpu's OPP.
@@ -9885,6 +9924,7 @@ static int active_load_balance_cpu_stop(void *data)
 	}
 	rcu_read_unlock();
 out_unlock:
+	observe_balance_stop(busiest_cpu, target_cpu, outcome, p);
 	busiest_rq->active_balance = 0;
 	raw_spin_unlock(&busiest_rq->lock);
 

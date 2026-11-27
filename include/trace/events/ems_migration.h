@@ -107,6 +107,133 @@ TRACE_EVENT(ems_balance_shadow,
 		  __entry->dst_orig, __entry->dst_effective, __entry->src_cfs,
 		  __entry->src_fair_capacity, __entry->src_cfs_running)
 );
+
+TRACE_DEFINE_ENUM(ACTIVE_BALANCE_ASYM_PACKING);
+TRACE_DEFINE_ENUM(ACTIVE_BALANCE_REDUCED_CAPACITY);
+TRACE_DEFINE_ENUM(ACTIVE_BALANCE_TOP_PRESSURE);
+TRACE_DEFINE_ENUM(ACTIVE_BALANCE_TOP_BOOST);
+TRACE_DEFINE_ENUM(ACTIVE_BALANCE_UPWARD_PRESSURE);
+TRACE_DEFINE_ENUM(ACTIVE_BALANCE_FAILED_PASSIVE);
+TRACE_DEFINE_ENUM(EMS_BALANCE_CURRENT_PINNED);
+TRACE_DEFINE_ENUM(EMS_BALANCE_PENDING);
+TRACE_DEFINE_ENUM(EMS_BALANCE_QUEUED);
+TRACE_DEFINE_ENUM(EMS_BALANCE_QUEUE_FAILED);
+TRACE_DEFINE_ENUM(CPU_IDLE);
+TRACE_DEFINE_ENUM(CPU_NOT_IDLE);
+TRACE_DEFINE_ENUM(CPU_NEWLY_IDLE);
+
+TRACE_EVENT(ems_balance_initiate,
+	TP_PROTO(int src, int dst, int target, int level, enum cpu_idle_type idle,
+		 int group_type, unsigned int group_running, unsigned int failures,
+		 enum active_balance_reason reason, enum ems_balance_request outcome,
+		 const struct ems_balance_pressure *p),
+	TP_ARGS(src, dst, target, level, idle, group_type, group_running, failures,
+		reason, outcome, p),
+	TP_STRUCT__entry(
+		__field(int, src)
+		__field(int, evaluated_dst)
+		__field(int, target)
+		__field(int, level)
+		__field(int, idle)
+		__field(int, group_type)
+		__field(unsigned int, group_running)
+		__field(unsigned int, failures)
+		__field(int, reason)
+		__field(int, outcome)
+		__field(unsigned int, src_util)
+		__field(unsigned int, dst_util)
+		__field(unsigned int, src_capacity)
+		__field(unsigned int, dst_capacity)
+		__field(unsigned int, src_orig)
+		__field(unsigned int, dst_orig)
+		__field(unsigned int, src_cfs_running)
+		__field(bool, src_active)
+		__field(bool, dst_active)
+		__field(bool, src_misfit)
+		__field(bool, root_overutilized)
+	),
+	TP_fast_assign(
+		__entry->src = src;
+		__entry->evaluated_dst = dst;
+		__entry->target = target;
+		__entry->level = level;
+		__entry->idle = idle;
+		__entry->group_type = group_type;
+		__entry->group_running = group_running;
+		__entry->failures = failures;
+		__entry->reason = reason;
+		__entry->outcome = outcome;
+		__entry->src_util = p->src_util;
+		__entry->dst_util = p->dst_util;
+		__entry->src_capacity = p->src_capacity;
+		__entry->dst_capacity = p->dst_capacity;
+		__entry->src_orig = p->src_orig;
+		__entry->dst_orig = p->dst_orig;
+		__entry->src_cfs_running = p->src_cfs_running;
+		__entry->src_active = p->src_active;
+		__entry->dst_active = p->dst_active;
+		__entry->src_misfit = p->src_misfit;
+		__entry->root_overutilized = p->root_overutilized;
+	),
+	TP_printk("src=%d evaluated_dst=%d target=%d level=%d idle=%s group_type=%d group_running=%u failures=%u reason=%s outcome=%s"
+		  " src_util=%u dst_util=%u src_cap=%u dst_cap=%u src_orig=%u dst_orig=%u"
+		  " src_cfs_running=%u src_active=%d dst_active=%d src_misfit=%d root_overutilized=%d",
+		  __entry->src, __entry->evaluated_dst, __entry->target, __entry->level,
+		  __print_symbolic(__entry->idle,
+			{ CPU_IDLE, "idle" }, { CPU_NOT_IDLE, "busy" },
+			{ CPU_NEWLY_IDLE, "newly_idle" }),
+		  __entry->group_type, __entry->group_running, __entry->failures,
+		  __print_symbolic(__entry->reason,
+			{ ACTIVE_BALANCE_ASYM_PACKING, "asym_packing" },
+			{ ACTIVE_BALANCE_REDUCED_CAPACITY, "idle_reduced_capacity" },
+			{ ACTIVE_BALANCE_TOP_PRESSURE, "ehmp_top_pressure" },
+			{ ACTIVE_BALANCE_TOP_BOOST, "ehmp_top_boost" },
+			{ ACTIVE_BALANCE_UPWARD_PRESSURE, "upward_pressure" },
+			{ ACTIVE_BALANCE_FAILED_PASSIVE, "failed_passive" }),
+		  __print_symbolic(__entry->outcome,
+			{ EMS_BALANCE_CURRENT_PINNED, "current_pinned" },
+			{ EMS_BALANCE_PENDING, "pending" },
+			{ EMS_BALANCE_QUEUED, "queued" },
+			{ EMS_BALANCE_QUEUE_FAILED, "queue_failed" }),
+		  __entry->src_util, __entry->dst_util,
+		  __entry->src_capacity, __entry->dst_capacity,
+		  __entry->src_orig, __entry->dst_orig,
+		  __entry->src_cfs_running, __entry->src_active,
+		  __entry->dst_active, __entry->src_misfit,
+		  __entry->root_overutilized)
+);
+
+TRACE_DEFINE_ENUM(EMS_BALANCE_STOP_INVALID);
+TRACE_DEFINE_ENUM(EMS_BALANCE_STOP_NO_RUNNABLE);
+TRACE_DEFINE_ENUM(EMS_BALANCE_STOP_NO_DOMAIN);
+TRACE_DEFINE_ENUM(EMS_BALANCE_STOP_NO_CANDIDATE);
+TRACE_DEFINE_ENUM(EMS_BALANCE_STOP_DETACHED);
+
+TRACE_EVENT(ems_balance_stop,
+	TP_PROTO(int src, int dst, enum ems_balance_stop outcome, pid_t pid),
+	TP_ARGS(src, dst, outcome, pid),
+	TP_STRUCT__entry(
+		__field(int, src)
+		__field(int, dst)
+		__field(int, outcome)
+		__field(pid_t, pid)
+	),
+	TP_fast_assign(
+		__entry->src = src;
+		__entry->dst = dst;
+		__entry->outcome = outcome;
+		__entry->pid = pid;
+	),
+	TP_printk("src=%d dst=%d outcome=%s pid=%d",
+		  __entry->src, __entry->dst,
+		  __print_symbolic(__entry->outcome,
+			{ EMS_BALANCE_STOP_INVALID, "invalid_request" },
+			{ EMS_BALANCE_STOP_NO_RUNNABLE, "no_runnable" },
+			{ EMS_BALANCE_STOP_NO_DOMAIN, "no_domain" },
+			{ EMS_BALANCE_STOP_NO_CANDIDATE, "no_candidate" },
+			{ EMS_BALANCE_STOP_DETACHED, "detached" }),
+		  __entry->pid)
+);
 #endif
 
 #include <trace/define_trace.h>

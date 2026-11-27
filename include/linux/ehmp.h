@@ -29,9 +29,20 @@ struct gb_qos_request {
 	bool active;
 };
 
+/* Zero preserves the existing active-balance admission test. */
+enum active_balance_reason {
+	ACTIVE_BALANCE_NONE,
+	ACTIVE_BALANCE_ASYM_PACKING,
+	ACTIVE_BALANCE_REDUCED_CAPACITY,
+	ACTIVE_BALANCE_TOP_PRESSURE,
+	ACTIVE_BALANCE_TOP_BOOST,
+	ACTIVE_BALANCE_UPWARD_PRESSURE,
+	ACTIVE_BALANCE_FAILED_PASSIVE,
+};
+
 #ifdef CONFIG_SCHED_EHMP
 extern void exynos_init_entity_util_avg(struct sched_entity *se);
-extern int exynos_need_active_balance(enum cpu_idle_type idle,
+extern enum active_balance_reason exynos_need_active_balance(enum cpu_idle_type idle,
 		struct sched_domain *sd, int src_cpu, int dst_cpu);
 
 extern unsigned long global_boost(void);
@@ -57,8 +68,12 @@ extern void gb_qos_update_request(struct gb_qos_request *req, u32 new_value);
 extern void request_kernel_prefer_perf(int grp_idx, int enable);
 #else
 static inline void exynos_init_entity_util_avg(struct sched_entity *se) { }
-static inline int exynos_need_active_balance(enum cpu_idle_type idle,
-		struct sched_domain *sd, int src_cpu, int dst_cpu) { return 0; }
+static inline enum active_balance_reason
+exynos_need_active_balance(enum cpu_idle_type idle, struct sched_domain *sd,
+			   int src_cpu, int dst_cpu)
+{
+	return ACTIVE_BALANCE_NONE;
+}
 
 static inline unsigned long global_boost(void) { return 0; }
 static inline int find_second_max_cap(void) { return -EINVAL; }

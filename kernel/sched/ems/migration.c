@@ -6,6 +6,7 @@
  * ceiling and reserve RT/DL capacity using Cadenza's existing scale.
  */
 #include <linux/pm_qos.h>
+#include <linux/ehmp.h>
 
 #include "../sched.h"
 #include "energy.h"
@@ -235,4 +236,44 @@ void ems_observe_active_balance(struct sched_domain *sd, struct task_struct *p,
 	lockdep_assert_held(&src->lock);
 	ems_sample_balance(sd, p, src, cpu_rq(dst_cpu), &sample);
 	trace_ems_balance_shadow(p->pid, src_cpu, dst_cpu, sd->level, &sample);
+}
+
+void ems_observe_balance_initiation(struct sched_domain *sd, int src, int dst,
+				    int target, enum cpu_idle_type idle,
+				    int group_type, unsigned int group_running,
+				    enum active_balance_reason reason,
+				    enum ems_balance_request outcome)
+{
+	struct rq *src_rq = cpu_rq(src);
+	struct rq *dst_rq = cpu_rq(dst);
+	struct root_domain *rd;
+	struct ems_balance_pressure sample;
+
+	if (!trace_ems_balance_initiate_enabled())
+		return;
+
+	/* The initiating domain is still RCU protected, but the rqs may change. */
+	rd = READ_ONCE(dst_rq->rd);
+	sample = (struct ems_balance_pressure) {
+		.src_util = cpu_util(src),
+		.dst_util = cpu_util(dst),
+		.src_capacity = READ_ONCE(src_rq->cpu_capacity),
+		.dst_capacity = READ_ONCE(dst_rq->cpu_capacity),
+		.src_orig = READ_ONCE(src_rq->cpu_capacity_orig),
+		.dst_orig = READ_ONCE(dst_rq->cpu_capacity_orig),
+		.src_cfs_running = READ_ONCE(src_rq->cfs.h_nr_running),
+		.src_active = cpu_active(src),
+		.dst_active = cpu_active(dst),
+		.src_misfit = READ_ONCE(src_rq->misfit_task),
+		.root_overutilized = READ_ONCE(rd->overutilized),
+	};
+	trace_ems_balance_initiate(src, dst, target, sd->level, idle, group_type,
+				  group_running, READ_ONCE(sd->nr_balance_failed),
+				  reason, outcome, &sample);
+}
+
+void ems_observe_balance_stop(int src, int dst, enum ems_balance_stop outcome,
+			      pid_t pid)
+{
+	trace_ems_balance_stop(src, dst, outcome, pid);
 }
