@@ -7,8 +7,9 @@
 
 #ifdef CONFIG_SCHED_HMP
 #define USE_HMP_BOOST
-#elif defined CONFIG_SCHED_EHMP
-#define USE_EHMP_BOOST
+#elif defined(CONFIG_CGROUP_SCHEDTUNE) && \
+      (defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS))
+#define USE_SCHEDTUNE_BOOST
 #endif
 
 #define pr_booster(format, ...) { \
@@ -70,7 +71,7 @@
 		current_hmp_boost = enable; \
 	} \
 }
-#elif defined USE_EHMP_BOOST
+#elif defined USE_SCHEDTUNE_BOOST
 #include <linux/ehmp.h>
 
 static DEFINE_MUTEX(input_lock);
