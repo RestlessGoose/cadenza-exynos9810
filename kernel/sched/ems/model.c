@@ -364,6 +364,7 @@ static int ems_model_prepare(void)
 		return ret;
 	}
 	ems_read_ontime(candidate);
+	ems_read_services(candidate);
 	smp_store_release(&model, candidate);
 	return 0;
 }

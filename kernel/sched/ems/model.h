@@ -31,15 +31,29 @@ struct ems_group {
 	bool dm_ready;
 };
 
+struct ems_service_masks {
+	unsigned int count;
+	const cpumask_t *masks;
+};
+
+struct ems_service {
+	int preference;
+	unsigned int light_threshold, heavy_threshold;
+	struct ems_service_masks normal, light, heavy;
+};
+
 struct ems_model {
 	unsigned int nr_groups;
 	unsigned int ontime_up_pct, ontime_down_pct;
+	unsigned int nr_services;
+	const struct ems_service *services;
 	struct ems_group groups[];
 };
 
 /* The complete model and its boot-time tables live for the kernel lifetime. */
 const struct ems_model *ems_model_get(void);
 const struct ems_group *ems_group_for_cpu(const struct ems_model *model, int cpu);
+void ems_read_services(struct ems_model *model);
 void ems_map_opp(const struct ems_group *group, struct ems_opp *opp);
 int ems_model_error(void);
 
