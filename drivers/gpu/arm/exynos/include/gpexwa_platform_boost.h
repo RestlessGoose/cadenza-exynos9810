@@ -18,23 +18,23 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
-#ifndef _GPEXWA_EHMP_H_
-#define _GPEXWA_EHMP_H_
+#ifndef _GPEXWA_PLATFORM_BOOST_H_
+#define _GPEXWA_PLATFORM_BOOST_H_
 
-#if IS_ENABLED(CONFIG_MALI_EXYNOS_EHMP)
+#if IS_ENABLED(CONFIG_MALI_EXYNOS_PLATFORM_BOOST)
 #include <linux/types.h>
 
-void gpexwa_ehmp_set(void);
-void gpexwa_ehmp_unset(void);
-bool gpexwa_ehmp_skip_ifpo_power_down(void);
-int gpexwa_ehmp_init(void);
-void gpexwa_ehmp_term(void);
+void gpexwa_platform_boost_set(void);
+void gpexwa_platform_boost_unset(void);
+bool gpexwa_platform_boost_skip_ifpo_power_down(void);
+int gpexwa_platform_boost_init(void);
+void gpexwa_platform_boost_term(void);
 #else
-#define gpexwa_ehmp_set(...) (void)0
-#define gpexwa_ehmp_unset(...) (void)0
-#define gpexwa_ehmp_skip_ifpo_power_down(...) 0
-#define gpexwa_ehmp_init(...)
-#define gpexwa_ehmp_term(...) (void)0
+#define gpexwa_platform_boost_set(...) (void)0
+#define gpexwa_platform_boost_unset(...) (void)0
+#define gpexwa_platform_boost_skip_ifpo_power_down(...) 0
+#define gpexwa_platform_boost_init(...)
+#define gpexwa_platform_boost_term(...) (void)0
 #endif
 
-#endif /* _GPEXWA_EHMP_H_ */
+#endif /* _GPEXWA_PLATFORM_BOOST_H_ */

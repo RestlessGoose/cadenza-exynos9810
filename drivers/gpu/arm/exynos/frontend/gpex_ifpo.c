@@ -24,7 +24,7 @@
 #include <gpex_clock.h>
 #include <gpexbe_devicetree.h>
 #include <gpexbe_pm.h>
-#include <gpexwa_ehmp.h>
+#include <gpexwa_platform_boost.h>
 
 struct ifpo_info {
 	ifpo_mode mode;
@@ -40,7 +40,7 @@ int gpex_ifpo_power_down(void)
 	if (!ifpo.mode)
 		return 0;
 
-	if (gpexwa_ehmp_skip_ifpo_power_down())
+	if (gpexwa_platform_boost_skip_ifpo_power_down())
 		return 0;
 
 	gpex_clock_mutex_lock();

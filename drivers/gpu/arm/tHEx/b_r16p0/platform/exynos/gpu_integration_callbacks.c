@@ -29,7 +29,7 @@
 #include <platform/exynos/gpu_integration_defs.h>
 #endif
 
-#if defined(CONFIG_SCHED_EMS) || defined(CONFIG_SCHED_EHMP)
+#if defined(CONFIG_SCHED_EMS)
 #include <linux/exynos_sched_boost.h>
 static struct gb_qos_request gb_req = {
 		.name = "ehmp_boost",
@@ -102,7 +102,7 @@ void gpu_destroy_context(void *ctx)
 #if MALI_SEC_PROBE_TEST != 1
 	struct kbase_context *kctx;
 	struct kbase_device *kbdev;
-#if (defined(CONFIG_SCHED_EMS) || defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_HMP) || defined(CONFIG_MALI_VK_BOOST))
+#if (defined(CONFIG_SCHED_EMS) || defined(CONFIG_SCHED_HMP) || defined(CONFIG_MALI_VK_BOOST))
 	struct exynos_context *platform;
 #endif
 
@@ -119,7 +119,7 @@ void gpu_destroy_context(void *ctx)
 #ifdef CONFIG_MALI_DVFS
 	gpu_dvfs_boost_lock(GPU_DVFS_BOOST_UNSET);
 #endif
-#if defined(CONFIG_SCHED_EMS) || defined(CONFIG_SCHED_EHMP)
+#if defined(CONFIG_SCHED_EMS)
 	platform = (struct exynos_context *) kbdev->platform_context;
 	mutex_lock(&platform->gpu_sched_hmp_lock);
 	if (platform->ctx_need_qos)
@@ -194,7 +194,7 @@ int gpu_vendor_dispatch(struct kbase_context *kctx, u32 flags)
 #if defined(CONFIG_MALI_PM_QOS)
 			struct exynos_context *platform;
 			platform = (struct exynos_context *) kbdev->platform_context;
-#if (defined(CONFIG_SCHED_EMS) || defined(CONFIG_SCHED_EHMP))
+#if (defined(CONFIG_SCHED_EMS))
 			mutex_lock(&platform->gpu_sched_hmp_lock);
 			if (!platform->ctx_need_qos) {
 				platform->ctx_need_qos = true;
@@ -224,7 +224,7 @@ int gpu_vendor_dispatch(struct kbase_context *kctx, u32 flags)
 #if defined(CONFIG_MALI_PM_QOS)
 			struct exynos_context *platform;
 			platform = (struct exynos_context *) kbdev->platform_context;
-#if (defined(CONFIG_SCHED_EMS) || defined(CONFIG_SCHED_EHMP))
+#if (defined(CONFIG_SCHED_EMS))
 			mutex_lock(&platform->gpu_sched_hmp_lock);
 			if (platform->ctx_need_qos) {
 				platform->ctx_need_qos = false;

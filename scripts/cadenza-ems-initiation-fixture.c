@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
-/* Compile the actual fair/eHMP reason-producing predicates on a host. */
+/* Compile the actual generic and native fair reason-producing predicates on a host. */
 #include <assert.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -37,18 +37,16 @@ struct lb_env {
 };
 
 static struct rq rqs[8];
-static bool ehmp, boost, pressure[8];
+static bool pressure[8];
 static unsigned long inactive;
 #define group_misfit_task 1
 #define READ_ONCE(x) (x)
 #define cpu_coregroup_mask(cpu) ((cpu) < 4 ? 0x0f : 0xf0)
 #define cpumask_test_cpu(cpu, mask) ((mask) & (1U << (cpu)))
 #define cpu_active(cpu) (!cpumask_test_cpu((cpu), inactive))
-static int boost_reads;
 
 #define SD_ASYM_PACKING 1
 #define unlikely(x) (x)
-#define sched_feat(x) ehmp
 #define lb_sd_parent(sd) ((sd)->parent && (sd)->parent->groups != (sd)->parent->groups->next)
 
 static struct rq *cpu_rq(int cpu) { return &rqs[cpu]; }
@@ -56,11 +54,6 @@ static unsigned long capacity_of(int cpu) { return rqs[cpu].cpu_capacity; }
 static unsigned long capacity_orig_of(int cpu) { return rqs[cpu].cpu_capacity_orig; }
 static unsigned long cpu_util(int cpu) { return pressure[cpu] ? capacity_orig_of(cpu) : 0; }
 static bool cpu_overutilized(int cpu) { return pressure[cpu]; }
-static unsigned long global_boost(void)
-{
-	boost_reads++;
-	return boost;
-}
 static bool check_cpu_capacity(struct rq *rq, struct sched_domain *sd)
 {
 	return rq->cpu_capacity * sd->imbalance_pct < rq->cpu_capacity_orig * 100;
@@ -74,16 +67,13 @@ static bool previous_admission(struct lb_env *env)
 	int src = env->src_cpu, dst = env->dst_cpu;
 	bool idle_single = env->idle != CPU_NOT_IDLE && rqs[src].cfs.h_nr_running == 1;
 	unsigned long s = capacity_of(src), d = capacity_of(dst);
-	bool parent = lb_sd_parent(sd);
 
 	if (env->idle == CPU_NEWLY_IDLE && (sd->flags & SD_ASYM_PACKING) && src > dst)
 		return true;
 	if (idle_single && check_cpu_capacity(&rqs[src], sd) && s * sd->imbalance_pct < d * 100)
 		return true;
-	if (ehmp && idle_single && !parent && s < d && (pressure[src] || boost))
-		return true;
 	if (rqs[src].cfs.h_nr_running == 1 && pressure[src] && !pressure[dst]) {
-		if (ehmp && parent ? s * sd->imbalance_pct < d * 100 : s < d)
+		if (s < d)
 			return true;
 	}
 	return sd->nr_balance_failed > sd->cache_nice_tries + 2;
@@ -100,18 +90,10 @@ int main(void)
 
 	rqs[0] = (struct rq) { { 1 }, 198, 198 };
 	rqs[4] = (struct rq) { { 0 }, 679, 679 };
-	ehmp = true;
 	assert(need_active_balance(&env) == ACTIVE_BALANCE_NONE);
 	pressure[0] = true;
-	assert(need_active_balance(&env) == ACTIVE_BALANCE_TOP_PRESSURE);
-	assert(boost_reads == 1); /* Only the earlier underutilized case read boost. */
-	pressure[0] = false;
-	boost = true;
-	assert(need_active_balance(&env) == ACTIVE_BALANCE_TOP_BOOST);
-	sd.parent = &parent;
-	pressure[0] = true;
 	assert(need_active_balance(&env) == ACTIVE_BALANCE_UPWARD_PRESSURE);
-	rqs[4].cpu_capacity = 198; /* Lower reachable capacity removes promotion. */
+	rqs[4].cpu_capacity = 198;
 	assert(need_active_balance(&env) == ACTIVE_BALANCE_NONE);
 	env = (struct lb_env) { &sd, CPU_NOT_IDLE, 5, 4, &rqs[5] };
 	rqs[5] = (struct rq) { { 1 }, 530, 679 };
@@ -119,7 +101,7 @@ int main(void)
 	rqs[4].cpu_capacity = 679;
 	assert(need_active_balance(&env) == ACTIVE_BALANCE_UPWARD_PRESSURE);
 	rqs[4].cpu_capacity = 640;
-	assert(need_active_balance(&env) == ACTIVE_BALANCE_NONE);
+	assert(need_active_balance(&env) == ACTIVE_BALANCE_UPWARD_PRESSURE);
 	env = (struct lb_env) { &sd, CPU_IDLE, 0, 2, &rqs[0] };
 	rqs[0].cpu_capacity = 150; /* Effective capacity reduced by reservation. */
 	rqs[2].cpu_capacity = 198;
@@ -157,8 +139,6 @@ int main(void)
 			for (failures = 0; failures < 6; failures++)
 				for (nr = 0; nr < 3; nr++)
 					for (idle = CPU_IDLE; idle <= CPU_NEWLY_IDLE; idle++) {
-						ehmp = bits & 1;
-						boost = bits & 2;
 						sd.parent = bits & 4 ? &parent : NULL;
 						sd.flags = bits & 8 ? SD_ASYM_PACKING : 0;
 						env.src_cpu = bits & 16 ? 4 : 0;
@@ -177,5 +157,5 @@ int main(void)
 						       previous_admission(&env));
 					}
 
-	puts("PASS: active-balance initiation attribution and legacy admission equivalence");
+	puts("PASS: active-balance initiation attribution and generic fallback equivalence");
 }

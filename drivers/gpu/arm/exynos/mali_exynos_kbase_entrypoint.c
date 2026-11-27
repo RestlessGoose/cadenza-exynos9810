@@ -42,7 +42,7 @@
 #include <gpexbe_secure.h>
 #include <gpexbe_dmabuf.h>
 #include <gpexwa_interactive_boost.h>
-#include <gpexwa_ehmp.h>
+#include <gpexwa_platform_boost.h>
 
 #include <mali_exynos_ioctl.h>
 
@@ -82,9 +82,9 @@ static int mali_exynos_ioctl_ehmp_fn(struct kbase_context *kctx,
 					  struct mali_exynos_ioctl_ehmp_flags *state)
 {
 	if (state->flags == EHMP_SET)
-		gpexwa_ehmp_set();
+		gpexwa_platform_boost_set();
 	else if (state->flags == EHMP_UNSET)
-		gpexwa_ehmp_unset();
+		gpexwa_platform_boost_unset();
 
 	return 0;
 }
@@ -486,7 +486,7 @@ static int mali_exynos_kbase_context_init(struct kbase_context *kctx)
 
 static void mali_exynos_kbase_context_term(struct kbase_context *kctx)
 {
-	gpexwa_ehmp_unset();
+	gpexwa_platform_boost_unset();
 	kfree(kctx->platform_data);
 }
 

@@ -810,9 +810,6 @@ struct rq {
 	u64 irqload_ts;
 #endif /* CONFIG_SCHED_WALT */
 
-#ifdef CONFIG_SCHED_EHMP
-	bool ontime_migrating;
-#endif
 
 #ifdef CONFIG_IRQ_TIME_ACCOUNTING
 	u64 prev_irq_time;
@@ -1183,6 +1180,16 @@ static inline void __set_task_cpu(struct task_struct *p, unsigned int cpu)
 #endif
 }
 
+/* Zero preserves the existing active-balance admission test. */
+enum active_balance_reason {
+	ACTIVE_BALANCE_NONE,
+	ACTIVE_BALANCE_ASYM_PACKING,
+	ACTIVE_BALANCE_REDUCED_CAPACITY,
+	ACTIVE_BALANCE_UPWARD_PRESSURE = 5,
+	ACTIVE_BALANCE_EMS_MISFIT,
+	ACTIVE_BALANCE_FAILED_PASSIVE,
+};
+
 /*
  * Tunables that become constants when CONFIG_SCHED_DEBUG is off:
  */
@@ -1341,7 +1348,6 @@ static inline void finish_lock_switch(struct rq *rq, struct task_struct *prev)
 
 extern const int sched_prio_to_weight[40];
 extern const u32 sched_prio_to_wmult[40];
-extern const int rtprio_to_weight[51];
 
 /*
  * {de,en}queue flags:

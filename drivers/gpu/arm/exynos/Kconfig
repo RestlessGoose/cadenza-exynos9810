@@ -216,12 +216,12 @@ config MALI_SEC_G3D_PEAK_NOTI
     help
       Choose this option to enable SEC_G3D_PEAK_NOTI in the Mali tTRx DDK.
 
-config MALI_EXYNOS_EHMP
-    bool "Enable Mali EHMP support"
-	depends on MALI_EXYNOS_QOS
+config MALI_EXYNOS_PLATFORM_BOOST
+    bool "Enable Mali platform boost workaround"
+	depends on MALI_EXYNOS_QOS && SCHED_EMS
     default y
     help
-      Choose this option to for Mali EHMP support.
+      Enable platform boost and GPU QoS for selected Mali contexts.
 
 config MALI_EXYNOS_INTERACTIVE_BOOST
     bool "Enable GPU Interactive boost"

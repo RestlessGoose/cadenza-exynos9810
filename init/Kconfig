@@ -1395,18 +1395,6 @@ config SCHED_TUNE
 
 	  If unsure, say N.
 
-config SCHED_EHMP
-	bool "Exynos scheduler for Heterogeneous Multi-Processor"
-	depends on SMP
-	help
-	  This option supports Exynos scheduler for HMP architecture. It is
-	  designed to secure the limits of energy aware scheduler. This option
-	  provides features such as independent boosting functinos such as
-	  global boost and on-time migration, and prefer_perf and enhanced
-	  prefer_idle that work in conjunction with SCHEDTUNE.
-
-	  If unsure, say N.
-
 config SCHED_EMS
 	bool "Exynos9810 Energy Model Scheduler (experimental)"
 	depends on ARM64 && SOC_EXYNOS9810 && SMP && SCHED_MC
@@ -1414,8 +1402,7 @@ config SCHED_EMS
 	help
 	  Validate the existing Exynos9810 topology and scheduler energy
 	  costs. Native placement and balancing start once the model is
-	  ready in an EMS-only kernel. With eHMP present, EMS_NATIVE is
-	  default-off. SCHED_DEBUG exposes the runtime policy switch.
+	  ready. SCHED_DEBUG exposes a runtime switch for generic fallback.
 	  Firmware, thermal and hotplug limits are unchanged.
 
 config DEFAULT_USE_ENERGY_AWARE
@@ -1433,11 +1420,8 @@ config SCHED_USE_FLUID_RT
 	depends on SMP
 	default n
 	help
-	  Basically, the Fluid RT selects the core by a task priority as usual.
-	  But beyond the basic behavior, FRT performs the load balancing of
-	  RT task by core selection with reference to utilization of rq.
-	  And in some circumstances, she allows the task with lower priority
-	  to preempt the higher one based on weighted load.
+	  Rank CPUpri-eligible targets by capacity and load when Exynos
+	  EMS is ready. Otherwise use the generic RT selection policy.
 
 	  Say N if unsure.
 

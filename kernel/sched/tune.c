@@ -645,7 +645,7 @@ int schedtune_prefer_idle(struct task_struct *p)
 	return prefer_idle;
 }
 
-#if defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS)
+#if defined(CONFIG_SCHED_EMS)
 static atomic_t kernel_prefer_perf_req[BOOSTGROUPS_COUNT];
 int kernel_prefer_perf(int grp_idx)
 {

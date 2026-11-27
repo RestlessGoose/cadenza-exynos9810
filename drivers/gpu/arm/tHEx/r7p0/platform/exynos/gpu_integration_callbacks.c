@@ -24,7 +24,7 @@
 
 #include <mali_kbase_gpu_memory_debugfs.h>
 #include <backend/gpu/mali_kbase_device_internal.h>
-#ifdef CONFIG_SCHED_EHMP
+#ifdef CONFIG_SCHED_EMS
 #include <linux/exynos_sched_boost.h>
 static struct gb_qos_request gb_req =
 {
@@ -102,7 +102,7 @@ void gpu_destroy_context(void *ctx)
 #ifdef CONFIG_MALI_DVFS
 		gpu_dvfs_boost_lock(GPU_DVFS_BOOST_UNSET);
 #endif
-#ifdef CONFIG_SCHED_EHMP
+#ifdef CONFIG_SCHED_EMS
 		gb_qos_update_request(&gb_req, 0);
 #endif
 	}
@@ -149,10 +149,10 @@ int gpu_vendor_dispatch(struct kbase_context *kctx, u32 flags)
 #endif
 			if (!kctx->ctx_need_qos) {
 				kctx->ctx_need_qos = true;
-#ifdef CONFIG_SCHED_EHMP
+#ifdef CONFIG_SCHED_EMS
 				/* set hmp boost */
 				gb_qos_update_request(&gb_req, 100);
-#endif /* CONFIG_SCHED_EHMP */
+#endif /* CONFIG_SCHED_EMS */
 			}
 #ifdef CONFIG_MALI_PM_QOS
 			platform = (struct exynos_context *) kbdev->platform_context;
@@ -168,10 +168,10 @@ int gpu_vendor_dispatch(struct kbase_context *kctx, u32 flags)
 #endif
 			if (kctx->ctx_need_qos) {
 				kctx->ctx_need_qos = false;
-#ifdef CONFIG_SCHED_EHMP
+#ifdef CONFIG_SCHED_EMS
 				/* unset hmp boost */
 				gb_qos_update_request(&gb_req, 0);
-#endif /* CONFIG_SCHED_EHMP */
+#endif /* CONFIG_SCHED_EMS */
 #ifdef CONFIG_MALI_PM_QOS
 				platform = (struct exynos_context *) kbdev->platform_context;
 				gpu_pm_qos_command(platform, GPU_CONTROL_PM_QOS_EGL_RESET);

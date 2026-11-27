@@ -44,7 +44,7 @@
 #include <gpexbe_smc.h>
 #include <gpex_gts.h>
 #include <gpexwa_interactive_boost.h>
-#include <gpexwa_ehmp.h>
+#include <gpexwa_platform_boost.h>
 
 #include <runtime_test_runner.h>
 
@@ -98,7 +98,7 @@ int gpex_platform_init(struct device **dev)
 	gpexbe_mem_usage_init();
 
 	gpexwa_interactive_boost_init();
-	gpexwa_ehmp_init();
+	gpexwa_platform_boost_init();
 
 	runtime_test_runner_init();
 	gpexbe_notifier_init();
@@ -141,7 +141,7 @@ void gpex_platform_term(void)
 
 	gpexbe_mem_usage_term();
 
-	gpexwa_ehmp_term();
+	gpexwa_platform_boost_term();
 	gpexwa_interactive_boost_term();
 
 	gpex_tsg_term();

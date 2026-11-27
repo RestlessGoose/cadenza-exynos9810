@@ -11,7 +11,7 @@
  */
 
 #include <linux/slab.h>
-#if defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS)
+#if defined(CONFIG_SCHED_EMS)
 #include <linux/exynos_sched_boost.h>
 #endif
 #include "fimc-is-core.h"
@@ -29,7 +29,7 @@ extern struct pm_qos_request exynos_isp_qos_mem;
 extern struct pm_qos_request exynos_isp_qos_cam;
 extern struct pm_qos_request exynos_isp_qos_hpg;
 
-#if defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS)
+#if defined(CONFIG_SCHED_EMS)
 extern struct gb_qos_request gb_req;
 #endif
 
@@ -564,7 +564,7 @@ int fimc_is_set_dvfs(struct fimc_is_core *core, struct fimc_is_device_ischain *d
 				dvfs_ctrl->cur_hmp_bst = 0;
 			}
 		}
-#elif defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS)
+#elif defined(CONFIG_SCHED_EMS)
 		/* for migration to big core */
 		if (hpg_qos > 4) {
 			if (!dvfs_ctrl->cur_hmp_bst) {

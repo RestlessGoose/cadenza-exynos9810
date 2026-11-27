@@ -6,7 +6,6 @@
  * ceiling and reserve RT/DL capacity using Cadenza's existing scale.
  */
 #include <linux/pm_qos.h>
-#include <linux/ehmp.h>
 
 #include "../sched.h"
 #include "energy.h"

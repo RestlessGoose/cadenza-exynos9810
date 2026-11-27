@@ -1449,23 +1449,6 @@ struct sched_avg {
 #endif
 };
 
-#ifdef CONFIG_SCHED_EHMP
-#define NOT_ONTIME		1
-#define ONTIME_MIGRATING	2
-#define ONTIME			4
-
-struct ontime_avg {
-	u64 ontime_migration_time;
-	u64 load_sum;
-	unsigned long load_avg;
-};
-
-struct ontime_entity {
-	struct ontime_avg avg;
-	int flags;
-	int cpu;
-};
-#endif
 
 #ifdef CONFIG_SCHEDSTATS
 struct sched_statistics {
@@ -1605,9 +1588,6 @@ struct sched_entity {
 	 * collide with read-mostly values above.
 	 */
 	struct sched_avg	avg ____cacheline_aligned_in_smp;
-#endif
-#ifdef CONFIG_SCHED_EHMP
-	struct ontime_entity	ontime;
 #endif
 };
 
@@ -1758,7 +1738,6 @@ struct task_struct {
 	struct sched_entity se;
 	struct sched_rt_entity rt;
 #ifdef CONFIG_SCHED_USE_FLUID_RT
-	int victim_flag;
 #endif
 #ifdef CONFIG_SCHED_WALT
 	struct ravg ravg;

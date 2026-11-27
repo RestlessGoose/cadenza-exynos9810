@@ -32,8 +32,7 @@ static int ems_model_show(struct seq_file *m, void *unused)
 	int ret;
 
 	model = ems_model_get();
-	seq_printf(m, "native_active=%d ehmp_available=%d\n",
-		   ems_native_enabled(), IS_ENABLED(CONFIG_SCHED_EHMP));
+	seq_printf(m, "native_active=%d\n", ems_native_enabled());
 	if (!model) {
 		seq_printf(m, "model=unavailable error=%d\n", ems_model_error());
 		return 0;

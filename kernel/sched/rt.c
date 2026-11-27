@@ -1764,39 +1764,6 @@ static void yield_task_rt(struct rq *rq)
 #ifdef CONFIG_SMP
 static int find_lowest_rq(struct task_struct *task);
 
-#ifdef CONFIG_SCHED_USE_FLUID_RT
-static int
-select_task_rq_rt_fluid(struct task_struct *p, int cpu, int sd_flag, int flags)
-{
-	int target;
-
-	rcu_read_lock();
-	target = find_lowest_rq(p);
-	if (target != -1)
-		cpu = target;
-	rcu_read_unlock();
-
-	return cpu;
-}
-
-static inline void set_victim_flag(struct task_struct *p)
-{
-	p->victim_flag = 1;
-}
-
-static inline void clear_victim_flag(struct task_struct *p)
-{
-	p->victim_flag = 0;
-}
-
-static inline bool test_victim_flag(struct task_struct *p)
-{
-	if (p->victim_flag)
-		return true;
-	else
-		return false;
-}
-#else
 static int
 select_task_rq_rt(struct task_struct *p, int cpu, int sd_flag, int flags)
 {
@@ -1852,13 +1819,25 @@ select_task_rq_rt(struct task_struct *p, int cpu, int sd_flag, int flags)
 out:
 	return cpu;
 }
-static inline bool test_victim_flag(struct task_struct *p)
+
+#ifdef CONFIG_SCHED_USE_FLUID_RT
+static int
+select_task_rq_rt_fluid(struct task_struct *p, int cpu, int sd_flag, int flags)
 {
-	return false;
+	int target;
+
+	if (!ems_native_enabled())
+		return select_task_rq_rt(p, cpu, sd_flag, flags);
+
+	rcu_read_lock();
+	target = find_lowest_rq(p);
+	if (target != -1)
+		cpu = target;
+	rcu_read_unlock();
+
+	return cpu;
 }
-static inline void clear_victim_flag(struct task_struct *p)
-{
-}
+
 #endif
 
 #ifdef CONFIG_RT_GROUP_SCHED
@@ -2079,10 +2058,6 @@ static void check_preempt_curr_rt(struct rq *rq, struct task_struct *p, int flag
 	if (p->prio < rq->curr->prio) {
 		resched_curr(rq);
 		return;
-	} else if (test_victim_flag(p) && !ems_native_enabled()) {
-		requeue_task_rt(rq, p, 1);
-		resched_curr(rq);
-		return;
 	}
 
 #ifdef CONFIG_SMP
@@ -2241,8 +2216,6 @@ pick_next_task_rt(struct rq *rq, struct task_struct *prev, struct pin_cookie coo
 	update_rt_rq_load_avg(rq_clock_task(rq), cpu_of(rq), rt_rq,
 			rq->curr->sched_class == &rt_sched_class);
 
-	clear_victim_flag(p);
-
 	return p;
 }
 
@@ -2307,191 +2280,6 @@ static DEFINE_PER_CPU(cpumask_var_t, local_cpu_mask);
 
 #ifdef CONFIG_SCHED_USE_FLUID_RT
 unsigned int frt_boost_threshold;
-
-#ifdef CONFIG_SCHED_EHMP
-static inline int weight_from_rtprio(int prio)
-{
-	int idx = (prio >> 1);
-
-	if (!rt_prio(prio))
-		return sched_prio_to_weight[prio - MAX_RT_PRIO];
-
-	if ((idx << 1) == prio)
-		return rtprio_to_weight[idx];
-	else
-		return ((rtprio_to_weight[idx] + rtprio_to_weight[idx+1]) >> 1);
-}
-
-extern int exynos_select_cpu_rt(struct sched_domain *sd, struct task_struct *p, bool boost);
-extern unsigned long cpu_util_wake(int cpu, struct task_struct *p);
-extern unsigned long task_util(struct task_struct *p);
-
-#define cpu_selected(cpu)	(cpu >= 0)
-
-static int find_victim_rt_rq(struct task_struct *task, struct sched_group *sg, int *best_cpu)
-{
-	struct cpumask *sg_cpus = sched_group_cpus(sg);
-	int i;
-	unsigned long victim_rtweight, target_rtweight, min_rtweight;
-	unsigned int victim_cpu_cap, min_cpu_cap = arch_scale_cpu_capacity(NULL, task_cpu(task));
-	bool victim_rt = true;
-
-	if (!rt_task(task))
-		return *best_cpu;
-
-	target_rtweight = task->rt.avg.util_avg * weight_from_rtprio(task->prio);
-	min_rtweight = target_rtweight;
-
-	for_each_cpu_and(i, sg_cpus, tsk_cpus_allowed(task)) {
-		struct task_struct *victim = cpu_rq(i)->curr;
-
-		if (victim->nr_cpus_allowed < 2)
-			continue;
-
-		if (rt_task(victim)) {
-			victim_cpu_cap = arch_scale_cpu_capacity(NULL, i);
-			victim_rtweight = victim->rt.avg.util_avg * weight_from_rtprio(victim->prio);
-
-			if (min_cpu_cap == victim_cpu_cap) {
-				if (victim_rtweight < min_rtweight) {
-					min_rtweight = victim_rtweight;
-					*best_cpu = i;
-					min_cpu_cap = victim_cpu_cap;
-				}
-			} else {
-				/*
-				 * It's necessary to un-cap the cpu capacity when comparing
-				 * utilization of each CPU. This is why the Fluid RT tries to give
-				 * the green light on big CPU to the long-run RT task
-				 * in accordance with the priority.
-				 */
-				if (victim_rtweight * min_cpu_cap < min_rtweight * victim_cpu_cap) {
-					min_rtweight = victim_rtweight;
-					*best_cpu = i;
-					min_cpu_cap = victim_cpu_cap;
-				}
-			}
-		} else {
-			/* If Non-RT CPU is exist, select it first. */
-			*best_cpu = i;
-			victim_rt = false;
-			trace_sched_fluid_select_cpu(task, victim, *best_cpu, cpu_util(*best_cpu),
-					task_util(task), "Victim Normal Task");
-			break;
-		}
-	}
-
-	if (*best_cpu >= 0 && victim_rt) {
-		set_victim_flag(cpu_rq(*best_cpu)->curr);
-		trace_sched_fluid_select_cpu(task, cpu_rq(*best_cpu)->curr, *best_cpu,
-				cpu_util(*best_cpu), task_util(task), "Victim RT Task");
-	}
-
-	return *best_cpu;
-}
-
-static int find_lowest_rq_fluid(struct task_struct *task)
-{
-	struct cpumask *lowest_mask = this_cpu_cpumask_var_ptr(local_cpu_mask);
-	struct sched_domain *sd;
-	struct sched_group *sg;
-	int best_cpu = -1;
-	int prev_cpu = task_cpu(task);
-	u64 cpu_load = ULLONG_MAX, min_load = ULLONG_MAX;
-	u64 rt_cpu_load = ULLONG_MAX, rt_min_load = ULLONG_MAX;
-	int min_norm_cpu = -1, min_rt_cpu = -1;
-	int i;
-	bool boost = false;
-
-	/* Make sure the mask is initialized first */
-	if (unlikely(!lowest_mask))
-		return best_cpu;
-
-	if (task->nr_cpus_allowed == 1)
-		return best_cpu; /* No other targets possible */
-
-	/* find target cpu */
-	cpupri_find(&task_rq(task)->rd->cpupri, task, lowest_mask);
-
-	rcu_read_lock();
-
-	sd = rcu_dereference(per_cpu(sd_ea, 0));
-	if (!sd)
-		goto unlock;
-
-	if (task_util(task) >= frt_boost_threshold)
-		boost = true;
-
-	best_cpu = exynos_select_cpu_rt(sd, task, boost);
-	if (cpu_selected(best_cpu)) {
-		trace_sched_fluid_select_cpu(task, cpu_rq(best_cpu)->curr, best_cpu,
-				cpu_util(best_cpu), task_util(task), "Idle CPU Selection");
-		goto unlock;
-	}
-
-	sg = sd->groups;
-
-	do {
-		for_each_cpu_and(i, sched_group_cpus(sg), lowest_mask) {
-
-			cpu_load = cpu_util_wake(i, task) + task_util(task);
-
-			if (rt_task(cpu_rq(i)->curr)) {
-				rt_cpu_load = cpu_util_wake(i, task) + task_util(task);
-
-				if (rt_cpu_load < rt_min_load ||
-					(rt_cpu_load == rt_min_load && i == prev_cpu)) {
-					rt_min_load = rt_cpu_load;
-					min_rt_cpu = i;
-				}
-				continue;
-			}
-
-			if (cpu_load < min_load ||
-				(cpu_load == min_load && i == prev_cpu)) {
-				min_load = cpu_load;
-				min_norm_cpu = i;
-			}
-
-		}
-
-		/* best min-load non-rt cpu is exist? */
-		if (cpu_selected(min_norm_cpu) && (capacity_orig_of(min_norm_cpu) >= min_load)) {
-			best_cpu = min_norm_cpu;
-			trace_sched_fluid_select_cpu(task, cpu_rq(best_cpu)->curr,
-					best_cpu, cpu_util(best_cpu), task_util(task),
-					"Non-RT(min_load) CPU Selection");
-			goto unlock;
-		}
-
-		/* best min-load rt cpu is exist? */
-		if (cpu_selected(min_rt_cpu) && (capacity_orig_of(min_rt_cpu) >= min_load)) {
-			best_cpu = min_rt_cpu;
-			trace_sched_fluid_select_cpu(task, cpu_rq(best_cpu)->curr,
-					best_cpu, cpu_util(best_cpu), task_util(task),
-					"RT(min_load) CPU Selection");
-			goto unlock;
-		}
-
-		if (!boost)
-			break;
-	} while (sg = sg->next, sg != sd->groups);
-
-	sg = sd->groups;
-
-	do {
-		if (find_victim_rt_rq(task, sg, &best_cpu) != -1)
-			break;
-		if (!boost)
-			break;
-	} while (sg = sg->next, sg != sd->groups);
-unlock:
-	rcu_read_unlock();
-
-	return best_cpu;
-}
-
-#endif /* CONFIG_SCHED_EHMP */
 
 static ssize_t show_frt_boost_threshold(struct kobject *kobj,
 		struct kobj_attribute *attr, char *buf)
@@ -2704,11 +2492,6 @@ static int find_lowest_rq(struct task_struct *task)
 	struct cpumask *lowest_mask = this_cpu_cpumask_var_ptr(local_cpu_mask);
 	int this_cpu = smp_processor_id();
 	int cpu      = task_cpu(task);
-
-#if defined(CONFIG_SCHED_USE_FLUID_RT) && defined(CONFIG_SCHED_EHMP)
-	if (!ems_native_enabled())
-		return find_lowest_rq_fluid(task);
-#endif
 
 	/* Make sure the mask is initialized first */
 	if (unlikely(!lowest_mask))

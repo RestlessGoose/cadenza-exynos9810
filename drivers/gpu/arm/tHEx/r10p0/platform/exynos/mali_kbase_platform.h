@@ -223,7 +223,7 @@ struct exynos_context {
 	struct mutex gpu_clock_lock;
 	struct mutex gpu_dvfs_handler_lock;
 	spinlock_t gpu_dvfs_spinlock;
-#ifdef CONFIG_SCHED_EHMP
+#ifdef CONFIG_SCHED_EMS
 	struct mutex gpu_sched_hmp_lock;
 #endif
 	/* clock & voltage related variables */
@@ -342,7 +342,7 @@ struct exynos_context {
 	bool gpu_auto_cali_status;
 #endif
 
-#ifdef CONFIG_SCHED_EHMP
+#ifdef CONFIG_SCHED_EMS
 	bool ctx_need_qos;
 #endif
 

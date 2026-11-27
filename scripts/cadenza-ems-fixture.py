@@ -155,23 +155,6 @@ def main():
         )
         subprocess.run([binary], check=True)
 
-        text = (EMS.parent / "ehmp.c").read_text()
-        helpers = text.split("static bool ems_ontime_passthrough(", 1)[1]
-        helpers = helpers.split("\n#endif\n\nint exynos_select_cpu", 1)[0]
-        dispatcher = text.split("int exynos_select_cpu(struct task_struct *p", 1)[1]
-        dispatcher = dispatcher.split("\n}\n", 1)[0]
-        (tmp / "dispatcher.inc").write_text(
-            "static bool ems_ontime_passthrough(" + helpers
-            + "\nint exynos_select_cpu(struct task_struct *p" + dispatcher + "\n}\n"
-        )
-        subprocess.run(
-            cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS,
-                  ROOT / "scripts/cadenza-ems-dispatch-fixture.c", "-o", binary],
-            check=True,
-        )
-        subprocess.run([binary], check=True)
-
-
         text = (EMS / "migration.c").read_text()
         types = text[text.index("enum ems_balance_reason {"):text.index("#define CREATE_TRACE_POINTS")]
         predicates = text[text.index("static bool ems_balance_eligible("):
@@ -193,14 +176,11 @@ def main():
         assert detach.index("ems_observe_active_balance(") < detach.index("detach_task(p, env)")
         assert "throttled_lb_pair(task_group(p), env->src_cpu, env->dst_cpu)" in fair
 
-        reasons = (ROOT / "include/linux/ehmp.h").read_text()
+        reasons = (EMS.parent / "sched.h").read_text()
         reasons = reasons[reasons.index("enum active_balance_reason {"):].split("};", 1)[0] + "};"
-        ehmp = (EMS.parent / "ehmp.c").read_text()
-        ehmp = ehmp[ehmp.index("enum active_balance_reason\nexynos_need_active_balance("):]
         generic = fair[fair.index("static bool balance_cpu_overutilized("):]
         (tmp / "initiation.inc").write_text(
-            reasons + "\n" + ehmp.split("\n}\n", 1)[0] + "\n}\n"
-            + generic.split("\n}\n", 2)[0] + "\n}\n" + generic.split("\n}\n", 2)[1] + "\n}\n"
+            reasons + "\n" + generic.split("\n}\n", 2)[0] + "\n}\n" + generic.split("\n}\n", 2)[1] + "\n}\n"
         )
         subprocess.run(
             cc + ["-std=gnu11", "-O2", "-I", tmp,
@@ -215,14 +195,6 @@ def main():
         assert queue.index("tsk_cpus_allowed(busiest->curr)") < queue.index(
             "busiest->active_balance = 1") < queue.index("stop_one_cpu_nowait(")
         assert queue.index("if (!queued)") < queue.index("busiest->active_balance = 0;")
-        legacy = (EMS.parent / "ehmp.c").read_text()
-        producer = legacy.split("void ontime_migration(void)", 1)[1].split("\n}\n", 1)[0]
-        assert producer.index("env->native_epoch = epoch;") < producer.index(
-            "if (!stop_one_cpu_nowait") < producer.index("rq->active_balance = 0;") < producer.index(
-            "put_task_struct(p)")
-        consumer = legacy.split("static int ontime_migration_cpu_stop", 1)[1].split("\n}\n", 1)[0]
-        assert consumer.index("double_lock_balance(") < consumer.index(
-            "env->native_epoch == ems_native_epoch()") < consumer.index("move_specific_task(")
         stop = fair.split("static int active_load_balance_cpu_stop(void *data)\n{", 1)[1]
         stop = stop.split("\n}\n", 1)[0]
         assert stop.index("p = detach_one_task(&env);") < stop.index(
@@ -286,13 +258,12 @@ def main():
             + "static int dispatch(struct task_struct *p, int prev_cpu, int sd_flag, bool sync)\n{\n"
             + fair_dispatch.split("\n\trcu_read_lock();", 1)[0] + "\n\treturn -1;\n}\n"
         )
-        for extra in ([], ["-DCONFIG_SCHED_EHMP"]):
-            subprocess.run(
-                cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS, "-iquote", EMS.parent]
-                + extra + [ROOT / "scripts/cadenza-ems-native-fixture.c", "-o", binary],
-                check=True,
-            )
-            subprocess.run([binary], check=True)
+        subprocess.run(
+            cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS, "-iquote", EMS.parent,
+                  ROOT / "scripts/cadenza-ems-native-fixture.c", "-o", binary],
+            check=True,
+        )
+        subprocess.run([binary], check=True)
 
 
 if __name__ == "__main__":

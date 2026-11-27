@@ -12,9 +12,6 @@
 #include "sched.h"
 #include <linux/exynos_sched_boost.h>
 
-#ifdef CONFIG_SCHED_EHMP
-#include <trace/events/ehmp.h>
-#endif
 
 static unsigned long gb_value = 0;
 static unsigned long gb_max_value = 0;
@@ -45,9 +42,6 @@ void gb_qos_update_request(struct gb_qos_request *req, u32 new_value)
 	plist_add(&req->node, &gb_list);
 
 	WRITE_ONCE(gb_value, gb_max_value * gb_qos_max_value() / 100);
-#ifdef CONFIG_SCHED_EHMP
-	trace_ehmp_global_boost(req->name, new_value);
-#endif
 
 	spin_unlock_irqrestore(&gb_lock, flags);
 }
@@ -89,7 +83,7 @@ static ssize_t store_global_boost(struct kobject *kobj,
 	return count;
 }
 
-struct kobj_attribute exynos_global_boost_attr =
+static struct kobj_attribute exynos_global_boost_attr =
 __ATTR(global_boost, 0644, show_global_boost, store_global_boost);
 
 
@@ -136,7 +130,7 @@ static ssize_t store_ensure_perf(struct kobject *kobj,
 	return count;
 }
 
-struct kobj_attribute exynos_ensure_perf_attr =
+static struct kobj_attribute exynos_ensure_perf_attr =
 __ATTR(ensure_perf_cpufreq, 0644, show_ensure_perf, store_ensure_perf);
 
 extern int exynos_cpufreq_domain_count(void);
@@ -170,11 +164,10 @@ static ssize_t show_kernel_prefer_perf(struct kobject *kobj,
 	return len + scnprintf(buf + len, PAGE_SIZE - len, "\n");
 }
 
-struct kobj_attribute exynos_kernel_prefer_perf_attr =
+static struct kobj_attribute exynos_kernel_prefer_perf_attr =
 	__ATTR(kernel_prefer_perf, 0444, show_kernel_prefer_perf, NULL);
 #endif
 
-#ifndef CONFIG_SCHED_EHMP
 static struct attribute *exynos_ems_compat_attrs[] = {
 	&exynos_global_boost_attr.attr,
 	&exynos_ensure_perf_attr.attr,
@@ -202,7 +195,6 @@ static int __init ems_init_boost_compat(void)
 	return ret;
 }
 late_initcall(ems_init_boost_compat);
-#endif
 
 #define BOOT_BOOST_DURATION 40000000	/* microseconds */
 unsigned long global_boost(void)

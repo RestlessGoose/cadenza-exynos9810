@@ -7,8 +7,7 @@
 
 #ifdef CONFIG_SCHED_HMP
 #define USE_HMP_BOOST
-#elif defined(CONFIG_CGROUP_SCHEDTUNE) && \
-      (defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS))
+#elif defined(CONFIG_CGROUP_SCHEDTUNE) && defined(CONFIG_SCHED_EMS)
 #define USE_SCHEDTUNE_BOOST
 #endif
 

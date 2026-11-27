@@ -31,7 +31,6 @@
 #include <linux/migrate.h>
 #include <linux/task_work.h>
 #include <linux/module.h>
-#include <linux/ehmp.h>
 
 #include <trace/events/sched.h>
 
@@ -778,7 +777,6 @@ void init_entity_runnable_average(struct sched_entity *se)
 #endif
 	/* when this task enqueue'ed, it will contribute to its cfs_rq's load_avg */
 
-	ontime_new_entity_load(current, se);
 }
 
 static inline u64 cfs_rq_clock_task(struct cfs_rq *cfs_rq);
@@ -814,11 +812,6 @@ void post_init_entity_util_avg(struct sched_entity *se)
 	struct cfs_rq *cfs_rq = cfs_rq_of(se);
 	struct sched_avg *sa = &se->avg;
 	long cap = (long)(SCHED_CAPACITY_SCALE - cfs_rq->avg.util_avg) / 2;
-
-	if (sched_feat(EXYNOS_HMP)) {
-		exynos_init_entity_util_avg(se);
-		return;
-	}
 
 	if (cap > 0) {
 		if (cfs_rq->avg.util_avg != 0) {
@@ -2952,7 +2945,6 @@ __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 
 	trace_sched_contrib_scale_f(cpu, scale_freq, scale_cpu);
 
-	ontime_update_load_avg(cpu, sa, delta, sa->period_contrib, weight);
 
 	/* delta_w is the amount already accumulated against our next period */
 	delta_w = sa->period_contrib;
@@ -3388,7 +3380,7 @@ static inline void update_load_avg(struct sched_entity *se, int flags)
 		ptr = (void *)&(task_of(se)->ravg);
 #endif
 		trace_sched_load_avg_task(task_of(se), &se->avg, ptr);
-		ontime_trace_task_info(task_of(se));
+
 	}
 }
 
@@ -7123,12 +7115,6 @@ select_task_rq_fair(struct task_struct *p, int prev_cpu, int sd_flag, int wake_f
 			if (selected_cpu >= 0)
 				return selected_cpu;
 		}
-	} else if (sched_feat(EXYNOS_HMP)) {
-		int selected_cpu;
-
-		selected_cpu = exynos_select_cpu(p, prev_cpu, sync, sd_flag);
-		if (selected_cpu >= 0)
-			return selected_cpu;
 	} else if (energy_aware() && !(cpu_rq(prev_cpu)->rd->overutilized))
 		return select_energy_cpu_brute(p, prev_cpu, sync);
 
@@ -7916,14 +7902,11 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 	 * 3) running (obviously), or
 	 * 4) are cache-hot on their current CPU.
 	 */
-	if (env->ems) {
-		if (!ems_native_can_migrate(p, env->src_cpu, env->dst_cpu))
-			return 0;
-	}
+	if (env->ems && !ems_native_can_migrate(p, env->src_cpu, env->dst_cpu))
+		return 0;
 #ifdef CONFIG_CGROUP_SCHEDTUNE
-	else if (smaller_cpu_capacity(env->dst_cpu, env->src_cpu) &&
-		 (schedtune_prefer_perf(p) ||
-		  !ontime_can_migration(p, env->dst_cpu)))
+	if (!env->ems && smaller_cpu_capacity(env->dst_cpu, env->src_cpu) &&
+	    schedtune_prefer_perf(p))
 		return 0;
 #endif
 
@@ -8412,7 +8395,7 @@ static void update_cpu_capacity(struct sched_domain *sd, int cpu)
 
 	cpu_rq(cpu)->cpu_capacity_orig = capacity;
 	cpu_rq(cpu)->cpu_capacity_margin = capacity + (capacity >> 2);
-	ehmp_update_overutilized(cpu, capacity);
+
 
 	mcc = &cpu_rq(cpu)->rd->max_cpu_capacity;
 
@@ -8424,7 +8407,7 @@ static void update_cpu_capacity(struct sched_domain *sd, int cpu)
 	    (max_capacity < capacity)) {
 		mcc->val = capacity;
 		mcc->cpu = cpu;
-		ehmp_update_max_cpu_capacity(cpu, capacity);
+
 #ifdef CONFIG_SCHED_DEBUG
 		raw_spin_unlock_irqrestore(&mcc->lock, flags);
 		pr_debug(KERN_DEBUG "CPU%d: update max cpu_capacity %lu\n",
@@ -9232,12 +9215,6 @@ static struct sched_group *find_busiest_group(struct lb_env *env)
 				   env->sd->flags & SD_ASYM_PACKING,
 				   env->sd->nr_balance_failed > env->sd->cache_nice_tries + 2))
 			goto out_balanced;
-	} else if (sched_feat(EXYNOS_HMP)) {
-		if (sds.busiest) {
-			int src_cpu = cpumask_first(sched_group_cpus(sds.busiest));
-
-			skip_lb = !ehmp_trigger_lb(src_cpu, env->dst_cpu);
-		}
 	} else {
 		skip_lb = energy_aware() && !env->dst_rq->rd->overutilized;
 	}
@@ -9425,9 +9402,6 @@ static enum active_balance_reason need_active_balance(struct lb_env *env)
 		if ((sd->flags & SD_ASYM_PACKING) && env->src_cpu > env->dst_cpu)
 			return ACTIVE_BALANCE_ASYM_PACKING;
 	}
-
-	if (!env->ems && sched_feat(EXYNOS_HMP))
-		return exynos_need_active_balance(env->idle, sd, env->src_cpu, env->dst_cpu);
 
 	/*
 	 * The dst_cpu is idle and the src_cpu CPU has only 1 CFS task.
@@ -10627,8 +10601,6 @@ static __latent_entropy void run_rebalance_domains(struct softirq_action *h)
 
 	if (ems_native_enabled())
 		ems_ontime_balance(this_rq);
-	else
-		ontime_migration();
 	schedtune_group_util_update();
 }
 

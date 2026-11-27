@@ -312,7 +312,7 @@ static int gpu_context_init(struct kbase_device *kbdev)
 	mutex_init(&platform->gpu_dvfs_handler_lock);
 	spin_lock_init(&platform->gpu_dvfs_spinlock);
 
-#ifdef CONFIG_SCHED_EHMP
+#ifdef CONFIG_SCHED_EMS
 	mutex_init(&platform->gpu_sched_hmp_lock);
 	platform->ctx_need_qos = false;
 #endif

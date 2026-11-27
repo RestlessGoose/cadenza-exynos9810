@@ -15,10 +15,10 @@ struct root_domain { bool overutilized; };
 struct rq { struct root_domain *rd; };
 static struct root_domain root_state;
 static struct rq rq;
-static bool native_on, ehmp_on, model_ready;
+static bool native_on, model_ready;
 static bool walt_disabled;
 static unsigned int sysctl_sched_use_walt_cpu_util, sysctl_sched_use_walt_task_util;
-static unsigned int native_calls, legacy_calls;
+static unsigned int native_calls;
 static int native_cpu;
 
 #define CONFIG_SCHED_EMS 1
@@ -29,9 +29,8 @@ static int native_cpu;
 #define CONFIG_SCHED_WALT 1
 #define SD_BALANCE_WAKE 1
 #define READ_ONCE(x) (x)
-#define sched_feat(x) ((x) == 1 ? native_on : ehmp_on)
+#define sched_feat(x) (native_on)
 #define EMS_NATIVE 1
-#define EXYNOS_HMP 2
 
 static bool ems_model_get(void) { return model_ready; }
 static bool energy_aware(void) { return true; }
@@ -42,12 +41,6 @@ static int ems_native_wakeup(struct task_struct *p, int cpu, bool sync)
 	native_calls++;
 	return native_cpu;
 }
-static int exynos_select_cpu(struct task_struct *p, int cpu, bool sync, int flags)
-{
-	legacy_calls++;
-	return 5;
-}
-
 #include "native-dispatch.inc"
 
 static void check_policy_owner(void)
@@ -56,27 +49,21 @@ static void check_policy_owner(void)
 
 	rq.rd = &root_state;
 	native_on = default_EMS_NATIVE;
-	ehmp_on = default_EXYNOS_HMP;
-#ifdef CONFIG_SCHED_EHMP
-	assert(!native_on && ehmp_on);
-#else
-	assert(native_on && !ehmp_on);
-#endif
-	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == (ehmp_on ? 5 : 0));
+	assert(native_on);
+	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == 0);
+	assert(!native_calls); /* No published model. */
 	model_ready = true;
 	native_cpu = 4;
-	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == (ehmp_on ? 5 : 4));
-	native_on = true;
 	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == 4);
-	assert(dispatch(&task, 0, 2, 0) == -1); /* Fork/exec use generic. */
+	assert(dispatch(&task, 0, 2, 0) == -1);
 	native_cpu = -1;
 	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == -1);
 	sysctl_sched_use_walt_task_util = 1;
-	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == (ehmp_on ? 5 : 0));
+	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == 0);
 	sysctl_sched_use_walt_task_util = 0;
 	native_on = false;
-	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == (ehmp_on ? 5 : 0));
-	assert(legacy_calls == (ehmp_on ? 4 : 0));
+	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == 0);
+	assert(native_calls == 2);
 }
 
 int main(void)
