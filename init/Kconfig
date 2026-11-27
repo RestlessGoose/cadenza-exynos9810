@@ -1413,9 +1413,10 @@ config SCHED_EMS
 	depends on ARM_EXYNOS_ACME && OF && !SCHED_HMP
 	help
 	  Validate the existing Exynos9810 topology and scheduler energy
-	  costs. With SCHED_DEBUG, the default-off EMS_NATIVE scheduler
-	  feature enables experimental platform policy for placement and
-	  balancing. Firmware, thermal and hotplug limits are unchanged.
+	  costs. Native placement and balancing start once the model is
+	  ready in an EMS-only kernel. With eHMP present, EMS_NATIVE is
+	  default-off. SCHED_DEBUG exposes the runtime policy switch.
+	  Firmware, thermal and hotplug limits are unchanged.
 
 config DEFAULT_USE_ENERGY_AWARE
 	bool "Default to enabling the Energy Aware Scheduler feature"

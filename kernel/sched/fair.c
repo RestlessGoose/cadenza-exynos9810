@@ -45,7 +45,7 @@
 #include "ems/native.h"
 #include "ems/native-policy.h"
 #include "ems/pressure.h"
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#if defined(CONFIG_SCHED_EMS)
 #include "ems/util.h"
 #include <trace/events/ems_native.h>
 #endif
@@ -5038,7 +5038,7 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	struct sched_entity *se = &p->se;
 	int task_sleep = flags & DEQUEUE_SLEEP;
 
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#if defined(CONFIG_SCHED_EMS)
 	p->se.ems_ontime_started = 0;
 #endif
 	for_each_sched_entity(se) {
@@ -9978,7 +9978,7 @@ static int active_load_balance_cpu_stop(void *data)
 	raw_spin_lock_irq(&busiest_rq->lock);
 	target_cpu = busiest_rq->push_cpu;
 	target_rq = cpu_rq(target_cpu);
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#if defined(CONFIG_SCHED_EMS)
 	ontime = busiest_rq->ems_ontime_task;
 #endif
 
@@ -10023,7 +10023,7 @@ static int active_load_balance_cpu_stop(void *data)
 		schedstat_inc(sd->alb_count);
 
 		outcome = EMS_BALANCE_STOP_NO_CANDIDATE;
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#if defined(CONFIG_SCHED_EMS)
 		if (ontime) {
 			if (env.ems && busiest_rq->ems_ontime_epoch == ems_native_epoch() &&
 			    task_rq(ontime) == busiest_rq && task_on_rq_queued(ontime) &&
@@ -10053,7 +10053,7 @@ static int active_load_balance_cpu_stop(void *data)
 	rcu_read_unlock();
 out_unlock:
 	observe_balance_stop(busiest_cpu, target_cpu, outcome, p);
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#if defined(CONFIG_SCHED_EMS)
 	if (ontime)
 		trace_ems_native_ontime(ontime->pid, busiest_cpu, target_cpu, false, p != NULL);
 	busiest_rq->ems_ontime_task = NULL;
@@ -10470,7 +10470,7 @@ unlock:
 static void nohz_idle_balance(struct rq *this_rq, enum cpu_idle_type idle) { }
 #endif
 
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#if defined(CONFIG_SCHED_EMS)
 /*
  * The current fair task has already been sampled by the local scheduler tick.
  * Share generic active_balance admission, the work item, and detach/attach.

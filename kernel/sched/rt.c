@@ -2600,7 +2600,7 @@ static struct kobj_attribute rt_ratio_for_freq_attr =
 __ATTR(rt_ratio_for_freq, 0644, show_rt_ratio_for_freq,
 		store_rt_ratio_for_freq);
 
-#if defined(CONFIG_SCHED_USE_FLUID_RT) && defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#if defined(CONFIG_SCHED_USE_FLUID_RT) && defined(CONFIG_SCHED_EMS)
 /* N975F OSRC 4.14.113 rt.c: prefer an available fitting CPU. Reuse CPUpri
  * admission and leave generic RT priority and migration to the caller.
  */
@@ -2720,7 +2720,7 @@ static int find_lowest_rq(struct task_struct *task)
 	if (!cpupri_find(&task_rq(task)->rd->cpupri, task, lowest_mask))
 		return -1; /* No targets found */
 
-#if defined(CONFIG_SCHED_USE_FLUID_RT) && defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#if defined(CONFIG_SCHED_USE_FLUID_RT) && defined(CONFIG_SCHED_EMS)
 	if (ems_native_enabled()) {
 		int target = ems_find_rt_cpu(task, lowest_mask);
 

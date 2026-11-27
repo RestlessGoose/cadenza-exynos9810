@@ -4,7 +4,8 @@
 #include <linux/init.h>
 #include <linux/seq_file.h>
 
-#include "model.h"
+#include "../sched.h"
+#include "native.h"
 
 static void ems_show_states(struct seq_file *m, const char *name,
 			    const struct ems_energy_states *states)
@@ -31,6 +32,8 @@ static int ems_model_show(struct seq_file *m, void *unused)
 	int ret;
 
 	model = ems_model_get();
+	seq_printf(m, "native_active=%d ehmp_available=%d\n",
+		   ems_native_enabled(), IS_ENABLED(CONFIG_SCHED_EHMP));
 	if (!model) {
 		seq_printf(m, "model=unavailable error=%d\n", ems_model_error());
 		return 0;

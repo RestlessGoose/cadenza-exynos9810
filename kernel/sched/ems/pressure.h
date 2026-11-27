@@ -2,7 +2,7 @@
 #ifndef _SCHED_EMS_PRESSURE_H
 #define _SCHED_EMS_PRESSURE_H
 
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#if defined(CONFIG_SCHED_EMS)
 unsigned int ems_pressure_ratios(void);
 u64 ems_pressure_snapshot(struct sched_domain *sd);
 bool ems_domain_busy(struct sched_domain *sd);

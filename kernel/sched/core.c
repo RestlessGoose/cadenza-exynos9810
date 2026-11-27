@@ -2261,7 +2261,7 @@ static void __sched_fork(unsigned long clone_flags, struct task_struct *p)
 	p->se.exec_start		= 0;
 	p->se.sum_exec_runtime		= 0;
 	p->se.prev_sum_exec_runtime	= 0;
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#if defined(CONFIG_SCHED_EMS)
 	p->se.ems_ontime_started = 0;
 	p->se.ems_ontime_epoch = 0;
 #endif
@@ -6861,7 +6861,7 @@ sd_init(struct sched_domain_topology_level *tl,
 	 * LLC users still select a cache-sharing level by SD flags.
 	 */
 	if ((sd->flags & SD_SHARE_PKG_RESOURCES) ||
-	    (IS_ENABLED(CONFIG_SCHED_EMS) && IS_ENABLED(CONFIG_SCHED_DEBUG) &&
+	    (IS_ENABLED(CONFIG_SCHED_EMS) &&
 	     !(tl->flags & SDTL_OVERLAP) && !sched_feat(FORCE_SD_OVERLAP))) {
 		sd->shared = *per_cpu_ptr(sdd->sds, sd_id);
 		atomic_inc(&sd->shared->ref);

@@ -277,12 +277,13 @@ def main():
             + "static int dispatch(struct task_struct *p, int prev_cpu, int sd_flag, bool sync)\n{\n"
             + fair_dispatch.split("\n\trcu_read_lock();", 1)[0] + "\n\treturn -1;\n}\n"
         )
-        subprocess.run(
-            cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS,
-                  ROOT / "scripts/cadenza-ems-native-fixture.c", "-o", binary],
-            check=True,
-        )
-        subprocess.run([binary], check=True)
+        for extra in ([], ["-DCONFIG_SCHED_EHMP"]):
+            subprocess.run(
+                cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS, "-iquote", EMS.parent]
+                + extra + [ROOT / "scripts/cadenza-ems-native-fixture.c", "-o", binary],
+                check=True,
+            )
+            subprocess.run([binary], check=True)
 
 
 if __name__ == "__main__":

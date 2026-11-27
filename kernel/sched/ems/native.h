@@ -2,7 +2,7 @@
 #ifndef _SCHED_EMS_NATIVE_H
 #define _SCHED_EMS_NATIVE_H
 
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#if defined(CONFIG_SCHED_EMS)
 #include <linux/sched/sysctl.h>
 #include "model.h"
 
