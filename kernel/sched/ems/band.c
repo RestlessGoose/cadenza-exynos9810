@@ -38,7 +38,7 @@ void ems_read_band_stages(struct ems_model *model)
 		if (i >= count || of_property_read_string(child, "stage", &list) ||
 		    of_property_read_u32(child, "crowd", &crowd) ||
 		    of_property_read_u32(child, "type", &type) ||
-		    !crowd || crowd > 100 || (type != 1 && type != 2) ||
+		    crowd > 100 || (type != 1 && type != 2) ||
 		    cpulist_parse(list, &stages[i].cpus) ||
 		    cpumask_empty(&stages[i].cpus) ||
 		    !cpumask_subset(&stages[i].cpus, cpu_possible_mask))

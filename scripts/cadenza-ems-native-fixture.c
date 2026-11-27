@@ -95,6 +95,8 @@ int main(void)
 	assert(!ems_rt_lighter(90, 198, 45, 99));
 
 	assert(ems_band_has_room(70, 100, 70));
+	assert(ems_band_has_room(0, 100, 0));
+	assert(!ems_band_has_room(1, 100, 0));
 	assert(!ems_band_has_room(71, 100, 70));
 	assert(!ems_band_has_room(0, 0, 70));
 	assert(!ems_band_has_room(260, 200, 95));
