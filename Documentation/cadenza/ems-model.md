@@ -1,5 +1,9 @@
 # Exynos9810 EMS model adapter
 
+> Historical stage record. For current activation, build and device
+> instructions, see [native EMS](ems-native.md).
+
+
 `CONFIG_SCHED_EMS` defaults to off in Kconfig and is enabled by Cadenza's
 shipped crownlte defconfig. It depends on ARM64, Exynos9810, SMP,
 SCHED_MC, OF and the Exynos ACME CPUFreq driver. eHMP remains enabled and

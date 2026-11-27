@@ -1,5 +1,9 @@
 # EMS Stage 3A migration and load balancing
 
+> Historical stage record. For current activation, build and device
+> instructions, see [native EMS](ems-native.md).
+
+
 Stage 3A observes capacity coverage for the already-selected task and CPU
 in the generic fair active-balance stopper. It makes no migration or
 wakeup decision. The Exynos9810 legacy model remains the capacity source.

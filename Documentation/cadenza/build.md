@@ -39,13 +39,13 @@ Clang installation.
 
 ## Outputs and configuration
 
-New builds use `out-cadenza/crownlte/<profile>/<mode>/`. Profiles are
+New builds use `out-cadenza-ems/crownlte/<profile>/<mode>/`. Profiles are
 `gcc`, `clang23`, `clang23-lld`, `clang23-llvm`, and `clang23-thinlto`.
 The final directory is `enforcing`, `permissive`, or `template` for the
 legacy CLI boot arguments. Switching modes or toolchains selects a
 different tree. Incremental builds reuse the selected tree. `-c` and
 `--clean` run Kbuild `mrproper` only in that tree. The old top-level
-`out` and `out-clang23*` trees remain available as references.
+`out`, `out-clang23*` and `out-cadenza` trees remain available as references.
 
 Validated boot images are published to `Cadenza/Product` as
 `cadenza-R00-YYYY-MM-DD-DEVICE.img`. A successful same-day rebuild replaces
@@ -54,6 +54,5 @@ Wizard log capture streams stdout and stderr to the terminal and saves
 them in `Cadenza/Logs` under unique, timestamped filenames. A failed
 compiler run returns its exit status and stops before packaging.
 
-Cadenza's shipped defconfig enables both eHMP and the EMS model adapter.
-eHMP retains control of scheduling decisions. See [the EMS model
-documentation](ems-model.md#on-device-inspection) for the debugfs checks.
+Cadenza enables native EMS automatically after model initialization.
+See the [native EMS hardware guide](ems-native.md#build-and-device-validation).

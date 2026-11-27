@@ -1,5 +1,9 @@
 # EMS Stage 3C domain pressure and active-balance initiation
 
+> Historical stage record. For current activation, build and device
+> instructions, see [native EMS](ems-native.md).
+
+
 Stage 3C records why the existing generic fair balancer wants to request
 optional active work, whether it queued the work, and what the stopper
 did. It changes neither policy nor execution. It extends the same
