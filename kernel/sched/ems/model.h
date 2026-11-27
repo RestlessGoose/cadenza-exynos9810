@@ -33,11 +33,13 @@ struct ems_group {
 
 struct ems_model {
 	unsigned int nr_groups;
+	unsigned int ontime_up_pct, ontime_down_pct;
 	struct ems_group groups[];
 };
 
 /* The complete model and its boot-time tables live for the kernel lifetime. */
 const struct ems_model *ems_model_get(void);
+const struct ems_group *ems_group_for_cpu(const struct ems_model *model, int cpu);
 void ems_map_opp(const struct ems_group *group, struct ems_opp *opp);
 int ems_model_error(void);
 

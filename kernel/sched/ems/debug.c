@@ -38,6 +38,8 @@ static int ems_model_show(struct seq_file *m, void *unused)
 
 	seq_printf(m, "model=ready groups=%u capacity_scale=%lu cost=relative\n",
 		   model->nr_groups, (unsigned long)SCHED_CAPACITY_SCALE);
+	seq_printf(m, "ontime_up_pct=%u ontime_down_pct=%u\n",
+		   model->ontime_up_pct, model->ontime_down_pct);
 	get_online_cpus();
 	for (i = 0; i < model->nr_groups; i++) {
 		const struct ems_group *group = &model->groups[i];

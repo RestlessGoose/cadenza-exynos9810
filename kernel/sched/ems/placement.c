@@ -10,9 +10,8 @@
 
 #include "../sched.h"
 #include "placement.h"
+#include "util.h"
 
-/* eHMP's unboosted PELT value. */
-extern unsigned long task_util(struct task_struct *p);
 
 struct ems_candidate {
 	int cpu;
@@ -45,24 +44,6 @@ struct ems_wake {
 	struct ems_candidate prev;
 	struct ems_candidate ehmp;
 };
-
-static bool ems_cpu_throttled(struct task_struct *p, int cpu)
-{
-#ifdef CONFIG_CFS_BANDWIDTH
-	return READ_ONCE(task_group(p)->cfs_rq[cpu]->throttle_count);
-#else
-	return false;
-#endif
-}
-
-static bool ems_cpu_eligible(struct task_struct *p, struct sched_domain *sd,
-			     const struct root_domain *rd, int cpu)
-{
-	return cpumask_test_cpu(cpu, tsk_cpus_allowed(p)) &&
-	       cpumask_test_cpu(cpu, sched_domain_span(sd)) &&
-	       READ_ONCE(cpu_rq(cpu)->rd) == rd &&
-	       !ems_cpu_throttled(p, cpu);
-}
 
 static bool ems_group_needed(const struct ems_wake *wake, const struct ems_group *group)
 {
@@ -116,17 +97,6 @@ static void ems_test_candidate(struct ems_wake *wake, const struct ems_group *gr
 		wake->best = *candidate;
 }
 
-/* cpu_capacity is already reduced for RT/DL. Scale its remaining fraction
- * to the fresh ceiling, then compare it with CFS demand alone.
- */
-static unsigned int ems_fair_capacity(struct rq *rq, unsigned int ceiling)
-{
-	unsigned long orig = READ_ONCE(rq->cpu_capacity_orig);
-	unsigned long fair = READ_ONCE(rq->cpu_capacity);
-
-	return ems_scale_fair_capacity(orig, fair, ceiling);
-}
-
 static bool ems_limits_changed(const struct ems_group *group,
 			       const struct ems_limit_sample *limits, u64 policy)
 {
@@ -140,17 +110,6 @@ static bool ems_guard_changed(const struct ems_placement_guard *guard, int cpu)
 	return ems_policy_range(cpu) != guard->policy ||
 	       pm_qos_request(guard->group->qos_min_class) != guard->qos_min ||
 	       pm_qos_request(guard->group->qos_max_class) != guard->qos_max;
-}
-
-static unsigned long ems_cfs_util(int cpu, struct task_struct *p,
-				 unsigned int task_util, bool accounted,
-				 unsigned int original)
-{
-	unsigned long fair = READ_ONCE(cpu_rq(cpu)->cfs.avg.util_avg);
-
-	if (accounted && cpu == task_cpu(p))
-		fair -= min_t(unsigned long, fair, task_util);
-	return min_t(unsigned long, fair, original);
 }
 
 static enum ems_shadow_reason ems_eval_group(struct ems_wake *wake,
@@ -355,8 +314,7 @@ void ems_select_placement(struct sched_domain *sd, struct task_struct *p,
 
 	result->cpu = -1;
 	result->raw_cpu = -1;
-	result->task_util = wake.util = min_t(unsigned long, task_util(p),
-					     SCHED_CAPACITY_SCALE);
+	result->task_util = wake.util = ems_task_util(p);
 	if (!model) {
 		result->reason = EMS_SHADOW_NO_MODEL;
 		return;

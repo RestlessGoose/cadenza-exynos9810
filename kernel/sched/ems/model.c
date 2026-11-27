@@ -18,6 +18,7 @@
 #include <linux/workqueue.h>
 
 #include "model.h"
+#include "native-policy.h"
 
 static const struct ems_model *model;
 static int model_error = -EAGAIN;
@@ -29,6 +30,16 @@ static unsigned int retries = EMS_MODEL_RETRIES;
 const struct ems_model *ems_model_get(void)
 {
 	return smp_load_acquire(&model);
+}
+
+const struct ems_group *ems_group_for_cpu(const struct ems_model *model, int cpu)
+{
+	unsigned int i;
+
+	for (i = 0; i < model->nr_groups; i++)
+		if (cpumask_test_cpu(cpu, &model->groups[i].possible_cpus))
+			return &model->groups[i];
+	return NULL;
 }
 
 int ems_model_error(void)
@@ -312,6 +323,25 @@ static int ems_build_model(struct ems_model *candidate)
 	return cpumask_equal(&covered, cpu_possible_mask) ? 0 : -ENODATA;
 }
 
+static void ems_read_ontime(struct ems_model *candidate)
+{
+	struct device_node *node = of_find_node_by_path("/cpus/ems");
+	u32 up = EMS_ONTIME_DEFAULT_PCT, down = EMS_ONTIME_DEFAULT_PCT;
+
+	if (node) {
+		of_property_read_u32(node, "ontime-up-pct", &up);
+		of_property_read_u32(node, "ontime-down-pct", &down);
+		of_node_put(node);
+	}
+
+	if (!down || down > up || up > 100) {
+		pr_warn("EMS: invalid ontime percentages, using legacy capacity margin\n");
+		up = down = EMS_ONTIME_DEFAULT_PCT;
+	}
+	candidate->ontime_up_pct = up;
+	candidate->ontime_down_pct = down;
+}
+
 static int ems_model_prepare(void)
 {
 	struct ems_model *candidate;
@@ -333,6 +363,7 @@ static int ems_model_prepare(void)
 		kfree(candidate);
 		return ret;
 	}
+	ems_read_ontime(candidate);
 	smp_store_release(&model, candidate);
 	return 0;
 }

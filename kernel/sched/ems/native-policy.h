@@ -1,0 +1,53 @@
+/* SPDX-License-Identifier: GPL-2.0 */
+#ifndef _SCHED_EMS_NATIVE_POLICY_H
+#define _SCHED_EMS_NATIVE_POLICY_H
+
+/* Same guard as the 125% legacy fair capacity margin. */
+#define EMS_ONTIME_DEFAULT_PCT 80
+
+static inline bool ems_native_fit(unsigned long task, unsigned long cfs,
+				  unsigned long rt, unsigned int fair,
+				  unsigned int ceiling)
+{
+	return cfs < fair && task < fair - cfs &&
+	       rt < ceiling && cfs < ceiling - rt && task < ceiling - rt - cfs;
+}
+
+static inline bool ems_ontime_promote(unsigned int util, unsigned int ceiling,
+				      unsigned int up_pct)
+{
+	return util && ceiling && util * 100U >= ceiling * up_pct;
+}
+
+static inline bool ems_ontime_allow_demote(unsigned int task,
+					   unsigned int dst_fair,
+					   unsigned int down_pct,
+					   unsigned int queued,
+					   unsigned long src_util,
+					   unsigned int src_fair)
+{
+	/* Invalid views defer to generic balancing. */
+	if (!task || !dst_fair || !src_fair || task * 100U < dst_fair * down_pct)
+		return true;
+
+	/* Preserve the donor's source contention escape. */
+	return queued > 1 && src_util >= src_fair && task < (src_util >> 1);
+}
+
+static inline bool ems_lbt_pressure(unsigned long util, unsigned long orig,
+				    unsigned long fair, bool local)
+{
+	if (!orig || !fair)
+		return true; /* Unknown capacity must not block balancing. */
+	if (local)
+		return util * 100 > orig * 35; /* Existing crownlte bottom threshold. */
+	return util * (orig + (orig >> 2)) > fair * orig;
+}
+
+static inline bool ems_lbt_allows(bool pressure, bool overloaded, bool misfit,
+				  bool imbalanced, bool asym, bool retry)
+{
+	return pressure || overloaded || misfit || imbalanced || asym || retry;
+}
+
+#endif
