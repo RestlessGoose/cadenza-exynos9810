@@ -110,6 +110,7 @@ def capture(path):
                 no_fit["task_eq_fair"] += task == fair
                 no_fit["task_plus_cfs_le_fair"] += task + cfs <= fair
                 no_fit["task_plus_cfs_eq_fair"] += task + cfs == fair
+                no_fit["fair_equality_and_ceiling_full"] += task + cfs == fair and ceiling_full
                 no_fit["task_plus_cfs_lt_fair"] += task + cfs < fair
                 no_fit["fair_only"] += fair_full and not ceiling_full
                 no_fit["ceiling_only"] += ceiling_full and not fair_full

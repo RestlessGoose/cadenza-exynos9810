@@ -14,6 +14,15 @@ TRACE_DEFINE_ENUM(EMS_BALANCE_NO_CAPACITY);
 TRACE_DEFINE_ENUM(EMS_BALANCE_UNKNOWN_UTIL);
 TRACE_DEFINE_ENUM(EMS_BALANCE_NO_FIT);
 TRACE_DEFINE_ENUM(EMS_BALANCE_CHANGED);
+TRACE_DEFINE_ENUM(EMS_BALANCE_UNAVAILABLE);
+TRACE_DEFINE_ENUM(EMS_BALANCE_COVERED);
+TRACE_DEFINE_ENUM(EMS_BALANCE_TASK_ABOVE_CEILING);
+TRACE_DEFINE_ENUM(EMS_BALANCE_TASK_NO_FAIR_SPARE);
+TRACE_DEFINE_ENUM(EMS_BALANCE_IDLE_HISTORY);
+TRACE_DEFINE_ENUM(EMS_BALANCE_BUSY_COVERAGE);
+TRACE_DEFINE_ENUM(EMS_BALANCE_RELIEF_UNAVAILABLE);
+TRACE_DEFINE_ENUM(EMS_BALANCE_RELIEF_NOT_SEEN);
+TRACE_DEFINE_ENUM(EMS_BALANCE_RELIEF_POSSIBLE);
 
 TRACE_EVENT(ems_balance_shadow,
 	TP_PROTO(pid_t pid, int src, int dst, int level,
@@ -35,6 +44,13 @@ TRACE_EVENT(ems_balance_shadow,
 		__field(unsigned long, dst_rt)
 		__field(unsigned int, ceiling)
 		__field(unsigned int, fair_capacity)
+		__field(unsigned long, dst_orig)
+		__field(unsigned long, dst_effective)
+		__field(unsigned long, src_cfs)
+		__field(unsigned int, src_fair_capacity)
+		__field(unsigned int, src_cfs_running)
+		__field(int, assessment)
+		__field(int, relief)
 	),
 	TP_fast_assign(
 		__entry->pid = pid;
@@ -52,8 +68,17 @@ TRACE_EVENT(ems_balance_shadow,
 		__entry->dst_rt = sample->dst_rt;
 		__entry->ceiling = sample->ceiling;
 		__entry->fair_capacity = sample->fair_capacity;
+		__entry->dst_orig = sample->dst_orig;
+		__entry->dst_effective = sample->dst_effective;
+		__entry->src_cfs = sample->src_cfs;
+		__entry->src_fair_capacity = sample->src_fair_capacity;
+		__entry->src_cfs_running = sample->src_cfs_running;
+		__entry->assessment = sample->assessment;
+		__entry->relief = sample->relief;
 	),
-	TP_printk("pid=%d src=%d scheduler_dst=%d level=%d shadow_dst=%d reason=%s eligible=%d same_group=%d dst_idle=%d overutilized=%d task_util=%lu dst_cfs=%lu dst_rt=%lu ceiling=%u fair_capacity=%u",
+	TP_printk("pid=%d src=%d scheduler_dst=%d level=%d shadow_dst=%d reason=%s eligible=%d same_group=%d dst_idle=%d overutilized=%d task_util=%lu dst_cfs=%lu dst_rt=%lu ceiling=%u fair_capacity=%u"
+		  " assessment=%s relief=%s dst_orig=%lu dst_effective=%lu"
+		  " src_cfs=%lu src_fair_capacity=%u src_cfs_running=%u",
 		  __entry->pid, __entry->src, __entry->scheduler_dst, __entry->level,
 		  __entry->shadow_dst,
 		  __print_symbolic(__entry->reason,
@@ -67,7 +92,20 @@ TRACE_EVENT(ems_balance_shadow,
 			{ EMS_BALANCE_CHANGED, "snapshot_changed" }),
 		  __entry->eligible, __entry->same_group, __entry->dst_idle,
 		  __entry->overutilized, __entry->task_util, __entry->dst_cfs,
-		  __entry->dst_rt, __entry->ceiling, __entry->fair_capacity)
+		  __entry->dst_rt, __entry->ceiling, __entry->fair_capacity,
+		  __print_symbolic(__entry->assessment,
+			{ EMS_BALANCE_UNAVAILABLE, "unavailable" },
+			{ EMS_BALANCE_COVERED, "covered" },
+			{ EMS_BALANCE_TASK_ABOVE_CEILING, "task_above_ceiling" },
+			{ EMS_BALANCE_TASK_NO_FAIR_SPARE, "task_no_fair_spare" },
+			{ EMS_BALANCE_IDLE_HISTORY, "idle_history" },
+			{ EMS_BALANCE_BUSY_COVERAGE, "busy_coverage" }),
+		  __print_symbolic(__entry->relief,
+			{ EMS_BALANCE_RELIEF_UNAVAILABLE, "unavailable" },
+			{ EMS_BALANCE_RELIEF_NOT_SEEN, "not_seen" },
+			{ EMS_BALANCE_RELIEF_POSSIBLE, "possible" }),
+		  __entry->dst_orig, __entry->dst_effective, __entry->src_cfs,
+		  __entry->src_fair_capacity, __entry->src_cfs_running)
 );
 #endif
 

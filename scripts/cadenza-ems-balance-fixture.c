@@ -36,6 +36,89 @@ static cpumask_t active = { 0xff }, online = { 0xff };
 
 #include "balance.inc"
 
+static void check_coverage(void)
+{
+	struct ems_balance_sample sample = {
+		.task_util = 158, .dst_cfs = 1172, .dst_rt = 39,
+		.ceiling = 679, .fair_capacity = 653, .dst_idle = true,
+		.src_cfs = 204, .src_fair_capacity = 198, .src_cfs_running = 2,
+	};
+
+	/* Same historical signal, different immediate availability. */
+	assert(ems_balance_fit(&sample) == EMS_BALANCE_NO_FIT);
+	assert(sample.assessment == EMS_BALANCE_IDLE_HISTORY);
+	sample.dst_idle = false;
+	assert(ems_balance_fit(&sample) == EMS_BALANCE_NO_FIT);
+	assert(sample.assessment == EMS_BALANCE_BUSY_COVERAGE);
+	/* The destination can offer relief despite failing either coverage test. */
+	assert(ems_balance_relief(&sample) == EMS_BALANCE_RELIEF_POSSIBLE);
+	sample.src_cfs_running = 1;
+	assert(ems_balance_relief(&sample) == EMS_BALANCE_RELIEF_NOT_SEEN);
+	sample.src_fair_capacity = 0;
+	assert(ems_balance_relief(&sample) == EMS_BALANCE_RELIEF_UNAVAILABLE);
+
+	sample.task_util = 680;
+	assert(ems_balance_fit(&sample) == EMS_BALANCE_NO_FIT);
+	assert(sample.assessment == EMS_BALANCE_TASK_ABOVE_CEILING);
+	sample.task_util = 655;
+	assert(ems_balance_fit(&sample) == EMS_BALANCE_NO_FIT);
+	assert(sample.assessment == EMS_BALANCE_TASK_NO_FAIR_SPARE);
+	sample.task_util = 653;
+	assert(ems_balance_fit(&sample) == EMS_BALANCE_NO_FIT);
+	assert(sample.assessment == EMS_BALANCE_TASK_NO_FAIR_SPARE);
+
+	sample.dst_cfs = 652;
+	sample.task_util = 1;
+	sample.dst_rt = 0;
+	assert(ems_balance_fit(&sample) == EMS_BALANCE_NO_FIT);
+	assert(sample.assessment == EMS_BALANCE_BUSY_COVERAGE);
+	sample.dst_cfs = 651;
+	sample.dst_rt = 27; /* 652 < 653, but 652 + 27 == 679. */
+	assert(ems_balance_fit(&sample) == EMS_BALANCE_NO_FIT);
+	assert(sample.assessment == EMS_BALANCE_BUSY_COVERAGE);
+	sample.dst_rt--;
+	assert(ems_balance_fit(&sample) == EMS_BALANCE_FITS);
+	assert(sample.assessment == EMS_BALANCE_COVERED);
+
+	sample.task_util = ULONG_MAX;
+	assert(ems_balance_fit(&sample) == EMS_BALANCE_NO_FIT);
+	assert(sample.assessment == EMS_BALANCE_TASK_ABOVE_CEILING);
+	sample.task_util = 1;
+	sample.dst_rt = ULONG_MAX;
+	assert(ems_balance_fit(&sample) == EMS_BALANCE_NO_FIT);
+	sample.task_util = 0;
+	assert(ems_balance_fit(&sample) == EMS_BALANCE_UNKNOWN_UTIL);
+	sample.fair_capacity = 0;
+	assert(ems_balance_fit(&sample) == EMS_BALANCE_NO_CAPACITY);
+}
+
+/* Exhaustively compare the reordered short-circuit tests on a small domain. */
+static void check_legacy_predicate(void)
+{
+	struct ems_balance_sample sample = {};
+	unsigned long f, c, task, fair_load, rt;
+
+	for (c = 0; c <= 12; c++)
+		for (f = 0; f <= c; f++)
+			for (task = 0; task <= 14; task++)
+				for (fair_load = 0; fair_load <= 14; fair_load++)
+					for (rt = 0; rt <= 14; rt++) {
+						enum ems_balance_reason old;
+
+						sample.ceiling = c;
+						sample.fair_capacity = f;
+						sample.task_util = task;
+						sample.dst_cfs = fair_load;
+						sample.dst_rt = rt;
+						old = !f ? EMS_BALANCE_NO_CAPACITY :
+						      !task ? EMS_BALANCE_UNKNOWN_UTIL :
+						      fair_load + task >= f ||
+						      fair_load + rt + task >= c ?
+							EMS_BALANCE_NO_FIT : EMS_BALANCE_FITS;
+						assert(ems_balance_fit(&sample) == old);
+					}
+}
+
 int main(void)
 {
 	struct sched_domain sd = { .span = { 0xff } };
@@ -108,5 +191,7 @@ int main(void)
 	dst.rd = &dst;
 	assert(!ems_balance_eligible(&sd, &task, &src, &dst));
 
-	puts("PASS: EMS active-balance shadow coverage, capacity, and stale destinations");
+	check_coverage();
+	check_legacy_predicate();
+	puts("PASS: EMS balance coverage, overload-relief hints, stale destinations and legacy equivalence");
 }

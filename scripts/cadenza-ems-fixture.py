@@ -175,7 +175,7 @@ def main():
         text = (EMS / "migration.c").read_text()
         types = text[text.index("enum ems_balance_reason {"):text.index("#define CREATE_TRACE_POINTS")]
         predicates = text[text.index("static bool ems_balance_eligible("):
-                          text.index("static void ems_sample_balance(")]
+                          text.index("static const struct ems_group *ems_balance_group(")]
         (tmp / "balance.inc").write_text(types + predicates)
         subprocess.run(
             cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS,
