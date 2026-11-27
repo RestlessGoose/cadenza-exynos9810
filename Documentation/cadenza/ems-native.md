@@ -6,8 +6,8 @@ fair wakeup policy, optional balancing pressure and active initiation,
 Ontime wake promotion, timed task promotion and balancing demotion,
 process-band placement when configured, and Fluid RT target ranking.
 Generic fair and RT still own eligibility, locks, bookkeeping, execution
-and mandatory moves. The legacy scheduler remains the
-default and the fallback when the master mode is off or unready.
+and mandatory moves. Transitional builds keep eHMP as the default. Standalone builds request
+native mode at boot and use generic scheduling until it is ready.
 
 ## Donor and feature inventory
 
@@ -159,16 +159,18 @@ publishes leaves the previous scheduler in control.
 `CONFIG_SCHED_EMS` remains on in the shipped configurations. Native
 mode uses the 4.9 fair scheduler, so Kconfig excludes the alternative
 `SCHED_HMP` core/fair objects. `CONFIG_SCHED_DEBUG` is required for
-runtime feature selection. A configured model with WALT runtime
-utilization in use does not enter native mode.
+runtime feature selection. Without it, the compiled initial policy
+applies for the life of the boot. The shipped defconfig disables WALT.
+A build actively using WALT CPU or task utilization stays on the
+fallback path.
 
 | Control | Meaning |
 | --- | --- |
-| `EMS_NATIVE` | Enable native fair, optional balance and RT policy as a unit once the CAL/PELT model is ready. Default off. A disabled or unready feature retains the old behavior. The Stage 2 `EMS_ACTIVE` bit is consulted only by the legacy fair dispatcher. In native mode generic fair handles a declined native wake or fork/exec; it does not run eHMP's wake preferences for those calls. |
+| `EMS_NATIVE` | Enable native fair, optional balance and RT policy as a unit once the CAL/PELT model is ready. Default off with `CONFIG_SCHED_EHMP=y` and on without it. A disabled or unready feature falls through to eHMP in the transitional build and generic fair/EAS and CPUpri RT in the standalone build. The Stage 2 `EMS_ACTIVE` bit is consulted only by the legacy fair dispatcher. In native mode generic fair handles a declined native wake or fork/exec; it does not run eHMP's wake preferences for those calls. |
 | `EMS_NATIVE_EFF` | Try energy before prefer-idle on native wakes. Default off. Ignored outside native mode. `ENERGY_AWARE` still determines eligibility for energy scoring. |
 | `EMS_ACTIVE`, `EMS_SHADOW` | Existing Stage 2 legacy-side placement and comparison. Their defaults and control names remain unchanged. |
 | `EMS_BALANCE_SHADOW` | Retains Stage 3A/B destination and Stage 3C initiation/stopper traces with independent listeners, including when eHMP is disabled. Native misfit can produce the new `ems_misfit` initiation reason. |
-| `/sys/kernel/debug/ems/model` | Ready/error, group/OPP table, validated Ontime percentages, timed residency and service/band counts. |
+| `/sys/kernel/debug/ems/model` | Effective `native_active`, compiled `ehmp_available`, ready/error, group/OPP table, validated Ontime percentages, timed residency and service/band counts. |
 | `boost_frt_threshold` under the existing RT class sysfs | Legacy mode keeps the existing threshold semantics. In native mode a nonzero threshold requests higher fitting capacity for RT tasks at or above it. At zero native ranking prefers lower fitting capacity after idle preference. |
 
 Optional `/cpus/ems` contains `ontime-up-pct` and `ontime-down-pct`,
@@ -238,13 +240,13 @@ master feature disables native policy in favor of generic scheduling.
   root-pressure top override and SchedTune group-balancing preferences
   still exist. The old private Ontime worker and legacy FRT functions
   remain compiled in the fallback configuration.
-- `drivers/cpufreq/exynos-ufc.c` uses the SchedTune prefer-perf provider.
-  The historical `USE_EHMP_BOOST` macro remains in
-  `include/linux/input/input.h` but has no in-tree driver consumer.
-  Camera FIMC/IS and ARGOS issue platform global boost requests even
-  with eHMP off. The shared registry and second-capacity helper live
-  in `kernel/sched/platform_boost.c`. Legacy boot and sysfs behavior
-  remain available with eHMP configured.
+- `drivers/cpufreq/exynos-ufc.c` and the Samsung booster in
+  `drivers/input/input.c` use the shared SchedTune prefer-perf provider.
+  `include/linux/input/input.h` enables those requests for either EMS
+  or eHMP with SchedTune. Pressure reporting belongs to the SEC touchscreen
+  driver. The input event path handles `KEY_HOMEPAGE` and its boost.
+  Camera FIMC/IS and ARGOS issue shared global boost requests. The registry
+  and second-capacity helper live in `kernel/sched/platform_boost.c`.
 - Samsung hotplug still consumes the energy-related `sd_ea` topology
   and scheduler capacity callbacks. Those are shared infrastructure
   and must survive any eHMP removal. Do not remove camera, GPU, RT,
@@ -256,20 +258,24 @@ master feature disables native policy in favor of generic scheduling.
   second takes `domain value` and submits a cluster-minimum PM QoS
   request in kHz. Unavailable ACME domains reject writes. This preserves
   working controls for existing userspace even when native policy is off.
-  The legacy `min_residency`, `up_threshold`, `down_threshold`,
-  `top_overutil`, `bot_overutil` and `prefer_perf` policy knobs keep
-  their existing handlers only with eHMP compiled. A native interface
-  has different units or behavior in several cases and does not pretend
-  to implement those legacy writes. FloydROM runtime usage remains unknown.
-- Retirement sequence: full-link and boot both toolchains with the
-  legacy fallback still present. Stress Ontime transitions, suspend,
-  affinity, cpusets and normal hotplug. Then repeat with eHMP disabled,
-  checking camera UHD60, ARGOS, active GPU devfreq, and retained UFC and
-  hotplug behavior. Verify the shared boost controls and establish
-  whether Android writes the remaining legacy thresholds. Move shared
-  declarations and balance-trace enums out of `linux/ehmp.h` before
-  deleting fallback-only hooks, feature switches, sysfs, DT properties
-  and `ehmp.o` in separate commits.
+  `/sys/kernel/ehmp/kernel_prefer_perf` remains a read-only view of
+  the shared SchedTune counters. The legacy `min_residency`,
+  `up_threshold`, `down_threshold`, `top_overutil` and `bot_overutil`
+  are eHMP policy. Native DT residency and LBT ratios have distinct
+  semantics and receive no aliases. The ROM may still reference those
+  paths. Check its init files and boot logs before removing them.
+- After standalone device validation, move shared boost declarations,
+  SchedTune IDs and active-balance trace enums out of `include/linux/ehmp.h`.
+  Keep the shared `/sys/kernel/ehmp` ABI in `platform_boost.c`.
+  Then remove `ehmp.c`, `include/trace/events/ehmp.h`,
+  `CONFIG_SCHED_EHMP`, `EXYNOS_HMP`, and the Stage 2 transitional
+  `EMS_ACTIVE`/`EMS_SHADOW` dispatch and shadow object. Remove legacy
+  fair init-util, pressure and Ontime hooks and the legacy Fluid RT
+  victim path. Review remaining guards in the older Mali variants
+  before deleting their stubs. Remove `/cpus/ehmp` nodes and legacy
+  sysfs policy attributes only after the ROM inspection below.
+  Keep `sd_ea`, CPUFreq scaling, hotplug hooks and native balance
+  tracepoints.
 - The shipped Mali path uses `bv_r38p1` and its optional
   `MALI_EXYNOS_EHMP` bridge is disabled. Older unused Mali trees have
   additional EHMP or generation-specific EMS branches. Check their
@@ -357,19 +363,17 @@ python3 -B scripts/cadenza-ems-fixture.py
 git diff --check
 ```
 
-Targeted Clang 23 LLVM and ThinLTO probes used disposable path and
-configuration overlays on existing command files. Enabled scheduler,
-model, service, placement, energy, RT, SchedTune, boost and tracing
-objects compiled. Independent EMS-disabled, eHMP-disabled,
-tracing-disabled and scheduler-debug-disabled probes compiled for
-the applicable objects. LLD ARM64 `-r` materialized 18 ThinLTO
-objects with eHMP and 15 without eHMP. The checked placement,
-RT, model, pressure, band and boost symbols resolved within these groups.
-Disposable Kconfig generation retained ACME, Fluid RT, hotplug, EMS and
-the chosen LTO mode with eHMP disabled. Eight selected vendor objects
-were probed in each profile and linked into partial aggregates, with
-camera request ownership resolved. Full linking with both standard build
-profiles, boot and on-device stress are outstanding.
+Phase VIII passed 134 targeted Clang 23 LLVM and ThinLTO scheduler
+object probes. The matrix includes the transitional build and independent
+EMS-disabled, eHMP-disabled, tracing-disabled and scheduler-debug-disabled
+probes, including standalone EMS without scheduler debug. ARM64 LLD
+`-r` materialized 18 ThinLTO objects with eHMP, 15 without eHMP and
+14 with both eHMP and scheduler debug disabled. Eleven vendor samples
+per toolchain compiled. A 23-object standalone scheduler/vendor
+partial link resolved the checked EMS, SchedTune, Exynos ACME, hotplug
+and platform boost references under both toolchains. Both build
+profiles passed the exact Kbuild configuration steps below. Full
+kernel links, boot, the ROM ABI and device workload tests are pending.
 
 Use a development build of this revision with eHMP retained as the
 fallback. Start with all native features off and record status.
@@ -435,8 +439,8 @@ latency, and suspend/resume. Confirm no CPU misses affinity or cpuset
 requirements and no blocked or unbounded balance retries. Compare
 rollback and reactivation while optional work is in flight. Keep
 stock frequency limits and all electrical, thermal and OCP
-protections throughout. New policy remains default-off pending
-complete device testing.
+protections throughout. The transitional image keeps native mode
+default-off for comparison.
 
 For a focused timed promotion capture, use a sustained fair workload
 whose cpuset permits both groups and whose initial CPU is in the slow
@@ -452,28 +456,112 @@ testing requires a separate device tree with explicit experimental
 stages and an opted-in group. No service or band tuning ships with
 this change.
 
-For a separate EMS-only configuration, generate a disposable copy of
-a known-good profile's config. This runs the saved host Kconfig parser
-only. Use a separate output directory for a subsequent manual build.
+## Standalone Note9 test build
 
-```sh
-profile=llvm                       # or thinlto
-scratch=$(mktemp -d)
-cp "out-clang23-$profile/.config" "$scratch/.config"
-scripts/config --file "$scratch/.config" --enable SCHED_EMS --disable SCHED_EHMP
-ARCH=arm64 SRCARCH=arm64 ANDROID_VERSION=130000 ANDROID_MAJOR_VERSION=q \
-    KERNELVERSION=4.9.337 srctree="$PWD" KCONFIG_CONFIG="$scratch/.config" \
-    "out-clang23-$profile/scripts/kconfig/conf" --olddefconfig Kconfig
-grep -E 'SCHED_EMS|SCHED_EHMP|SCHED_USE_FLUID_RT|ARM_EXYNOS_ACME|EXYNOS_HOTPLUG_GOVERNOR|LTO_' "$scratch/.config"
+The real Kconfig symbols are `CONFIG_SCHED_EMS` and `CONFIG_SCHED_EHMP`.
+`EXYNOS_HMP` is a scheduler feature. The tracked
+`exynos9810-crownlte_defconfig` remains transitional and
+`cadenza.sh` explicitly requires eHMP. Use the same Kbuild targets and
+toolchain settings directly in a separate directory. Run from the kernel
+source root with Bash. Choose `llvm` or `thinlto`.
+
+```bash
+profile=llvm
+root=$PWD
+clang_bin=${CADENZA_CLANG_BIN:-$HOME/kernels/compiler/clang-23.0.1-r614150/bin}
+out=$(mktemp -d "/tmp/cadenza-ems-only-$profile.XXXXXX")
+unset MAKEFLAGS MFLAGS GNUMAKEFLAGS KBUILD_SRC KBUILD_EXTMOD KERNELRELEASE KCONFIG_ALLCONFIG
+kmake=(make O="$out" ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=13
+  CROSS_COMPILE= KCFLAGS="-I$root"
+  HOSTCFLAGS="-Wall -Wmissing-prototypes -Wstrict-prototypes -O2 -fomit-frame-pointer -std=gnu89 -fcommon"
+  KCONFIG_CONFIG=.config LOCALVERSION="-cadenza-ems-only-$profile"
+  LLVM="$clang_bin/" CLANG_TRIPLE=aarch64-linux-gnu- LLVM_IAS=1
+  HOSTCC=gcc HOSTCXX=g++)
+"${kmake[@]}" exynos9810-crownlte_defconfig
+scripts/config --file "$out/.config" --enable SCHED_EMS --disable SCHED_EHMP \
+  --disable LOCALVERSION_AUTO --set-str LOCALVERSION ''
+if [[ $profile == thinlto ]]; then
+  scripts/config --file "$out/.config" --disable LTO_NONE --enable LTO_CLANG
+fi
+"${kmake[@]}" olddefconfig
+grep -E '^(CONFIG_(SCHED_EMS|SCHED_DEBUG|SCHED_USE_FLUID_RT|CGROUP_SCHEDTUNE|ARM_EXYNOS_ACME|EXYNOS_HOTPLUG_GOVERNOR|EXYNOS_ACPM_THERMAL|THERMAL|CRYPTO_FIPS|EXYNOS_FMP_FIPS|LTO_NONE|LTO_CLANG)=|# CONFIG_SCHED_EHMP)' "$out/.config"
+
+# Manual full build after reviewing the generated configuration.
+"${kmake[@]}" -j"${JOBS:-$(nproc)}" Image exynos/exynos9810-crownlte_eur_open_26.dtb
+printf '%s\n' "$out/arch/arm64/boot/Image" \
+  "$out/arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dtb"
 ```
 
-On device, record the default LBT pair and both retained boost controls.
-Leave the PM QoS control at its existing value during scheduler
-comparisons. Repeat launcher, camera and application workloads
-with the shipped LBT defaults before testing a non-default ratio pair.
-Restore LBT defaults after controlled testing.
+The only scheduler config delta is eHMP. The device DTB matches the
+Cadenza Note9 target. Use the existing device-specific boot image
+preparation workflow on the resulting Image and DTB. The command emits
+separate artifacts and does not package a boot image. Keep the validated
+transitional boot image available for recovery.
+
+## Phase VIII device checks
+
+On the transitional image, run a control pass before enabling native
+mode. On the standalone image, expect `native_active=1 ehmp_available=0`
+with a ready model after boot, without a feature write. The feature
+listing shows the requested state. Use the model header to see actual
+ownership. If debugfs is unmounted, mount the existing debugfs filesystem
+as root where permitted by the development ROM.
 
 ```sh
-adb shell 'su -c "cat /sys/kernel/ems_lbt_ratios /sys/kernel/ehmp/global_boost /sys/kernel/ehmp/ensure_perf_cpufreq"'
-adb shell 'su -c "echo 0 0 > /sys/kernel/ems_lbt_ratios"'
+adb shell 'zcat /proc/config.gz | grep -E "SCHED_EMS|SCHED_EHMP|SCHED_DEBUG|SCHED_USE_FLUID_RT|EXYNOS_HOTPLUG_GOVERNOR|ARM_EXYNOS_ACME|LTO_(NONE|CLANG)"'
+adb shell 'su -c "cat /sys/kernel/debug/sched_features; head -8 /sys/kernel/debug/ems/model"'
+adb shell 'su -c "cat /sys/kernel/ehmp/global_boost /sys/kernel/ehmp/ensure_perf_cpufreq /sys/kernel/ehmp/kernel_prefer_perf /sys/kernel/ems_lbt_ratios; ls /sys/kernel/ehmp"'
+adb shell 'su -c "dmesg" | grep -Ei "EMS:|ACME|BUG:|WARNING:|Oops|watchdog|RCU stall|lockdep"'
+adb logcat -b all -d | grep -Ei '(/sys/kernel/ehmp|ensure_perf_cpufreq|kernel_prefer_perf|avc:.*denied)'
+adb shell 'su -c "grep -R -n -E "/sys/kernel/ehmp|ensure_perf_cpufreq|kernel_prefer_perf" /init*.rc /system/etc/init /system_ext/etc/init /vendor/etc/init /odm/etc/init /product/etc/init 2>/dev/null"'
 ```
+
+Static init matches and errors are evidence of consumers. Their absence
+does not rule out native binaries or apps. Compare boot logs and
+behavior with the same FloydROM release on both configurations.
+
+1. Exercise launcher and scrolling, application install and dex
+   compilation, suspend/resume and the pressure-sensitive Home button
+   with the screen off and on. Use `adb shell 'su -c "getevent -lp"'` to
+   find the relevant input device when diagnosing missing key events.
+2. Check camera stills and UHD60 recording. Repeat under normal thermal
+   limits and observe online CPU membership with
+   `adb shell cat /sys/devices/system/cpu/online`.
+3. Add short controlled RT contention and sustained fair load, with
+   affinity restricted in one pass and both clusters eligible in the
+   next. Exercise normal hotplug and cpuset changes. Use the existing
+   focused Ontime trace only if a specific migration needs inspection.
+4. For recovery, write `NO_EMS_NATIVE` to
+   `/sys/kernel/debug/sched_features`. Transitional builds return to the
+   configured legacy dispatcher. Standalone builds return to generic
+   scheduling. A reboot restores each build's default. If the device
+   cannot boot, restore the saved transitional boot image via the existing
+   recovery workflow. Unsupported boot or hardware validation remains a
+   reason to keep the transitional fallback.
+
+### Phase VIII correctness review
+
+- The runnable sum is task-local. Fork resets it, and sleep and migration
+  reuse CFS's clock and decay, including the backwards-clock guard.
+  Dequeue, throttled CFS clocks and cgroup reattachment follow existing
+  entity accounting. Exit frees the signal with the task. Migration
+  carries common-scale history across clusters. No aggregate running sum
+  is charged twice. Runnable history triggers promotion, while running
+  demand provides capacity fit. Timed residency counts execution time
+  and does not accrue while waiting or suspended.
+- Native policy starts after the late-init model checks generic energy
+  tables, ACME related masks and CAL OPP data, then release-publishes the
+  immutable model. The CPUFreq policy notifier maintains live bounds.
+  ACME's own hotplug and PM notifiers and Samsung hotplug's scheduler
+  hooks remain independent of eHMP. Temporarily unavailable domains
+  cause native candidate rejection. Mandatory affinity, CPU evacuation
+  and cpuset rebuilds keep their generic execution paths.
+- An accepted stopper request owns its source reservation until callback
+  cleanup. Rejected generic and legacy submissions now clear it, and
+  rejected legacy requests release their task reference and destination
+  marker. Native work also holds a task reference and uses the same
+  generic optional stopper. The worker checks active CPUs, domain,
+  task membership, bandwidth, affinity, limits and generation before
+  detaching. Legacy work checks generation before and after taking the
+  destination lock. Work that already passed its final checks may finish.
+  Rollback does not reset utilization history.
