@@ -4057,7 +4057,7 @@
 			port@0 {
 				reg = <0x0>;
 
-				endpoint@0 {
+				endpoint {
 					slave-mode;
 					remote-endpoint = <0x2b>;
 					linux,phandle = <0x30>;
@@ -4068,7 +4068,7 @@
 			port@1 {
 				reg = <0x0>;
 
-				endpoint@0 {
+				endpoint {
 					remote-endpoint = <0x2c>;
 					linux,phandle = <0x3b>;
 					phandle = <0x3b>;
@@ -4091,7 +4091,7 @@
 			port@0 {
 				reg = <0x0>;
 
-				endpoint@0 {
+				endpoint {
 					slave-mode;
 					remote-endpoint = <0x2d>;
 					linux,phandle = <0x35>;
@@ -4102,7 +4102,7 @@
 			port@1 {
 				reg = <0x0>;
 
-				endpoint@0 {
+				endpoint {
 					remote-endpoint = <0x2e>;
 					linux,phandle = <0x3c>;
 					phandle = <0x3c>;
@@ -14222,10 +14222,10 @@
 		etm5_out_port = "/etm@1e540000/port/endpoint";
 		etm6_out_port = "/etm@1e640000/port/endpoint";
 		etm7_out_port = "/etm@1e740000/port/endpoint";
-		etf0_in_port = "/etf0@1e004000/ports/port@0/endpoint@0";
-		etf0_out_port = "/etf0@1e004000/ports/port@1/endpoint@0";
-		etf1_in_port = "/etf1@1e005000/ports/port@0/endpoint@0";
-		etf1_out_port = "/etf1@1e005000/ports/port@1/endpoint@0";
+		etf0_in_port = "/etf0@1e004000/ports/port@0/endpoint";
+		etf0_out_port = "/etf0@1e004000/ports/port@1/endpoint";
+		etf1_in_port = "/etf1@1e005000/ports/port@0/endpoint";
+		etf1_out_port = "/etf1@1e005000/ports/port@1/endpoint";
 		etr_in_port = "/etr@1e00a000/port/endpoint";
 		funnel0_out_port0 = "/funnel0@1e007000/ports/port@0/endpoint";
 		funnel0_in_port0 = "/funnel0@1e007000/ports/port@1/endpoint";
