@@ -239,6 +239,22 @@ def main():
         )
         subprocess.run([binary], check=True)
 
+        start = fair.index("static const u32 runnable_avg_yN_inv")
+        end = fair.index("/*", start)
+        decay = fair.split("u64 decay_load(u64 val, u64 n)", 1)[1].split("\n}\n", 1)[0]
+        accounting = fair.split("static inline void ems_accumulate_runnable(", 1)[1]
+        (tmp / "accounting.inc").write_text(
+            fair[start:end] + "u64 decay_load(u64 val, u64 n)" + decay + "\n}\n"
+            + "static inline void ems_accumulate_runnable("
+            + accounting.split("\n}\n", 1)[0] + "\n}\n"
+        )
+        subprocess.run(
+            cc + ["-std=gnu11", "-O2", "-I", tmp,
+                  ROOT / "scripts/cadenza-ems-accounting-fixture.c", "-o", binary],
+            check=True,
+        )
+        subprocess.run([binary], check=True)
+
         util = (EMS / "util.h").read_text()
         util = util[util.index("static inline unsigned long ems_remove_util("):].split("\n}\n", 1)[0]
         (tmp / "util.inc").write_text(util + "\n}\n")

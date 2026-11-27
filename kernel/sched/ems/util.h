@@ -21,6 +21,16 @@ static inline unsigned int ems_task_util(struct task_struct *p)
 		     SCHED_CAPACITY_SCALE);
 }
 
+/*
+ * Separate from running demand. Includes eligible CFS waiting time,
+ * with the same clock, decay and frequency/capacity scaling as CFS.
+ */
+static inline unsigned int ems_task_runnable(struct task_struct *p)
+{
+	return min_t(unsigned int, READ_ONCE(p->se.avg.ems_runnable_avg),
+		     SCHED_CAPACITY_SCALE);
+}
+
 static inline bool ems_cpu_throttled(struct task_struct *p, int cpu)
 {
 #ifdef CONFIG_CFS_BANDWIDTH

@@ -46,6 +46,7 @@
 #include "ems/native-policy.h"
 #include "ems/pressure.h"
 #if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#include "ems/util.h"
 #include <trace/events/ems_native.h>
 #endif
 
@@ -771,6 +772,10 @@ void init_entity_runnable_average(struct sched_entity *se)
 		sysctl_sched_initial_task_util :
 		0;
 	sa->util_sum = 0;
+#ifdef CONFIG_SCHED_EMS
+	sa->ems_runnable_sum = 0;
+	sa->ems_runnable_avg = 0;
+#endif
 	/* when this task enqueue'ed, it will contribute to its cfs_rq's load_avg */
 
 	ontime_new_entity_load(current, se);
@@ -2885,6 +2890,26 @@ extern unsigned long freqvar_boost_vector(int cpu, unsigned long util,
  *   load_avg = u_0` + y*(u_0 + u_1*y + u_2*y^2 + ... )
  *            = u_0 + u_1*y + u_2*y^2 + ... [re-labeling u_i --> u_{i+1}]
  */
+#ifdef CONFIG_SCHED_EMS
+static inline void ems_accumulate_runnable(struct sched_avg *sa, bool runnable,
+					   u64 previous, u64 periods, u64 tail)
+{
+	u64 sum = sa->ems_runnable_sum;
+
+	if (runnable)
+		sum += previous;
+
+	if (periods)
+		sum = decay_load(sum, periods);
+
+	if (runnable)
+		sum += tail;
+	sa->ems_runnable_sum = sum;
+	if (periods)
+		WRITE_ONCE(sa->ems_runnable_avg, sum / LOAD_AVG_MAX);
+}
+#endif
+
 static __always_inline int
 __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 		  unsigned long weight, int running, struct cfs_rq *cfs_rq)
@@ -2893,6 +2918,11 @@ __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 	u32 contrib;
 	unsigned int delta_w, scaled_delta_w, decayed = 0;
 	unsigned long scale_freq, scale_cpu;
+#ifdef CONFIG_SCHED_EMS
+	bool ems_task = !cfs_rq &&
+		entity_is_task(container_of(sa, struct sched_entity, avg));
+	u64 ems_previous = 0, ems_periods = 0, ems_tail = 0;
+#endif
 
 	delta = now - sa->last_update_time;
 	/*
@@ -2965,6 +2995,11 @@ __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 		/* Efficiently calculate \sum (1..n_period) 1024*y^i */
 		contrib = __compute_runnable_contrib(periods);
 		contrib = cap_scale(contrib, scale_freq);
+#ifdef CONFIG_SCHED_EMS
+		ems_previous = (u64)scaled_delta_w * scale_cpu;
+		ems_periods = periods + 1;
+		ems_tail = (u64)contrib * scale_cpu;
+#endif
 		if (weight) {
 			sa->load_sum += weight * contrib;
 			if (cfs_rq)
@@ -2984,6 +3019,11 @@ __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 	if (running)
 		sa->util_sum += scaled_delta * scale_cpu;
 
+#ifdef CONFIG_SCHED_EMS
+	if (ems_task)
+		ems_accumulate_runnable(sa, weight != 0, ems_previous, ems_periods,
+					ems_tail + scaled_delta * scale_cpu);
+#endif
 	sa->period_contrib += delta;
 
 	if (decayed) {
@@ -10491,7 +10531,7 @@ static void ems_ontime_tick(struct rq *rq, struct task_struct *p)
 		p->se.ems_ontime_epoch = epoch;
 	}
 	if (!model || !model->ontime_residency_us || p->policy == SCHED_IDLE ||
-	    !ems_ontime_promote(task_util(p), capacity_of(cpu_of(rq)),
+	    !ems_ontime_promote(ems_task_runnable(p), capacity_of(cpu_of(rq)),
 				model->ontime_up_pct))
 		p->se.ems_ontime_started = 0;
 	else if (!p->se.ems_ontime_started)

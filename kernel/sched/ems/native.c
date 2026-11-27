@@ -195,7 +195,7 @@ int ems_native_ontime_cpu(struct task_struct *p, int src, int dst)
 
 	task = ems_task_util(p);
 	if (!ems_native_read_limits(from, src, &limits) ||
-	    !ems_ontime_promote(task, limits.ceiling, model->ontime_up_pct))
+	    !ems_ontime_promote(ems_task_runnable(p), limits.ceiling, model->ontime_up_pct))
 		return -1;
 
 	rcu_read_lock();
@@ -321,7 +321,7 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 
 	/* Ontime promotion takes priority over preferences on ordinary wakes. */
 	if (group && cpu_active(source) && ems_native_read_limits(group, source, &limits) &&
-	    ems_ontime_promote(task, limits.ceiling, model->ontime_up_pct) &&
+	    ems_ontime_promote(ems_task_runnable(p), limits.ceiling, model->ontime_up_pct) &&
 	    ems_native_limits_valid(group, source, &limits))
 		target = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
 					     EMS_PICK_PROMOTE, ems_nominal_capacity(group), NULL);
