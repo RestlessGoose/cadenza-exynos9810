@@ -391,38 +391,6 @@ bool ehmp_trigger_lb(int src_cpu, int dst_cpu)
 }
 
 /**********************************************************************
- * Global boost                                                       *
- **********************************************************************/
-static struct gb_qos_request gb_req_user =
-{
-	.name = "ehmp_gb_req_user",
-};
-
-static ssize_t show_global_boost(struct kobject *kobj,
-		struct kobj_attribute *attr, char *buf)
-{
-	return sched_show_global_boost(buf);
-}
-
-static ssize_t store_global_boost(struct kobject *kobj,
-		struct kobj_attribute *attr, const char *buf,
-		size_t count)
-{
-	unsigned int input;
-
-	if (!sscanf(buf, "%d", &input))
-		return -EINVAL;
-
-	gb_qos_update_request(&gb_req_user, input);
-
-	return count;
-}
-
-static struct kobj_attribute global_boost_attr =
-__ATTR(global_boost, 0644, show_global_boost, store_global_boost);
-
-
-/**********************************************************************
  * Boost cpu selection (global boost, schedtune.prefer_perf)          *
  **********************************************************************/
 #define cpu_selected(cpu)	(cpu >= 0)
@@ -1961,82 +1929,16 @@ unlock:
 }
 
 /**********************************************************************
- * Ensure performance of cpufreq                                      *
- **********************************************************************/
-static int cpufreq_domain_count;
-
-#define CPU_QOS_CLASS_OFFSET		2
-#define CPU_QOS_CLASS(id)		(PM_QOS_CLUSTER0_FREQ_MIN \
-					 + (id * CPU_QOS_CLASS_OFFSET))
-
-static struct pm_qos_request *ensure_perf_qos;
-
-static ssize_t show_ensure_perf(struct kobject *kobj,
-		struct kobj_attribute *attr, char *buf)
-{
-	int i, ret = 0;
-
-	for (i = 0; i < cpufreq_domain_count; i++)
-		ret += snprintf(buf + ret, PAGE_SIZE - ret,
-			"[domain%d] requested value : %d, class value : %d\n",
-			i, pm_qos_read_req_value(CPU_QOS_CLASS(i), &ensure_perf_qos[i]),
-			pm_qos_request(CPU_QOS_CLASS(i)));
-
-	return ret;
-}
-
-static ssize_t store_ensure_perf(struct kobject *kobj,
-		struct kobj_attribute *attr, const char *buf,
-		size_t count)
-{
-	int domain, value;
-
-	if (!sscanf(buf, "%d %d", &domain, &value))
-		return -EINVAL;
-
-	if (value < 0 || domain < 0 || domain >= cpufreq_domain_count)
-		return -EINVAL;
-
-	pm_qos_update_request(&ensure_perf_qos[domain], value);
-
-	return count;
-}
-
-static struct kobj_attribute ensure_perf_attr =
-__ATTR(ensure_perf_cpufreq, 0644, show_ensure_perf, store_ensure_perf);
-
-extern int exynos_cpufreq_domain_count(void);
-static int init_ensure_perf(void)
-{
-	int i;
-
-	cpufreq_domain_count = exynos_cpufreq_domain_count();
-	if (!cpufreq_domain_count)
-		return -ENODEV;
-
-	ensure_perf_qos = kzalloc(sizeof(struct pm_qos_request)
-					* cpufreq_domain_count, GFP_KERNEL);
-	if (!ensure_perf_qos)
-		return -ENOMEM;
-
-	for (i = 0; i < cpufreq_domain_count; i++)
-		pm_qos_add_request(&ensure_perf_qos[i], CPU_QOS_CLASS(i), 0);
-
-	return 0;
-}
-late_initcall(init_ensure_perf);
-
-/**********************************************************************
  * Sysfs                                                              *
  **********************************************************************/
 static struct attribute *ehmp_attrs[] = {
-	&global_boost_attr.attr,
+	&exynos_global_boost_attr.attr,
 	&min_residency_attr.attr,
 	&up_threshold_attr.attr,
 	&down_threshold_attr.attr,
 	&top_overutil_attr.attr,
 	&bot_overutil_attr.attr,
-	&ensure_perf_attr.attr,
+	&exynos_ensure_perf_attr.attr,
 	&prefer_perf_attr.attr,
 	NULL,
 };
@@ -2049,11 +1951,14 @@ static struct kobject *ehmp_kobj;
 
 static int init_sysfs(void)
 {
-	int ret __maybe_unused;
+	int ret;
 
 	ehmp_kobj = kobject_create_and_add("ehmp", kernel_kobj);
+	if (!ehmp_kobj)
+		return -ENOMEM;
 	ret = sysfs_create_group(ehmp_kobj, &ehmp_group);
-
-	return 0;
+	if (ret)
+		kobject_put(ehmp_kobj);
+	return ret;
 }
 late_initcall(init_sysfs);

@@ -126,7 +126,7 @@ struct exynos_cpufreq_domain *last_domain(void)
 
 int exynos_cpufreq_domain_count(void)
 {
-	return last_domain()->id + 1;
+	return list_empty(&domains) ? 0 : last_domain()->id + 1;
 }
 
 static void enable_domain(struct exynos_cpufreq_domain *domain)

@@ -5,6 +5,9 @@
  * and the legacy sysfs ABI retain their original names.
  */
 #include <linux/init.h>
+#include <linux/kobject.h>
+#include <linux/pm_qos.h>
+#include <linux/slab.h>
 
 #include "sched.h"
 #include <linux/ehmp.h>
@@ -49,8 +52,16 @@ void gb_qos_update_request(struct gb_qos_request *req, u32 new_value)
 	spin_unlock_irqrestore(&gb_lock, flags);
 }
 
-#ifdef CONFIG_SCHED_EHMP
-ssize_t sched_show_global_boost(char *buf)
+/**********************************************************************
+ * Global boost                                                       *
+ **********************************************************************/
+static struct gb_qos_request gb_req_user =
+{
+	.name = "ehmp_gb_req_user",
+};
+
+static ssize_t show_global_boost(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
 {
 	struct gb_qos_request *req;
 	unsigned long flags;
@@ -63,6 +74,116 @@ ssize_t sched_show_global_boost(char *buf)
 	spin_unlock_irqrestore(&gb_lock, flags);
 	return count;
 }
+
+static ssize_t store_global_boost(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf,
+		size_t count)
+{
+	int input;
+
+	if (kstrtoint(buf, 10, &input) || input < 0)
+		return -EINVAL;
+
+	gb_qos_update_request(&gb_req_user, input);
+
+	return count;
+}
+
+struct kobj_attribute exynos_global_boost_attr =
+__ATTR(global_boost, 0644, show_global_boost, store_global_boost);
+
+
+/**********************************************************************
+ * Ensure performance of cpufreq                                      *
+ **********************************************************************/
+static int cpufreq_domain_count;
+
+static const int ensure_perf_classes[] = {
+	PM_QOS_CLUSTER0_FREQ_MIN,
+	PM_QOS_CLUSTER1_FREQ_MIN,
+};
+
+static struct pm_qos_request *ensure_perf_qos;
+
+static ssize_t show_ensure_perf(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
+{
+	int i, ret = 0, domains = smp_load_acquire(&cpufreq_domain_count);
+
+	for (i = 0; i < domains; i++)
+		ret += scnprintf(buf + ret, PAGE_SIZE - ret,
+			"[domain%d] requested value : %d, class value : %d\n",
+			i, pm_qos_read_req_value(ensure_perf_classes[i], &ensure_perf_qos[i]),
+			pm_qos_request(ensure_perf_classes[i]));
+
+	return ret;
+}
+
+static ssize_t store_ensure_perf(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf,
+		size_t count)
+{
+	int domain, value;
+
+	if (!sscanf(buf, "%d %d", &domain, &value))
+		return -EINVAL;
+
+	if (value < 0 || domain < 0 || domain >= smp_load_acquire(&cpufreq_domain_count))
+		return -EINVAL;
+
+	pm_qos_update_request(&ensure_perf_qos[domain], value);
+
+	return count;
+}
+
+struct kobj_attribute exynos_ensure_perf_attr =
+__ATTR(ensure_perf_cpufreq, 0644, show_ensure_perf, store_ensure_perf);
+
+extern int exynos_cpufreq_domain_count(void);
+static int init_ensure_perf(void)
+{
+	int i, count = exynos_cpufreq_domain_count();
+
+	if (count <= 0 || count > ARRAY_SIZE(ensure_perf_classes))
+		return -ENODEV;
+
+	ensure_perf_qos = kcalloc(count, sizeof(*ensure_perf_qos), GFP_KERNEL);
+	if (!ensure_perf_qos)
+		return -ENOMEM;
+
+	for (i = 0; i < count; i++)
+		pm_qos_add_request(&ensure_perf_qos[i], ensure_perf_classes[i], 0);
+	smp_store_release(&cpufreq_domain_count, count);
+	return 0;
+}
+late_initcall(init_ensure_perf);
+
+
+#ifndef CONFIG_SCHED_EHMP
+static struct attribute *exynos_ems_compat_attrs[] = {
+	&exynos_global_boost_attr.attr,
+	&exynos_ensure_perf_attr.attr,
+	NULL,
+};
+
+static const struct attribute_group exynos_ems_compat_group = {
+	.attrs = exynos_ems_compat_attrs,
+};
+
+static int __init ems_init_boost_compat(void)
+{
+	struct kobject *kobj;
+	int ret;
+
+	kobj = kobject_create_and_add("ehmp", kernel_kobj);
+	if (!kobj)
+		return -ENOMEM;
+	ret = sysfs_create_group(kobj, &exynos_ems_compat_group);
+	if (ret)
+		kobject_put(kobj);
+	return ret;
+}
+late_initcall(ems_init_boost_compat);
 #endif
 
 #define BOOT_BOOST_DURATION 40000000	/* microseconds */

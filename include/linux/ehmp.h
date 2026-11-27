@@ -61,8 +61,6 @@ extern void ehmp_update_max_cpu_capacity(int cpu, unsigned long val);
 extern void ehmp_update_overutilized(int cpu, unsigned long capacity);
 extern bool ehmp_trigger_lb(int src_cpu, int dst_cpu);
 
-ssize_t sched_show_global_boost(char *buf);
-
 #else
 static inline void exynos_init_entity_util_avg(struct sched_entity *se) { }
 static inline enum active_balance_reason
@@ -91,6 +89,8 @@ static inline bool ehmp_trigger_lb(int src_cpu, int dst_cpu) { return false; }
 #endif /* CONFIG_SCHED_EHMP */
 
 #if defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS)
+struct kobj_attribute;
+extern struct kobj_attribute exynos_global_boost_attr, exynos_ensure_perf_attr;
 unsigned long global_boost(void);
 int find_second_max_cap(void);
 void gb_qos_update_request(struct gb_qos_request *req, u32 new_value);
