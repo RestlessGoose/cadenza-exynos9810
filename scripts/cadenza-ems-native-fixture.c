@@ -86,6 +86,13 @@ int main(void)
 	assert(!ems_rt_fits(1, 0, 0, ULONG_MAX, 198));
 	assert(!ems_rt_fits(1, ULONG_MAX, 0, 0, 198));
 	assert(!ems_rt_fits(1, 0, ULONG_MAX, 0, 198));
+	assert(ems_rt_victim_eligible(30, 60, 100, 60, 10, 198));
+	assert(!ems_rt_victim_eligible(60, 60, 100, 60, 10, 198));
+	assert(!ems_rt_victim_eligible(70, 60, 100, 60, 10, 198));
+	assert(!ems_rt_victim_eligible(30, 100, 100, 60, 10, 198));
+	assert(!ems_rt_victim_eligible(30, 60, 100, 60, ULONG_MAX, 198));
+	assert(ems_rt_lighter(80, 198, 320, 679));
+	assert(!ems_rt_lighter(90, 198, 45, 99));
 
 	assert(ems_band_has_room(70, 100, 70));
 	assert(!ems_band_has_room(71, 100, 70));

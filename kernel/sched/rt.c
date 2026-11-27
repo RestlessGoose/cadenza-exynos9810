@@ -2079,7 +2079,7 @@ static void check_preempt_curr_rt(struct rq *rq, struct task_struct *p, int flag
 	if (p->prio < rq->curr->prio) {
 		resched_curr(rq);
 		return;
-	} else if (test_victim_flag(p)) {
+	} else if (test_victim_flag(p) && !ems_native_enabled()) {
 		requeue_task_rt(rq, p, 1);
 		resched_curr(rq);
 		return;
@@ -2613,6 +2613,8 @@ static int ems_find_rt_cpu(struct task_struct *task, const struct cpumask *lowes
 	unsigned int threshold = READ_ONCE(frt_boost_threshold);
 	bool boost = threshold && demand >= threshold;
 	unsigned long best_cap = 0, best_spare = 0;
+	unsigned long victim_rt = 0, victim_cap = 0;
+	int victim = -1;
 	bool best_idle = false, accounted = READ_ONCE(task->rt.avg.last_update_time);
 
 	if (!demand)
@@ -2638,8 +2640,26 @@ static int ems_find_rt_cpu(struct task_struct *task, const struct cpumask *lowes
 		rt = READ_ONCE(rq->rt.avg.util_avg);
 		if (accounted && cpu == prev)
 			rt -= min(rt, demand);
-		if (!ems_rt_fits(demand, fair, rt, dl, cap))
+		if (!ems_rt_fits(demand, fair, rt, dl, cap)) {
+			int prio = READ_ONCE(rq->rt.highest_prio.curr);
+
+			/*
+			 * CPUpri supplied the lowest-priority bucket. Rank
+			 * its strictly lower priority RT incumbents by
+			 * normalized RT occupancy without tagging tasks.
+			 */
+			if (ems_rt_victim_eligible(task->prio, prio, MAX_RT_PRIO,
+						    demand, dl, cap)) {
+				rt = min(rt, cap);
+				if (victim < 0 ||
+				    ems_rt_lighter(rt, cap, victim_rt, victim_cap)) {
+					victim = cpu;
+					victim_rt = rt;
+					victim_cap = cap;
+				}
+			}
 			continue;
+		}
 
 		spare = cap - dl - fair - rt - demand;
 		idle = idle_cpu(cpu);
@@ -2662,7 +2682,14 @@ static int ems_find_rt_cpu(struct task_struct *task, const struct cpumask *lowes
 		best_spare = spare;
 		best_idle = idle;
 	}
-	if (best >= 0 && (!cpu_active(best) || !cpu_online(best) ||
+	if (best < 0 && victim >= 0) {
+		int prio = READ_ONCE(cpu_rq(victim)->rt.highest_prio.curr);
+
+		if (task->prio < prio && prio < MAX_RT_PRIO)
+			best = victim;
+	}
+	if (best >= 0 && (task->prio >= READ_ONCE(cpu_rq(best)->rt.highest_prio.curr) ||
+	    !cpu_active(best) || !cpu_online(best) ||
 	    READ_ONCE(cpu_rq(best)->rd) != rd || READ_ONCE(cpu_rq(prev)->rd) != rd ||
 	    !cpumask_test_cpu(best, tsk_cpus_allowed(task))))
 		best = -1;

@@ -37,6 +37,21 @@ static inline bool ems_rt_fits(unsigned long task, unsigned long cfs,
 	       task < cap - dl - cfs - rt;
 }
 
+static inline bool ems_rt_victim_eligible(int task_prio, int incumbent_prio,
+					   int max_rt_prio, unsigned long task,
+					   unsigned long dl, unsigned long cap)
+{
+	return task_prio < incumbent_prio && incumbent_prio < max_rt_prio &&
+	       dl < cap && task < cap - dl;
+}
+
+/* Callers cap utilization and capacity to the scheduler's 1024 scale. */
+static inline bool ems_rt_lighter(unsigned long util, unsigned long cap,
+				  unsigned long best_util, unsigned long best_cap)
+{
+	return util * best_cap < best_util * cap;
+}
+
 static inline bool ems_ontime_allow_demote(unsigned int task,
 					   unsigned int dst_fair,
 					   unsigned int down_pct,
