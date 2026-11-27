@@ -40,7 +40,8 @@ struct platform_boost_info {
 	int lock_clock;
 } platform_boost_info;
 
-void gpexwa_platform_boost_set(void) {
+void gpexwa_platform_boost_set(void)
+{
 	mutex_lock(&platform_boost_info.gpu_sched_hmp_lock);
 	if (!platform_boost_info.ctx_need_qos) {
 		platform_boost_info.ctx_need_qos = true;
@@ -51,7 +52,8 @@ void gpexwa_platform_boost_set(void) {
 	gpexbe_qos_request_update_timeout(PMQOS_MIDDLE | PMQOS_MIN, platform_boost_info.lock_clock, QOS_TIMEOUT);
 }
 
-void gpexwa_platform_boost_unset() {
+void gpexwa_platform_boost_unset(void)
+{
 	mutex_lock(&platform_boost_info.gpu_sched_hmp_lock);
 	if (platform_boost_info.ctx_need_qos) {
 		platform_boost_info.ctx_need_qos = false;
@@ -60,7 +62,8 @@ void gpexwa_platform_boost_unset() {
 	mutex_unlock(&platform_boost_info.gpu_sched_hmp_lock);
 }
 
-bool gpexwa_platform_boost_skip_ifpo_power_down(void) {
+bool gpexwa_platform_boost_skip_ifpo_power_down(void)
+{
 	return platform_boost_info.ctx_need_qos;
 }
 
