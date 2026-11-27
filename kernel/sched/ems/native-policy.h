@@ -25,6 +25,11 @@ static inline bool ems_ontime_mature(u64 start, u64 runtime, u64 residency)
 	return start && runtime - (start - 1) >= residency;
 }
 
+static inline bool ems_band_has_room(u64 util, u64 cap, unsigned int crowd)
+{
+	return cap && util * 100 <= cap * crowd;
+}
+
 static inline bool ems_rt_fits(unsigned long task, unsigned long cfs,
 			       unsigned long rt, unsigned long dl, unsigned long cap)
 {

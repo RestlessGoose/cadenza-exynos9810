@@ -23,6 +23,9 @@ int schedtune_need_group_balance(struct task_struct *p);
 int schedtune_perf_threshold(void);
 
 int schedtune_prefer_idle(struct task_struct *tsk);
+#ifdef CONFIG_SCHED_EMS
+bool schedtune_process_band(struct task_struct *p);
+#endif
 int schedtune_prefer_perf(struct task_struct *tsk);
 
 void schedtune_exit_task(struct task_struct *tsk);

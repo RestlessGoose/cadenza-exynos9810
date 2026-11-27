@@ -41,6 +41,7 @@ static int ems_model_show(struct seq_file *m, void *unused)
 	seq_printf(m, "ontime_up_pct=%u ontime_down_pct=%u ontime_residency_us=%u\n",
 		   model->ontime_up_pct, model->ontime_down_pct,
 		   model->ontime_residency_us);
+	seq_printf(m, "band_stages=%u\n", model->nr_band_stages);
 	seq_printf(m, "prefer_perf_services=%u\n", model->nr_services);
 	get_online_cpus();
 	for (i = 0; i < model->nr_groups; i++) {

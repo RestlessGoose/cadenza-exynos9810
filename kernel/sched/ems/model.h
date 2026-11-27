@@ -42,19 +42,32 @@ struct ems_service {
 	struct ems_service_masks normal, light, heavy;
 };
 
+struct ems_band_stage {
+	cpumask_t cpus;
+	unsigned int crowd;
+	bool aggregate;
+};
+
 struct ems_model {
 	unsigned int nr_groups;
 	unsigned int ontime_up_pct, ontime_down_pct;
 	unsigned int ontime_residency_us;
 	unsigned int nr_services;
 	const struct ems_service *services;
+	unsigned int nr_band_stages;
+	const struct ems_band_stage *band_stages;
 	struct ems_group groups[];
 };
+
+struct sched_domain;
 
 /* The complete model and its boot-time tables live for the kernel lifetime. */
 const struct ems_model *ems_model_get(void);
 const struct ems_group *ems_group_for_cpu(const struct ems_model *model, int cpu);
 void ems_read_services(struct ems_model *model);
+void ems_read_band_stages(struct ems_model *model);
+bool ems_band_stage_available(const struct ems_band_stage *stage,
+			       struct sched_domain *sd);
 void ems_map_opp(const struct ems_group *group, struct ems_opp *opp);
 int ems_model_error(void);
 

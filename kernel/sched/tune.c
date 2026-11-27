@@ -181,6 +181,9 @@ struct schedtune {
 	/* Hint to bias scheduling of tasks on that SchedTune CGroup
 	 * towards high performance CPUs */
 	int prefer_perf;
+#ifdef CONFIG_SCHED_EMS
+	bool band;
+#endif
 
 	/* SchedTune group balancer */
 	struct group_balancer gb;
@@ -593,6 +596,37 @@ int schedtune_task_boost(struct task_struct *p)
 
 	return task_boost;
 }
+
+#ifdef CONFIG_SCHED_EMS
+/* Caller holds RCU. No custom band or task membership references are kept. */
+bool schedtune_process_band(struct task_struct *p)
+{
+	struct task_struct *leader;
+
+	if (!READ_ONCE(schedtune_initialized))
+		return false;
+	if (READ_ONCE(task_schedtune(p)->band))
+		return true;
+
+	/* A thread inherits its process leader's opt-in, including after fork. */
+	leader = READ_ONCE(p->group_leader);
+	return leader != p && READ_ONCE(task_schedtune(leader)->band);
+}
+
+static u64 band_read(struct cgroup_subsys_state *css, struct cftype *cft)
+{
+	return READ_ONCE(css_st(css)->band);
+}
+
+static int band_write(struct cgroup_subsys_state *css, struct cftype *cft,
+		      u64 band)
+{
+	if (band > 1)
+		return -EINVAL;
+	WRITE_ONCE(css_st(css)->band, band);
+	return 0;
+}
+#endif
 
 int schedtune_prefer_idle(struct task_struct *p)
 {
@@ -1024,6 +1058,13 @@ static struct cftype files[] = {
 		.read_u64 = prefer_perf_read,
 		.write_u64 = prefer_perf_write,
 	},
+#ifdef CONFIG_SCHED_EMS
+	{
+		.name = "band",
+		.read_u64 = band_read,
+		.write_u64 = band_write,
+	},
+#endif
 	{
 		.name = "gb_util",
 		.read_u64 = gb_util_read,

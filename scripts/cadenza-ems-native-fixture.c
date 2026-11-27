@@ -87,6 +87,11 @@ int main(void)
 	assert(!ems_rt_fits(1, ULONG_MAX, 0, 0, 198));
 	assert(!ems_rt_fits(1, 0, ULONG_MAX, 0, 198));
 
+	assert(ems_band_has_room(70, 100, 70));
+	assert(!ems_band_has_room(71, 100, 70));
+	assert(!ems_band_has_room(0, 0, 70));
+	assert(!ems_band_has_room(260, 200, 95));
+	assert(ems_band_has_room(260, 400, 70)); /* Aggregate stage. */
 	assert(!ems_ontime_mature(0, 20000, 8192));
 	assert(!ems_ontime_mature(1, 8191, 8192));
 	assert(ems_ontime_mature(1, 8192, 8192));

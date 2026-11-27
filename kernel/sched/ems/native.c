@@ -37,6 +37,7 @@ enum ems_native_pick {
 	EMS_PICK_PERFORMANCE,
 	EMS_PICK_IDLE,
 	EMS_PICK_SPARE,
+	EMS_PICK_BAND,
 };
 
 struct ems_native_limits {
@@ -47,7 +48,7 @@ struct ems_native_limits {
 
 struct ems_native_cpu {
 	int cpu;
-	unsigned int nominal, fair, spare;
+	unsigned int nominal, fair, spare, util;
 	bool idle;
 	const struct ems_group *group;
 	struct ems_native_limits limits;
@@ -100,7 +101,9 @@ static bool ems_native_rank(enum ems_native_pick pick,
 		return trial->nominal < best->nominal;
 	if (pick != EMS_PICK_SPARE && trial->idle != best->idle)
 		return trial->idle;
-	if (trial->spare != best->spare)
+	if (pick == EMS_PICK_BAND && trial->util != best->util)
+		return trial->util < best->util;
+	if (pick != EMS_PICK_BAND && trial->spare != best->spare)
 		return trial->spare > best->spare;
 	return trial->cpu == prev || (best->cpu != prev && trial->cpu < best->cpu);
 }
@@ -123,6 +126,7 @@ static bool ems_native_sample(struct task_struct *p, struct sched_domain *sd,
 	if (!ems_native_fit(task, cfs, rt, trial->fair, trial->limits.ceiling))
 		return false;
 	trial->idle = idle_cpu(cpu);
+	trial->util = cfs;
 	trial->spare = trial->fair - cfs - task;
 	return true;
 }
@@ -247,6 +251,30 @@ static int ems_native_service(const struct ems_model *model,
 	return ems_native_service_masks(model, sd, p, prev, task, accounted, &rule->normal);
 }
 
+static int ems_native_band(const struct ems_model *model, struct sched_domain *sd,
+			   struct task_struct *p, int prev, unsigned int task,
+			   bool accounted)
+{
+#ifdef CONFIG_CGROUP_SCHEDTUNE
+	unsigned int i;
+
+	if (!model->nr_band_stages || !schedtune_process_band(p))
+		return -1;
+	for (i = 0; i < model->nr_band_stages; i++) {
+		const struct ems_band_stage *stage = &model->band_stages[i];
+		int cpu;
+
+		if (!ems_band_stage_available(stage, sd))
+			continue;
+		cpu = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
+					     EMS_PICK_BAND, 0, &stage->cpus);
+		if (cpu >= 0 && ems_band_stage_available(stage, sd))
+			return cpu;
+	}
+#endif
+	return -1;
+}
+
 static int ems_native_energy(struct sched_domain *sd, struct task_struct *p,
 			      int prev, unsigned int task)
 {
@@ -302,7 +330,22 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 		return target;
 	}
 
-	if (pref > 0 || boost > 0 || global_boost()) {
+	if (pref > 0) {
+		target = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
+					     EMS_PICK_PERFORMANCE, 0, NULL);
+		if (target >= 0) {
+			*policy = "performance";
+			return target;
+		}
+	}
+
+	target = ems_native_band(model, sd, p, prev, task, accounted);
+	if (target >= 0) {
+		*policy = "band";
+		return target;
+	}
+
+	if (pref <= 0 && (boost > 0 || global_boost())) {
 		target = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
 					     EMS_PICK_PERFORMANCE, 0, NULL);
 		if (target >= 0) {
