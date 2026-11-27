@@ -8,6 +8,9 @@ N975F Android 12 OSRC Linux 4.14.113 under
 `SM-N975F_EUR_12_Opensource/Kernel`. References below are paths within the
 respective trees.
 
+See the [Stage 3B assessment](ems-balance-assessment.md) for the hardware
+results, expanded trace and current compilation status.
+
 ## Cadenza execution and decision points
 
 | Path | Source and ownership | Relationship to EMS wakeup placement |
