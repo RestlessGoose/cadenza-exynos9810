@@ -59,6 +59,7 @@ def capture(path):
     events, reasons, assessments, directions = (Counter() for _ in range(4))
     no_fit, no_fit_comm, observations_comm = (Counter() for _ in range(3))
     source_hints = Counter()
+    initiations, stopper = Counter(), Counter()
     first = last = None
     pending = {}
     matched = unmatched = reason_mismatches = assessment_mismatches = detail_mismatches = 0
@@ -116,6 +117,14 @@ def capture(path):
                 no_fit["ceiling_only"] += ceiling_full and not fair_full
                 no_fit["both"] += fair_full and ceiling_full
                 no_fit["rt_turns_ceiling_test_into_failure"] += task + cfs < ceiling <= task + cfs + rt
+            elif event == "ems_balance_initiate":
+                row = dict(field.split("=", 1) for field in payload.split())
+                src, target = int(row["src"]), int(row["target"])
+                route = f"{'A55' if src < 4 else 'M3'}->{'A55' if target < 4 else 'M3'}"
+                initiations[row["reason"], row["outcome"], row["idle"], route] += 1
+            elif event == "ems_balance_stop":
+                row = dict(field.split("=", 1) for field in payload.split())
+                stopper[row["outcome"]] += 1
             elif event == "sched_migrate_task" and cpu in pending:
                 match = MIGRATE.fullmatch(payload.strip())
                 if not match:
@@ -143,6 +152,12 @@ def capture(path):
         "detail_mismatches": detail_mismatches,
         "no_fit": dict(no_fit), "assessments": dict(assessments),
         "relief": dict(source_hints),
+        "initiations": [
+            {"reason": reason, "outcome": outcome, "idle": idle,
+             "route": route, "count": count}
+            for (reason, outcome, idle, route), count in initiations.most_common()
+        ],
+        "stopper": dict(stopper),
         "top_observation_comms": observations_comm.most_common(10),
         "top_no_fit_comms": no_fit_comm.most_common(10),
     }
