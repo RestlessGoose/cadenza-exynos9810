@@ -228,6 +228,17 @@ def main():
             "stop_one_cpu_nowait(") < timed.index("rq->active_balance = 0;") < timed.index("put_task_struct(p)")
 
 
+        pressure = (EMS / "pressure.c").read_text()
+        start = pressure.index("static struct sched_domain_shared *ems_pressure_shared(")
+        end = pressure.index("void ems_pressure_update_cpu(")
+        (tmp / "pressure.inc").write_text(pressure[start:end])
+        subprocess.run(
+            cc + ["-std=gnu11", "-O2", "-I", tmp,
+                  ROOT / "scripts/cadenza-ems-pressure-fixture.c", "-o", binary],
+            check=True,
+        )
+        subprocess.run([binary], check=True)
+
         util = (EMS / "util.h").read_text()
         util = util[util.index("static inline unsigned long ems_remove_util("):].split("\n}\n", 1)[0]
         (tmp / "util.inc").write_text(util + "\n}\n")

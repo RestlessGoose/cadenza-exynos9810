@@ -6862,7 +6862,7 @@ sd_init(struct sched_domain_topology_level *tl,
 	 */
 	if ((sd->flags & SD_SHARE_PKG_RESOURCES) ||
 	    (IS_ENABLED(CONFIG_SCHED_EMS) && IS_ENABLED(CONFIG_SCHED_DEBUG) &&
-	     !(sd->flags & SD_OVERLAP))) {
+	     !(tl->flags & SDTL_OVERLAP) && !sched_feat(FORCE_SD_OVERLAP))) {
 		sd->shared = *per_cpu_ptr(sdd->sds, sd_id);
 		atomic_inc(&sd->shared->ref);
 		atomic_set(&sd->shared->nr_busy_cpus, sd_weight);
