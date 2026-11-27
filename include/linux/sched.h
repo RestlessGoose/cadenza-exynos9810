@@ -1185,6 +1185,10 @@ struct eas_stats {
 struct sched_domain_shared {
 	atomic_t	ref;
 	atomic_t	nr_busy_cpus;
+#ifdef CONFIG_SCHED_EMS
+	atomic64_t	ems_pressure_events;
+	atomic64_t	ems_pressure_scanned;
+#endif
 	int		has_idle_cores;
 };
 

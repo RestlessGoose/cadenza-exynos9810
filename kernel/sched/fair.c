@@ -44,6 +44,7 @@
 #include "ems/migration.h"
 #include "ems/native.h"
 #include "ems/native-policy.h"
+#include "ems/pressure.h"
 
 /*
  * Targeted preemption latency for CPU-bound tasks:
@@ -4973,6 +4974,8 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 		 */
 		if (task_new || task_wakeup)
 			update_capacity_of(cpu_of(rq));
+		if (ems_native_enabled())
+			ems_pressure_update_cpu(rq);
 	}
 
 #endif /* CONFIG_SMP */
@@ -8833,6 +8836,8 @@ static inline void update_sd_lb_stats(struct lb_env *env, struct sd_lb_stats *sd
 	struct sg_lb_stats tmp_sgs;
 	int load_idx, prefer_sibling = 0;
 	bool overload = false, overutilized = false;
+	bool pressure = false;
+	u64 token = env->ems ? ems_pressure_snapshot(env->sd) : 0;
 
 	if (child && child->flags & SD_PREFER_SIBLING)
 		prefer_sibling = 1;
@@ -8855,6 +8860,7 @@ static inline void update_sd_lb_stats(struct lb_env *env, struct sd_lb_stats *sd
 
 		update_sg_lb_stats(env, sg, load_idx, local_group, sgs,
 						&overload, &overutilized);
+		pressure |= sgs->ems_pressure;
 
 		if (local_group)
 			goto next_group;
@@ -8902,6 +8908,11 @@ next_group:
 		env->fbq_type = fbq_classify_group(&sds->busiest_stat);
 
 	env->src_grp_nr_running = sds->busiest_stat.sum_nr_running;
+
+	if (env->ems)
+		ems_pressure_scan(env->sd, token, pressure,
+			cpumask_subset(sched_domain_span(env->sd), env->cpus) &&
+			cpumask_subset(sched_domain_span(env->sd), cpu_active_mask));
 
 	if (!lb_sd_parent(env->sd)) {
 		/* update overload indicator if we are at root domain */
@@ -9163,13 +9174,14 @@ static struct sched_group *find_busiest_group(struct lb_env *env)
 
 	if (env->ems) {
 		/*
-		 * Use the pressure scan from the actual participating CPUs.
+		 * Use fresh group observations and pending domain pressure.
 		 * Leave generic packing, misfit and retry escapes available.
 		 * The root overutilized latch is still owned by update_sd_lb_stats().
 		 */
 		busiest = &sds.busiest_stat;
 		if (sds.busiest &&
-		    !ems_lbt_allows(busiest->ems_pressure, busiest->group_no_capacity,
+		    !ems_lbt_allows(busiest->ems_pressure || ems_domain_busy(env->sd),
+				   busiest->group_no_capacity,
 				   busiest->group_type == group_misfit_task,
 				   busiest->group_type == group_imbalanced,
 				   env->sd->flags & SD_ASYM_PACKING,
@@ -10359,6 +10371,11 @@ static inline bool nohz_kick_needed(struct rq *rq)
 
 	sd = rcu_dereference(rq->sd);
 	if (sd) {
+		if (rq->nr_running >= 2 && ems_native_enabled() &&
+		    ems_domain_busy(sd)) {
+			kick = true;
+			goto unlock;
+		}
 		if ((rq->cfs.h_nr_running >= 1) &&
 				check_cpu_capacity(rq, sd)) {
 			kick = true;
@@ -10464,6 +10481,8 @@ static void task_tick_fair(struct rq *rq, struct task_struct *curr, int queued)
 	}
 
 	rq->misfit_task = !task_fits_max(curr, rq->cpu);
+	if (ems_native_enabled())
+		ems_pressure_update_cpu(rq);
 #endif
 #ifdef CONFIG_EXYNOS_HOTPLUG_GOVERNOR
 	exynos_hpgov_update_rq_load(rq->cpu);

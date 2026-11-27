@@ -6853,10 +6853,12 @@ sd_init(struct sched_domain_topology_level *tl,
 	}
 
 	/*
-	 * For all levels sharing cache; connect a sched_domain_shared
-	 * instance.
+	 * Non-overlapping EMS levels share pressure for their lifetime.
+	 * LLC users still select a cache-sharing level by SD flags.
 	 */
-	if (sd->flags & SD_SHARE_PKG_RESOURCES) {
+	if ((sd->flags & SD_SHARE_PKG_RESOURCES) ||
+	    (IS_ENABLED(CONFIG_SCHED_EMS) && IS_ENABLED(CONFIG_SCHED_DEBUG) &&
+	     !(sd->flags & SD_OVERLAP))) {
 		sd->shared = *per_cpu_ptr(sdd->sds, sd_id);
 		atomic_inc(&sd->shared->ref);
 		atomic_set(&sd->shared->nr_busy_cpus, sd_weight);

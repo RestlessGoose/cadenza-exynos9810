@@ -11,6 +11,7 @@
 #include "../tune.h"
 #include "native.h"
 #include "native-policy.h"
+#include "pressure.h"
 #include "placement.h"
 #include "util.h"
 
@@ -203,10 +204,11 @@ static int ems_native_energy(struct sched_domain *sd, struct task_struct *p,
 {
 	struct ems_placement_result result = {};
 
-	if (!task || !sched_feat(ENERGY_AWARE) || READ_ONCE(cpu_rq(prev)->rd->overutilized))
+	if (!task || !sched_feat(ENERGY_AWARE) || ems_domain_busy(sd) ||
+	    READ_ONCE(cpu_rq(prev)->rd->overutilized))
 		return -1;
 	ems_select_placement(sd, p, prev, -1, false, &result);
-	if (sd == rcu_dereference(per_cpu(sd_ea, prev)) &&
+	if (sd == rcu_dereference(per_cpu(sd_ea, prev)) && !ems_domain_busy(sd) &&
 	    ems_placement_valid(sd, p, prev, &result))
 		return result.cpu;
 	return -1;
