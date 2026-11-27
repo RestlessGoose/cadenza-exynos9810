@@ -1082,17 +1082,6 @@ static int cpufreq_add_policy_cpu(struct cpufreq_policy *policy, unsigned int cp
 	if (cpumask_test_cpu(cpu, policy->cpus))
 		return 0;
 
-#if defined (CONFIG_CPU_FREQ_GOV_SCHEDUTIL)
-	/*
-	 * If current governor is schedutil and hp governor is enabled,
-	 * using sugov_fast_start for reducing hp time
-	 */
-	if (((cpu != policy->cpu) && !cpufreq_suspended) &&
-		(policy->governor && !strncasecmp(policy->governor->name, "schedutil", CPUFREQ_NAME_LEN)))
-		if (sugov_fast_start(policy, cpu))
-				return 0;
-#endif
-
 	down_write(&policy->rwsem);
 	if (has_target())
 		cpufreq_stop_governor(policy);
@@ -1427,15 +1416,6 @@ static int cpufreq_offline(unsigned int cpu)
 
 	down_write(&policy->rwsem);
 
-#if defined(CONFIG_EXYNOS_HOTPLUG_GOVERNOR) && defined(CONFIG_CPU_FREQ_GOV_SCHEDUTIL)
-	if (cpu != policy->cpu) {
-		if (!cpufreq_suspended && policy->governor) {
-			cpufreq_remove_update_util_hook(cpu);
-			cpumask_clear_cpu(cpu, policy->cpus);
-		}
-		goto unlock;
-	}
-#endif
 	if (has_target())
 		cpufreq_stop_governor(policy);
 

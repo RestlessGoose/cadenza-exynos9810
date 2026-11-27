@@ -72,6 +72,9 @@ static struct {
 	/* Control cpu hotplug operation */
 	bool			enabled;
 
+	/* ACME must be operational before processing Exynos9810 requests. */
+	bool			boot_ready;
+
 	/* flag for suspend */
 	bool			suspended;
 
@@ -102,6 +105,7 @@ static struct {
 	struct kobject		*kobj;
 } cpu_hotplug = {
 	.lock = __MUTEX_INITIALIZER(cpu_hotplug.lock),
+	.boot_ready = !IS_ENABLED(CONFIG_CADENZA_POWER_ENVELOPE),
 };
 
 static inline void cpu_hotplug_suspend(bool enable)
@@ -119,16 +123,6 @@ static inline void update_enable_flag(bool enable)
 	mutex_unlock(&cpu_hotplug.lock);
 }
 
-struct kobject *exynos_cpu_hotplug_kobj(void)
-{
-	return cpu_hotplug.kobj;
-}
-
-bool exynos_cpu_hotplug_enabled(void)
-{
-	return cpu_hotplug.enabled;
-}
-
 /*
  * If somebody requests CPU hotplug, hotplug driver creates cpumask with minimum
  * and maxinum online CPU in PM QoS. The number of online CPU will be same as
@@ -139,31 +133,28 @@ bool exynos_cpu_hotplug_enabled(void)
 extern struct cpumask early_cpu_mask;
 static struct cpumask create_cpumask(void)
 {
-	int online_cpu_min, online_cpu_max;
+	int limit;
 	int cpu;
 	struct cpumask mask;
 
-	online_cpu_min = min(pm_qos_request(PM_QOS_CPU_ONLINE_MIN), nr_cpu_ids);
-	online_cpu_max = min(pm_qos_request(PM_QOS_CPU_ONLINE_MAX), nr_cpu_ids);
+	limit = clamp_t(int, pm_qos_request(PM_QOS_CPU_ONLINE_MAX), 1, nr_cpu_ids);
+	/* Manual mode does not bring CPUs up to meet the default minimum. */
+	if (!cpu_hotplug.enabled) {
+		cpumask_copy(&mask, cpu_online_mask);
+		for (cpu = nr_cpu_ids - 1;
+		     cpu > 0 && cpumask_weight(&mask) > limit; cpu--)
+			cpumask_clear_cpu(cpu, &mask);
+		return mask;
+	}
 
+	limit = min(limit, pm_qos_request(PM_QOS_CPU_ONLINE_MIN));
 	cpumask_clear(&mask);
-
 	for_each_possible_cpu (cpu) {
 		if (!cpumask_test_cpu(cpu, &early_cpu_mask))
 			continue;
 
-		if (cpumask_weight(&mask) < online_cpu_min)
+		if (cpumask_weight(&mask) < limit)
 			cpumask_set_cpu(cpu, &mask);
-		else
-			break;
-	}
-
-	for (cpu = nr_cpu_ids - 1; cpu >= 0; cpu--) {
-		if (!cpumask_test_cpu(cpu, &early_cpu_mask))
-			continue;
-
-		if (cpumask_weight(&mask) > online_cpu_max)
-			cpumask_clear_cpu(cpu, &mask);
 		else
 			break;
 	}
@@ -228,8 +219,6 @@ int exynos_cpuhotplug_register_notifier(struct notifier_block *nb,
 							unsigned int list)
 {
 	int ret;
-	if (!cpu_hotplug.enabled)
-		return -EINVAL;
 
 	ret = blocking_notifier_chain_register(
 			&exynos_cpuhotplug_notifier_list, nb);
@@ -242,8 +231,6 @@ int exynos_cpuhotplug_unregister_notifier(struct notifier_block *nb,
 							unsigned int list)
 {
 	int ret;
-	if (!cpu_hotplug.enabled)
-		return -EINVAL;
 
 	ret = blocking_notifier_chain_unregister(
 			&exynos_cpuhotplug_notifier_list, nb);
@@ -261,10 +248,9 @@ static int do_cpu_hotplug(bool fast_hp)
 
 	mutex_lock(&cpu_hotplug.lock);
 	/*
-	 * If cpu hotplug is disabled or suspended,
-	 * do_cpu_hotplug() do nothing.
+	 * Keep QoS requests pending until ACME can enforce the envelope.
 	 */
-	if (!cpu_hotplug.enabled || cpu_hotplug.suspended) {
+	if (!cpu_hotplug.boot_ready || cpu_hotplug.suspended) {
 		mutex_unlock(&cpu_hotplug.lock);
 		return 0;
 	}
@@ -290,13 +276,14 @@ static int do_cpu_hotplug(bool fast_hp)
 	scnprintf(cpus_buf, sizeof(cpus_buf), "%*pbl", cpumask_pr_args(&disable_cpus));
 	pr_info("%s: disable_cpus=%s fast_hp=%d\n", __func__, cpus_buf, fast_hp);
 
-	if (!cpumask_empty(&enable_cpus))
-		ret = do_cpu_up(enable_cpus, fast_hp);
+	/* Make room before onlining CPUs if the requested mask changed. */
+	if (!cpumask_empty(&disable_cpus))
+		ret = do_cpu_down(disable_cpus, fast_hp);
 	if (ret)
 		goto out;
 
-	if (!cpumask_empty(&disable_cpus))
-		ret = do_cpu_down(disable_cpus, fast_hp);
+	if (!cpumask_empty(&enable_cpus))
+		ret = do_cpu_up(enable_cpus, fast_hp);
 
 out:
 	/* If it fails to complete cpu hotplug request, retries after 100ms */
@@ -316,42 +303,6 @@ out:
 static void cpu_hotplug_work(struct work_struct *work)
 {
 	do_cpu_hotplug(false);
-}
-
-static int control_cpu_hotplug(bool enable)
-{
-	struct cpumask mask;
-	int ret = 0;
-
-	if (enable) {
-		update_enable_flag(true);
-		do_cpu_hotplug(false);
-	} else {
-		mutex_lock(&cpu_hotplug.lock);
-
-		cpumask_setall(&mask);
-		cpumask_andnot(&mask, &mask, cpu_online_mask);
-		cpumask_and(&mask, &mask, &early_cpu_mask);
-
-		/*
-		 * If it success to enable all CPUs, clear cpu_hotplug.enabled flag.
-		 * Since then all hotplug requests are ignored.
-		 */
-		ret = cpu_hotplug_in(&mask);
-		if (!ret) {
-			/*
-			 * In this position, can't use update_enable_flag()
-			 * because already taken cpu_hotplug.lock
-			 */
-			cpu_hotplug.enabled = false;
-		} else {
-			pr_err("Fail to disable cpu hotplug, please try again\n");
-		}
-
-		mutex_unlock(&cpu_hotplug.lock);
-	}
-
-	return ret;
 }
 
 /*
@@ -428,8 +379,7 @@ attr_online_cpu(max);
  * #echo 1 > /sys/power/cpuhotplug/enabled => enable
  * #echo 0 > /sys/power/cpuhotplug/enabled => disable
  *
- * If enabled become 0, hotplug driver enable the all cpus and no hotplug
- * operation happen from hotplug driver.
+ * A value of 0 leaves CPUs under manual control, subject to QoS maxima.
  */
 static ssize_t show_cpu_hotplug_enable(struct kobject *kobj,
 		struct kobj_attribute *attr, char *buf)
@@ -442,12 +392,15 @@ static ssize_t store_cpu_hotplug_enable(struct kobject *kobj,
 		size_t count)
 {
 	int input;
+	int ret;
 
 	if (!sscanf(buf, "%d", &input))
 		return -EINVAL;
 
-	control_cpu_hotplug(!!input);
-
+	update_enable_flag(!!input);
+	ret = do_cpu_hotplug(false);
+	if (ret)
+		return ret;
 	return count;
 }
 
@@ -689,13 +642,16 @@ static struct notifier_block exynos_cpu_hotplug_nb = {
 	.notifier_call = exynos_cpu_hotplug_pm_notifier,
 };
 
-
-static struct pm_qos_request default_min_cpu_hotplug_request;
-void exynos_cpu_hotplug_gov_activated(void)
+/* ACME calls this after its CPUFreq driver and domains are operational. */
+void __init exynos_cpu_hotplug_cpufreq_ready(void)
 {
-	pm_qos_update_request(&default_min_cpu_hotplug_request,
-				PM_QOS_CPU_ONLINE_MIN_DEFAULT_VALUE);
+	mutex_lock(&cpu_hotplug.lock);
+	cpu_hotplug.boot_ready = true;
+	mutex_unlock(&cpu_hotplug.lock);
+	do_cpu_hotplug(false);
 }
+
+static struct pm_qos_request boot_min_cpu_hotplug_request;
 
 static void __init cpu_hotplug_pm_qos_init(void)
 {
@@ -705,7 +661,8 @@ static void __init cpu_hotplug_pm_qos_init(void)
 	pm_qos_add_notifier(PM_QOS_CPU_ONLINE_MIN, &cpu_hotplug_qos_notifier);
 	pm_qos_add_notifier(PM_QOS_CPU_ONLINE_MAX, &cpu_hotplug_qos_notifier);
 
-	pm_qos_add_request(&default_min_cpu_hotplug_request,
+	/* Keep the CPUs admitted at boot available unless a maximum limits them. */
+	pm_qos_add_request(&boot_min_cpu_hotplug_request,
 				PM_QOS_CPU_ONLINE_MIN, default_min);
 
 	/* Add PM QoS for sysfs node */

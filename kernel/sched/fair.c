@@ -10171,9 +10171,6 @@ void nohz_balance_enter_idle(int cpu)
 	 */
 	if (on_null_domain(cpu_rq(cpu)))
 		return;
-#ifdef CONFIG_EXYNOS_HOTPLUG_GOVERNOR
-	exynos_hpgov_update_rq_load(cpu);
-#endif
 	cpumask_set_cpu(cpu, nohz.idle_cpus_mask);
 	atomic_inc(&nohz.nr_cpus);
 	set_bit(NOHZ_TICK_STOPPED, nohz_flags(cpu));
@@ -10665,9 +10662,6 @@ static void task_tick_fair(struct rq *rq, struct task_struct *curr, int queued)
 		ems_pressure_update_cpu(rq);
 		ems_ontime_tick(rq, curr);
 	}
-#endif
-#ifdef CONFIG_EXYNOS_HOTPLUG_GOVERNOR
-	exynos_hpgov_update_rq_load(rq->cpu);
 #endif
 }
 

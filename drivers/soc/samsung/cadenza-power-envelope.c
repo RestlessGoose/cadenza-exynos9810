@@ -22,7 +22,7 @@ static DEFINE_RAW_SPINLOCK(pe_lock);
 static unsigned int pe_limits[CADENZA_PE_MAX_CPUS + 1];
 static unsigned int pe_board_max, pe_cal_id;
 static unsigned int pe_count;
-static bool pe_ready, pe_attempted, pe_boost, pe_suspended, pe_uncertain;
+static bool pe_ready, pe_attempted, pe_suspended, pe_uncertain;
 static atomic_t pe_rejected = ATOMIC_INIT(0);
 
 static bool pe_big_cpu(unsigned int cpu)
@@ -30,21 +30,6 @@ static bool pe_big_cpu(unsigned int cpu)
 	if (smp_load_acquire(&pe_ready))
 		return cpumask_test_cpu(cpu, &pe_cpus);
 	return !cpumask_test_cpu(cpu, cpu_coregroup_mask(0));
-}
-
-unsigned int cadenza_pe_quad_limit(void)
-{
-	return pe_limits[CADENZA_PE_MAX_CPUS];
-}
-
-bool cadenza_pe_has_boost(void)
-{
-	return smp_load_acquire(&pe_ready) && pe_limits[1] > cadenza_pe_quad_limit();
-}
-
-void cadenza_pe_allow_boost(bool enable)
-{
-	WRITE_ONCE(pe_boost, enable);
 }
 
 unsigned int cadenza_pe_ceiling(unsigned int cpu)
@@ -57,8 +42,8 @@ unsigned int cadenza_pe_ceiling(unsigned int cpu)
 		return 0;
 
 	count = smp_load_acquire(&pe_count);
-	limit = cadenza_pe_limit(pe_limits, count, READ_ONCE(pe_boost) && !READ_ONCE(pe_uncertain),
-				 READ_ONCE(pe_suspended));
+	limit = cadenza_pe_limit(pe_limits, count,
+				READ_ONCE(pe_uncertain) || READ_ONCE(pe_suspended));
 	return min(limit, pe_board_max);
 }
 
@@ -217,6 +202,9 @@ static int pe_hotplug(struct notifier_block *nb, unsigned long action, void *dat
 			pe_restore(cpu);
 			atomic_inc(&pe_rejected);
 			pr_warn_ratelimited("cadenza-pe: CPU%u prepare failed: %d\n", cpu, ret);
+			/* The backend reserves -EIO for a failed physical CPU startup. */
+			if (ret == -EIO)
+				ret = -EBUSY;
 			return notifier_from_errno(ret);
 		}
 		break;
@@ -265,7 +253,7 @@ static int pe_pm(struct notifier_block *nb, unsigned long event, void *data)
 
 static struct notifier_block pe_pm_nb = {
 	.notifier_call = pe_pm,
-	.priority = INT_MAX - 1, /* After workload hotplug, before ACME suspend. */
+	.priority = INT_MAX - 1, /* Before ACME suspend. */
 };
 
 int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
@@ -348,9 +336,9 @@ static int pe_show(struct seq_file *m, void *unused)
 	cpumask_and(&mask, &pe_cpus, cpu_online_mask);
 	cpu = cpumask_first(&pe_cpus);
 	online = cpumask_first(&mask);
-	seq_printf(m, "ready=1 online=%*pbl online_count=%u protected_count=%u pending=%*pbl suspended=%d boost=%d uncertain=%d rejected=%d\n",
+	seq_printf(m, "ready=1 online=%*pbl online_count=%u protected_count=%u pending=%*pbl suspended=%d uncertain=%d rejected=%d\n",
 		   cpumask_pr_args(&mask), cpumask_weight(&mask), READ_ONCE(pe_count),
-		   cpumask_pr_args(&pe_reserved), READ_ONCE(pe_suspended), READ_ONCE(pe_boost),
+		   cpumask_pr_args(&pe_reserved), READ_ONCE(pe_suspended),
 		   READ_ONCE(pe_uncertain), atomic_read(&pe_rejected));
 	seq_printf(m, "nominal_khz=%u/%u/%u/%u board_max_khz=%u ceiling_khz=%u policy_max_khz=%u\n",
 		   pe_limits[1], pe_limits[2], pe_limits[3], pe_limits[4], pe_board_max,

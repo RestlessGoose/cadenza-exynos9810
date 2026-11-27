@@ -14,11 +14,7 @@
 
 #define FAST_HP		0xFA57
 
-struct kobject *exynos_cpu_hotplug_kobj(void);
-bool exynos_cpu_hotplug_enabled(void);
-void exynos_cpu_hotplug_gov_activated(void);
-
-void exynos_hpgov_update_rq_load(int cpu);
+void exynos_cpu_hotplug_cpufreq_ready(void);
 
 #define UPDATE_ONLINE_CPU (1)
 static BLOCKING_NOTIFIER_HEAD(exynos_cpuhotplug_notifier_list);

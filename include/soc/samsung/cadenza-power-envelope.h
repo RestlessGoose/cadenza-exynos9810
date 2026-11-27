@@ -13,9 +13,6 @@ unsigned int cadenza_pe_ceiling(unsigned int cpu);
 int cadenza_pe_validate_boot(unsigned int cpu);
 int cadenza_pe_validate_scale(unsigned int cpu, unsigned int target);
 void cadenza_pe_uncertain_cpu(unsigned int cpu);
-void cadenza_pe_allow_boost(bool enable);
-bool cadenza_pe_has_boost(void);
-unsigned int cadenza_pe_quad_limit(void);
 void cadenza_pe_update_capacity(unsigned int cpu);
 #else
 static inline int cadenza_pe_validate_boot(unsigned int cpu) { return 0; }

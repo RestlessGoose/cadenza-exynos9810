@@ -46,7 +46,6 @@ struct exynos_powermode_info {
 
 	int		cpd_enabled;		/* CPD activation */
 	int		cpd_block_cpufreq;	/* blocking CPD by cpufreq */
-	int		cpd_block_boost;	/* blocking CPD by boost */
 
 	int		sicd_enabled;		/* SICD activation */
 	bool		sicd_entered;
@@ -448,9 +447,6 @@ static int is_cpd_available(unsigned int cpu)
 	if (pm_info->cpd_block_cpufreq)
 		return false;
 
-	if (pm_info->cpd_block_boost)
-		return false;
-
 	/*
 	 * Power down of boot cluster have nothing to gain power consumption,
 	 * so it is not supported.
@@ -507,11 +503,6 @@ static int check_cluster_idle_state(unsigned int cpu)
 static void update_cluster_idle_state(int idle, unsigned int cpu)
 {
 	cluster_idle_state[get_cluster_id(cpu)] = idle;
-}
-
-void block_cpd(bool block)
-{
-	pm_info->cpd_block_boost = block;
 }
 
 /**

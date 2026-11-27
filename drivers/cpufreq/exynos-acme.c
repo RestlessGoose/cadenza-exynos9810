@@ -24,6 +24,7 @@
 #include <soc/samsung/cal-if.h>
 #include <soc/samsung/ect_parser.h>
 #include <soc/samsung/cadenza-power-envelope.h>
+#include <soc/samsung/exynos-cpu_hotplug.h>
 
 #include "exynos-acme.h"
 
@@ -1366,6 +1367,10 @@ static int __init exynos_cpufreq_init(void)
 
 		set_boot_qos(domain);
 	}
+
+#ifdef CONFIG_CADENZA_POWER_ENVELOPE
+	exynos_cpu_hotplug_cpufreq_ready();
+#endif
 
 	pr_info("Initialized Exynos cpufreq driver\n");
 
