@@ -126,6 +126,12 @@ int main(void)
 	assert(ems_lbt_pressure(159, 198, 198, false));
 	assert(ems_lbt_pressure(140, 198, 150, false)); /* Reservation. */
 	assert(ems_lbt_pressure(0, 0, 0, false)); /* Unknown: defer. */
+	assert(!ems_lbt_configured_pressure(69, 198, 198, true, 0));
+	assert(ems_lbt_configured_pressure(69, 198, 198, true, 34));
+	assert(!ems_lbt_configured_pressure(69, 198, 198, true, 35));
+	assert(ems_lbt_configured_pressure(76, 198, 150, false, 50 << 8));
+	assert(!ems_lbt_configured_pressure(75, 198, 150, false, 50 << 8));
+	assert(ems_lbt_configured_pressure(0, 0, 0, false, 50 << 8));
 	assert(!ems_lbt_allows(false, false, false, false, false, false));
 	assert(ems_lbt_allows(true, false, false, false, false, false));
 	assert(ems_lbt_allows(false, true, false, false, false, false));

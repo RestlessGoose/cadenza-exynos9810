@@ -7,6 +7,7 @@
 #include <stdint.h>
 typedef uint64_t u64;
 #include "native-policy.h"
+static unsigned int ems_pressure_ratios(void) { return 0; }
 
 enum cpu_idle_type { CPU_IDLE, CPU_NOT_IDLE, CPU_NEWLY_IDLE };
 

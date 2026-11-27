@@ -4,9 +4,49 @@
  * kernel/sched/{fair.c,ems/load_balance.c}. Cadenza's masks may be
  * reduced while retrying pinned tasks, so only complete scans clear.
  */
+#include <linux/kobject.h>
+#include <linux/sysfs.h>
+
 #include "../sched.h"
 #include "native-policy.h"
 #include "pressure.h"
+
+static unsigned int pressure_ratios;
+
+unsigned int ems_pressure_ratios(void)
+{
+	return READ_ONCE(pressure_ratios);
+}
+
+static ssize_t ems_lbt_ratios_show(struct kobject *kobj,
+				   struct kobj_attribute *attr, char *buf)
+{
+	unsigned int ratios = ems_pressure_ratios();
+
+	return scnprintf(buf, PAGE_SIZE, "%u %u\n", ratios & 0xff, ratios >> 8);
+}
+
+static ssize_t ems_lbt_ratios_store(struct kobject *kobj,
+				    struct kobj_attribute *attr,
+				    const char *buf, size_t count)
+{
+	unsigned int local, cross;
+	char extra;
+
+	if (sscanf(buf, "%u %u %c", &local, &cross, &extra) != 2 ||
+	    local > 100 || cross > 100)
+		return -EINVAL;
+	WRITE_ONCE(pressure_ratios, local | (cross << 8));
+	return count;
+}
+
+static struct kobj_attribute ems_lbt_ratios_attr = __ATTR_RW(ems_lbt_ratios);
+
+static int __init ems_lbt_sysfs_init(void)
+{
+	return sysfs_create_file(kernel_kobj, &ems_lbt_ratios_attr.attr);
+}
+late_initcall(ems_lbt_sysfs_init);
 
 static struct sched_domain_shared *ems_pressure_shared(struct sched_domain *sd)
 {
@@ -54,7 +94,7 @@ void ems_pressure_scan(struct sched_domain *sd, u64 token, bool busy, bool compl
 
 void ems_pressure_update_cpu(struct rq *rq)
 {
-	unsigned int cpu = cpu_of(rq);
+	unsigned int cpu = cpu_of(rq), ratios = ems_pressure_ratios();
 	unsigned long util = cpu_util(cpu);
 	unsigned long orig = capacity_orig_of(cpu), fair = capacity_of(cpu);
 	struct sched_domain *sd;
@@ -65,7 +105,7 @@ void ems_pressure_update_cpu(struct rq *rq)
 	for_each_domain(cpu, sd) {
 		bool local = cpumask_subset(sched_domain_span(sd), cpu_coregroup_mask(cpu));
 
-		if (ems_lbt_pressure(util, orig, fair, local))
+		if (ems_lbt_configured_pressure(util, orig, fair, local, ratios))
 			ems_pressure_scan(sd, 0, true, false);
 	}
 	rcu_read_unlock();

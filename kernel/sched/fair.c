@@ -8689,7 +8689,7 @@ static inline void update_cpu_stats_if_tickless(struct rq *rq) { }
 static inline void update_sg_lb_stats(struct lb_env *env,
 			struct sched_group *group, int load_idx,
 			int local_group, struct sg_lb_stats *sgs,
-			bool *overload, bool *overutilized)
+			bool *overload, bool *overutilized, unsigned int ratios)
 {
 	unsigned long load;
 	int i, nr_running;
@@ -8719,8 +8719,8 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 		util = cpu_util(i);
 		sgs->group_util += util;
 		if (env->ems && !sgs->ems_pressure)
-			sgs->ems_pressure = ems_lbt_pressure(util, capacity_orig_of(i),
-							     capacity_of(i), local_domain);
+			sgs->ems_pressure = ems_lbt_configured_pressure(util,
+				capacity_orig_of(i), capacity_of(i), local_domain, ratios);
 		sgs->sum_nr_running += rq->cfs.h_nr_running;
 
 		nr_running = rq->nr_running;
@@ -8882,6 +8882,7 @@ static inline void update_sd_lb_stats(struct lb_env *env, struct sd_lb_stats *sd
 	bool overload = false, overutilized = false;
 	bool pressure = false;
 	u64 token = env->ems ? ems_pressure_snapshot(env->sd) : 0;
+	unsigned int ratios = env->ems ? ems_pressure_ratios() : 0;
 
 	if (child && child->flags & SD_PREFER_SIBLING)
 		prefer_sibling = 1;
@@ -8903,7 +8904,7 @@ static inline void update_sd_lb_stats(struct lb_env *env, struct sd_lb_stats *sd
 		}
 
 		update_sg_lb_stats(env, sg, load_idx, local_group, sgs,
-						&overload, &overutilized);
+						&overload, &overutilized, ratios);
 		pressure |= sgs->ems_pressure;
 
 		if (local_group)
@@ -8953,7 +8954,7 @@ next_group:
 
 	env->src_grp_nr_running = sds->busiest_stat.sum_nr_running;
 
-	if (env->ems)
+	if (env->ems && ratios == ems_pressure_ratios())
 		ems_pressure_scan(env->sd, token, pressure,
 			cpumask_subset(sched_domain_span(env->sd), env->cpus) &&
 			cpumask_subset(sched_domain_span(env->sd), cpu_active_mask));
@@ -9406,7 +9407,8 @@ static bool balance_cpu_overutilized(const struct lb_env *env, int cpu)
 {
 	if (!env->ems)
 		return cpu_overutilized(cpu);
-	return ems_lbt_pressure(cpu_util(cpu), capacity_orig_of(cpu), capacity_of(cpu), false);
+	return ems_lbt_configured_pressure(cpu_util(cpu), capacity_orig_of(cpu),
+					  capacity_of(cpu), false, ems_pressure_ratios());
 }
 
 static enum active_balance_reason need_active_balance(struct lb_env *env)
