@@ -4,7 +4,8 @@ Stage 3B keeps the observer default-off and gated by a trace listener.
 It adds context to a destination coverage result and leaves the existing
 generic migration decision and execution unchanged. There is no active
 balance feature in this stage. The [Stage 3A architecture and trace setup](ems-migration.md)
-still apply.
+still apply. For a combined capture of initiation, stopper execution and
+destination assessment, see the [Stage 3C procedure](ems-domain-pressure.md#combined-device-verification).
 
 ## Captures and independent verification
 
