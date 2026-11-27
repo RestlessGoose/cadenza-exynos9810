@@ -24,6 +24,13 @@ menuconfig BLOCK
 
 if BLOCK
 
+config BLK_EXYNOS_MQ
+	def_bool y
+	depends on SOC_EXYNOS9810
+	help
+	  Use the existing Exynos9810 multi-queue block layer and its
+	  CPU hotplug handling.
+
 config LBDAF
 	bool "Support for large (2TB+) block devices and files"
 	depends on !64BIT
