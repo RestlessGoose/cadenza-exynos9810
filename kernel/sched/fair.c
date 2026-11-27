@@ -7971,8 +7971,7 @@ static struct task_struct *detach_one_task(struct lb_env *env)
 		if (!can_migrate_task(p, env))
 			continue;
 
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_EHMP) && \
-    defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
 		if (sched_feat(EMS_BALANCE_SHADOW))
 			ems_observe_active_balance(env->sd, p, env->src_cpu, env->dst_cpu);
 #endif
@@ -9409,8 +9408,7 @@ static inline void observe_balance_initiation(struct lb_env *env, int target,
 					      enum active_balance_reason reason,
 					      enum ems_balance_request outcome)
 {
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_EHMP) && \
-    defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
 	if (sched_feat(EMS_BALANCE_SHADOW))
 		ems_observe_balance_initiation(env->sd, env->src_cpu, env->dst_cpu,
 			target, env->idle, env->busiest_group_type,
@@ -9422,8 +9420,7 @@ static inline void observe_balance_stop(int src, int dst,
 				       enum ems_balance_stop outcome,
 				       struct task_struct *p)
 {
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_EHMP) && \
-    defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
 	if (sched_feat(EMS_BALANCE_SHADOW))
 		ems_observe_balance_stop(src, dst, outcome, p ? p->pid : 0);
 #endif
