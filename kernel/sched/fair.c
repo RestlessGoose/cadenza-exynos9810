@@ -43,6 +43,7 @@
 
 #include "ems/migration.h"
 #include "ems/native.h"
+#include "ems/native-policy.h"
 
 /*
  * Targeted preemption latency for CPU-bound tasks:
@@ -8249,6 +8250,7 @@ struct sg_lb_stats {
 	unsigned long load_per_task;
 	unsigned long group_capacity;
 	unsigned long group_util; /* Total utilization of the group */
+	bool ems_pressure;
 	unsigned int sum_nr_running; /* Nr tasks running in the group */
 	unsigned int idle_cpus;
 	unsigned int group_weight;
@@ -8646,11 +8648,14 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 	unsigned long load;
 	int i, nr_running;
 	unsigned int sg_cpu;
+	bool local_domain = env->ems &&
+		cpumask_subset(sched_domain_span(env->sd), cpu_coregroup_mask(env->dst_cpu));
 
 	memset(sgs, 0, sizeof(*sgs));
 
 	for_each_cpu_and(i, sched_group_cpus(group), env->cpus) {
 		struct rq *rq = cpu_rq(i);
+		unsigned long util;
 
 		/* if we are entering idle and there are CPUs with
 		 * their tick stopped, do an update for them
@@ -8665,7 +8670,11 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 			load = source_load(i, load_idx);
 
 		sgs->group_load += load;
-		sgs->group_util += cpu_util(i);
+		util = cpu_util(i);
+		sgs->group_util += util;
+		if (env->ems && !sgs->ems_pressure)
+			sgs->ems_pressure = ems_lbt_pressure(util, capacity_orig_of(i),
+							     capacity_of(i), local_domain);
 		sgs->sum_nr_running += rq->cfs.h_nr_running;
 
 		nr_running = rq->nr_running;
@@ -9153,7 +9162,21 @@ static struct sched_group *find_busiest_group(struct lb_env *env)
 	 */
 	update_sd_lb_stats(env, &sds);
 
-	if (sched_feat(EXYNOS_HMP)) {
+	if (env->ems) {
+		/*
+		 * Use the pressure scan from the actual participating CPUs.
+		 * Leave generic packing, misfit and retry escapes available.
+		 * The root overutilized latch is still owned by update_sd_lb_stats().
+		 */
+		busiest = &sds.busiest_stat;
+		if (sds.busiest &&
+		    !ems_lbt_allows(busiest->ems_pressure, busiest->group_no_capacity,
+				   busiest->group_type == group_misfit_task,
+				   busiest->group_type == group_imbalanced,
+				   env->sd->flags & SD_ASYM_PACKING,
+				   env->sd->nr_balance_failed > env->sd->cache_nice_tries + 2))
+			goto out_balanced;
+	} else if (sched_feat(EXYNOS_HMP)) {
 		if (sds.busiest) {
 			int src_cpu = cpumask_first(sched_group_cpus(sds.busiest));
 
@@ -9324,6 +9347,13 @@ static struct rq *find_busiest_queue(struct lb_env *env,
  */
 #define MAX_PINNED_INTERVAL	512
 
+static bool balance_cpu_overutilized(const struct lb_env *env, int cpu)
+{
+	if (!env->ems)
+		return cpu_overutilized(cpu);
+	return ems_lbt_pressure(cpu_util(cpu), capacity_orig_of(cpu), capacity_of(cpu), false);
+}
+
 static enum active_balance_reason need_active_balance(struct lb_env *env)
 {
 	struct sched_domain *sd = env->sd;
@@ -9339,7 +9369,7 @@ static enum active_balance_reason need_active_balance(struct lb_env *env)
 			return ACTIVE_BALANCE_ASYM_PACKING;
 	}
 
-	if (sched_feat(EXYNOS_HMP))
+	if (!env->ems && sched_feat(EXYNOS_HMP))
 		return exynos_need_active_balance(env->idle, sd, env->src_cpu, env->dst_cpu);
 
 	/*
@@ -9357,10 +9387,17 @@ static enum active_balance_reason need_active_balance(struct lb_env *env)
 
 	if ((capacity_of(env->src_cpu) < capacity_of(env->dst_cpu)) &&
 				env->src_rq->cfs.h_nr_running == 1 &&
-				cpu_overutilized(env->src_cpu) &&
-				!cpu_overutilized(env->dst_cpu)) {
+				balance_cpu_overutilized(env, env->src_cpu) &&
+				!balance_cpu_overutilized(env, env->dst_cpu)) {
 			return ACTIVE_BALANCE_UPWARD_PRESSURE;
 	}
+
+	if (env->ems && env->busiest_group_type == group_misfit_task &&
+	    READ_ONCE(env->src_rq->misfit_task) &&
+	    !cpumask_test_cpu(env->dst_cpu, cpu_coregroup_mask(env->src_cpu)) &&
+	    cpu_active(env->src_cpu) && cpu_active(env->dst_cpu) &&
+	    capacity_of(env->dst_cpu) > capacity_of(env->src_cpu))
+		return ACTIVE_BALANCE_EMS_MISFIT;
 
 	return unlikely(sd->nr_balance_failed > sd->cache_nice_tries+2) ?
 		ACTIVE_BALANCE_FAILED_PASSIVE : ACTIVE_BALANCE_NONE;

@@ -195,14 +195,14 @@ def main():
         reasons = reasons[reasons.index("enum active_balance_reason {"):].split("};", 1)[0] + "};"
         ehmp = (EMS.parent / "ehmp.c").read_text()
         ehmp = ehmp[ehmp.index("enum active_balance_reason\nexynos_need_active_balance("):]
-        generic = fair[fair.index("static enum active_balance_reason need_active_balance("):]
+        generic = fair[fair.index("static bool balance_cpu_overutilized("):]
         (tmp / "initiation.inc").write_text(
             reasons + "\n" + ehmp.split("\n}\n", 1)[0] + "\n}\n"
-            + generic.split("\n}\n", 1)[0] + "\n}\n"
+            + generic.split("\n}\n", 2)[0] + "\n}\n" + generic.split("\n}\n", 2)[1] + "\n}\n"
         )
         subprocess.run(
             cc + ["-std=gnu11", "-O2", "-I", tmp,
-                  ROOT / "scripts/cadenza-ems-initiation-fixture.c", "-o", binary],
+                  "-I", EMS, ROOT / "scripts/cadenza-ems-initiation-fixture.c", "-o", binary],
             check=True,
         )
         subprocess.run([binary], check=True)

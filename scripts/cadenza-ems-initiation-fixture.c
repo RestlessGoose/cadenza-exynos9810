@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdio.h>
 
+#include "native-policy.h"
+
 enum cpu_idle_type { CPU_IDLE, CPU_NOT_IDLE, CPU_NEWLY_IDLE };
 
 struct sched_group {
@@ -19,6 +21,7 @@ struct sched_domain {
 struct rq {
 	struct { unsigned int h_nr_running; } cfs;
 	unsigned long cpu_capacity, cpu_capacity_orig;
+	bool misfit_task;
 };
 
 struct lb_env {
@@ -26,10 +29,18 @@ struct lb_env {
 	enum cpu_idle_type idle;
 	int src_cpu, dst_cpu;
 	struct rq *src_rq;
+	bool ems;
+	int busiest_group_type;
 };
 
 static struct rq rqs[8];
 static bool ehmp, boost, pressure[8];
+static unsigned long inactive;
+#define group_misfit_task 1
+#define READ_ONCE(x) (x)
+#define cpu_coregroup_mask(cpu) ((cpu) < 4 ? 0x0f : 0xf0)
+#define cpumask_test_cpu(cpu, mask) ((mask) & (1U << (cpu)))
+#define cpu_active(cpu) (!cpumask_test_cpu((cpu), inactive))
 static int boost_reads;
 
 #define SD_ASYM_PACKING 1
@@ -39,6 +50,8 @@ static int boost_reads;
 
 static struct rq *cpu_rq(int cpu) { return &rqs[cpu]; }
 static unsigned long capacity_of(int cpu) { return rqs[cpu].cpu_capacity; }
+static unsigned long capacity_orig_of(int cpu) { return rqs[cpu].cpu_capacity_orig; }
+static unsigned long cpu_util(int cpu) { return pressure[cpu] ? capacity_orig_of(cpu) : 0; }
 static bool cpu_overutilized(int cpu) { return pressure[cpu]; }
 static unsigned long global_boost(void)
 {
@@ -118,6 +131,22 @@ int main(void)
 	env = (struct lb_env) { &sd, CPU_NEWLY_IDLE, 4, 0, &rqs[4] };
 	sd.flags = SD_ASYM_PACKING;
 	assert(need_active_balance(&env) == ACTIVE_BALANCE_ASYM_PACKING);
+
+	/* Native misfit supplements, and does not replace, the retry escape. */
+	env = (struct lb_env) {
+		.sd = &sd, .idle = CPU_NOT_IDLE, .src_cpu = 0, .dst_cpu = 4,
+		.src_rq = &rqs[0], .ems = true, .busiest_group_type = group_misfit_task,
+	};
+	sd.flags = sd.nr_balance_failed = 0;
+	rqs[0].misfit_task = true;
+	rqs[0].cfs.h_nr_running = 2;
+	assert(need_active_balance(&env) == ACTIVE_BALANCE_EMS_MISFIT);
+	inactive = 1U << 4;
+	assert(need_active_balance(&env) == ACTIVE_BALANCE_NONE);
+	sd.nr_balance_failed = 4;
+	assert(need_active_balance(&env) == ACTIVE_BALANCE_FAILED_PASSIVE);
+	inactive = 0;
+	env.ems = false;
 
 	/* The winning label must keep the old predicate, including retry escape. */
 	for (bits = 0; bits < 128; bits++)

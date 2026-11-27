@@ -37,5 +37,19 @@ int main(void)
 	assert(ems_ontime_allow_demote(400, 0, 80, 2, 700, 640));
 	assert(ems_ontime_allow_demote(400, 198, 80, 2, 700, 0));
 
+	assert(!ems_lbt_pressure(69, 198, 198, true));
+	assert(ems_lbt_pressure(70, 198, 198, true));
+	assert(!ems_lbt_pressure(158, 198, 198, false));
+	assert(ems_lbt_pressure(159, 198, 198, false));
+	assert(ems_lbt_pressure(140, 198, 150, false)); /* Reservation. */
+	assert(ems_lbt_pressure(0, 0, 0, false)); /* Unknown: defer. */
+	assert(!ems_lbt_allows(false, false, false, false, false, false));
+	assert(ems_lbt_allows(true, false, false, false, false, false));
+	assert(ems_lbt_allows(false, true, false, false, false, false));
+	assert(ems_lbt_allows(false, false, true, false, false, false));
+	assert(ems_lbt_allows(false, false, false, true, false, false));
+	assert(ems_lbt_allows(false, false, false, false, true, false));
+	assert(ems_lbt_allows(false, false, false, false, false, true));
+
 	puts("PASS: native EMS single PELT signal, fit, Ontime and contention escape");
 }
