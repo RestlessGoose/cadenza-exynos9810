@@ -3,10 +3,17 @@
 #define _SCHED_EMS_NATIVE_H
 
 #if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#include <linux/sched/sysctl.h>
 #include "model.h"
 
 static inline bool ems_native_enabled(void)
 {
+#ifdef CONFIG_SCHED_WALT
+	if (!READ_ONCE(walt_disabled) &&
+	    (READ_ONCE(sysctl_sched_use_walt_cpu_util) ||
+	     READ_ONCE(sysctl_sched_use_walt_task_util)))
+		return false;
+#endif
 	return sched_feat(EMS_NATIVE) && ems_model_get();
 }
 

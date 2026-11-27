@@ -19,6 +19,13 @@ static inline bool ems_ontime_promote(unsigned int util, unsigned int ceiling,
 	return util && ceiling && util * 100U >= ceiling * up_pct;
 }
 
+static inline bool ems_rt_fits(unsigned long task, unsigned long cfs,
+			       unsigned long rt, unsigned long dl, unsigned long cap)
+{
+	return dl < cap && cfs < cap - dl && rt < cap - dl - cfs &&
+	       task < cap - dl - cfs - rt;
+}
+
 static inline bool ems_ontime_allow_demote(unsigned int task,
 					   unsigned int dst_fair,
 					   unsigned int down_pct,

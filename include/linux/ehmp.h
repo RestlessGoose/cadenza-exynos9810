@@ -66,7 +66,6 @@ extern bool ehmp_trigger_lb(int src_cpu, int dst_cpu);
 
 extern void gb_qos_update_request(struct gb_qos_request *req, u32 new_value);
 
-extern void request_kernel_prefer_perf(int grp_idx, int enable);
 #else
 static inline void exynos_init_entity_util_avg(struct sched_entity *se) { }
 static inline enum active_balance_reason
@@ -97,5 +96,10 @@ static inline bool ehmp_trigger_lb(int src_cpu, int dst_cpu) { return false; }
 
 static inline void gb_qos_update_request(struct gb_qos_request *req, u32 new_value) { }
 
-extern void request_kernel_prefer_perf(int grp_idx, int enable) { }
 #endif /* CONFIG_SCHED_EHMP */
+
+#if defined(CONFIG_CGROUP_SCHEDTUNE) && (defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS))
+void request_kernel_prefer_perf(int grp_idx, int enable);
+#else
+static inline void request_kernel_prefer_perf(int grp_idx, int enable) { }
+#endif

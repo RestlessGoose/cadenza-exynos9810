@@ -21,6 +21,11 @@ int main(void)
 	assert(!ems_native_fit(80, 60, 0, 140, 198)); /* DL/fair reservation */
 	assert(!ems_native_fit(1, ULONG_MAX, 0, 640, 679));
 	assert(!ems_native_fit(1, 0, ULONG_MAX, 640, 679));
+	assert(ems_rt_fits(50, 100, 20, 10, 198));
+	assert(!ems_rt_fits(68, 100, 20, 10, 198));
+	assert(!ems_rt_fits(1, 0, 0, ULONG_MAX, 198));
+	assert(!ems_rt_fits(1, ULONG_MAX, 0, 0, 198));
+	assert(!ems_rt_fits(1, 0, ULONG_MAX, 0, 198));
 
 	assert(!ems_ontime_promote(0, 198, 80));
 	assert(!ems_ontime_promote(158, 198, 80));

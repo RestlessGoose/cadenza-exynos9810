@@ -1408,13 +1408,14 @@ config SCHED_EHMP
 	  If unsure, say N.
 
 config SCHED_EMS
-	bool "Exynos9810 EMS model adapter (experimental)"
+	bool "Exynos9810 Energy Model Scheduler (experimental)"
 	depends on ARM64 && SOC_EXYNOS9810 && SMP && SCHED_MC
-	depends on ARM_EXYNOS_ACME && OF
+	depends on ARM_EXYNOS_ACME && OF && !SCHED_HMP
 	help
-	  Validate and expose the existing Exynos9810 topology and scheduler
-	  energy costs for future EMS policies. This does not affect task
-	  placement, frequency selection or the existing eHMP scheduler.
+	  Validate the existing Exynos9810 topology and scheduler energy
+	  costs. With SCHED_DEBUG, the default-off EMS_NATIVE scheduler
+	  feature enables experimental platform policy for placement and
+	  balancing. Firmware, thermal and hotplug limits are unchanged.
 
 config DEFAULT_USE_ENERGY_AWARE
 	bool "Default to enabling the Energy Aware Scheduler feature"

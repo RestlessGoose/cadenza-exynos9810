@@ -318,6 +318,14 @@ int ems_native_wakeup(struct task_struct *p, int prev, bool sync)
 	sd = rcu_dereference(per_cpu(sd_ea, prev));
 	if (sd && model)
 		cpu = ems_native_select(p, prev, sync, sd, model, &policy);
+	if (cpu >= 0 &&
+	    (sd != rcu_dereference(per_cpu(sd_ea, prev)) ||
+	     !cpu_active(cpu) || !cpu_online(cpu) ||
+	     READ_ONCE(cpu_rq(cpu)->rd) != READ_ONCE(cpu_rq(prev)->rd) ||
+	     !cpumask_test_cpu(cpu, tsk_cpus_allowed(p)))) {
+		cpu = -1;
+		policy = "generic_fallback";
+	}
 	rcu_read_unlock();
 	trace_ems_native_wake(p->pid, prev, cpu, policy);
 	return cpu;

@@ -11,6 +11,8 @@
 #include "walt.h"
 #include <trace/events/sched.h>
 #include "tune.h"
+#include "ems/native.h"
+#include "ems/native-policy.h"
 
 int sched_rr_timeslice = RR_TIMESLICE;
 int sysctl_sched_rr_timeslice = (MSEC_PER_SEC / HZ) * RR_TIMESLICE;
@@ -2304,6 +2306,9 @@ static struct task_struct *pick_highest_pushable_task(struct rq *rq, int cpu)
 static DEFINE_PER_CPU(cpumask_var_t, local_cpu_mask);
 
 #ifdef CONFIG_SCHED_USE_FLUID_RT
+unsigned int frt_boost_threshold;
+
+#ifdef CONFIG_SCHED_EHMP
 static inline int weight_from_rtprio(int prio)
 {
 	int idx = (prio >> 1);
@@ -2320,8 +2325,6 @@ static inline int weight_from_rtprio(int prio)
 extern int exynos_select_cpu_rt(struct sched_domain *sd, struct task_struct *p, bool boost);
 extern unsigned long cpu_util_wake(int cpu, struct task_struct *p);
 extern unsigned long task_util(struct task_struct *p);
-
-unsigned int frt_boost_threshold;
 
 #define cpu_selected(cpu)	(cpu >= 0)
 
@@ -2488,6 +2491,8 @@ unlock:
 	return best_cpu;
 }
 
+#endif /* CONFIG_SCHED_EHMP */
+
 static ssize_t show_frt_boost_threshold(struct kobject *kobj,
 		struct kobj_attribute *attr, char *buf)
 {
@@ -2595,6 +2600,77 @@ static struct kobj_attribute rt_ratio_for_freq_attr =
 __ATTR(rt_ratio_for_freq, 0644, show_rt_ratio_for_freq,
 		store_rt_ratio_for_freq);
 
+#if defined(CONFIG_SCHED_USE_FLUID_RT) && defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+/* N975F OSRC 4.14.113 rt.c: prefer an available fitting CPU. Reuse CPUpri
+ * admission and leave generic RT priority and migration to the caller.
+ */
+static int ems_find_rt_cpu(struct task_struct *task, const struct cpumask *lowest)
+{
+	const struct root_domain *rd;
+	int prev = task_cpu(task), best = -1, cpu;
+	unsigned long demand = min_t(unsigned long, READ_ONCE(task->rt.avg.util_avg),
+				     SCHED_CAPACITY_SCALE);
+	unsigned int threshold = READ_ONCE(frt_boost_threshold);
+	bool boost = threshold && demand >= threshold;
+	unsigned long best_cap = 0, best_spare = 0;
+	bool best_idle = false, accounted = READ_ONCE(task->rt.avg.last_update_time);
+
+	if (!demand)
+		return -1;
+
+	rcu_read_lock();
+	rd = READ_ONCE(cpu_rq(prev)->rd);
+	for_each_cpu_and(cpu, lowest, cpu_active_mask) {
+		struct rq *rq = cpu_rq(cpu);
+		unsigned long cap, dl, fair, rt, spare;
+		bool idle;
+
+		if (!cpu_online(cpu) || READ_ONCE(rq->rd) != rd ||
+		    !cpumask_test_cpu(cpu, tsk_cpus_allowed(task)) || !ems_policy_range(cpu))
+			continue;
+		cap = READ_ONCE(rq->cpu_capacity_orig);
+		if (!cap)
+			continue;
+
+		/* Capacity_orig has already been scaled by policy maximum. */
+		dl = div64_ul(READ_ONCE(rq->dl.avg_bw), cap);
+		fair = READ_ONCE(rq->cfs.avg.util_avg);
+		rt = READ_ONCE(rq->rt.avg.util_avg);
+		if (accounted && cpu == prev)
+			rt -= min(rt, demand);
+		if (!ems_rt_fits(demand, fair, rt, dl, cap))
+			continue;
+
+		spare = cap - dl - fair - rt - demand;
+		idle = idle_cpu(cpu);
+		if (best >= 0) {
+			bool better;
+
+			if (idle != best_idle)
+				better = idle;
+			else if (cap != best_cap)
+				better = boost ? cap > best_cap : cap < best_cap;
+			else if (spare != best_spare)
+				better = spare > best_spare;
+			else
+				better = cpu == prev;
+			if (!better)
+				continue;
+		}
+		best = cpu;
+		best_cap = cap;
+		best_spare = spare;
+		best_idle = idle;
+	}
+	if (best >= 0 && (!cpu_active(best) || !cpu_online(best) ||
+	    READ_ONCE(cpu_rq(best)->rd) != rd || READ_ONCE(cpu_rq(prev)->rd) != rd ||
+	    !cpumask_test_cpu(best, tsk_cpus_allowed(task))))
+		best = -1;
+	rcu_read_unlock();
+	return best;
+}
+#endif
+
 static int find_lowest_rq(struct task_struct *task)
 {
 	struct sched_domain *sd;
@@ -2602,8 +2678,9 @@ static int find_lowest_rq(struct task_struct *task)
 	int this_cpu = smp_processor_id();
 	int cpu      = task_cpu(task);
 
-#ifdef CONFIG_SCHED_USE_FLUID_RT
-	return find_lowest_rq_fluid(task);
+#if defined(CONFIG_SCHED_USE_FLUID_RT) && defined(CONFIG_SCHED_EHMP)
+	if (!ems_native_enabled())
+		return find_lowest_rq_fluid(task);
 #endif
 
 	/* Make sure the mask is initialized first */
@@ -2615,6 +2692,15 @@ static int find_lowest_rq(struct task_struct *task)
 
 	if (!cpupri_find(&task_rq(task)->rd->cpupri, task, lowest_mask))
 		return -1; /* No targets found */
+
+#if defined(CONFIG_SCHED_USE_FLUID_RT) && defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+	if (ems_native_enabled()) {
+		int target = ems_find_rt_cpu(task, lowest_mask);
+
+		if (target >= 0)
+			return target;
+	}
+#endif
 
 	/*
 	 * At this point we have built a mask of cpus representing the
