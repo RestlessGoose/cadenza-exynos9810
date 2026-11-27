@@ -228,6 +228,16 @@ def main():
             "stop_one_cpu_nowait(") < timed.index("rq->active_balance = 0;") < timed.index("put_task_struct(p)")
 
 
+        start = fair.index("static bool ems_ontime_resident(")
+        end = fair.index("static void ems_ontime_balance(", start)
+        (tmp / "ontime-pick.inc").write_text(fair[start:end])
+        subprocess.run(
+            cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS,
+                  ROOT / "scripts/cadenza-ems-ontime-fixture.c", "-o", binary],
+            check=True,
+        )
+        subprocess.run([binary], check=True)
+
         pressure = (EMS / "pressure.c").read_text()
         start = pressure.index("static struct sched_domain_shared *ems_pressure_shared(")
         end = pressure.index("void ems_pressure_update_cpu(")

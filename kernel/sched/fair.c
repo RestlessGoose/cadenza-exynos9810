@@ -10475,27 +10475,79 @@ static void nohz_idle_balance(struct rq *this_rq, enum cpu_idle_type idle) { }
  * The current fair task has already been sampled by the local scheduler tick.
  * Share generic active_balance admission, the work item, and detach/attach.
  */
+static bool ems_ontime_resident(struct task_struct *p, unsigned int epoch,
+				u64 residency)
+{
+	return p->sched_class == &fair_sched_class && p->policy != SCHED_IDLE &&
+	       task_on_rq_queued(p) && !(p->flags & PF_EXITING) &&
+	       p->se.ems_ontime_epoch == epoch &&
+	       ems_ontime_mature(p->se.ems_ontime_started, p->se.sum_exec_runtime,
+				residency);
+}
+
+static struct task_struct *ems_ontime_pick_task(struct rq *rq,
+					       unsigned int epoch, u64 residency)
+{
+	struct task_struct *curr = rq->curr, *best = NULL;
+	unsigned int demand = 0;
+	struct sched_entity *se;
+	int remaining = 5; /* N975F Ontime TASK_TRACK_COUNT. */
+
+	if (curr->sched_class != &fair_sched_class)
+		return NULL;
+
+	if (ems_ontime_resident(curr, epoch, residency)) {
+		best = curr;
+		demand = ems_task_runnable(curr);
+	}
+	/*
+	 * Scan the running task's leaf CFS queue, as in donor Ontime.
+	 * Bound visited nodes as well as tasks and never descend other groups.
+	 */
+	for (se = __pick_first_entity(task_cfs_rq(curr)); se && remaining--;
+	     se = __pick_next_entity(se)) {
+		struct task_struct *p;
+		unsigned int runnable;
+
+		if (!entity_is_task(se))
+			continue;
+		p = task_of(se);
+		if (!ems_ontime_resident(p, epoch, residency))
+			continue;
+		runnable = ems_task_runnable(p);
+		if (runnable > demand) {
+			best = p;
+			demand = runnable;
+		}
+	}
+	return best;
+}
+
 static void ems_ontime_balance(struct rq *rq)
 {
 	const struct ems_model *model = ems_model_get();
 	unsigned int epoch = ems_native_epoch();
+	u64 residency;
 	struct task_struct *p;
 	int src = cpu_of(rq), dst, pid;
 	bool queued;
 
 	if (!model || !model->ontime_residency_us)
 		return;
+	residency = (u64)model->ontime_residency_us * NSEC_PER_USEC;
 	raw_spin_lock_irq(&rq->lock);
-	p = rq->curr;
-	if (!cpu_active(src) || rq->active_balance ||
-	    p->sched_class != &fair_sched_class || p->policy == SCHED_IDLE ||
-	    !task_on_rq_queued(p) || p->flags & PF_EXITING ||
-	    p->se.ems_ontime_epoch != epoch ||
-	    !ems_ontime_mature(p->se.ems_ontime_started, p->se.sum_exec_runtime,
-			      (u64)model->ontime_residency_us * NSEC_PER_USEC))
+	if (!cpu_active(src) || rq->active_balance)
+		goto unlock;
+	p = ems_ontime_pick_task(rq, epoch, residency);
+	if (!p)
 		goto unlock;
 
 	dst = ems_native_ontime_cpu(p, src, -1);
+	if (dst < 0 && p != rq->curr &&
+	    ems_ontime_resident(rq->curr, epoch, residency)) {
+		p = rq->curr;
+		dst = ems_native_ontime_cpu(p, src, -1);
+	}
 	if (dst < 0 || !ems_native_enabled() || epoch != ems_native_epoch())
 		goto unlock;
 
