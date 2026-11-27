@@ -23,7 +23,7 @@
 
 /* Depends on CONFIG_SCHED_EHMP being supported */
 #include <sched.h>
-#include <linux/ehmp.h>
+#include <linux/exynos_sched_boost.h>
 static struct gb_qos_request gb_req = {
 		.name = "ehmp_boost",
 };

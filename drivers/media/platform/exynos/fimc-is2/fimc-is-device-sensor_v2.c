@@ -33,7 +33,7 @@
 #include <linux/smc.h>
 #endif
 #if defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS)
-#include <linux/ehmp.h>
+#include <linux/exynos_sched_boost.h>
 #endif
 
 #include "fimc-is-core.h"

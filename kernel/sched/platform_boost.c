@@ -10,7 +10,7 @@
 #include <linux/slab.h>
 
 #include "sched.h"
-#include <linux/ehmp.h>
+#include <linux/exynos_sched_boost.h>
 
 #ifdef CONFIG_SCHED_EHMP
 #include <trace/events/ehmp.h>

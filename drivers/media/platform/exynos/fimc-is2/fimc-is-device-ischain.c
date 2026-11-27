@@ -42,7 +42,7 @@
 #include <linux/pinctrl/consumer.h>
 #include <linux/gpio.h>
 #if defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS)
-#include <linux/ehmp.h>
+#include <linux/exynos_sched_boost.h>
 #endif
 #if defined(CONFIG_EXYNOS_BTS)
 #include <soc/samsung/bts.h>

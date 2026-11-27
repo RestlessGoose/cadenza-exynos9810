@@ -72,7 +72,7 @@
 	} \
 }
 #elif defined USE_SCHEDTUNE_BOOST
-#include <linux/ehmp.h>
+#include <linux/exynos_sched_boost.h>
 
 static DEFINE_MUTEX(input_lock);
 int hmp_boost_value = INIT_ZERO;

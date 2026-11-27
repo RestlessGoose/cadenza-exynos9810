@@ -29,7 +29,7 @@
 #include <linux/ologk.h>
 
 #if defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS)
-#include <linux/ehmp.h>
+#include <linux/exynos_sched_boost.h>
 static struct gb_qos_request gb_req = {
 	.name = "argos_ehmp_boost",
 };

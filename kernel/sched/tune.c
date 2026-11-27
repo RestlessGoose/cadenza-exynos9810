@@ -5,7 +5,7 @@
 #include <linux/printk.h>
 #include <linux/rcupdate.h>
 #include <linux/slab.h>
-#include <linux/ehmp.h>
+#include <linux/exynos_sched_boost.h>
 
 #include <trace/events/sched.h>
 

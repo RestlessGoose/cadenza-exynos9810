@@ -29,13 +29,8 @@
 #include <platform/exynos/gpu_integration_defs.h>
 #endif
 
-#if defined(CONFIG_SCHED_EMS)
-#include <linux/ems.h>
-static struct gb_qos_request gb_req = {
-	.name = "ems_boost",
-};
-#elif defined(CONFIG_SCHED_EHMP)
-#include <linux/ehmp.h>
+#if defined(CONFIG_SCHED_EMS) || defined(CONFIG_SCHED_EHMP)
+#include <linux/exynos_sched_boost.h>
 static struct gb_qos_request gb_req = {
 		.name = "ehmp_boost",
 };

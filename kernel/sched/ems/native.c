@@ -5,7 +5,7 @@
  * idle and cross-group choices follow ems/pcf.c, st_addon.c and ontime.c.
  */
 #include <linux/pm_qos.h>
-#include <linux/ehmp.h>
+#include <linux/exynos_sched_boost.h>
 
 #include "../sched.h"
 #include "../tune.h"

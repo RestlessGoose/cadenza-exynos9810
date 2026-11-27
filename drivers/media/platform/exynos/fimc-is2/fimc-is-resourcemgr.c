@@ -59,7 +59,7 @@
 #endif
 
 #if defined(CONFIG_SCHED_EHMP) || defined(CONFIG_SCHED_EMS)
-#include <linux/ehmp.h>
+#include <linux/exynos_sched_boost.h>
 struct gb_qos_request gb_req = {
 	.name = "camera_ehmp_boost",
 };

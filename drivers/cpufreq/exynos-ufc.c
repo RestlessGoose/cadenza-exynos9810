@@ -17,7 +17,7 @@
 #include <linux/cpumask.h>
 #include <linux/cpufreq.h>
 #include <linux/pm_opp.h>
-#include <linux/ehmp.h>
+#include <linux/exynos_sched_boost.h>
 
 #include <soc/samsung/exynos-cpu_hotplug.h>
 

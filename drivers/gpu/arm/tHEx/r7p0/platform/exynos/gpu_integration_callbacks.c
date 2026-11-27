@@ -25,7 +25,7 @@
 #include <mali_kbase_gpu_memory_debugfs.h>
 #include <backend/gpu/mali_kbase_device_internal.h>
 #ifdef CONFIG_SCHED_EHMP
-#include <linux/ehmp.h>
+#include <linux/exynos_sched_boost.h>
 static struct gb_qos_request gb_req =
 {
 		       .name = "ehmp_boost",
