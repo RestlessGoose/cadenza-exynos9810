@@ -340,10 +340,10 @@ Check the effective configuration and model after boot. The default
 is `native_active=1` with a ready model, without a feature write.
 
 ```sh
-adb shell 'zcat /proc/config.gz | grep -E "SCHED_(EMS|EHMP|USE_FLUID_RT)|CGROUP_SCHEDTUNE|EXYNOS_HOTPLUG_GOVERNOR|ARM_EXYNOS_ACME|EXYNOS_ACPM_THERMAL"'
+adb shell 'zcat /proc/config.gz | grep -E "SCHED_(EMS|EHMP|USE_FLUID_RT)|CGROUP_SCHEDTUNE|CADENZA_POWER_ENVELOPE|ARM_EXYNOS_ACME|EXYNOS_ACPM_THERMAL"'
 adb shell 'su -c "head -8 /sys/kernel/debug/ems/model; cat /sys/kernel/debug/sched_features /sys/kernel/ems_lbt_ratios"'
 adb shell 'su -c "ls /sys/kernel/ehmp; cat /sys/kernel/ehmp/global_boost /sys/kernel/ehmp/ensure_perf_cpufreq /sys/kernel/ehmp/kernel_prefer_perf"'
-adb shell 'cat /sys/power/cpuhotplug/governor/enabled /sys/power/cpuhotplug/governor/user_mode /sys/devices/system/cpu/online; for p in /sys/devices/system/cpu/cpufreq/policy*; do echo "$p"; cat "$p/related_cpus" "$p/scaling_max_freq"; done'
+adb shell 'cat /sys/power/cpuhotplug/enabled /sys/devices/system/cpu/online; for p in /sys/devices/system/cpu/cpufreq/policy*; do echo "$p"; cat "$p/related_cpus" "$p/scaling_max_freq"; done'
 adb shell 'su -c "dmesg" | grep -Ei "EMS:|ACME|BUG:|WARNING:|Oops|watchdog|RCU stall|lockdep"'
 adb logcat -b all -d | grep -Ei '(/sys/kernel/ehmp|ensure_perf_cpufreq|kernel_prefer_perf|avc:.*denied)'
 adb shell 'su -c "grep -R -n -E \"/sys/kernel/ehmp|ensure_perf_cpufreq|kernel_prefer_perf\" /init*.rc /system/etc/init /system_ext/etc/init /vendor/etc/init /odm/etc/init /product/etc/init 2>/dev/null"'

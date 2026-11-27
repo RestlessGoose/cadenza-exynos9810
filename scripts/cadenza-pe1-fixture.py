@@ -9,10 +9,11 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-source = (root / "drivers/soc/samsung/cadenza-power-envelope.c").read_text()
+provider = (root / "drivers/soc/samsung/cadenza-power-envelope.c").read_text()
+backend = (root / "drivers/soc/samsung/exynos-cpu_hotplug.c").read_text()
 
 
-def section(first, last):
+def section(source, first, last):
     start = source.index(first)
     return source[start:source.index(last, start)]
 
@@ -20,9 +21,15 @@ def section(first, last):
 with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
     scratch = Path(directory)
     (scratch / "provider.inc").write_text(
-        section("unsigned int cadenza_pe_ceiling", "void cadenza_pe_update_capacity")
-        + section("static void pe_track", "static struct notifier_block pe_cpu_nb")
-        + section("static int pe_pm(", "static struct notifier_block pe_pm_nb")
+        section(provider, "unsigned int cadenza_pe_ceiling", "void cadenza_pe_update_capacity")
+        + section(provider, "static void pe_track", "static struct notifier_block pe_cpu_nb")
+        + section(provider, "static int pe_pm(", "static struct notifier_block pe_pm_nb")
+    )
+    (scratch / "backend.inc").write_text(
+        section(backend, "static struct cpumask create_cpumask", "/*\n * do_cpu_hotplug()")
+        + section(backend, "static int do_cpu_hotplug(bool fast_hp)\n{", "static void cpu_hotplug_work")
+        + section(backend, "static int exynos_cpu_hotplug_pm_notifier", "static struct notifier_block exynos_cpu_hotplug_nb")
+        + section(backend, "void __init exynos_cpu_hotplug_cpufreq_ready", "static void __init cpu_hotplug_sysfs_init")
     )
     exe = scratch / "pe1"
     subprocess.run(

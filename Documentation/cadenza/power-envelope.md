@@ -1,12 +1,59 @@
-# Exynos9810 power envelope (PE1)
+# Exynos9810 power envelope (PE1 and PE2)
 
-The Cadenza provider bounds the M3 cluster using the physical online CPU
-mask plus outstanding CPU-up reservations. Samsung's workload governor
-still requests online CPU counts, including its boot delay and
-suspend/resume behavior. It supplies the existing enable/disable signal
-for count-dependent relaxation and observes CPUFreq and PM QoS for
-workload boostability. Thermal, QoS, ACME, DM and CAL continue to operate
-through their existing interfaces. The provider has no dependency on EMS.
+PE1 moved the electrical ceiling out of Samsung's N770F-derived workload
+governor. PE2 removes that governor and makes all boot-admitted CPUs
+available by default. The independent Cadenza provider accounts for
+physical online M3 CPUs and pending CPU-up reservations. The Samsung
+hotplug backend still reconciles platform requests and handles suspend.
+ACME, DM, CAL, thermal and PM QoS retain their existing roles. The
+electrical provider has no dependency on EMS.
+
+## Boot and CPU availability
+
+Linux brings up its initial secondary CPUs before driver initcalls. This
+early path relies on the firmware boot OPP, as in PE1. The boot mask
+records admitted CPUs and preserves kernel boot restrictions. The
+Samsung backend registers its requests at arch_initcall, using the
+weight of this mask as its normal online floor. It defers Exynos9810
+reconciliation until ACME's device_initcall has validated the CAL and
+DT inputs, installed the envelope notifiers, registered CPUFreq, and
+enabled its domains. ACME then releases pending backend requests before
+late EMS model initialization and Android userspace. An ACME initialization
+failure leaves the backend waiting and, as in PE1, prevents normal
+post-boot M3 startup without a valid provider.
+
+PM QoS aggregates the largest online minimum and smallest online
+maximum. The backend takes the lower count and bounds its mask by the
+boot mask. It removes CPUs before adding replacements if necessary to
+stay within the maximum. TMU thermal hotplug and UFC still supply
+independent maxima. ARGOS, camera and the debug-test path can still
+supply independent minimums. The backend pauses reconciliation during
+suspend and reapplies the current requests on resume. Generic CPU
+suspend and resume, CPUHP, CPUIdle and the CPUFreq cluster-idle
+restriction remain in place. The workload governor's CPD veto was tied
+to its boost modes and had no other writer. Its suspend-time request
+for all CPUs was redundant with the normal floor, which is itself
+subject to independent maxima.
+
+The workload thread, timer, IRQ work, load heuristics, boostability
+notifications, fair scheduler calls and two online-minimum requests are
+gone. CPUFreq uses its normal policy CPU add/remove paths with
+schedutil. Samsung's existing blk-mq implementation is selected
+independently so retirement does not also change storage behavior.
+
+## Userspace controls
+
+| Interface | PE2 behavior |
+| --- | --- |
+| `/sys/power/cpuhotplug/min_online_cpu`, `max_online_cpu` | Retained PM QoS controls. Minima can still request CPUs, and a smaller max overrides the normal boot floor. |
+| `/sys/power/cpuhotplug/enabled` | Writing 1 enables reconciliation of both minima and maxima. Writing 0 stops bringing CPUs up to meet minima, leaving manual CPU control and maximum-driven offlining. The old write-0 behavior force-onlined CPUs and ignored future backend maxima. |
+| `/sys/power/cpuhotplug/profiler` | Retained backend diagnostic. |
+| `/sys/devices/system/cpu/cpuhotplug` | Retained alias to the backend. |
+| `/sys/devices/system/cpu/cpu*/online` | Retained generic manual lifecycle control. It goes through CPUHP and electrical checks. The backend's QoS maxima are reconciled on backend requests, not a new generic CPU-up limit. |
+| `/sys/power/cpuhotplug/governor/*` and the equivalent alias | Removed workload-only controls, including `enabled`, `user_mode`, utilization thresholds and timing knobs. No substitute governor is provided. |
+| `/sys/kernel/ehmp/{global_boost,ensure_perf_cpufreq,kernel_prefer_perf}` | Retained functional shared boost ABI. |
+
+FloydROM's use of the removed governor controls remains unverified.
 
 ## Electrical contract
 
@@ -30,8 +77,9 @@ determine whether a frequency was safe at a given physical count.
 The provider reads the M3 mask from the ACME cluster's `sibling-cpus`,
 validates the CAL ID against the existing `hotplug_governor` node, and
 uses the existing DT properties and CAL maximum. Zero online CPUs with
-no reservations, a disabled workload governor, suspend and uncertain CPU
-state use the quad ceiling. The provider further caps the result by
+no reservations, suspend and uncertain CPU state use the quad ceiling.
+Under PE2, independent hotplug can select the same physical-count
+ceilings that PE1 used when the workload governor was enabled. The provider further caps the result by
 ACME's `max-freq` and `policy-max`: 1794000 kHz on crownlte revisions
 17, 18, 19, 21, 23, 24 and 25, and 1924000 kHz on revision 26. Existing
 lower policy, QoS, thermal and DM restrictions can further limit the
@@ -57,8 +105,10 @@ The new path is:
    when the first M3 has no online policy. Failed checks reject startup.
 4. Once Linux publishes CPU_ONLINE, that CPU stops needing a reservation.
    A rejecting notifier removes its own reservation because it does not
-   receive CPU_UP_CANCELED. Later cancellation removes only the affected
-   reservation. CPU_DEAD permits relaxation after teardown. If Linux
+   receive CPU_UP_CANCELED. PREPARE reports a policy I/O failure as a
+   rejected transition, keeping it distinct from a physical startup
+   error in the Samsung backend. Later cancellation removes only the
+   affected reservation. CPU_DEAD permits relaxation after teardown. If Linux
    cannot confirm startup completion or a clean death, the provider
    holds the quad ceiling and rejects further M3 startup until reboot.
 5. Before ACME suspends DVFS, the provider imposes the quad ceiling and
@@ -98,50 +148,41 @@ filename. Use the existing compiler profile and SELinux mode:
 On a rooted development device with debugfs available:
 
 ```sh
+adb shell 'zcat /proc/config.gz | grep -E "CADENZA_POWER_ENVELOPE|EXYNOS_HOTPLUG_GOVERNOR|SCHED_EMS|ARM_EXYNOS_ACME|BLK_EXYNOS_MQ"'
 adb shell 'su -c "cat /sys/kernel/debug/cadenza_power_envelope; head -8 /sys/kernel/debug/ems/model"'
-adb shell 'cat /sys/devices/system/cpu/online /sys/power/cpuhotplug/governor/enabled /sys/power/cpuhotplug/governor/user_mode; for p in /sys/devices/system/cpu/cpufreq/policy*; do echo "$p"; cat "$p/related_cpus" "$p/scaling_min_freq" "$p/scaling_max_freq" "$p/scaling_cur_freq"; if test -r "$p/cpuinfo_cur_freq"; then cat "$p/cpuinfo_cur_freq"; fi; done'
-adb shell 'su -c dmesg' | grep -Ei 'cadenza-pe|HP_GOV|acpm|thermal|cpufreq|cpu.*failed'
+adb shell 'cat /sys/devices/system/cpu/online /sys/power/cpuhotplug/enabled; for p in /sys/devices/system/cpu/cpufreq/policy*; do echo "$p"; cat "$p/related_cpus" "$p/scaling_min_freq" "$p/scaling_max_freq" "$p/scaling_cur_freq"; done'
+adb shell 'su -c "cat /sys/kernel/debug/pm_qos/cpu_online_min /sys/kernel/debug/pm_qos/cpu_online_max /sys/kernel/debug/pm_qos/cluster1_freq_min /sys/kernel/debug/pm_qos/cluster1_freq_max"'
+adb shell 'su -c "cat /sys/kernel/ehmp/global_boost /sys/kernel/ehmp/ensure_perf_cpufreq /sys/kernel/ehmp/kernel_prefer_perf"'
+adb shell 'su -c dmesg' | grep -Ei 'cadenza-pe|acpm|thermal|cpufreq|hotplug|WARNING:|Oops'
+adb logcat -b all -d | grep -Ei 'cpuhotplug/governor|failed.*(hotplug|ensure_perf_cpufreq)|avc:.*denied'
+adb shell 'su -c "grep -R -n cpuhotplug/governor /init*.rc /system/etc/init /system_ext/etc/init /vendor/etc/init /odm/etc/init /product/etc/init 2>/dev/null"'
 ```
 
-Check once after boot, again after the workload governor's usual delayed
-start, during ordinary workload-driven transitions, and after
-suspend/resume. On rev 26 the M3 ceiling must be at most 1794000 kHz with
-three or four protected CPUs; with one or two it can be at most 1924000
-kHz, subject to tighter policy or QoS limits. At rest pending should be
-empty, protected count should match online M3 count and `uncertain`
-should be zero. The sampled CPUFreq files can lag or report cached rates,
-so they are useful for observation and cannot substitute for the
-provider's synchronous bring-up checks. Check native EMS remains ready.
-Use normal UI, app installation and suspend/resume workloads. An
-unexpected rejection, uncertain state, or failed suspend calls for
-collecting logs and recovering with the previous known-good image.
+Expect `0-7` online in normal conditions. In debugfs expect `ready=1`,
+`online_count=4`, `protected_count=4`, a ceiling at or below 1794000
+kHz, empty pending and zero uncertainty or unexpected rejections.
+Independent thermal and QoS maxima can reduce availability. Recheck
+after screen off/on and actual suspend/resume, during app installation,
+UHD60 recording and an ordinary CPU benchmark at the stock limits.
+The sampled CPUFreq files can report cached rates. Compare policy and
+QoS limits, while leaving verification of each startup to the provider's
+synchronous hardware checks.
 
-The host fixture extracts the actual selector and transition functions
-and substitutes firmware, CPUFreq and hotplug state. It covers count
-boundaries, the old nominal table, board clamps, missing readback, failed
-frequency and policy updates, CPU-up cancellation, batched reservations,
-offline completion, thermal/QoS restrictions and suspend/resume. Run
-`python3 -B scripts/cadenza-pe1-fixture.py` and
+This image also includes the earlier crownlte DT warning cleanup still
+pending device validation. If boot fails, a rejection persists or a
+platform regression appears, save kernel and Android logs where possible
+and restore the saved known-good native EMS image through the usual
+recovery or download workflow.
+
+Run `python3 -B scripts/cadenza-pe1-fixture.py` and
 `python3 -B scripts/cadenza-ems-fixture.py` from the repository root.
-A full kernel link and device tests remain necessary.
+The PE fixtures use the actual provider and backend helpers with fake
+CAL, CPUFreq, CPUHP and QoS interfaces. They cover boot deferral and
+reconciliation, competing limits, manual mode, suspend, safety
+readback, reservations, failures and cancellation. Full linking and
+device electrical and lifecycle behavior remain unverified.
 
-## PE2 and PE3 boundaries
-
-For PE2, first test a configuration with `EXYNOS_HOTPLUG_GOVERNOR=n`
-and `CADENZA_POWER_ENVELOPE=y`. Keep the provider, ARM64 protection,
-ACME updates, generic CPU hotplug, and the Samsung backend in
-`exynos-cpu_hotplug.c`. Remove the timed workload thread, its own CPU
-online QoS requests, both fair-scheduler `exynos_hpgov_update_rq_load()`
-calls, and workload-only sysfs and DT controls in a separate commit.
-Keep the electrical DT properties, including their existing node until a
-binding change is justified. Separate the boot CPU minimum handoff in
-`exynos_cpu_hotplug_gov_activated()` from workload-governor startup, so
-ordinary boot leaves all eight CPUs online unless an independent QoS,
-manual, thermal or suspend requirement intervenes. Review the governor's
-`block_cpd()` calls in `exynos-powermode.c` and its suspend online
-request before removing them. Preserve the backend's own PM notifier,
-CPU online QoS limits and all generic online/offline lifecycle paths.
-With workload relaxation absent the provider selects the quad ceiling.
+## PE3 boundary
 
 PE3 would require an independently verified admission mechanism covering
 every M3 execution source. Exynos CPUIdle runs WFI or a firmware idle
