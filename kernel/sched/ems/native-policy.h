@@ -19,6 +19,12 @@ static inline bool ems_ontime_promote(unsigned int util, unsigned int ceiling,
 	return util && ceiling && util * 100U >= ceiling * up_pct;
 }
 
+/* Encode timestamp zero separately from the unarmed state. */
+static inline bool ems_ontime_mature(u64 start, u64 runtime, u64 residency)
+{
+	return start && runtime - (start - 1) >= residency;
+}
+
 static inline bool ems_rt_fits(unsigned long task, unsigned long cfs,
 			       unsigned long rt, unsigned long dl, unsigned long cap)
 {

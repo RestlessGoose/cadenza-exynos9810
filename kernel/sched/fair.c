@@ -45,6 +45,9 @@
 #include "ems/native.h"
 #include "ems/native-policy.h"
 #include "ems/pressure.h"
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+#include <trace/events/ems_native.h>
+#endif
 
 /*
  * Targeted preemption latency for CPU-bound tasks:
@@ -4995,6 +4998,9 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	struct sched_entity *se = &p->se;
 	int task_sleep = flags & DEQUEUE_SLEEP;
 
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+	p->se.ems_ontime_started = 0;
+#endif
 	for_each_sched_entity(se) {
 		cfs_rq = cfs_rq_of(se);
 		dequeue_entity(cfs_rq, se, flags);
@@ -7742,6 +7748,7 @@ struct lb_env {
 	int			new_dst_cpu;
 	enum cpu_idle_type	idle;
 	bool			ems;
+	bool				ontime;
 	long			imbalance;
 	unsigned int		src_grp_nr_running;
 	/* The set of CPUs under consideration for load-balancing */
@@ -7932,6 +7939,7 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 		tsk_cache_hot = task_hot(p, env);
 
 	if (tsk_cache_hot <= 0 ||
+	    (env->ontime && sysctl_sched_migration_cost != -1) ||
 	    env->sd->nr_balance_failed > env->sd->cache_nice_tries) {
 		if (tsk_cache_hot == 1) {
 			schedstat_inc(env->sd->lb_hot_gained[env->idle]);
@@ -7959,11 +7967,19 @@ static void detach_task(struct task_struct *p, struct lb_env *env)
 }
 
 /*
- * detach_one_task() -- tries to dequeue exactly one task from env->src_rq, as
- * part of active balancing operations within "domain".
- *
- * Returns a task if successful and NULL otherwise.
+ * Record and detach a task that has passed the active-balance checks.
  */
+static void detach_active_task(struct task_struct *p, struct lb_env *env)
+{
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
+	if (sched_feat(EMS_BALANCE_SHADOW))
+		ems_observe_active_balance(env->sd, p, env->src_cpu, env->dst_cpu);
+#endif
+	detach_task(p, env);
+	schedstat_inc(env->sd->lb_gained[env->idle]);
+}
+
+/* Select and detach one eligible task for generic active balancing. */
 static struct task_struct *detach_one_task(struct lb_env *env)
 {
 	struct task_struct *p, *n;
@@ -7974,19 +7990,7 @@ static struct task_struct *detach_one_task(struct lb_env *env)
 		if (!can_migrate_task(p, env))
 			continue;
 
-#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG) && defined(CONFIG_TRACING)
-		if (sched_feat(EMS_BALANCE_SHADOW))
-			ems_observe_active_balance(env->sd, p, env->src_cpu, env->dst_cpu);
-#endif
-		detach_task(p, env);
-
-		/*
-		 * Right now, this is only the second place where
-		 * lb_gained[env->idle] is updated (other is detach_tasks)
-		 * so we can safely collect stats here rather than
-		 * inside detach_tasks().
-		 */
-		schedstat_inc(env->sd->lb_gained[env->idle]);
+		detach_active_task(p, env);
 		return p;
 	}
 	return NULL;
@@ -9923,13 +9927,18 @@ static int active_load_balance_cpu_stop(void *data)
 {
 	struct rq *busiest_rq = data;
 	int busiest_cpu = cpu_of(busiest_rq);
-	int target_cpu = busiest_rq->push_cpu;
-	struct rq *target_rq = cpu_rq(target_cpu);
+	int target_cpu;
+	struct rq *target_rq;
 	struct sched_domain *sd;
 	enum ems_balance_stop outcome = EMS_BALANCE_STOP_INVALID;
-	struct task_struct *p = NULL;
+	struct task_struct *p = NULL, *ontime = NULL;
 
 	raw_spin_lock_irq(&busiest_rq->lock);
+	target_cpu = busiest_rq->push_cpu;
+	target_rq = cpu_rq(target_cpu);
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+	ontime = busiest_rq->ems_ontime_task;
+#endif
 
 	/* make sure the requested cpu hasn't gone down in the meantime */
 	if (unlikely(busiest_cpu != smp_processor_id() ||
@@ -9938,7 +9947,7 @@ static int active_load_balance_cpu_stop(void *data)
 
 	outcome = EMS_BALANCE_STOP_NO_RUNNABLE;
 	/* Is there any task to move? */
-	if (busiest_rq->nr_running <= 1)
+	if (!ontime && busiest_rq->nr_running <= 1)
 		goto out_unlock;
 
 	/*
@@ -9966,12 +9975,26 @@ static int active_load_balance_cpu_stop(void *data)
 			.src_rq		= busiest_rq,
 			.idle		= CPU_IDLE,
 			.ems		= ems_native_enabled(),
+			.ontime		= ontime != NULL,
 		};
 
 		schedstat_inc(sd->alb_count);
 
 		outcome = EMS_BALANCE_STOP_NO_CANDIDATE;
-		p = detach_one_task(&env);
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+		if (ontime) {
+			if (env.ems && busiest_rq->ems_ontime_epoch == ems_native_epoch() &&
+			    task_rq(ontime) == busiest_rq && task_on_rq_queued(ontime) &&
+			    ontime->sched_class == &fair_sched_class &&
+			    !(ontime->flags & PF_EXITING) && ontime->se.ems_ontime_started &&
+			    ems_native_ontime_cpu(ontime, busiest_cpu, target_cpu) == target_cpu &&
+			    can_migrate_task(ontime, &env)) {
+				p = ontime;
+				detach_active_task(p, &env);
+			}
+		} else
+#endif
+			p = detach_one_task(&env);
 		if (p) {
 			outcome = EMS_BALANCE_STOP_DETACHED;
 			schedstat_inc(sd->alb_pushed);
@@ -9988,6 +10011,11 @@ static int active_load_balance_cpu_stop(void *data)
 	rcu_read_unlock();
 out_unlock:
 	observe_balance_stop(busiest_cpu, target_cpu, outcome, p);
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+	if (ontime)
+		trace_ems_native_ontime(ontime->pid, busiest_cpu, target_cpu, false, p != NULL);
+	busiest_rq->ems_ontime_task = NULL;
+#endif
 	busiest_rq->active_balance = 0;
 	raw_spin_unlock(&busiest_rq->lock);
 
@@ -9995,6 +10023,8 @@ out_unlock:
 		attach_one_task(target_rq, p);
 
 	local_irq_enable();
+	if (ontime)
+		put_task_struct(ontime);
 
 	return 0;
 }
@@ -10398,6 +10428,80 @@ unlock:
 static void nohz_idle_balance(struct rq *this_rq, enum cpu_idle_type idle) { }
 #endif
 
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+/*
+ * The current fair task has already been sampled by the local scheduler tick.
+ * Share generic active_balance admission, the work item, and detach/attach.
+ */
+static void ems_ontime_balance(struct rq *rq)
+{
+	const struct ems_model *model = ems_model_get();
+	unsigned int epoch = ems_native_epoch();
+	struct task_struct *p;
+	int src = cpu_of(rq), dst, pid;
+	bool queued;
+
+	if (!model || !model->ontime_residency_us)
+		return;
+	raw_spin_lock_irq(&rq->lock);
+	p = rq->curr;
+	if (!cpu_active(src) || rq->active_balance ||
+	    p->sched_class != &fair_sched_class || p->policy == SCHED_IDLE ||
+	    !task_on_rq_queued(p) || p->flags & PF_EXITING ||
+	    p->se.ems_ontime_epoch != epoch ||
+	    !ems_ontime_mature(p->se.ems_ontime_started, p->se.sum_exec_runtime,
+			      (u64)model->ontime_residency_us * NSEC_PER_USEC))
+		goto unlock;
+
+	dst = ems_native_ontime_cpu(p, src, -1);
+	if (dst < 0 || !ems_native_enabled() || epoch != ems_native_epoch())
+		goto unlock;
+
+	get_task_struct(p);
+	pid = p->pid;
+	rq->ems_ontime_task = p;
+	rq->ems_ontime_epoch = epoch;
+	rq->push_cpu = dst;
+	rq->active_balance = 1;
+	raw_spin_unlock_irq(&rq->lock);
+
+	queued = stop_one_cpu_nowait(src, active_load_balance_cpu_stop, rq,
+				     &rq->active_balance_work);
+	trace_ems_native_ontime(pid, src, dst, true, queued);
+	if (!queued) {
+		raw_spin_lock_irq(&rq->lock);
+		rq->ems_ontime_task = NULL;
+		rq->active_balance = 0;
+		raw_spin_unlock_irq(&rq->lock);
+		put_task_struct(p);
+	}
+	return;
+
+unlock:
+	raw_spin_unlock_irq(&rq->lock);
+}
+
+static void ems_ontime_tick(struct rq *rq, struct task_struct *p)
+{
+	const struct ems_model *model = ems_model_get();
+	unsigned int epoch = ems_native_epoch();
+
+	if (p->se.ems_ontime_epoch != epoch) {
+		p->se.ems_ontime_started = 0;
+		p->se.ems_ontime_epoch = epoch;
+	}
+	if (!model || !model->ontime_residency_us || p->policy == SCHED_IDLE ||
+	    !ems_ontime_promote(task_util(p), capacity_of(cpu_of(rq)),
+				model->ontime_up_pct))
+		p->se.ems_ontime_started = 0;
+	else if (!p->se.ems_ontime_started)
+		p->se.ems_ontime_started = p->se.sum_exec_runtime + 1;
+}
+#else
+static inline void ems_ontime_balance(struct rq *rq) { }
+static inline void ems_ontime_tick(struct rq *rq, struct task_struct *p) { }
+#endif
+
 /*
  * run_rebalance_domains is triggered when needed from the scheduler tick.
  * Also triggered for nohz idle balancing (with nohz_balancing_kick set).
@@ -10419,7 +10523,9 @@ static __latent_entropy void run_rebalance_domains(struct softirq_action *h)
 	nohz_idle_balance(this_rq, idle);
 	rebalance_domains(this_rq, idle);
 
-	if (!ems_native_enabled())
+	if (ems_native_enabled())
+		ems_ontime_balance(this_rq);
+	else
 		ontime_migration();
 	schedtune_group_util_update();
 }
@@ -10481,8 +10587,10 @@ static void task_tick_fair(struct rq *rq, struct task_struct *curr, int queued)
 	}
 
 	rq->misfit_task = !task_fits_max(curr, rq->cpu);
-	if (ems_native_enabled())
+	if (ems_native_enabled()) {
 		ems_pressure_update_cpu(rq);
+		ems_ontime_tick(rq, curr);
+	}
 #endif
 #ifdef CONFIG_EXYNOS_HOTPLUG_GOVERNOR
 	exynos_hpgov_update_rq_load(rq->cpu);

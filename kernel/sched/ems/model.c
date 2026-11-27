@@ -327,10 +327,12 @@ static void ems_read_ontime(struct ems_model *candidate)
 {
 	struct device_node *node = of_find_node_by_path("/cpus/ems");
 	u32 up = EMS_ONTIME_DEFAULT_PCT, down = EMS_ONTIME_DEFAULT_PCT;
+	u32 residency = 8192; /* Exynos9810 legacy default, in microseconds. */
 
 	if (node) {
 		of_property_read_u32(node, "ontime-up-pct", &up);
 		of_property_read_u32(node, "ontime-down-pct", &down);
+		of_property_read_u32(node, "ontime-min-residency-us", &residency);
 		of_node_put(node);
 	}
 
@@ -340,6 +342,7 @@ static void ems_read_ontime(struct ems_model *candidate)
 	}
 	candidate->ontime_up_pct = up;
 	candidate->ontime_down_pct = down;
+	candidate->ontime_residency_us = residency;
 }
 
 static int ems_model_prepare(void)

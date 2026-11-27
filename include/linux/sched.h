@@ -1573,6 +1573,10 @@ struct sched_entity {
 	u64			sum_exec_runtime;
 	u64			vruntime;
 	u64			prev_sum_exec_runtime;
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+	u64			ems_ontime_started;
+	unsigned int		ems_ontime_epoch;
+#endif
 
 	u64			nr_migrations;
 

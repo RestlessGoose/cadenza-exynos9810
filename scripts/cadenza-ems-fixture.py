@@ -188,7 +188,9 @@ def main():
         start = fair.index("static struct task_struct *detach_one_task(")
         stopper_pick = fair[start:fair.index("static const unsigned int sched_nr_migrate_break", start)]
         assert stopper_pick.index("if (!can_migrate_task(p, env))") < stopper_pick.index(
-            "ems_observe_active_balance(") < stopper_pick.index("detach_task(p, env)")
+            "detach_active_task(p, env)")
+        detach = fair.split("static void detach_active_task", 1)[1].split("\n}\n", 1)[0]
+        assert detach.index("ems_observe_active_balance(") < detach.index("detach_task(p, env)")
         assert "throttled_lb_pair(task_group(p), env->src_cpu, env->dst_cpu)" in fair
 
         reasons = (ROOT / "include/linux/ehmp.h").read_text()
@@ -216,6 +218,14 @@ def main():
         stop = stop.split("\n}\n", 1)[0]
         assert stop.index("p = detach_one_task(&env);") < stop.index(
             "observe_balance_stop(") < stop.index("busiest_rq->active_balance = 0;")
+        assert stop.index("busiest_rq->ems_ontime_epoch == ems_native_epoch()") < stop.index(
+            "can_migrate_task(ontime, &env)") < stop.index("detach_active_task(p, &env)")
+        assert stop.index("busiest_rq->ems_ontime_task = NULL;") < stop.index(
+            "raw_spin_unlock(&busiest_rq->lock)") < stop.index("put_task_struct(ontime)")
+        timed = fair.split("static void ems_ontime_balance(struct rq *rq)\n{", 1)[1]
+        timed = timed.split("\n}\n", 1)[0]
+        assert timed.index("get_task_struct(p)") < timed.index("rq->active_balance = 1;") < timed.index(
+            "stop_one_cpu_nowait(") < timed.index("rq->active_balance = 0;") < timed.index("put_task_struct(p)")
 
 
         util = (EMS / "util.h").read_text()

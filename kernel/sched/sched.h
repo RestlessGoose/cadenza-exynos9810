@@ -761,6 +761,10 @@ struct rq {
 	int active_balance;
 	int push_cpu;
 	struct cpu_stop_work active_balance_work;
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+	struct task_struct *ems_ontime_task;
+	unsigned int ems_ontime_epoch;
+#endif
 	/* cpu of this runqueue: */
 	int cpu;
 	int online;

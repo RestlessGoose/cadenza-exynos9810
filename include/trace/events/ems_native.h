@@ -25,6 +25,28 @@ TRACE_EVENT(ems_native_wake,
 	TP_printk("pid=%d prev=%d cpu=%d policy=%s",
 		  __entry->pid, __entry->prev, __entry->cpu, __get_str(policy))
 );
+
+TRACE_EVENT(ems_native_ontime,
+	TP_PROTO(pid_t pid, int src, int dst, bool queue, bool success),
+	TP_ARGS(pid, src, dst, queue, success),
+	TP_STRUCT__entry(
+		__field(pid_t, pid)
+		__field(int, src)
+		__field(int, dst)
+		__field(bool, queue)
+		__field(bool, success)
+	),
+	TP_fast_assign(
+		__entry->pid = pid;
+		__entry->src = src;
+		__entry->dst = dst;
+		__entry->queue = queue;
+		__entry->success = success;
+	),
+	TP_printk("pid=%d src=%d dst=%d phase=%s success=%d",
+		  __entry->pid, __entry->src, __entry->dst,
+		  __entry->queue ? "queue" : "detach", __entry->success)
+);
 #endif
 
 #include <trace/define_trace.h>

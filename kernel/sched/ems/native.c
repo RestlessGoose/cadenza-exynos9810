@@ -17,6 +17,18 @@
 
 extern unsigned int sysctl_sched_sync_hint_enable;
 
+static atomic_t native_epoch = ATOMIC_INIT(0);
+
+unsigned int ems_native_epoch(void)
+{
+	return atomic_read_acquire(&native_epoch);
+}
+
+void ems_native_advance_epoch(void)
+{
+	atomic_inc_return(&native_epoch);
+}
+
 #define CREATE_TRACE_POINTS
 #include <trace/events/ems_native.h>
 
@@ -156,6 +168,42 @@ static int ems_native_pick_cpu(const struct ems_model *model,
 	    !ems_native_sample(p, sd, rd, &best, task, accounted))
 		return -1;
 	return best.cpu;
+}
+
+/*
+ * The caller holds the source rq lock. A specific destination is used by
+ * the stopper to revalidate the original request without searching again.
+ */
+int ems_native_ontime_cpu(struct task_struct *p, int src, int dst)
+{
+	const struct ems_model *model = ems_model_get();
+	const struct ems_group *from;
+	struct ems_native_limits limits;
+	struct sched_domain *sd;
+	unsigned int task;
+	int target = -1;
+
+	if (!model)
+		return -1;
+	from = ems_group_for_cpu(model, src);
+	if (!from)
+		return -1;
+
+	task = ems_task_util(p);
+	if (!ems_native_read_limits(from, src, &limits) ||
+	    !ems_ontime_promote(task, limits.ceiling, model->ontime_up_pct))
+		return -1;
+
+	rcu_read_lock();
+	sd = rcu_dereference(per_cpu(sd_ea, src));
+	if (sd)
+		target = ems_native_pick_cpu(model, sd, p, src, task, true,
+					     EMS_PICK_PROMOTE, ems_nominal_capacity(from),
+					     dst < 0 ? NULL : cpumask_of(dst));
+	if (!ems_native_limits_valid(from, src, &limits))
+		target = -1;
+	rcu_read_unlock();
+	return target;
 }
 
 static int ems_native_service_masks(const struct ems_model *model,

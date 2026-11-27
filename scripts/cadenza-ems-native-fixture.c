@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0
 #include <assert.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <limits.h>
 #include <stdio.h>
 
 #define min(a, b) ((a) < (b) ? (a) : (b))
 #include "util.inc"
+typedef uint64_t u64;
 #include "native-policy.h"
 
 struct task_struct { int unused; };
@@ -85,6 +87,10 @@ int main(void)
 	assert(!ems_rt_fits(1, ULONG_MAX, 0, 0, 198));
 	assert(!ems_rt_fits(1, 0, ULONG_MAX, 0, 198));
 
+	assert(!ems_ontime_mature(0, 20000, 8192));
+	assert(!ems_ontime_mature(1, 8191, 8192));
+	assert(ems_ontime_mature(1, 8192, 8192));
+	assert(ems_ontime_mature(1001, 9192, 8192));
 	assert(!ems_ontime_promote(0, 198, 80));
 	assert(!ems_ontime_promote(158, 198, 80));
 	assert(ems_ontime_promote(159, 198, 80));

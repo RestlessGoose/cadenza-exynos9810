@@ -19,6 +19,7 @@
 #include <linux/debugfs.h>
 
 #include "sched.h"
+#include "ems/native.h"
 
 static DEFINE_SPINLOCK(sched_debug_lock);
 
@@ -122,9 +123,19 @@ static int sched_feat_set(char *cmp)
 
 	for (i = 0; i < __SCHED_FEAT_NR; i++) {
 		if (strcmp(cmp, sched_feat_names[i]) == 0) {
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+			bool native = i == __SCHED_FEAT_EMS_NATIVE;
+
+			if (native && !neg && !(sysctl_sched_features & (1UL << i)))
+				ems_native_advance_epoch();
+#endif
 			if (neg) {
 				sysctl_sched_features &= ~(1UL << i);
 				sched_feat_disable(i);
+#if defined(CONFIG_SCHED_EMS) && defined(CONFIG_SCHED_DEBUG)
+				if (native)
+					ems_native_advance_epoch();
+#endif
 			} else {
 				sysctl_sched_features |= (1UL << i);
 				sched_feat_enable(i);

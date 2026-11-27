@@ -45,6 +45,7 @@ struct ems_service {
 struct ems_model {
 	unsigned int nr_groups;
 	unsigned int ontime_up_pct, ontime_down_pct;
+	unsigned int ontime_residency_us;
 	unsigned int nr_services;
 	const struct ems_service *services;
 	struct ems_group groups[];

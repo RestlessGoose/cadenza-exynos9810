@@ -18,6 +18,9 @@ static inline bool ems_native_enabled(void)
 }
 
 int ems_native_wakeup(struct task_struct *p, int prev_cpu, bool sync);
+unsigned int ems_native_epoch(void);
+void ems_native_advance_epoch(void);
+int ems_native_ontime_cpu(struct task_struct *p, int src, int dst);
 bool ems_native_can_migrate(struct task_struct *p, int src, int dst);
 #else
 static inline bool ems_native_enabled(void) { return false; }
