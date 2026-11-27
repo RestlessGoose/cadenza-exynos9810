@@ -395,23 +395,6 @@ bool ehmp_trigger_lb(int src_cpu, int dst_cpu)
  **********************************************************************/
 #define cpu_selected(cpu)	(cpu >= 0)
 
-int kernel_prefer_perf(int grp_idx);
-static ssize_t show_prefer_perf(struct kobject *kobj,
-		struct kobj_attribute *attr, char *buf)
-{
-	int i, ret = 0;
-
-	for (i = 0; i < STUNE_GROUP_COUNT; i++)
-		ret += snprintf(buf + ret, 10, "%d ", kernel_prefer_perf(i));
-
-	ret += snprintf(buf + ret, 10, "\n");
-
-	return ret;
-}
-
-static struct kobj_attribute prefer_perf_attr =
-__ATTR(kernel_prefer_perf, 0444, show_prefer_perf, NULL);
-
 enum {
 	BT_PREFER_PERF = 0,
 	BT_GROUP_BALANCE,
@@ -1955,7 +1938,9 @@ static struct attribute *ehmp_attrs[] = {
 	&top_overutil_attr.attr,
 	&bot_overutil_attr.attr,
 	&exynos_ensure_perf_attr.attr,
-	&prefer_perf_attr.attr,
+#ifdef CONFIG_CGROUP_SCHEDTUNE
+	&exynos_kernel_prefer_perf_attr.attr,
+#endif
 	NULL,
 };
 

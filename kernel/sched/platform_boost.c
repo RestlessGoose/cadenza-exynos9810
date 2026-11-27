@@ -159,10 +159,28 @@ static int init_ensure_perf(void)
 late_initcall(init_ensure_perf);
 
 
+#ifdef CONFIG_CGROUP_SCHEDTUNE
+static ssize_t show_kernel_prefer_perf(struct kobject *kobj,
+				       struct kobj_attribute *attr, char *buf)
+{
+	int i, len = 0;
+
+	for (i = 0; i < STUNE_GROUP_COUNT; i++)
+		len += scnprintf(buf + len, PAGE_SIZE - len, "%d ", kernel_prefer_perf(i));
+	return len + scnprintf(buf + len, PAGE_SIZE - len, "\n");
+}
+
+struct kobj_attribute exynos_kernel_prefer_perf_attr =
+	__ATTR(kernel_prefer_perf, 0444, show_kernel_prefer_perf, NULL);
+#endif
+
 #ifndef CONFIG_SCHED_EHMP
 static struct attribute *exynos_ems_compat_attrs[] = {
 	&exynos_global_boost_attr.attr,
 	&exynos_ensure_perf_attr.attr,
+#ifdef CONFIG_CGROUP_SCHEDTUNE
+	&exynos_kernel_prefer_perf_attr.attr,
+#endif
 	NULL,
 };
 
