@@ -59,7 +59,7 @@
 #include <asm/ptrace.h>
 #include <asm/virt.h>
 #include <soc/samsung/exynos-sdm.h>
-#include <soc/samsung/exynos-cpu_hotplug.h>
+#include <soc/samsung/cadenza-power-envelope.h>
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/ipi.h>
@@ -139,8 +139,14 @@ static inline int op_cpu_kill(unsigned int cpu)
 static int boot_secondary(unsigned int cpu, struct task_struct *idle)
 {
 	if (cpu_ops[cpu]->cpu_boot) {
-		exynos_hpgov_validate_hpin(cpu);
-		return cpu_ops[cpu]->cpu_boot(cpu);
+		int ret = cadenza_pe_validate_boot(cpu);
+
+		if (ret)
+			return ret;
+		ret = cpu_ops[cpu]->cpu_boot(cpu);
+		if (ret)
+			cadenza_pe_uncertain_cpu(cpu);
+		return ret;
 	}
 
 	return -EOPNOTSUPP;
@@ -181,6 +187,7 @@ int __cpu_up(unsigned int cpu, struct task_struct *idle)
 			if (IS_ENABLED(CONFIG_ARM64_52BIT_VA) && va52mismatch)
 				pr_crit("CPU%u: does not support 52-bit VAs\n", cpu);
 
+			cadenza_pe_uncertain_cpu(cpu);
 			ret = -EIO;
 		}
 	} else {
@@ -359,6 +366,7 @@ void __cpu_die(unsigned int cpu)
 
 	if (!cpu_wait_death(cpu, 5)) {
 		pr_crit("CPU%u: cpu didn't die\n", cpu);
+		cadenza_pe_uncertain_cpu(cpu);
 		return;
 	}
 	pr_notice("CPU%u: shutdown\n", cpu);
@@ -370,9 +378,11 @@ void __cpu_die(unsigned int cpu)
 	 * clobbering anything it might still be using.
 	 */
 	err = op_cpu_kill(cpu);
-	if (err)
+	if (err) {
 		pr_warn("CPU%d may not have shut down cleanly: %d\n",
 			cpu, err);
+		cadenza_pe_uncertain_cpu(cpu);
+	}
 }
 
 /*

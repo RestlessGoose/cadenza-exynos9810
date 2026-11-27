@@ -134,12 +134,19 @@ config USI
 	bool "Enable Universal Serial Interface"
 	default y
 
+config CADENZA_POWER_ENVELOPE
+	def_bool y
+	depends on SOC_EXYNOS9810 && ARM_EXYNOS_ACME && HOTPLUG_CPU
+	help
+	  Enforce the Exynos9810 online-core electrical limits inside ACME
+	  and before secondary CPU startup.
+
 config EXYNOS_HOTPLUG_GOVERNOR
 	bool "Exynos HOTPLUG Governor"
 	default n
 	depends on ARCH_EXYNOS
 	depends on CPU_FREQ
-	depends on HOTPLUG_CPU
+	depends on CADENZA_POWER_ENVELOPE
 	help
 	  Enable HOTPLUG Governor for Exynos SoC.
 	  This module controls number of online cpu.

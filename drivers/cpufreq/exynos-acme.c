@@ -23,7 +23,7 @@
 
 #include <soc/samsung/cal-if.h>
 #include <soc/samsung/ect_parser.h>
-#include <soc/samsung/exynos-cpu_hotplug.h>
+#include <soc/samsung/cadenza-power-envelope.h>
 
 #include "exynos-acme.h"
 
@@ -255,9 +255,6 @@ static int scale(struct exynos_cpufreq_domain *domain,
 	if (ret)
 		goto fail_scale;
 
-	/* check cur target freq */
-	exynos_hpgov_validate_scale(policy->cpu, target_freq);
-
 	/* Scale frequency by hooked function, set_freq() */
 	ret = set_freq(domain, target_freq);
 	if (ret)
@@ -374,6 +371,14 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 	}
 
 	target_freq = index_to_freq(domain->freq_table, index);
+
+	/*
+	 * Check the final table entry under the domain mutex, including a
+	 * pending CPU-up reservation. A stale DM or QoS target can race it.
+	 */
+	ret = cadenza_pe_validate_scale(policy->cpu, target_freq);
+	if (ret)
+		goto out;
 
 	/* Target is same as current, skip scaling */
 	if (domain->old == target_freq)
@@ -724,13 +729,18 @@ unsigned int exynos_cpufreq_get_max_freq(struct cpumask *mask)
 }
 EXPORT_SYMBOL(exynos_cpufreq_get_max_freq);
 
-bool exynos_cpufreq_allow_change_max(unsigned int cpu, unsigned long max)
+bool exynos_cpufreq_check_hardware_max(unsigned int cpu, unsigned long max)
 {
 	struct exynos_cpufreq_domain *domain = find_domain(cpu);
+	unsigned long actual;
 	bool allow;
 
+	if (!domain)
+		return false;
+
 	mutex_lock(&domain->lock);
-	allow = domain->old <= max;
+	actual = cal_dfs_get_rate(domain->cal_id);
+	allow = actual && actual <= max && domain->old <= max;
 	mutex_unlock(&domain->lock);
 
 	return allow;
@@ -810,7 +820,7 @@ static __init void set_policy(struct exynos_cpufreq_domain *domain)
 
 	policy = cpufreq_cpu_get_raw(cpumask_first(&domain->cpus));
 	if (policy)
-		policy->max = max;
+		policy->max = min_t(unsigned int, max, cadenza_pe_ceiling(policy->cpu));
 }
 
 static __init void init_sysfs(void) { }
@@ -1103,7 +1113,7 @@ static __init int init_domain(struct exynos_cpufreq_domain *domain,
 	 * tree and CAL. In case of min-freq, min frequency is selected
 	 * to bigger one.
 	 */
-#ifndef CONFIG_EXYNOS_HOTPLUG_GOVERNOR
+#ifndef CONFIG_CADENZA_POWER_ENVELOPE
 	if (!of_property_read_u32(dn, "max-freq", &val))
 		domain->max_freq = min(domain->max_freq, val);
 #endif
@@ -1259,6 +1269,33 @@ free:
 	return NULL;
 }
 
+#ifdef CONFIG_CADENZA_POWER_ENVELOPE
+static int __init exynos_cpufreq_init_envelope(void)
+{
+	struct exynos_cpufreq_domain *domain;
+	struct cpumask cluster, online;
+	const char *siblings;
+	u32 max, policy_max;
+
+	list_for_each_entry(domain, &domains, list) {
+		if (domain->pm_qos_max_class != PM_QOS_CLUSTER1_FREQ_MAX)
+			continue;
+		/* ACME's domain mask is limited to CPUs present at init. */
+		if (of_property_read_string(domain->dn, "sibling-cpus", &siblings) ||
+		    cpulist_parse(siblings, &cluster) ||
+		    of_property_read_u32(domain->dn, "max-freq", &max) ||
+		    of_property_read_u32(domain->dn, "policy-max", &policy_max))
+			return -EINVAL;
+		cpumask_and(&online, &cluster, cpu_online_mask);
+		if (!cpumask_equal(&online, &domain->cpus))
+			return -EINVAL;
+		return cadenza_pe_init(&cluster, domain->cal_id,
+				       min(max, policy_max));
+	}
+	return -ENODEV;
+}
+#endif
+
 static int __init exynos_cpufreq_init(void)
 {
 	struct device_node *dn = NULL;
@@ -1293,6 +1330,14 @@ static int __init exynos_cpufreq_init(void)
 		pr_err("Can't find device type cpufreq-domain\n");
 		return -ENODATA;
 	}
+
+#ifdef CONFIG_CADENZA_POWER_ENVELOPE
+	ret = exynos_cpufreq_init_envelope();
+	if (ret) {
+		pr_err("cadenza-pe: unable to initialize electrical protection: %d\n", ret);
+		return ret;
+	}
+#endif
 
 	ret = cpufreq_register_driver(&exynos_driver);
 	if (ret) {

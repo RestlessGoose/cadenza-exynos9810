@@ -18,10 +18,11 @@
 #include <linux/cpufreq.h>
 #include <linux/exynos-cpufreq.h>
 #include <linux/suspend.h>
+#include <linux/delay.h>
 #include <linux/cpuidle.h>
 
 #include <soc/samsung/exynos-cpu_hotplug.h>
-#include <soc/samsung/cal-if.h>
+#include <soc/samsung/cadenza-power-envelope.h>
 
 #include <trace/events/power.h>
 
@@ -102,10 +103,6 @@ struct {
 	struct hpgov_data		data;
 	wait_queue_head_t		wait_q;
 
-	int cal_id;
-	int maxfreq_table[5];
-	struct cpumask big_cpu_mask;
-
 	struct hpgov_load load_info[NUM_OF_GROUP];
 
 } exynos_hpgov;
@@ -124,72 +121,9 @@ enum {
 	QUAD = 4,
 };
 
-void exynos_hpgov_validate_scale(unsigned int cpu, unsigned int target_freq)
-{
-	struct cpumask mask;
-	unsigned int max_freq;
-	int cur_mode;
-
-	if (cpumask_test_cpu(cpu, cpu_coregroup_mask(0)) || !exynos_hpgov.enabled)
-		return;
-
-	cpumask_and(&mask, cpu_online_mask, cpu_coregroup_mask(4));
-	cur_mode = cpumask_weight(&mask);
-	max_freq = exynos_hpgov.maxfreq_table[cur_mode];
-
-	if (max_freq < target_freq) {
-		pr_info("%s: max_freq %u, target_freq %u, cur_mode %d\n",
-			__func__, max_freq, target_freq, cur_mode);
-		BUG_ON(true);
-	}
-
-	return;
-}
-
-void exynos_hpgov_validate_hpin(unsigned int cpu)
-{
-	struct cpumask mask;
-	unsigned int cur_freq, max_freq;
-	int next_mode;
-
-	if (cpumask_test_cpu(cpu, cpu_coregroup_mask(0)) || !exynos_hpgov.enabled)
-		return;
-
-
-	cpumask_and(&mask, cpu_online_mask, cpu_coregroup_mask(4));
-	next_mode = cpumask_weight(&mask) + 1;
-	max_freq = exynos_hpgov.maxfreq_table[next_mode];
-	cur_freq = (unsigned int)cal_dfs_get_rate(exynos_hpgov.cal_id);
-	pr_info("%s: max_freq %d, cur_freq %d, next_mode %d \n",
-			__func__, max_freq, cur_freq, next_mode);
-
-	BUG_ON(max_freq < cur_freq);
-
-	return;
-}
-
-/**********************************************************************************/
-/*			CPUFREQ for max frequency control			  */
-/**********************************************************************************/
-static unsigned long get_hpgov_maxfreq(void)
-{
-	unsigned long max_freq;
-
-	if (!exynos_hpgov.enabled || exynos_hpgov.suspend)
-		max_freq = exynos_hpgov.maxfreq_table[QUAD];
-	else if (cpumask_weight(&exynos_hpgov.big_cpu_mask) == SINGLE)
-		max_freq = exynos_hpgov.maxfreq_table[SINGLE];
-	else if (cpumask_weight(&exynos_hpgov.big_cpu_mask) == DUAL)
-		max_freq = exynos_hpgov.maxfreq_table[DUAL];
-	else
-		max_freq = exynos_hpgov.maxfreq_table[QUAD];
-
-	return max_freq;
-}
-
 static void exynos_hpgov_set_boostable(void)
 {
-	unsigned long quad_freq = exynos_hpgov.maxfreq_table[QUAD];
+	unsigned long quad_freq = cadenza_pe_quad_limit();
 
 	if ((exynos_hpgov.qos_max <= quad_freq) ||
 		exynos_hpgov.pol_max < quad_freq)
@@ -215,23 +149,10 @@ static int cpufreq_policy_notifier(struct notifier_block *nb,
 				    unsigned long event, void *data)
 {
 	struct cpufreq_policy *policy = data;
-	unsigned long max_freq;
-
-	if (!policy->cpu)
-		return 0;
-
-	switch (event) {
-	case CPUFREQ_ADJUST:
-		max_freq = get_hpgov_maxfreq();
-
-		if (policy->max != max_freq)
-			cpufreq_verify_within_limits(policy, 0, max_freq);
-		break;
-
-	case CPUFREQ_NOTIFY:
+	if (event == CPUFREQ_NOTIFY &&
+	    !cpumask_test_cpu(policy->cpu, cpu_coregroup_mask(0))) {
 		exynos_hpgov.pol_max = policy->max;
 		exynos_hpgov_set_boostable();
-		break;
 	}
 
 	return 0;
@@ -240,86 +161,6 @@ static int cpufreq_policy_notifier(struct notifier_block *nb,
 static struct notifier_block exynos_hpgov_policy_nb = {
 	.notifier_call = cpufreq_policy_notifier,
 };
-
-static int exynos_hpgov_max_freq_control(unsigned int cpu)
-{
-	unsigned long timeout;
-
-	if (exynos_hpgov.suspend)
-		return 0;
-
-	/* if cpufreq_update_policy is failed after 50ms, cancel cpu_up */
-	timeout = jiffies + msecs_to_jiffies(50);
-	while (cpufreq_update_policy(cpu)) {
-		if (time_after(jiffies, timeout)) {
-			pr_info("%s: failed to control max_freq\n", __func__);
-			return -1;
-		}
-	}
-
-	if (!exynos_cpufreq_allow_change_max(cpu, get_hpgov_maxfreq())) {
-		pr_warn("%s: current frequency is higher than max freq\n", __func__);
-		return -EBUSY;
-	}
-
-	/* update cpu capacity */
-	exynos_hpgov_update_cpu_capacity(cpu);
-
-	return 0;
-}
-
-static int exynos_hpgov_hp_callback(struct notifier_block *nfb,
-					 unsigned long action, void *hcpu)
-{
-	unsigned int cpu = (unsigned long)hcpu;
-	int big_cpu_cnt;
-	struct cpumask mask;
-
-	/* skip little cpu */
-	if (cpumask_test_cpu(cpu, cpu_coregroup_mask(0)))
-		return NOTIFY_OK;
-
-	switch (action & ~CPU_TASKS_FROZEN) {
-	case CPU_UP_PREPARE:
-		if (cpumask_test_cpu(cpu, &exynos_hpgov.big_cpu_mask))
-			pr_warn("cpuhp: CPU%d was already alive",cpu);
-
-		cpumask_set_cpu(cpu, &exynos_hpgov.big_cpu_mask);
-		big_cpu_cnt = cpumask_weight(&exynos_hpgov.big_cpu_mask);
-		/*
-		 * if policy_update_mask is 1, it means first hotplug in
-		 * of fast_cpu domain
-		 */
-		if (big_cpu_cnt == 1)
-			break;
-
-		cpumask_and(&mask, &exynos_hpgov.big_cpu_mask, cpu_online_mask);
-		if (exynos_hpgov_max_freq_control(cpumask_first(&mask)))
-			return NOTIFY_BAD;
-		break;
-	case CPU_DEAD:
-	case CPU_UP_CANCELED:
-		if (!cpumask_test_cpu(cpu, &exynos_hpgov.big_cpu_mask))
-			pr_warn("cpuhp: CPU%d was already dead",cpu);
-
-		cpumask_clear_cpu(cpu, &exynos_hpgov.big_cpu_mask);
-		big_cpu_cnt = cpumask_weight(&exynos_hpgov.big_cpu_mask);
-		/*
-		 * if policy_update_mask is 0, it means last hotplug out
-		 * of fast_cpu domain
-		 */
-		if (big_cpu_cnt == 0)
-			break;
-
-		if (exynos_hpgov_max_freq_control(cpumask_first(&exynos_hpgov.big_cpu_mask)))
-			return NOTIFY_BAD;
-		break;
-	default:
-		break;
-	}
-
-	return NOTIFY_OK;
-}
 
 /**********************************************************************************/
 /*			  CPUIDLE control for boosting mode			  */
@@ -461,10 +302,13 @@ static int exynos_hpgov_set_enable(bool enable)
 	smp_wmb();
 	spin_unlock(&hpgov_lock);
 
-	if (enable_cnt == 1)
+	if (enable_cnt == 1) {
 		__exynos_hpgov_set_enable();
-	else if (enable_cnt == 0)
+		cadenza_pe_allow_boost(READ_ONCE(exynos_hpgov.enabled) > 0);
+	} else if (enable_cnt == 0) {
+		cadenza_pe_allow_boost(false);
 		__exynos_hpgov_set_disable();
+	}
 
 	return 0;
 }
@@ -472,38 +316,6 @@ static int exynos_hpgov_set_enable(bool enable)
 /**********************************************************************************/
 /*			Helper function for scheduler				  */
 /**********************************************************************************/
-int exynos_hpgov_update_cpu_capacity(int cpu)
-{
-	struct sched_domain *sd;
-	struct cpumask mask;
-
-	if (!exynos_hpgov.enabled || exynos_hpgov.suspend)
-		return 0;
-
-	if (cpumask_test_cpu(cpu, cpu_coregroup_mask(0)))
-		return 0;
-
-	rcu_read_lock();
-
-	cpumask_xor(&mask, cpu_possible_mask, cpu_coregroup_mask(0));
-	cpumask_and(&mask, &mask, cpu_active_mask);
-	if (cpumask_empty(&mask))
-		goto exit;
-
-	cpu = (int) cpumask_first(&mask);
-	sd = rcu_dereference(per_cpu(sd_ea, cpu));
-	if (!sd)
-		goto exit;
-
-	sd = sd->child;
-	update_group_capacity(sd, cpu);
-
-exit:
-	rcu_read_unlock();
-
-	return 0;
-}
-
 static void exynos_hpgov_update_avg_cl_load(struct sched_group *sg,
 					struct hpgov_load *hpgov_load)
 {
@@ -1050,7 +862,6 @@ static struct notifier_block exynos_hp_gov_resume_nb = {
 
 static int __init exynos_hpgov_parse_dt(void)
 {
-	int i, freq, max_freq;
 	struct device_node *np = of_find_node_by_name(NULL, "hotplug_governor");
 
 	if (of_property_read_u32(np, "single_change_ms", &exynos_hpgov.single_change_ms))
@@ -1086,51 +897,23 @@ static int __init exynos_hpgov_parse_dt(void)
 	if (of_property_read_u32(np, "cl_busy_ratio", &exynos_hpgov.cl_busy_ratio))
 		goto exit;
 
-	if (of_property_read_u32(np, "cal-id", &exynos_hpgov.cal_id))
-		goto exit;
-	max_freq = (int)cal_dfs_get_max_freq(exynos_hpgov.cal_id);
-	if (!max_freq)
-		goto exit;
-	exynos_hpgov.maxfreq_table[SINGLE] = max_freq;
-
-	if (of_property_read_u32(np, "dual_freq", &freq))
-		goto exit;
-	exynos_hpgov.maxfreq_table[DUAL] = min(freq, max_freq);
-
-	if (of_property_read_u32(np, "triple_freq", &freq))
-		goto exit;
-	exynos_hpgov.maxfreq_table[TRIPLE] = min(freq, max_freq);
-
-	if (of_property_read_u32(np, "quad_freq", &freq))
-		goto exit;
-	exynos_hpgov.maxfreq_table[QUAD] = min(freq, max_freq);
-
-	exynos_hpgov.maxfreq_table[DISABLE] = exynos_hpgov.maxfreq_table[QUAD];
-
-	for (i = 0; i <= QUAD; i++)
-		pr_info("HP_GOV: mode %d: max_freq = %d\n",
-				i, exynos_hpgov.maxfreq_table[i]);
-
+	of_node_put(np);
 	return 0;
 
 exit:
-	pr_warn("HP_GOV: faield to parse dt!\n");
+	of_node_put(np);
+	pr_warn("HP_GOV: failed to parse dt!\n");
 	return -EINVAL;
 }
 
 extern unsigned long sec_cpumask;
-static int __init exynos_hpgov_boostable(void)
-{
-	return (exynos_hpgov.maxfreq_table[SINGLE]
-			> exynos_hpgov.maxfreq_table[QUAD]);
-}
-
 extern struct cpumask early_cpu_mask;
 static int __init exynos_hpgov_init(void)
 {
 	int ret = 0;
 	int attr_count = ATTR_COUNT;
 	int i_attr = attr_count;
+	unsigned int cpu;
 
 	/* if user controls core number by boot arg, disable hpgov */
 	if (cpumask_weight(&early_cpu_mask) != NR_CPUS) {
@@ -1143,7 +926,7 @@ static int __init exynos_hpgov_init(void)
 		goto failed;
 
 	/* start hp_governor after BOOT_ENAMBE_MS */
-	if (!exynos_hpgov_boostable()) {
+	if (!cadenza_pe_has_boost()) {
 		pr_info("HP_GOV initialization is canceled by boost frequency\n");
 		goto failed;
 	}
@@ -1209,19 +992,15 @@ static int __init exynos_hpgov_init(void)
 	pm_qos_add_request(&hpgov_suspend_pm_qos, PM_QOS_CPU_ONLINE_MIN,
 					PM_QOS_CPU_ONLINE_MIN_DEFAULT_VALUE);
 
-	/* register cpu frequency control noti */
+	/* Observe the initial M3 policy and subsequent limit changes. */
 	cpufreq_register_notifier(&exynos_hpgov_policy_nb,
 					CPUFREQ_POLICY_NOTIFIER);
-
-	__hotcpu_notifier(exynos_hpgov_hp_callback, INT_MAX-1);
-
-	cpumask_clear(&exynos_hpgov.big_cpu_mask);
-	cpumask_xor(&exynos_hpgov.big_cpu_mask,
-			cpu_possible_mask, cpu_coregroup_mask(0));
-	cpufreq_update_policy(cpumask_first(&exynos_hpgov.big_cpu_mask));
-
-	cpumask_and(&exynos_hpgov.big_cpu_mask,
-			&exynos_hpgov.big_cpu_mask, cpu_online_mask);
+	for_each_online_cpu(cpu) {
+		if (!cpumask_test_cpu(cpu, cpu_coregroup_mask(0))) {
+			cpufreq_update_policy(cpu);
+			break;
+		}
+	}
 
 	/* register pm notifier */
 	register_pm_notifier(&exynos_hp_gov_suspend_nb);

@@ -19,14 +19,6 @@ bool exynos_cpu_hotplug_enabled(void);
 void exynos_cpu_hotplug_gov_activated(void);
 
 void exynos_hpgov_update_rq_load(int cpu);
-int exynos_hpgov_update_cpu_capacity(int cpu);
-#ifdef CONFIG_EXYNOS_HOTPLUG_GOVERNOR
-void exynos_hpgov_validate_hpin(unsigned int cpu);
-void exynos_hpgov_validate_scale(unsigned int cpu, unsigned int target_freq);
-#else
-static inline void exynos_hpgov_validate_hpin(unsigned int cpu) {};
-static inline void exynos_hpgov_validate_scale(unsigned int cpu, unsigned int target_freq) {};
-#endif
 
 #define UPDATE_ONLINE_CPU (1)
 static BLOCKING_NOTIFIER_HEAD(exynos_cpuhotplug_notifier_list);
