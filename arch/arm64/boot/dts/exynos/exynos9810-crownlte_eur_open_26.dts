@@ -10344,17 +10344,6 @@
 
 	hotplug_governor {
 		compatible = "exynos, hotplug_governor";
-		single_change_ms = <0x1e>;
-		dual_change_ms = <0x1e>;
-		quad_change_ms = <0xf>;
-		big_heavy_thr = <0x258>;
-		lit_heavy_thr = <0xb4>;
-		big_idle_thr = <0x6a>;
-		lit_idle_thr = <0x2e>;
-		ldsum_heavy_thr = <0x320>;
-		ldsum_enabled = <0x0>;
-		skip_lit_enabled = <0x0>;
-		cl_busy_ratio = <0x41>;
 		dual_freq = <0x234f10>;
 		triple_freq = <0x1b5fd0>;
 		quad_freq = <0x1b5fd0>;
