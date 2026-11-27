@@ -221,6 +221,15 @@ def main():
         util = (EMS / "util.h").read_text()
         util = util[util.index("static inline unsigned long ems_remove_util("):].split("\n}\n", 1)[0]
         (tmp / "util.inc").write_text(util + "\n}\n")
+        mode = (EMS / "native.h").read_text()
+        mode = mode[mode.index("static inline bool ems_native_enabled("):]
+        fair_dispatch = fair[fair.index("\nselect_task_rq_fair("):]
+        fair_dispatch = fair_dispatch[fair_dispatch.index("\tif (ems_native_enabled()) {"):]
+        (tmp / "native-dispatch.inc").write_text(
+            mode.split("\n}\n", 1)[0] + "\n}\n"
+            + "static int dispatch(struct task_struct *p, int prev_cpu, int sd_flag, bool sync)\n{\n"
+            + fair_dispatch.split("\n\trcu_read_lock();", 1)[0] + "\n\treturn -1;\n}\n"
+        )
         subprocess.run(
             cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS,
                   ROOT / "scripts/cadenza-ems-native-fixture.c", "-o", binary],

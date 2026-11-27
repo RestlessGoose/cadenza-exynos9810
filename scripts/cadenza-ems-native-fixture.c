@@ -8,6 +8,64 @@
 #include "util.inc"
 #include "native-policy.h"
 
+struct task_struct { int unused; };
+struct root_domain { bool overutilized; };
+struct rq { struct root_domain *rd; };
+static struct root_domain root_state;
+static struct rq rq;
+static bool native_on, ehmp_on, model_ready;
+static bool walt_disabled;
+static unsigned int sysctl_sched_use_walt_cpu_util, sysctl_sched_use_walt_task_util;
+static unsigned int native_calls, legacy_calls;
+static int native_cpu;
+
+#define CONFIG_SCHED_WALT 1
+#define SD_BALANCE_WAKE 1
+#define READ_ONCE(x) (x)
+#define sched_feat(x) ((x) == 1 ? native_on : ehmp_on)
+#define EMS_NATIVE 1
+#define EXYNOS_HMP 2
+
+static bool ems_model_get(void) { return model_ready; }
+static bool energy_aware(void) { return true; }
+static struct rq *cpu_rq(int cpu) { return &rq; }
+static int select_energy_cpu_brute(struct task_struct *p, int cpu, bool sync) { return cpu; }
+static int ems_native_wakeup(struct task_struct *p, int cpu, bool sync)
+{
+	native_calls++;
+	return native_cpu;
+}
+static int exynos_select_cpu(struct task_struct *p, int cpu, bool sync, int flags)
+{
+	legacy_calls++;
+	return 5;
+}
+
+#include "native-dispatch.inc"
+
+static void check_policy_owner(void)
+{
+	struct task_struct task;
+
+	rq.rd = &root_state;
+	ehmp_on = true;
+	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == 5);
+	native_on = true;
+	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == 5); /* Model pending. */
+	model_ready = true;
+	native_cpu = 4;
+	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == 4);
+	assert(dispatch(&task, 0, 2, 0) == -1); /* Fork/exec use generic. */
+	native_cpu = -1;
+	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == -1);
+	assert(native_calls == 2 && legacy_calls == 2); /* Native decline is generic. */
+	sysctl_sched_use_walt_task_util = 1;
+	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == 5);
+	sysctl_sched_use_walt_task_util = 0;
+	native_on = false;
+	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == 5);
+}
+
 int main(void)
 {
 	/* An attached task is removed once before adding it to the same rq. */
@@ -56,5 +114,6 @@ int main(void)
 	assert(ems_lbt_allows(false, false, false, false, true, false));
 	assert(ems_lbt_allows(false, false, false, false, false, true));
 
+	check_policy_owner();
 	puts("PASS: native EMS single PELT signal, fit, Ontime and contention escape");
 }
