@@ -20,9 +20,9 @@
 static struct cpumask pe_cpus, pe_reserved;
 static DEFINE_RAW_SPINLOCK(pe_lock);
 static unsigned int pe_limits[CADENZA_PE_MAX_CPUS + 1];
-static unsigned int pe_board_max, pe_cal_id;
+static unsigned int pe_board_max, pe_safe_limit, pe_cal_id;
 static unsigned int pe_count;
-static bool pe_ready, pe_attempted, pe_suspended, pe_uncertain;
+static bool pe_ready, pe_attempted, pe_suspended, pe_uncertain, pe_experimental;
 static atomic_t pe_rejected = ATOMIC_INIT(0);
 
 static bool pe_big_cpu(unsigned int cpu)
@@ -32,19 +32,21 @@ static bool pe_big_cpu(unsigned int cpu)
 	return !cpumask_test_cpu(cpu, cpu_coregroup_mask(0));
 }
 
+static unsigned int pe_nominal_limit(void)
+{
+	return cadenza_pe_limit(pe_limits, smp_load_acquire(&pe_count),
+				pe_safe_limit,
+				READ_ONCE(pe_uncertain) || READ_ONCE(pe_suspended));
+}
+
 unsigned int cadenza_pe_ceiling(unsigned int cpu)
 {
-	unsigned int count, limit;
-
 	if (!pe_big_cpu(cpu))
 		return UINT_MAX;
 	if (!smp_load_acquire(&pe_ready))
 		return 0;
 
-	count = smp_load_acquire(&pe_count);
-	limit = cadenza_pe_limit(pe_limits, count,
-				READ_ONCE(pe_uncertain) || READ_ONCE(pe_suspended));
-	return min(limit, pe_board_max);
+	return min(pe_nominal_limit(), pe_board_max);
 }
 
 int cadenza_pe_validate_boot(unsigned int cpu)
@@ -256,10 +258,41 @@ static struct notifier_block pe_pm_nb = {
 	.priority = INT_MAX - 1, /* Before ACME suspend. */
 };
 
+static bool pe_has_opp(const struct cpufreq_frequency_table *table,
+		       unsigned int freq)
+{
+	const struct cpufreq_frequency_table *entry;
+
+	cpufreq_for_each_valid_entry(entry, table)
+		if (entry->frequency == freq)
+			return true;
+	return false;
+}
+
+static bool pe_candidate_supported(const struct cpufreq_frequency_table *table,
+				   const unsigned int *limits, unsigned int board_max,
+				   unsigned int safe_limit)
+{
+	int i;
+
+	if (!table || !cadenza_pe_limits_valid(limits) ||
+	    !pe_has_opp(table, min(safe_limit, board_max)))
+		return false;
+	for (i = 1; i <= CADENZA_PE_MAX_CPUS; i++)
+		if (!pe_has_opp(table, limits[i]) ||
+		    !pe_has_opp(table, min(limits[i], board_max)))
+			return false;
+	return true;
+}
+
 int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
-			  unsigned int board_max)
+			  unsigned int board_max,
+			  const struct cpufreq_frequency_table *table)
 {
 	static const char * const props[] = { "dual_freq", "triple_freq", "quad_freq" };
+	static const unsigned int candidate[] = {
+		2106000, 2704000, 2496000, 2314000, 2106000,
+	};
 	struct device_node *node;
 	unsigned long maximum;
 	u32 value;
@@ -289,7 +322,17 @@ int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
 	if (!cadenza_pe_limits_valid(pe_limits))
 		goto put_node;
 
+	pe_safe_limit = pe_limits[4];
 	pe_board_max = board_max;
+	if (IS_ENABLED(CONFIG_CADENZA_POWER_ENVELOPE_EXPERIMENTAL)) {
+		/* Require the live CAL-derived table, including its board-clamped OPP. */
+		if (pe_candidate_supported(table, candidate, board_max, pe_safe_limit)) {
+			memcpy(pe_limits, candidate, sizeof(pe_limits));
+			pe_experimental = true;
+		} else {
+			pr_warn("cadenza-pe: experimental OPPs unavailable, keeping conservative ceilings\n");
+		}
+	}
 	pe_cal_id = cal_id;
 	cpumask_copy(&pe_cpus, cpus);
 	ret = cpufreq_register_notifier(&pe_policy_nb, CPUFREQ_POLICY_NOTIFIER);
@@ -308,7 +351,8 @@ int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
 	if (ret)
 		goto unregister_pm;
 
-	pr_info("cadenza-pe: ready, CAL/DT ceilings %u/%u/%u/%u kHz, board max %u kHz\n",
+	pr_info("cadenza-pe: ready, %s ceilings %u/%u/%u/%u kHz, board max %u kHz\n",
+		pe_experimental ? "experimental" : "conservative",
 		pe_limits[1], pe_limits[2], pe_limits[3], pe_limits[4], pe_board_max);
 	goto put_node;
 
@@ -324,7 +368,7 @@ put_node:
 #ifdef CONFIG_DEBUG_FS
 static int pe_show(struct seq_file *m, void *unused)
 {
-	unsigned int cpu, online;
+	unsigned int nominal, online;
 	struct cpumask mask;
 
 	if (!smp_load_acquire(&pe_ready)) {
@@ -334,15 +378,16 @@ static int pe_show(struct seq_file *m, void *unused)
 
 	get_online_cpus();
 	cpumask_and(&mask, &pe_cpus, cpu_online_mask);
-	cpu = cpumask_first(&pe_cpus);
 	online = cpumask_first(&mask);
+	nominal = pe_nominal_limit();
 	seq_printf(m, "ready=1 online=%*pbl online_count=%u protected_count=%u pending=%*pbl suspended=%d uncertain=%d rejected=%d\n",
 		   cpumask_pr_args(&mask), cpumask_weight(&mask), READ_ONCE(pe_count),
 		   cpumask_pr_args(&pe_reserved), READ_ONCE(pe_suspended),
 		   READ_ONCE(pe_uncertain), atomic_read(&pe_rejected));
-	seq_printf(m, "nominal_khz=%u/%u/%u/%u board_max_khz=%u ceiling_khz=%u policy_max_khz=%u\n",
-		   pe_limits[1], pe_limits[2], pe_limits[3], pe_limits[4], pe_board_max,
-		   cadenza_pe_ceiling(cpu),
+	seq_printf(m, "profile=%s nominal_khz=%u/%u/%u/%u applicable_nominal_khz=%u safe_limit_khz=%u board_max_khz=%u ceiling_khz=%u policy_max_khz=%u\n",
+		   pe_experimental ? "experimental" : "conservative",
+		   pe_limits[1], pe_limits[2], pe_limits[3], pe_limits[4],
+		   nominal, pe_safe_limit, pe_board_max, min(nominal, pe_board_max),
 		   online < nr_cpu_ids ? cpufreq_quick_get_max(online) : 0);
 	put_online_cpus();
 	return 0;

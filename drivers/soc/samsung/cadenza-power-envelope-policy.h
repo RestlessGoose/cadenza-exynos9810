@@ -11,10 +11,11 @@ static inline bool cadenza_pe_limits_valid(const unsigned int *limits)
 }
 
 static inline unsigned int cadenza_pe_limit(const unsigned int *limits,
-					   unsigned int count, bool conservative)
+					   unsigned int count,
+					   unsigned int safe_limit, bool conservative)
 {
-	if (conservative || count > CADENZA_PE_MAX_CPUS)
-		return limits[CADENZA_PE_MAX_CPUS];
+	if (conservative || !count || count > CADENZA_PE_MAX_CPUS)
+		return safe_limit;
 	return limits[count];
 }
 

@@ -141,6 +141,14 @@ config CADENZA_POWER_ENVELOPE
 	  Enforce the Exynos9810 online-core electrical limits inside ACME
 	  and before secondary CPU startup.
 
+config CADENZA_POWER_ENVELOPE_EXPERIMENTAL
+	bool "Experimental Exynos9810 electrical envelope"
+	depends on CADENZA_POWER_ENVELOPE
+	help
+	  Evaluate the revised physical-core-count ceilings for M3.
+	  The existing board ceilings and runtime protections still apply.
+	  Keep disabled for production pending stock-voltage qualification.
+
 config EXYNOS_DVFS_MANAGER
 	bool "Exynos DVFS Manager"
 	default n

@@ -16,6 +16,7 @@
 #include <linux/cpu.h>
 #include <linux/cpumask.h>
 #include <linux/cpufreq.h>
+#include <linux/exynos-cpufreq.h>
 #include <linux/pm_opp.h>
 #include <linux/exynos-ss.h>
 #include <linux/cpu_cooling.h>
@@ -274,8 +275,11 @@ fail_scale:
 	return ret;
 }
 
+static int exynos_cpufreq_target(struct cpufreq_policy *policy,
+				unsigned int target_freq, unsigned int relation);
+
 static int update_freq(struct exynos_cpufreq_domain *domain,
-					 unsigned int freq)
+					 unsigned int freq, bool qos_max)
 {
 	struct cpufreq_policy *policy;
 	int ret;
@@ -291,12 +295,20 @@ static int update_freq(struct exynos_cpufreq_domain *domain,
 	if (!policy)
 		return -EINVAL;
 
-	if (static_governor(policy)) {
-		cpufreq_cpu_put(policy);
-		return 0;
+	/*
+	 * For an M3 maximum, do not let the generic policy minimum or a
+	 * static governor short-circuit the reduction. Keep DM in the path.
+	 */
+	if (qos_max && cadenza_pe_ceiling(policy->cpu) != UINT_MAX) {
+		ret = exynos_cpufreq_target(policy, freq, CPUFREQ_RELATION_H);
+		/* DM may report a target even if its scaler failed. */
+		if (!ret && !exynos_cpufreq_check_hardware_max(policy->cpu, freq))
+			ret = -EBUSY;
+	} else if (static_governor(policy)) {
+		ret = 0;
+	} else {
+		ret = __cpufreq_driver_target(policy, freq, CPUFREQ_RELATION_H);
 	}
-
-	ret = __cpufreq_driver_target(policy, freq, CPUFREQ_RELATION_H);
 	cpufreq_cpu_put(policy);
 
 	return ret;
@@ -338,6 +350,25 @@ static int exynos_cpufreq_verify(struct cpufreq_policy *policy)
 	return cpufreq_frequency_table_verify(policy, domain->freq_table);
 }
 
+static unsigned int
+exynos_cpufreq_limit_target(const struct cpufreq_frequency_table *table,
+			   unsigned int target, unsigned int max_freq, int qos_max)
+{
+	const struct cpufreq_frequency_table *entry;
+	unsigned int floor = 0;
+
+	if (qos_max >= 0)
+		max_freq = min(max_freq, (unsigned int)qos_max);
+	if (target <= max_freq)
+		return target;
+
+	cpufreq_for_each_valid_entry(entry, table)
+		if (entry->frequency <= max_freq && entry->frequency > floor)
+			floor = entry->frequency;
+
+	return floor;
+}
+
 static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 				  unsigned int target_freq,
 				  unsigned int relation)
@@ -361,9 +392,8 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 	}
 
 	/*
-	 * Update target_freq.
-	 * Updated target_freq is in between minimum and maximum PM QoS/policy,
-	 * priority of policy is higher.
+	 * Resolve the governor or DM request against the OPP table, then
+	 * enforce the live maxima before programming the selected row.
 	 */
 	index = cpufreq_frequency_table_target(policy, target_freq, relation);
 	if (index < 0) {
@@ -372,6 +402,16 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 	}
 
 	target_freq = index_to_freq(domain->freq_table, index);
+
+	/* A concurrent QoS maximum or rounding in DM can supersede the target. */
+	if (cadenza_pe_ceiling(policy->cpu) != UINT_MAX) {
+		target_freq = exynos_cpufreq_limit_target(domain->freq_table, target_freq,
+				READ_ONCE(policy->max), pm_qos_request(domain->pm_qos_max_class));
+		if (!target_freq) {
+			ret = -ERANGE;
+			goto out;
+		}
+	}
 
 	/*
 	 * Check the final table entry under the domain mutex, including a
@@ -418,7 +458,8 @@ static int exynos_cpufreq_target(struct cpufreq_policy *policy,
 		return __exynos_cpufreq_target(policy, target_freq, relation);
 
 	policy_min = policy->min;
-	policy_max = policy->max;
+	/* Do not send a stale maximum to DM or its firmware policy channel. */
+	policy_max = min(READ_ONCE(policy->max), cadenza_pe_ceiling(policy->cpu));
 
 	pm_qos_min = pm_qos_request(domain->pm_qos_min_class);
 	pm_qos_max = pm_qos_request(domain->pm_qos_max_class);
@@ -455,7 +496,7 @@ static int __exynos_cpufreq_suspend(struct exynos_cpufreq_domain *domain)
 	pm_qos_update_request(&domain->max_qos_req, freq);
 
 	/* To guarantee applying frequency, update_freq() is called explicitly */
-	update_freq(domain, freq);
+	update_freq(domain, freq, false);
 
 	/*
 	 * Although cpufreq governor is stopped in cpufreq_suspend(),
@@ -612,7 +653,7 @@ static int exynos_cpufreq_pm_qos_callback(struct notifier_block *nb,
 	if (!ret)
 		return NOTIFY_OK;
 
-	if (update_freq(domain, val))
+	if (update_freq(domain, val, pm_qos_class == domain->pm_qos_max_class))
 		return NOTIFY_BAD;
 
 	return NOTIFY_OK;
@@ -1291,7 +1332,7 @@ static int __init exynos_cpufreq_init_envelope(void)
 		if (!cpumask_equal(&online, &domain->cpus))
 			return -EINVAL;
 		return cadenza_pe_init(&cluster, domain->cal_id,
-				       min(max, policy_max));
+				       min(max, policy_max), domain->freq_table);
 	}
 	return -ENODEV;
 }
