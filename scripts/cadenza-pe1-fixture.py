@@ -25,7 +25,8 @@ def section(source, first, last):
 with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
     scratch = Path(directory)
     (scratch / "provider.inc").write_text(
-        section(provider, "static unsigned int pe_nominal_limit", "void cadenza_pe_update_capacity")
+        section(provider, "enum pe_admission {", "static const char * const pe_admission_name")
+        + section(provider, "static unsigned int pe_nominal_limit", "void cadenza_pe_update_capacity")
         + section(provider, "static void pe_track", "static struct notifier_block pe_cpu_nb")
         + section(provider, "static int pe_pm(", "static struct notifier_block pe_pm_nb")
         + section(provider, "static bool pe_has_opp", "int __init cadenza_pe_init")
@@ -45,9 +46,12 @@ with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
         domain = re.search(r'domain@1 \{[^}]*sibling-cpus = "4-7";[^}]*', source)[0]
         values = [int(re.search(rf"\b{key} = <(\w+)>;", domain)[1], 0)
                   for key in ("max-freq", "policy-max")]
-        boards.append("{ %d, %d }" % tuple(values))
+        revision = int(re.search(r"model_info-hw_rev = <(\w+)>;", source)[1], 0)
+        crown_v06 = bool(re.search(r'compatible = "Samsung, Crown rev0\.6"', source))
+        assert revision == rev
+        boards.append("{ %d, %d, %d, %d }" % (*values, revision, crown_v06))
     (scratch / "boards.inc").write_text(
-        "static const unsigned int board_caps[][2] = { " +
+        "static const unsigned int board_caps[][4] = { " +
         ", ".join(boards) + " };\n"
     )
     (scratch / "backend.inc").write_text(

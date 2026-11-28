@@ -74,6 +74,16 @@ static void check_limits(void)
 	limits.qos_max = 1794000;
 	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_OK);
 	assert(range.ceiling == 679);
+	limits.qos_max = 2704000;
+	for (i = 4; i < COUNT(m3); i++) {
+		limits.policy_max = m3[i].freq;
+		assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_OK);
+		assert(range.last == i && range.ceiling == m3[i].capacity);
+	}
+	limits.policy_max = 2106000;
+	limits.qos_max = 1980000;
+	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_OK);
+	assert(range.ceiling == 728);
 	limits.policy_max = 1794000;
 
 	for (i = 0; i < COUNT(cases); i++) {
