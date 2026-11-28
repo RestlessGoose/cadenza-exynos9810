@@ -320,12 +320,11 @@ Use the normal frontend from the kernel source root.
 ./cadenza.sh --clang --llvm --thinlto
 ```
 
-The new `out-cadenza-ems` root isolates objects and configs from the
-previous builds. A clean build is unnecessary in a fresh directory.
-If an old config or eHMP object was copied into that directory, the
-frontend rejects it. `--clean` then applies only to that selected
-directory. Output images keep the existing naming rule, so save the
-previous known-good boot image before a same-day build can replace it.
+All build profiles use `out/`. The frontend automatically regenerates
+it when changing profiles or finding stale eHMP or workload-hotplug
+artifacts. See the [build guide](build.md#outputs-and-configuration)
+for incremental reuse and explicit cleaning. Save the previous
+known-good boot image before a same-day build can replace it.
 
 The frontend supports Galaxy Note9 (`crownlte`) with the revision-26
 DTB. The tree has a single Exynos9810 Cadenza defconfig and eight

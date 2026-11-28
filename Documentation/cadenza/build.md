@@ -39,13 +39,21 @@ Clang installation.
 
 ## Outputs and configuration
 
-New builds use `out-cadenza-ems/crownlte/<profile>/<mode>/`. Profiles are
-`gcc`, `clang23`, `clang23-lld`, `clang23-llvm`, and `clang23-thinlto`.
-The final directory is `enforcing`, `permissive`, or `template` for the
-legacy CLI boot arguments. Switching modes or toolchains selects a
-different tree. Incremental builds reuse the selected tree. `-c` and
-`--clean` run Kbuild `mrproper` only in that tree. The old top-level
-`out`, `out-clang23*` and `out-cadenza` trees remain available as references.
+All normal profiles build in `out/`. Kbuild writes its configuration,
+modules, DTBs, `vmlinux` and intermediate objects there. Builds reuse
+compatible objects between runs, including across date changes. The
+frontend records the selected device, toolchain, linker, ThinLTO and
+SELinux mode, plus the shipped defconfig and effective configuration.
+Changing these inputs, editing `out/.config`, or finding old eHMP or
+Samsung workload-hotplug artifacts triggers Kbuild `mrproper` in
+`out/` and regeneration from the shipped defconfig. The first build
+also cleans a populated `out/` from older workflows. Use `-c` or
+`--clean` to force that cleanup.
+
+Other output directories such as `out-cadenza-ems/` and
+`out-clang23*/` stay where they are. If you want to keep a reference
+artifact from an older build already in `out/`, save it elsewhere
+before the first consolidated build.
 
 Validated boot images are published to `Cadenza/Product` as
 `cadenza-R00-YYYY-MM-DD-DEVICE.img`. A successful same-day rebuild replaces

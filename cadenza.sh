@@ -7,7 +7,7 @@ readonly DEFCONFIG=exynos9810-crownlte_defconfig
 readonly DTB_TARGET=exynos/exynos9810-crownlte_eur_open_26.dtb
 readonly DTB_HW_REV_START=26
 readonly DTB_HW_REV_END=255
-readonly BUILD_ROOT=out-cadenza-ems
+readonly BUILD_OUTPUT=out
 
 stage=initialization
 scratch=
@@ -33,11 +33,11 @@ links, or --llvm for the complete LLVM target toolchain. Add --thinlto to
 --clang --llvm for experimental ThinLTO. Set CADENZA_CLANG_BIN to override
 the Clang bin directory.
 
-Builds use out-cadenza-ems/crownlte/<profile>/<selinux-mode>. Command-line builds
+All kernel builds use out/. Command-line builds
 keep the template's original permissive boot arguments unless --selinux is
-specified. The wizard defaults to enforcing. The previous out and
-out-clang23* directories remain available as reference builds.
--c and --clean run Kbuild mrproper in the selected output directory first.
+specified. The wizard defaults to enforcing. Incompatible or unrecognized
+build state in out/ is cleaned automatically. -c and --clean always run
+Kbuild mrproper in out/ first. Other build directories are left alone.
 Set JOBS to override the number of parallel build jobs.
 EOF
 }
@@ -76,7 +76,7 @@ check_inputs() {
     [[ $root != *[[:space:]:]* ]] || die "Kbuild requires a path without whitespace or colons"
     [[ $CADENZA_REVISION =~ ^[0-9]{2}$ ]] || die "CADENZA_REVISION must be two digits"
     [[ $jobs =~ ^[1-9][0-9]*$ ]] || die "JOBS must be a positive integer"
-    for tool in make gcc g++ python3 openssl readelf bc sort which cpio gzip flock find clear rev sha256sum; do
+    for tool in make gcc g++ python3 openssl readelf bc sort which cpio gzip flock find clear rev sha256sum stat; do
         command -v "$tool" >/dev/null || die "missing host tool: $tool"
     done
     if [[ $use_llvm == true ]]; then
@@ -107,8 +107,7 @@ check_inputs() {
         [[ -x ${toolchain}gcc ]] || die "missing Samsung compiler wrapper"
         "${toolchain}gcc" --version >/dev/null || die "Samsung compiler wrapper failed to run"
     fi
-    for path in "$root/$BUILD_ROOT" "$root/$BUILD_ROOT/$device" \
-                "$root/$BUILD_ROOT/$device/$profile" "$out" "$out/init" "$root/Cadenza" "$aik" "$template" "$product" \
+    for path in "$out" "$out/init" "$root/Cadenza" "$aik" "$template" "$product" \
                 "$template/ramdisk" "$template/split_img"; do
         [[ ! -L $path ]] || die "expected a real directory: $path"
     done
@@ -126,39 +125,136 @@ check_inputs() {
     gzip -t "$template/split_img/boot.img-ramdisk.cpio.gz"
 }
 
-configure() {
+build_inputs() {
+    local arg name tool
+    local -a tools=()
+    # LOCALVERSION includes the artifact date. Kbuild tracks its changes itself.
+    printf '%s\0' v1 "$root" "$device" "$DEFCONFIG" "$DTB_TARGET" "$profile" "$selinux"
+    sha256sum -- "$root/arch/arm64/configs/$DEFCONFIG" || return
+    for arg in "${kmake[@]}"; do
+        [[ $arg == LOCALVERSION=* ]] || printf '%s\0' "$arg"
+    done
+    for name in PATH KAFLAGS KCPPFLAGS LDFLAGS KBUILD_KCONFIG KCONFIG_STRICT \
+                CADENZA_DTB_TOOLS SEC_BUILD_OPTION_VTS TARGET_BUILD_VARIANT \
+                SEC_BUILD_OPTION_PRODUCT_SHIP SEC_BUILD_OPTION_SELINUX_ENFORCE; do
+        printf '%s\0' "$name=${!name-}"
+    done
+    for tool in make gcc g++ readelf; do
+        tools+=("$(command -v "$tool")")
+    done
+    if [[ $use_clang == true ]]; then
+        tools+=("$clang_bin/clang")
+    else
+        tools+=("${toolchain}gcc")
+        # The Samsung GCC front end is a wrapper around a separate executable.
+        local gcc_bin=${toolchain%/*}
+        local real_gcc=$gcc_bin/real-${toolchain##*/}gcc
+        if [[ -e $real_gcc ]]; then
+            tools+=("$real_gcc")
+        fi
+        local cc1
+        cc1=$("${toolchain}gcc" -print-prog-name=cc1) || return
+        if [[ -f $cc1 ]]; then
+            tools+=("$cc1")
+        fi
+    fi
+    if [[ $use_lld == true || $use_llvm == true ]]; then
+        tools+=("$clang_bin/ld.lld")
+    fi
+    if [[ $use_llvm == true ]]; then
+        for tool in ar nm objdump objcopy readelf strip; do
+            tools+=("$clang_bin/llvm-$tool")
+        done
+    else
+        for tool in as ld ar nm objdump objcopy strip; do
+            tools+=("$toolchain$tool")
+        done
+        if [[ $use_clang == true ]]; then
+            tools+=("${toolchain}elfedit")
+        fi
+    fi
+    stat -Lc '%n %d:%i:%s:%y:%z' -- "${tools[@]}"
+}
+
+legacy_output() {
+    local path
+    for path in "$out/kernel/sched/"{ehmp.o,.ehmp.o.cmd} \
+                "$out/drivers/soc/samsung/"{exynos-hotplug_governor.o,.exynos-hotplug_governor.o.cmd}; do
+        if [[ -e $path || -L $path ]]; then
+            return 0
+        fi
+    done
+    [[ -f $out/.config ]] &&
+        grep -Eq '^CONFIG_(SCHED_EHMP|EXYNOS_HOTPLUG_GOVERNOR)=[ym]$' "$out/.config"
+}
+
+clean_output() {
+    stage=clean
+    local reason=$1 path
+    log "Cleaning $out with Kbuild mrproper ($reason)"
+    # Also allow UH payload links left by older builds.
+    while IFS= read -r -d '' path; do
+        case $path in
+            "$out/source"|"$out/init/uh.elf"|"$out/init/uh.8g.elf") ;;
+            *) die "unexpected symlink in clean output tree: $path" ;;
+        esac
+    done < <(find "$out" -type l -print0)
+    rm -f -- "$out/.cadenza-build"
+    "${kmake[@]}" mrproper
+    if legacy_output; then
+        die "Kbuild did not remove obsolete scheduler or workload-hotplug artifacts"
+    fi
     stage=configuration
-    local config=$out/.config path
-    if [[ $clean == true ]]; then
-        stage=clean
-        log "Cleaning $out with Kbuild mrproper"
-        # Also allow UH payload links left by older builds.
-        while IFS= read -r -d '' path; do
-            case $path in
-                "$out/source"|"$out/init/uh.elf"|"$out/init/uh.8g.elf") ;;
-                *) die "unexpected symlink in clean output tree: $path" ;;
-            esac
-        done < <(find "$out" -type l -print0)
-        "${kmake[@]}" mrproper
-        stage=configuration
-    fi
-    [[ ! -L $config ]] || die "refusing a symlink for $config"
-    if [[ -e $out/kernel/sched/ehmp.o || -e $out/kernel/sched/.ehmp.o.cmd ]] ||
-       { [[ -f $config ]] && grep -Fxq 'CONFIG_SCHED_EHMP=y' "$config"; }; then
-        die "legacy scheduler artifacts in $out; use --clean for this output directory"
-    fi
-    if [[ ! -s $config || $root/arch/arm64/configs/$DEFCONFIG -nt $config ]]; then
-        log "Configuring $DEFCONFIG"
-        "${kmake[@]}" "$DEFCONFIG"
-    fi
-    if ! grep -Fxq '# CONFIG_LOCALVERSION_AUTO is not set' "$config" ||
-       ! grep -Fxq 'CONFIG_LOCALVERSION=""' "$config"; then
-        "$root/scripts/config" --file "$config" --disable LOCALVERSION_AUTO --set-str LOCALVERSION ''
-    fi
-    if [[ $use_thinlto == true ]] && ! grep -Fxq 'CONFIG_LTO_CLANG=y' "$config"; then
+}
+
+generate_config() {
+    local config=$out/.config
+    log "Configuring $DEFCONFIG"
+    "${kmake[@]}" "$DEFCONFIG"
+    "$root/scripts/config" --file "$config" --disable LOCALVERSION_AUTO --set-str LOCALVERSION ''
+    if [[ $use_thinlto == true ]]; then
         "$root/scripts/config" --file "$config" --disable LTO_NONE --enable LTO_CLANG
     fi
     "${kmake[@]}" olddefconfig
+}
+
+configure() {
+    stage=configuration
+    local config=$out/.config state=$out/.cadenza-build
+    local inputs previous_config= current_config reason= temp
+
+    [[ ! -L $config && ! -L $state ]] || die "refusing a symlink for build configuration or state"
+    inputs=$(build_inputs | sha256sum) || die "cannot identify build inputs"
+    inputs=${inputs%% *}
+    if [[ -s $config ]]; then
+        previous_config=$(sha256sum < "$config")
+    fi
+
+    if [[ $clean == true ]]; then
+        reason="clean build requested"
+    elif legacy_output; then
+        reason="obsolete scheduler or workload-hotplug artifacts"
+    elif [[ -f $state && -n $previous_config ]] &&
+         [[ $(<"$state") == "$inputs ${previous_config%% *}" ]]; then
+        "${kmake[@]}" olddefconfig
+        current_config=$(sha256sum < "$config")
+        if [[ $current_config != "$previous_config" ]]; then
+            reason="Kconfig changed the effective configuration"
+        fi
+    elif [[ -n $(find "$out" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
+        reason="unrecognized or incompatible build configuration"
+    fi
+
+    if [[ -n $reason ]]; then
+        clean_output "$reason"
+        generate_config
+    elif [[ ! -s $config ]]; then
+        generate_config
+    fi
+
+    if legacy_output; then
+        die "obsolete scheduler or workload-hotplug state remains in $out"
+    fi
     local option
     for option in SCHED_EMS SCHED_USE_FLUID_RT CGROUP_SCHEDTUNE ARM_EXYNOS_ACME \
                   CADENZA_POWER_ENVELOPE DEBUG_FS DM_VERITY SECURITY_SELINUX \
@@ -193,6 +289,11 @@ configure() {
                 die "this Clang profile requires LTO to be disabled"
         fi
     fi
+
+    current_config=$(sha256sum < "$config")
+    temp=$(mktemp "$out/.cadenza-build.XXXXXXXX")
+    printf '%s %s\n' "$inputs" "${current_config%% *}" > "$temp"
+    mv -fT -- "$temp" "$state"
 }
 
 compile() {
@@ -289,7 +390,7 @@ parse_args() {
     [[ $use_thinlto == false || $use_llvm == true ]] || die "--thinlto requires --clang --llvm"
 }
 
-select_output() {
+select_profile() {
     profile=gcc
     profile_label="Samsung GCC"
     if [[ $use_thinlto == true ]]; then
@@ -305,8 +406,6 @@ select_output() {
         profile=clang23
         profile_label="Clang 23.0.1 with GNU linker and utilities"
     fi
-    output_name=$BUILD_ROOT/$device/$profile/$selinux
-    out=$root/$output_name
 }
 
 heading() {
@@ -327,7 +426,7 @@ ask() {
 }
 
 wizard() {
-    local kernel branch answer= build_kind=Incremental thinlto=Off logs=Off
+    local kernel branch answer= build_kind='Incremental if compatible' thinlto=Off logs=Off
     kernel=$(awk -F '[[:space:]]*=[[:space:]]*' '
         $1 == "VERSION" { major = $2 }
         $1 == "PATCHLEVEL" { minor = $2 }
@@ -396,7 +495,7 @@ wizard() {
         logs="On (Cadenza/Logs)"
     fi
 
-    select_output
+    select_profile
     heading "7 / 7  Build summary"
     printf '%-16s %s\n' \
         'Target' 'Galaxy Note9 (crownlte)' \
@@ -406,7 +505,7 @@ wizard() {
         'KernelSU Next' 'Off' \
         'Build' "$build_kind" \
         'Logs' "$logs" \
-        'Output' "$output_name" \
+        'Output' "$BUILD_OUTPUT/" \
         'Scheduler' 'Native EMS'
     printf '%s\n' '----------------------------------------'
     ask 'Proceed with build? [Y/n]' y '[yYnN]' || return 1
@@ -467,7 +566,7 @@ build() {
     unset MAKEFLAGS MFLAGS GNUMAKEFLAGS KBUILD_SRC KBUILD_EXTMOD KERNELRELEASE KCONFIG_ALLCONFIG
     # This tree uses the q sdcardfs sources. Kbuild derives the C macros
     # ANDROID_VERSION and ANDROID_MAJOR_VERSION from PLATFORM_VERSION.
-    kmake=(make O="$output_name" ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=13
+    kmake=(make O="$BUILD_OUTPUT" ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=13
            CROSS_COMPILE="$toolchain" KCFLAGS="-I$root" HOSTCFLAGS="$HOST_FLAGS"
            KCONFIG_CONFIG=.config LOCALVERSION="-$version" LLVM="$llvm")
     if [[ $selinux != template ]]; then
@@ -502,6 +601,7 @@ main() {
         return
     fi
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+    out=$root/$BUILD_OUTPUT
     cd -- "$root"
     init_style
     defaults
@@ -518,7 +618,7 @@ main() {
         trap - INT
     else
         parse_args "$@"
-        select_output
+        select_profile
     fi
     if [[ $save_log == true ]]; then
         build_with_log
