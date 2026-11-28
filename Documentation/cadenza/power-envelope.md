@@ -10,7 +10,7 @@ electrical provider has no dependency on EMS.
 
 This guide describes the conservative PE2 profile. The crownlte
 development defconfig now selects the experimental profile described
-in the [PE3A qualification guide](power-envelope-pe3a.md).
+in the [PE3C qualification guide](power-envelope-pe3c.md).
 
 ## Boot and CPU availability
 

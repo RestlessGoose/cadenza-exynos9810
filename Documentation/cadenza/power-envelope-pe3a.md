@@ -1,5 +1,9 @@
 # PE3A Exynos9810 envelope qualification
 
+This page records the PE3A.2 development checkpoint. Use the
+[PE3C guide](power-envelope-pe3c.md) for the current DTS configuration
+and device checks after that checkpoint.
+
 The crownlte development defconfig selects the PE3A.2 experimental
 envelope. `CONFIG_CADENZA_POWER_ENVELOPE_EXPERIMENTAL` still defaults
 off in Kconfig. The provider admits this profile on the revision-26
