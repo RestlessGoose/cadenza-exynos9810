@@ -38,6 +38,55 @@ Linux OCP driver, which is disabled in the shipped configuration.
 Firmware and hardware protection thresholds and per-bin electrical
 capabilities were not independently established.
 
+### PE3A.1 policy ownership
+
+The legacy mechanisms were alternatives for setting the sustained
+software maximum. The distinction is visible in both OSRC releases:
+
+| Input | Legacy source and effect | Cadenza ownership |
+| --- | --- | --- |
+| ACME `max-freq` | `drivers/cpufreq/exynos-acme.c:init_domain()` caps `domain->max_freq` without the workload governor. `init_table()` then invalidates higher CAL entries, and `init_pm_qos()` seeds the maximum from the resulting domain range. With the governor compiled, the table and default QoS maximum instead use the CAL range. SEC_PM still imports the DT value into `max_usable_freq`, which `drivers/cpufreq/exynos-ufc.c` uses for its frequency presentation and requests. | The protected M3 table remains CAL-backed. The provider retains the DT value as one input to its persistent guard. UFC retains its independent use of the value. |
+| ACME `policy-max` | `set_policy()` assigns `policy->max` after registration in both builds. It does not filter the OPP table or update `user_policy.max`. `drivers/cpufreq/cpufreq.c:cpufreq_update_policy()` rebuilds from `user_policy`, runs the ADJUST notifiers and verifies the result. | The provider retains the DT value as the second input to the guard. On M3, the normal verifier and notifier path owns the initial and later policy. The legacy post-registration assignment is removed for M3. |
+| `dual_freq`, `triple_freq`, `quad_freq` | `drivers/soc/samsung/exynos-hotplug_governor.c:get_hpgov_maxfreq()` uses CAL max for one, DT dual for two and DT quad for three or four once the governor is active. When the registered governor is disabled or suspended, ADJUST uses quad. Its separate scale and startup checks use the physical-count table. | The provider selects the active nominal ceiling from protected physical CPUs and verifies startup, independently of workload policy. It applies the smaller of the two retained DT caps. |
+
+The firmware-facing DM policy receives the aggregate from ACME. In
+`drivers/soc/samsung/exynos-dm.c:__policy_update_call_to_DM()`, the
+optional ACPM `POLICY_REQ` carries the resolved maximum. It is a
+software request, not evidence of a separate fuse or regulator limit.
+The TMU's `exynos9810_tmu_read()` uses the ECT `limited_frequency`
+with ACPM thermal status, CPU cooling constrains ADJUST, and MAX77705
+uses its own `charger,cpu_max_freq` table. These are independent of the
+two ACME DT values. In the supplied hardware sample, ACME's 2704000
+kHz CAL request is the live PM QoS maximum and the thermal and charger
+requests are at their default values. That does not lift the provider
+ceiling. The 40-second ACME boot QoS path also remains in place.
+
+| Configuration | ACME table and steady-state M3 policy upper bound, in kHz |
+| --- | --- |
+| Original Samsung, workload governor compiled and active | CAL/ECT/ASV table. On a unit reporting 2704000 as CAL max, the nominal count limits are 2704000 / 2314000 / 1794000 / 1794000, subject to available OPPs and lower runtime caps. |
+| Original Samsung, workload governor absent | CAL entries above the DT 1794000 maximum are invalidated. Policy rebuilds stay within the filtered table. |
+| Cadenza PE1 and PE2 | CAL entries stay available to ACME. The provider combines the count limit with the retained DT guard. PE1 also holds quad while its workload governor is disabled. PE2 uses the count without the workload governor. |
+| Cadenza PE3A and PE3A.1 conservative | Same board-capped limits as PE2. |
+| Cadenza PE3A and PE3A.1 experimental | The candidate changes the nominal table when the live OPP checks pass. The DT guard remains in force. Rev 26 alone can reach 1924000 with three or four protected M3 CPUs. |
+
+Source proves that Samsung's dynamic operating region was expressible
+in software. It does not establish that the ACME DT values can safely
+be retired on each board or that the revised multicore points are
+qualified at stock voltage. PE3A.1 keeps both inputs as an enforced
+guard. Reclassification requires a board- or firmware-backed limit
+covering each revision, regulator, battery and silicon range, plus
+sustained stock-voltage characterization of the proposed count/OPP
+combinations with validated current and temperature margins and normal
+protections active. CAL enumeration and the previous specialized
+cooling and undervolting runs do not fill that gap.
+
+The protected policy verifier now rounds a non-OPP maximum down to
+the highest valid row under both the incoming policy maximum and the
+provider ceiling. The generic verifier alone can round upward when
+there is no OPP in the requested interval. A maximum below all valid
+rows is rejected. This also prevents an above-ceiling verified policy
+from being reported to EMS when the matching OPP is absent.
+
 All entries below are kHz, shown in order for one, two, three and four
 protected M3 CPUs. Values describe the electrical upper bound before
 a lower policy, thermal, QoS, DM or OPP limit applies.
@@ -153,8 +202,15 @@ adb shell 'su -c dmesg' | grep -Ei 'cadenza-pe|exynos-acme|acpm|thermal|cpufreq|
 
 `applicable_nominal_khz` is the selected nominal value including any
 conservative fallback. `ceiling_khz` incorporates the board cap.
-`policy_max_khz` is CPUFreq's policy limit, while live QoS and DM may
-trim the actual target further. `scaling_cur_freq` can be cached, so
+`dt_max_freq_khz` and `dt_policy_max_khz` show the separate DT inputs.
+`board_guard=retained_dt` indicates both remain in force.
+`cal_max_khz` is CAL's declared maximum, and `experimental_requested`
+shows the build choice independently of the active `profile`.
+`policy_max_khz` and `qos_max_khz` are live software snapshots.
+`runtime_upper_bound_khz` is their minimum with the provider ceiling.
+A zero bound indicates that no online policy was found. The actual
+target can be lower due to DM constraints, OPP rounding and governor
+demand. `scaling_cur_freq` can be cached, so
 compare it with residency and transition logs. Battery readings, when
 available, are whole-device telemetry.
 
