@@ -8,9 +8,9 @@ hotplug backend still reconciles platform requests and handles suspend.
 ACME, DM, CAL, thermal and PM QoS retain their existing roles. The
 electrical provider has no dependency on EMS.
 
-The conservative policy described here remains the shipped default. See
-the [PE3A qualification guide](power-envelope-pe3a.md) for the
-board-capped experimental table and its validation procedure.
+This guide describes the conservative PE2 profile. The crownlte
+development defconfig now selects the experimental profile described
+in the [PE3A qualification guide](power-envelope-pe3a.md).
 
 ## Boot and CPU availability
 
@@ -137,11 +137,12 @@ provider retains the scheduler's capacity refresh on M3 hotplug, using
 the existing energy-aware domain under RCU. The EMS model, utilization,
 coefficients and placement policy are unchanged.
 
-## Device verification
+## Conservative profile verification
 
 Save the known-good native EMS image separately before the normal build
 publishes its artifact. A successful same-date build can replace that
-filename. Use the existing compiler profile and SELinux mode:
+filename. Disable the experimental option as described in the qualification guide,
+then use the existing compiler profile and SELinux mode:
 
 ```sh
 ./cadenza.sh --clang --llvm --selinux=enforcing

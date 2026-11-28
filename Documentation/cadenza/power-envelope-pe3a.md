@@ -1,13 +1,11 @@
 # PE3A Exynos9810 envelope qualification
 
-The shipped configuration retains the PE2 envelope. The build-time
-`CONFIG_CADENZA_POWER_ENVELOPE_EXPERIMENTAL` option defaults off. It
-selects a revised nominal table only when ACME's live CAL-derived table
-has every requested nominal OPP, every board-clamped ceiling OPP, and
-the conservative fallback OPP. If any are absent or invalid, the
-conservative table stays active and the kernel reports the fallback.
-There is no runtime override. This check establishes OPP availability,
-while electrical qualification on stock hardware remains outstanding.
+The crownlte development defconfig selects the PE3A.2 experimental
+envelope. `CONFIG_CADENZA_POWER_ENVELOPE_EXPERIMENTAL` still defaults
+off in Kconfig. The provider admits this profile on the revision-26
+crownlte DT with the known static ACME policy and all required
+CAL-derived OPPs. Electrical qualification at stock voltage remains
+outstanding.
 
 ## Origins and effective limits
 
@@ -38,7 +36,7 @@ Linux OCP driver, which is disabled in the shipped configuration.
 Firmware and hardware protection thresholds and per-bin electrical
 capabilities were not independently established.
 
-### PE3A.1 policy ownership
+### PE3A.1 policy ownership (before development enablement)
 
 The legacy mechanisms were alternatives for setting the sustained
 software maximum. The distinction is visible in both OSRC releases:
@@ -69,16 +67,11 @@ ceiling. The 40-second ACME boot QoS path also remains in place.
 | Cadenza PE3A and PE3A.1 conservative | Same board-capped limits as PE2. |
 | Cadenza PE3A and PE3A.1 experimental | The candidate changes the nominal table when the live OPP checks pass. The DT guard remains in force. Rev 26 alone can reach 1924000 with three or four protected M3 CPUs. |
 
-Source proves that Samsung's dynamic operating region was expressible
-in software. It does not establish that the ACME DT values can safely
-be retired on each board or that the revised multicore points are
-qualified at stock voltage. PE3A.1 keeps both inputs as an enforced
-guard. Reclassification requires a board- or firmware-backed limit
-covering each revision, regulator, battery and silicon range, plus
-sustained stock-voltage characterization of the proposed count/OPP
-combinations with validated current and temperature margins and normal
-protections active. CAL enumeration and the previous specialized
-cooling and undervolting runs do not fill that gap.
+PE3A.1 retained both DT inputs as an enforced guard. Production use of
+the revised limits would require a board- or firmware-backed limit
+covering the relevant revisions, regulator, battery and silicon range,
+plus sustained stock-voltage characterization with validated current and
+temperature margins and normal protections active.
 
 The protected policy verifier now rounds a non-OPP maximum down to
 the highest valid row under both the incoming policy maximum and the
@@ -87,28 +80,45 @@ there is no OPP in the requested interval. A maximum below all valid
 rows is rejected. This also prevents an above-ceiling verified policy
 from being reported to EMS when the matching OPP is absent.
 
+### PE3A.2 development policy
+
+The selector checks the existing root compatible `Samsung, Crown rev0.6`
+and `model_info-hw_rev = <0x1a>`. It replaces only the known pair
+of 1924000 kHz legacy ACME values and requires the 1794000 kHz fallback.
+All candidate OPPs and the fallback must be valid in ACME's live CAL
+table and within its range. Earlier DTs, unrecognized static limits or
+missing OPPs fall back to the conservative policy and retain the DT guard.
+The hardware identity checks use existing DT values, with Kconfig as
+the only selection mechanism.
+
+ACME's existing DT values remain available to the conservative policy
+and UFC. In the admitted profile they stop acting as a second M3
+maximum. The provider owns the count-dependent ceiling, bounded by
+CAL, and sends it through the existing CPUFreq, DM and final ACME
+validation paths. Independent thermal, charger and other legitimate
+QoS requests, regulator and firmware protections remain in force.
+
 All entries below are kHz, shown in order for one, two, three and four
 protected M3 CPUs. Values describe the electrical upper bound before
 a lower policy, thermal, QoS, DM or OPP limit applies.
 
-| crownlte rev | Board cap | Original and shipped effective ceilings | Experimental effective ceilings if admitted |
+| crownlte DT revision | Legacy guard | Conservative | Experimental requested |
 | --- | ---: | --- | --- |
-| 17 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | 1794000 / 1794000 / 1794000 / 1794000 |
-| 18 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | 1794000 / 1794000 / 1794000 / 1794000 |
-| 19 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | 1794000 / 1794000 / 1794000 / 1794000 |
-| 21 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | 1794000 / 1794000 / 1794000 / 1794000 |
-| 23 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | 1794000 / 1794000 / 1794000 / 1794000 |
-| 24 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | 1794000 / 1794000 / 1794000 / 1794000 |
-| 25 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | 1794000 / 1794000 / 1794000 / 1794000 |
-| 26 | 1924000 | 1924000 / 1924000 / 1794000 / 1794000 | 1924000 / 1924000 / 1924000 / 1924000 |
+| 17 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | Conservative fallback |
+| 18 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | Conservative fallback |
+| 19 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | Conservative fallback |
+| 21 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | Conservative fallback |
+| 23 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | Conservative fallback |
+| 24 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | Conservative fallback |
+| 25 | 1794000 | 1794000 / 1794000 / 1794000 / 1794000 | Conservative fallback |
+| 26 | 1924000 | 1924000 / 1924000 / 1794000 / 1794000 | 2704000 / 2496000 / 2314000 / 2106000 if admitted |
 
 The benchmarked conservative nominal table is 2704000 / 2314000 /
 1794000 / 1794000. Its single-core value comes from the live CAL maximum.
 The experimental nominal table is 2704000 / 2496000 / 2314000 / 2106000.
 Both retain the old 1794000 kHz nominal fallback for zero or invalid
-count, suspend, and uncertain CPU power state. All nominal values above
-1924000 kHz remain inaccessible on the supported boards. Neither DT
-values nor shipped configuration were changed.
+count, suspend, and uncertain CPU power state. The DT sources remain
+unchanged.
 
 ## Transition and scheduler contracts
 
@@ -152,7 +162,8 @@ values nor shipped configuration were changed.
   within the legacy capacity rows. With the saved 2704000 kHz M3
   reference, 1794/1924/2106/2314/2496/2704 MHz map to
   679/728/797/876/945/1024 capacity units. The fixture verifies both
-  728 at a 1924 MHz policy max and 679 when a 1794 MHz QoS cap applies.
+  797 at a 2106 MHz policy maximum, 728 with a 1980 MHz QoS maximum
+  and 679 when a 1794 MHz QoS cap applies.
   No scheduler coefficients or policies changed.
 
 The single-worker stock-voltage freqbench results establish available
@@ -166,24 +177,21 @@ firmware protections active throughout qualification.
 ## Device handoff
 
 Save the known-good image before creating another same-day artifact.
-Build the shipped profile with:
+Build the experimental development defconfig with:
 
 ```sh
-./cadenza.sh --clang --llvm --selinux=enforcing
+./cadenza.sh --clang --llvm --thinlto --selinux=enforcing
 ```
 
-Only after checking the conservative image, opt in locally on a clean
-copy of the shipped defconfig. The frontend will rebuild the same
-`out/` when the defconfig changes. The test setting is intentionally
-absent from the tracked defconfig. Remove it again for a production
-build.
+For a conservative rebuild, disable the existing option in the local
+defconfig. The frontend will regenerate the same `out/`. Restore the
+development selection later with `scripts/config --enable` for the
+same symbol.
 
 ```sh
 scripts/config --file arch/arm64/configs/exynos9810-crownlte_defconfig \
-    --enable CADENZA_POWER_ENVELOPE_EXPERIMENTAL
-./cadenza.sh --clang --llvm --selinux=enforcing
-scripts/config --file arch/arm64/configs/exynos9810-crownlte_defconfig \
-    --undefine CADENZA_POWER_ENVELOPE_EXPERIMENTAL
+    --disable CADENZA_POWER_ENVELOPE_EXPERIMENTAL
+./cadenza.sh --clang --llvm --thinlto --selinux=enforcing
 ```
 
 On a rooted development device, check boot, idle, ordinary UI and
@@ -201,9 +209,15 @@ adb shell 'su -c dmesg' | grep -Ei 'cadenza-pe|exynos-acme|acpm|thermal|cpufreq|
 ```
 
 `applicable_nominal_khz` is the selected nominal value including any
-conservative fallback. `ceiling_khz` incorporates the board cap.
+conservative fallback. `ceiling_khz` incorporates the applicable static
+guard or live CAL maximum.
 `dt_max_freq_khz` and `dt_policy_max_khz` show the separate DT inputs.
 `board_guard=retained_dt` indicates both remain in force.
+`board_guard=dynamic_policy` and `board_max_khz=0` indicate that the
+legacy guard is out of the experimental constraint path.
+`admission` reports `admitted`, `not_requested`, `unsupported_board`,
+`static_policy_mismatch`, or `missing_cal_opp`. `missing_opp_khz`
+identifies the failing frequency in the latter case.
 `cal_max_khz` is CAL's declared maximum, and `experimental_requested`
 shows the build choice independently of the active `profile`.
 `policy_max_khz` and `qos_max_khz` are live software snapshots.
@@ -214,11 +228,16 @@ demand. `scaling_cur_freq` can be cached, so
 compare it with residency and transition logs. Battery readings, when
 available, are whole-device telemetry.
 
+On an admitted rev-26 DT with four protected M3 CPUs, check for
+`applicable_nominal_khz=2106000` and `ceiling_khz=2106000`.
+CPUFreq and QoS may be lower, including during the existing boot QoS
+window or thermal and charger activity. Verify those limits before
+comparing workloads.
+
 If ordinary behavior is consistent, compare short controlled workloads
 against the conservative image and record residency, temperatures,
 current/voltage when available, rejection counts and errors. Stop at
 instability, unexpected protection behavior or unexplained rejection.
 Restore the known-good image if necessary. Successful short runs do
 not qualify sustained operation across devices, battery conditions and
-silicon bins. No observed result authorizes bypassing board ceilings
-or protections. PE3B and Pragmatica remain separate.
+silicon bins. PE3B and Pragmatica remain separate.
