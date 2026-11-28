@@ -97,10 +97,11 @@ static int ems_check_policy(const struct cpumask *group, unsigned int *ref_freq)
 		down_read(&policy->rwsem);
 		matches = cpumask_equal(policy->related_cpus, group);
 		if (matches && ref_freq) {
-			matches = policy->cpuinfo.max_freq &&
-				  (!*ref_freq || *ref_freq == policy->cpuinfo.max_freq);
+			unsigned int reference = cpufreq_capacity_ref_freq(&policy->cpuinfo);
+
+			matches = reference && (!*ref_freq || *ref_freq == reference);
 			if (matches) {
-				*ref_freq = policy->cpuinfo.max_freq;
+				*ref_freq = reference;
 				ems_store_policy(policy, ems_read_policy(policy));
 			}
 		}
@@ -203,7 +204,7 @@ static int ems_read_opps(struct ems_group *group, const struct cpumask *cpus)
 		return ret;
 
 	down_read(&policy->rwsem);
-	if (!policy->freq_table || policy->cpuinfo.max_freq != group->ref_freq ||
+	if (!policy->freq_table || cpufreq_capacity_ref_freq(&policy->cpuinfo) != group->ref_freq ||
 	    !cpumask_equal(policy->related_cpus, cpus))
 		goto out;
 	cpufreq_for_each_valid_entry(entry, policy->freq_table)

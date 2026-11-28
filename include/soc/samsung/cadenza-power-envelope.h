@@ -6,10 +6,11 @@
 
 struct cpumask;
 struct cpufreq_frequency_table;
+struct device_node;
 
 #ifdef CONFIG_CADENZA_POWER_ENVELOPE
-int cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
-		    unsigned int dt_max, unsigned int dt_policy_max,
+int cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id, struct device_node *domain,
+		    unsigned int opp_max, int opp_max_status,
 		    const struct cpufreq_frequency_table *table);
 unsigned int cadenza_pe_ceiling(unsigned int cpu);
 int cadenza_pe_validate_boot(unsigned int cpu);

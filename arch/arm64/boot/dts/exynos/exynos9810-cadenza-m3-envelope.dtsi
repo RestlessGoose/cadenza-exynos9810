@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0
+
+/ {
+	cpufreq {
+		domain@1 {
+			cadenza,opp-max-khz = <2314000>;
+			cadenza,protected-m3-ceilings-khz = <2314000 2106000 2106000 2002000>;
+		};
+	};
+};

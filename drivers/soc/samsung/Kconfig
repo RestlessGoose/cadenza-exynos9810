@@ -147,8 +147,8 @@ config CADENZA_POWER_ENVELOPE_EXPERIMENTAL
 	help
 	  On crownlte with the revision-26 device tree, replace the legacy
 	  static M3 policy with the experimental physical-core-count limits
-	  when all required CAL operating points are available. Independent
-	  protections and the conservative fallback remain in effect.
+	  when the DTS envelope is valid for ACME's restricted OPP table.
+	  Independent protections and the conservative fallback remain in effect.
 	  Keep disabled for production pending stock-voltage qualification.
 
 config EXYNOS_DVFS_MANAGER

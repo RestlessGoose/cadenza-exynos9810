@@ -967,13 +967,13 @@ static int cpufreq_notifier_policy(struct notifier_block *nb,
 		cpu_rq(i)->min_freq = policy->min;
 		cpu_rq(i)->max_freq = policy->max;
 		cpu_rq(i)->cur_freq = policy->cur;
-		cpu_rq(i)->max_possible_freq = policy->cpuinfo.max_freq;
+		cpu_rq(i)->max_possible_freq = cpufreq_capacity_ref_freq(&policy->cpuinfo);
 	}
 
-	max_possible_freq = max(max_possible_freq, policy->cpuinfo.max_freq);
+	max_possible_freq = max(max_possible_freq, cpufreq_capacity_ref_freq(&policy->cpuinfo));
 	if (min_max_freq == 1)
 		min_max_freq = UINT_MAX;
-	min_max_freq = min(min_max_freq, policy->cpuinfo.max_freq);
+	min_max_freq = min(min_max_freq, cpufreq_capacity_ref_freq(&policy->cpuinfo));
 	BUG_ON(!min_max_freq);
 	BUG_ON(!policy->max);
 

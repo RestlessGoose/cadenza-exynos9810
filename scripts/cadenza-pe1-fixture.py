@@ -38,6 +38,8 @@ with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
                   "EXPORT_SYMBOL_GPL(cpufreq_frequency_table_verify);")
         + section(acme, "static unsigned int\nexynos_cpufreq_opp_floor",
                   "static int __exynos_cpufreq_target")
+        + section(acme, "static bool exynos_cpufreq_rate_valid",
+                  "static __init int init_table")
     )
     boards = []
     for rev in (17, 18, 19, 21, 23, 24, 25, 26):
@@ -49,9 +51,18 @@ with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
         revision = int(re.search(r"model_info-hw_rev = <(\w+)>;", source)[1], 0)
         crown_v06 = bool(re.search(r'compatible = "Samsung, Crown rev0\.6"', source))
         assert revision == rev
-        boards.append("{ %d, %d, %d, %d }" % (*values, revision, crown_v06))
+        overlay = re.search(r'#include "([^"]+-m3-envelope\.dtsi)"', source)
+        limit, ceilings = 0, [0] * 4
+        if overlay:
+            config = path.with_name(overlay[1]).read_text()
+            limit = int(re.search(r"cadenza,opp-max-khz = <(\w+)>;", config)[1], 0)
+            ceilings = [int(x, 0) for x in re.search(
+                r"cadenza,protected-m3-ceilings-khz = <([^>]+)>;", config)[1].split()]
+            assert len(ceilings) == 4
+        boards.append("{ %d, %d, %d, %d, %d, %d, %d, %d, %d }" %
+                      (*values, revision, crown_v06, limit, *ceilings))
     (scratch / "boards.inc").write_text(
-        "static const unsigned int board_caps[][4] = { " +
+        "static const unsigned int board_caps[][9] = { " +
         ", ".join(boards) + " };\n"
     )
     (scratch / "backend.inc").write_text(

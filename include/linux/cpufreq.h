@@ -52,15 +52,21 @@ struct cpufreq_freqs {
 struct cpufreq_cpuinfo {
 	unsigned int		max_freq;
 	unsigned int		min_freq;
-
 	/* in 10^(-9) s = nanoseconds */
 	unsigned int		transition_latency;
+	/* Optional pre-filter frequency reference for scheduler capacity. */
+	unsigned int		capacity_ref_freq;
 };
 
 struct cpufreq_user_policy {
 	unsigned int		min;    /* in kHz */
 	unsigned int		max;    /* in kHz */
 };
+
+static inline unsigned int cpufreq_capacity_ref_freq(const struct cpufreq_cpuinfo *info)
+{
+	return info->capacity_ref_freq ?: info->max_freq;
+}
 
 struct cpufreq_policy {
 	/* CPUs sharing clock, require sw coordination */

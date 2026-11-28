@@ -338,10 +338,10 @@ scale_freq_capacity(struct cpufreq_policy *policy, struct cpufreq_freqs *freqs)
 	if (freqs)
 		return;
 
-	scale = (policy->max << SCHED_CAPACITY_SHIFT) / cpuinfo->max_freq;
+	scale = (policy->max << SCHED_CAPACITY_SHIFT) / cpufreq_capacity_ref_freq(cpuinfo);
 
 	pr_debug("cpus %*pbl cur max/max freq %u/%u kHz max freq scale %lu\n",
-		 cpumask_pr_args(policy->cpus), policy->max, cpuinfo->max_freq,
+		 cpumask_pr_args(policy->cpus), policy->max, cpufreq_capacity_ref_freq(cpuinfo),
 		 scale);
 
 	for_each_cpu(cpu, policy->related_cpus)

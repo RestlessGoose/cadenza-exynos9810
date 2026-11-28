@@ -126,6 +126,35 @@ static void check_limits(void)
 	limits.qos_min = limits.qos_max = 650000;
 	m3[0].capacity = 0;
 	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_UNMODELED_OPP);
+
+	/* A truncated Linux table must retain the pre-filter normalization. */
+	{
+		const struct cpufreq_cpuinfo info = {
+			.max_freq = 2314000, .capacity_ref_freq = 2704000,
+		};
+		struct ems_opp restricted[] = {
+			{ .freq = 1794000 }, { .freq = 1924000 }, { .freq = 2002000 },
+			{ .freq = 2106000 }, { .freq = 2314000 },
+		};
+		struct ems_group *group = &groups[1];
+
+		group->opps = restricted;
+		group->nr_opps = COUNT(restricted);
+		group->ref_freq = cpufreq_capacity_ref_freq(&info);
+		for (i = 0; i < COUNT(restricted); i++)
+			ems_map_opp(group, &restricted[i]);
+		assert(restricted[2].capacity == 758 && restricted[3].capacity == 797 &&
+		       restricted[4].capacity == 876);
+		limits.policy_min = 1794000;
+		limits.policy_max = 2002000;
+		limits.qos_min = 1794000;
+		limits.qos_max = info.max_freq;
+		assert(ems_group_range(group, &limits, &range) == EMS_LIMIT_OK);
+		assert(range.ceiling == 758);
+		limits.qos_max = 1980000;
+		assert(ems_group_range(group, &limits, &range) == EMS_LIMIT_OK);
+		assert(range.ceiling == 728);
+	}
 }
 
 int main(void)
@@ -165,9 +194,14 @@ def main():
         for name, content in SHIMS.items():
             (tmp / "linux" / name).write_text(content)
         source = tmp / "fixture.c"
+        cpufreq = (ROOT / "include/linux/cpufreq.h").read_text()
+        info = cpufreq[cpufreq.index("struct cpufreq_cpuinfo {"):
+                      cpufreq.index("struct cpufreq_user_policy {")]
+        reference = cpufreq[cpufreq.index("static inline unsigned int cpufreq_capacity_ref_freq"):
+                           cpufreq.index("struct cpufreq_policy {")]
         source.write_text(
             '#include <assert.h>\n#include <stdio.h>\n#include "energy.h"\n'
-            + "\n".join(note9_tables()) + "\n" + TEST
+            + info + reference + "\n".join(note9_tables()) + "\n" + TEST
         )
         binary = tmp / "fixture"
         cc = shlex.split(os.environ.get("CC", "cc"))

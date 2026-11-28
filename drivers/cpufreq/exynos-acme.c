@@ -332,6 +332,7 @@ static int exynos_cpufreq_driver_init(struct cpufreq_policy *policy)
 	}
 
 	policy->cur = get_freq(domain);
+	policy->cpuinfo.capacity_ref_freq = domain->capacity_ref_freq;
 	policy->cpuinfo.transition_latency = TRANSITION_LATENCY;
 	cpumask_copy(policy->cpus, &domain->cpus);
 
@@ -883,6 +884,36 @@ static __init void set_policy(struct exynos_cpufreq_domain *domain)
 
 static __init void init_sysfs(void) { }
 
+static bool exynos_cpufreq_rate_valid(unsigned long rate, unsigned int min_freq,
+				      unsigned int max_freq)
+{
+	return rate >= min_freq && rate <= max_freq;
+}
+
+static unsigned int exynos_cpufreq_cal_floor(const unsigned long *rates,
+					     unsigned int count,
+					     unsigned int min_freq,
+					     unsigned int max_freq)
+{
+	unsigned int i, floor = 0;
+
+	for (i = 0; i < count; i++)
+		if (exynos_cpufreq_rate_valid(rates[i], min_freq, max_freq) && rates[i] > floor)
+			floor = rates[i];
+	return floor;
+}
+
+static unsigned int exynos_cpufreq_compact_dm_table(struct exynos_dm_freq *rows,
+				const struct cpufreq_frequency_table *table, unsigned int size)
+{
+	unsigned int i, count = 0;
+
+	for (i = 0; i < size; i++)
+		if (table[i].frequency != CPUFREQ_ENTRY_INVALID)
+			rows[count++] = rows[i];
+	return count;
+}
+
 static __init int init_table(struct exynos_cpufreq_domain *domain)
 {
 	unsigned int index;
@@ -911,12 +942,25 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 	cal_dfs_get_rate_table(domain->cal_id, table);
 	cal_dfs_get_asv_table(domain->cal_id, volt_table);
 
+	if (domain->opp_max_freq) {
+		unsigned int max = exynos_cpufreq_cal_floor(table, domain->table_size,
+				domain->min_freq, min(domain->max_freq, domain->opp_max_freq));
+
+		if (max) {
+			domain->capacity_ref_freq = exynos_cpufreq_cal_floor(table,
+				domain->table_size, domain->min_freq, domain->max_freq);
+			domain->max_freq = max;
+			if (max != domain->opp_max_freq)
+				domain->opp_max_status = -ENODATA;
+		} else {
+			domain->opp_max_status = -ERANGE;
+		}
+	}
+
 	for (index = 0; index < domain->table_size; index++) {
 		domain->freq_table[index].driver_data = index;
 
-		if (table[index] > domain->max_freq)
-			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
-		else if (table[index] < domain->min_freq)
+		if (!exynos_cpufreq_rate_valid(table[index], domain->min_freq, domain->max_freq))
 			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
 		else {
 			struct cpumask mask;
@@ -1144,6 +1188,10 @@ static int init_dm(struct exynos_cpufreq_domain *domain,
 		}
 
 		dm->c.table_length = domain->table_size;
+		/* Keep DM master/slave rows paired, excluding filtered OPPs. */
+		if (domain->capacity_ref_freq)
+			dm->c.table_length = exynos_cpufreq_compact_dm_table(dm->c.freq_table,
+						domain->freq_table, domain->table_size);
 
 		ret = register_exynos_dm_constraint_table(domain->dm_type, &dm->c);
 		if (ret)
@@ -1164,6 +1212,20 @@ static __init int init_domain(struct exynos_cpufreq_domain *domain,
 	/* Initialize frequency scaling */
 	domain->max_freq = cal_dfs_get_max_freq(domain->cal_id);
 	domain->min_freq = cal_dfs_get_min_freq(domain->cal_id);
+	domain->opp_max_status = -ENOENT;
+#ifdef CONFIG_CADENZA_POWER_ENVELOPE
+	if (!of_property_read_u32(dn, "pm_qos-max-class", &val) &&
+	    val == PM_QOS_CLUSTER1_FREQ_MAX &&
+	    of_find_property(dn, "cadenza,opp-max-khz", NULL)) {
+		domain->opp_max_status = -EINVAL;
+		if (of_property_count_u32_elems(dn, "cadenza,opp-max-khz") == 1 &&
+		    !of_property_read_u32(dn, "cadenza,opp-max-khz", &val) &&
+		    val && val <= INT_MAX) {
+			domain->opp_max_freq = val;
+			domain->opp_max_status = 0;
+		}
+	}
+#endif
 
 	/*
 	 * If max-freq property exists in device tree, max frequency is
@@ -1333,22 +1395,20 @@ static int __init exynos_cpufreq_init_envelope(void)
 	struct exynos_cpufreq_domain *domain;
 	struct cpumask cluster, online;
 	const char *siblings;
-	u32 max, policy_max;
 
 	list_for_each_entry(domain, &domains, list) {
 		if (domain->pm_qos_max_class != PM_QOS_CLUSTER1_FREQ_MAX)
 			continue;
 		/* ACME's domain mask is limited to CPUs present at init. */
 		if (of_property_read_string(domain->dn, "sibling-cpus", &siblings) ||
-		    cpulist_parse(siblings, &cluster) ||
-		    of_property_read_u32(domain->dn, "max-freq", &max) ||
-		    of_property_read_u32(domain->dn, "policy-max", &policy_max))
+		    cpulist_parse(siblings, &cluster))
 			return -EINVAL;
 		cpumask_and(&online, &cluster, cpu_online_mask);
 		if (!cpumask_equal(&online, &domain->cpus))
 			return -EINVAL;
-		return cadenza_pe_init(&cluster, domain->cal_id,
-				       max, policy_max, domain->freq_table);
+		return cadenza_pe_init(&cluster, domain->cal_id, domain->dn,
+				       domain->opp_max_freq, domain->opp_max_status,
+				       domain->freq_table);
 	}
 	return -ENODEV;
 }
