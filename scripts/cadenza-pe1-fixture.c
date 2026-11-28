@@ -5,6 +5,7 @@
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include "cadenza-power-envelope-policy.h"
 
 struct cpumask { unsigned int bits; };
@@ -12,7 +13,7 @@ struct notifier_block { int unused; };
 static struct cpumask pe_cpus = { 0xf0 }, online = { 0x1f };
 static const struct cpumask *cpu_online_mask = &online;
 static unsigned int pe_limits[] = { 1794000, 2704000, 2314000, 1794000, 1794000 };
-static unsigned int pe_board_max = 1924000, pe_cal_id;
+static unsigned int pe_board_max = 1924000, pe_safe_limit = 1794000, pe_cal_id;
 static unsigned int pe_count;
 static int pe_rejected;
 static struct cpumask pe_reserved;
@@ -42,6 +43,14 @@ static int system_state;
 #define smp_load_acquire(ptr) (*(ptr))
 #define smp_store_release(ptr, v) (*(ptr) = (v))
 #define min(a, b) ((a) < (b) ? (a) : (b))
+#define CPUFREQ_ENTRY_INVALID (~0U)
+#define CPUFREQ_TABLE_END (~1U)
+struct cpufreq_frequency_table { unsigned int frequency; };
+#define cpufreq_for_each_valid_entry(pos, table)				\
+	for (pos = table; pos->frequency != CPUFREQ_TABLE_END; pos++)	\
+		if (pos->frequency == CPUFREQ_ENTRY_INVALID)		\
+			continue;					\
+		else
 #define pr_warn_ratelimited(...)
 #define pr_warn(...)
 #define time_before(a, b) ((a) < (b))
@@ -91,6 +100,7 @@ static int cpufreq_update_policy(unsigned int cpu)
 }
 
 #include "provider.inc"
+#include "boards.inc"
 
 #define __init
 #define PM_QOS_CPU_ONLINE_MIN 0
@@ -199,6 +209,91 @@ static int hp(unsigned long action, unsigned long cpu)
 	return pe_hotplug(NULL, action, (void *)cpu);
 }
 
+static void test_candidate(void)
+{
+	static const unsigned int candidate[] = {
+		2106000, 2704000, 2496000, 2314000, 2106000,
+	};
+	struct cpufreq_frequency_table table[] = {
+		{ 2704000 }, { 2496000 }, { 2314000 }, { 2106000 }, { 1924000 },
+		{ 1794000 }, { 1690000 }, { 650000 }, { CPUFREQ_TABLE_END },
+	};
+	unsigned int stock[5], board, count, mode;
+
+	memcpy(stock, pe_limits, sizeof(stock));
+	pe_uncertain = false;
+	for (board = 0; board < sizeof(board_caps) / sizeof(board_caps[0]); board++) {
+		pe_board_max = board_caps[board];
+		assert(pe_board_max == (board == 7 ? 1924000 : 1794000));
+		assert(pe_candidate_supported(table, candidate, pe_board_max, pe_safe_limit));
+		for (mode = 0; mode < 2; mode++) {
+			memcpy(pe_limits, mode ? candidate : stock, sizeof(pe_limits));
+			for (count = 1; count <= 4; count++) {
+				online.bits = (1U << (4 + count)) - 1;
+				pe_track(-1, false);
+				assert(cadenza_pe_ceiling(4) ==
+				       (board == 7 && (mode || count < 3) ? 1924000 : 1794000));
+			}
+		}
+	}
+	/* Invalid CAL entries and missing exact board OPPs must fail admission. */
+	table[1].frequency = CPUFREQ_ENTRY_INVALID;
+	assert(!pe_candidate_supported(table, candidate, pe_board_max, pe_safe_limit));
+	table[1].frequency = 2496000;
+	table[4].frequency = CPUFREQ_ENTRY_INVALID;
+	assert(!pe_candidate_supported(table, candidate, pe_board_max, pe_safe_limit));
+	table[4].frequency = 1924000;
+	table[5].frequency = CPUFREQ_ENTRY_INVALID;
+	assert(!pe_candidate_supported(table, candidate, pe_board_max, pe_safe_limit));
+	table[5].frequency = 1794000;
+	assert(exynos_cpufreq_limit_target(table, 1924000, 1924000, 1750000) == 1690000);
+	assert(exynos_cpufreq_limit_target(table, 1924000, 1794000, 2314000) == 1794000);
+	assert(exynos_cpufreq_limit_target(table, 1690000, 1924000, 1750000) == 1690000);
+	assert(!exynos_cpufreq_limit_target(table, 1924000, 1924000, 600000));
+
+	/* Exercise nominal count transitions in a model without the board clamp. */
+	pe_board_max = 2704000;
+	online.bits = 0x1f;
+	pe_track(-1, false);
+	for (count = 1; count < 4; count++) {
+		unsigned int cpu = 4 + count;
+
+		actual = cached = candidate[count];
+		assert(!hp(CPU_UP_PREPARE, cpu) && actual == candidate[count + 1]);
+		assert(cadenza_pe_validate_scale(4, candidate[count]) == -ERANGE);
+		assert(!cadenza_pe_validate_boot(cpu));
+		online.bits |= 1U << cpu;
+		assert(!hp(CPU_ONLINE, cpu));
+	}
+	for (count = 4; count > 1; count--) {
+		unsigned int cpu = 3 + count;
+
+		online.bits &= ~(1U << cpu);
+		assert(!hp(CPU_DEAD, cpu));
+		assert(cadenza_pe_ceiling(4) == candidate[count - 1]);
+	}
+	assert(!pe_pm(NULL, PM_SUSPEND_PREPARE, NULL));
+	assert(actual <= 1794000 && cadenza_pe_ceiling(4) == 1794000);
+	assert(!pe_pm(NULL, PM_POST_SUSPEND, NULL));
+	assert(cadenza_pe_ceiling(4) == candidate[1]);
+	/* A batch reserves both incoming CPUs before the first starts. */
+	actual = cached = candidate[1];
+	assert(!hp(CPU_UP_PREPARE, 5) && actual == candidate[2]);
+	assert(!hp(CPU_UP_PREPARE, 6) && actual == candidate[3]);
+	assert(pe_count == 3 && !cadenza_pe_validate_boot(5));
+	assert(!hp(CPU_UP_CANCELED, 6) && pe_count == 2);
+	assert(!hp(CPU_UP_CANCELED, 5) && pe_count == 1);
+	online.bits = 0x0f;
+	assert(!hp(CPU_DEAD, 4) && !pe_count && cadenza_pe_ceiling(4) == 1794000);
+	assert(!hp(CPU_UP_PREPARE, 4));
+	actual = 0;
+	assert(cadenza_pe_validate_boot(4) == -EBUSY);
+	assert(!hp(CPU_UP_CANCELED, 4));
+	cadenza_pe_uncertain_cpu(6);
+	assert(cadenza_pe_ceiling(4) == 1794000);
+	assert(hp(CPU_UP_PREPARE, 5) == -EBUSY);
+}
+
 int main(void)
 {
 	unsigned int count, calls;
@@ -220,7 +315,7 @@ int main(void)
 	for (count = 1; count <= 4; count++) {
 		online.bits = (1U << (4 + count)) - 1;
 		pe_track(-1, false);
-		assert(cadenza_pe_limit(pe_limits, count, false) ==
+		assert(cadenza_pe_limit(pe_limits, count, pe_safe_limit, false) ==
 		       (count < 3 ? pe_limits[count] : pe_limits[4]));
 		assert(cadenza_pe_ceiling(4) == (count < 3 ? 1924000 : 1794000));
 		assert(cadenza_pe_ceiling(4) <= pe_limits[count]);
@@ -296,6 +391,8 @@ int main(void)
 	assert(hp(CPU_UP_PREPARE, 6) == -EBUSY);
 
 	puts("PASS: PE1 limits, rejection, cancellation, hardware gate, suspend and uncertainty");
+	test_candidate();
+	puts("PASS: PE3A board ceilings, OPP availability, max precedence and count transitions");
 	test_backend();
 	puts("PASS: PE2 boot reconciliation, QoS precedence, manual mode and suspend");
 }

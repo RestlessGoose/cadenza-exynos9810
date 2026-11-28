@@ -35,7 +35,8 @@ static void check_limits(void)
 {
 	struct ems_opp a55[] = { { .freq = 455000 }, { .freq = 1690000 }, { .freq = 1794000 } };
 	struct ems_opp m3[] = { { .freq = 650000 }, { .freq = 1690000 }, { .freq = 1794000 },
-			      { .freq = 1924000 }, { .freq = 2704000 } };
+			      { .freq = 1924000 }, { .freq = 2106000 }, { .freq = 2314000 },
+			      { .freq = 2496000 }, { .freq = 2704000 } };
 	struct ems_group groups[] = {
 		{ .core = { COUNT(core_core1), core_core1 }, .shared = { COUNT(cluster_core1), cluster_core1 },
 		  .opps = a55, .nr_opps = COUNT(a55), .ref_freq = 1794000, .dm_ready = true },
@@ -61,7 +62,19 @@ static void check_limits(void)
 		ems_map_opp(&groups[1], &m3[i]);
 	assert(m3[1].capacity == 640 && m3[1].core_power == 1475 && m3[1].shared_power == 471);
 	assert(m3[2].capacity == 679 && m3[2].core_power == 1768 && m3[2].shared_power == 569);
+	assert(m3[3].capacity == 728 && m3[4].capacity == 797 && m3[5].capacity == 876 &&
+	       m3[6].capacity == 945 && m3[7].capacity == 1024);
 	assert(a55[2].capacity == 198 && a55[2].core_power == 250 && a55[2].shared_power == 58);
+
+	limits.policy_max = 1924000;
+	limits.qos_min = 650000;
+	limits.qos_max = 2704000;
+	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_OK);
+	assert(range.ceiling == 728);
+	limits.qos_max = 1794000;
+	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_OK);
+	assert(range.ceiling == 679);
+	limits.policy_max = 1794000;
 
 	for (i = 0; i < COUNT(cases); i++) {
 		const struct fixture *f = &cases[i];

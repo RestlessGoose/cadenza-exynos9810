@@ -8,6 +8,10 @@ hotplug backend still reconciles platform requests and handles suspend.
 ACME, DM, CAL, thermal and PM QoS retain their existing roles. The
 electrical provider has no dependency on EMS.
 
+The conservative policy described here remains the shipped default. See
+the [PE3A qualification guide](power-envelope-pe3a.md) for the
+board-capped experimental table and its validation procedure.
+
 ## Boot and CPU availability
 
 Linux brings up its initial secondary CPUs before driver initcalls. This
