@@ -356,11 +356,16 @@ exynos_cpufreq_opp_floor(const struct cpufreq_frequency_table *table,
 }
 
 static unsigned int
+exynos_cpufreq_qos_max(unsigned int max_freq, int qos_max)
+{
+	return qos_max < 0 ? max_freq : min(max_freq, (unsigned int)qos_max);
+}
+
+static unsigned int
 exynos_cpufreq_limit_target(const struct cpufreq_frequency_table *table,
 			   unsigned int target, unsigned int max_freq, int qos_max)
 {
-	if (qos_max >= 0)
-		max_freq = min(max_freq, (unsigned int)qos_max);
+	max_freq = exynos_cpufreq_qos_max(max_freq, qos_max);
 	return target <= max_freq ? target : exynos_cpufreq_opp_floor(table, max_freq);
 }
 
@@ -463,8 +468,8 @@ static int exynos_cpufreq_target(struct cpufreq_policy *policy,
 {
 	struct exynos_cpufreq_domain *domain = find_domain(policy->cpu);
 	unsigned long freq;
-	unsigned int policy_min, policy_max;
-	unsigned int pm_qos_min, pm_qos_max;
+	unsigned int policy_min, policy_max, electrical_max, pm_qos_min;
+	int pm_qos_max;
 
 	if (!domain)
 		return -EINVAL;
@@ -475,15 +480,18 @@ static int exynos_cpufreq_target(struct cpufreq_policy *policy,
 		return __exynos_cpufreq_target(policy, target_freq, relation);
 
 	policy_min = policy->min;
-	/* Do not send a stale maximum to DM or its firmware policy channel. */
-	policy_max = min(READ_ONCE(policy->max), cadenza_pe_ceiling(policy->cpu));
-
+	electrical_max = cadenza_pe_ceiling(policy->cpu);
 	pm_qos_min = pm_qos_request(domain->pm_qos_min_class);
 	pm_qos_max = pm_qos_request(domain->pm_qos_max_class);
-
-	freq = (unsigned long)target_freq;
+	policy_max = exynos_cpufreq_qos_max(min(READ_ONCE(policy->max), electrical_max),
+					   pm_qos_max);
+	/*
+	 * Keep workload demand within the bound passed to DM and its firmware
+	 * policy channel. The final scaler rechecks the live constraints.
+	 */
+	freq = electrical_max == UINT_MAX ? target_freq : min(target_freq, policy_max);
 	return policy_update_with_DM_CALL(domain->dm_type, max(policy_min, pm_qos_min),
-				min(policy_max, pm_qos_max), &freq);
+					 policy_max, &freq);
 }
 
 static unsigned int exynos_cpufreq_get(unsigned int cpu)

@@ -8,6 +8,8 @@
 #include <string.h>
 #include "cadenza-power-envelope-policy.h"
 
+#define max(a, b) ((a) > (b) ? (a) : (b))
+
 struct cpumask { unsigned int bits; };
 struct notifier_block { int unused; };
 static struct cpumask pe_cpus = { 0xf0 }, online = { 0x1f };
@@ -53,7 +55,12 @@ struct cpufreq_policy {
 	unsigned int cpu, min, max;
 	struct { unsigned int min_freq, max_freq; } cpuinfo;
 };
-struct exynos_cpufreq_domain { struct cpufreq_frequency_table *freq_table; };
+struct mock_dm_list { bool empty; };
+struct exynos_cpufreq_domain {
+	struct cpufreq_frequency_table *freq_table;
+	struct mock_dm_list dm_list;
+	unsigned int pm_qos_min_class, pm_qos_max_class, dm_type;
+};
 static struct exynos_cpufreq_domain domain;
 static struct exynos_cpufreq_domain *find_domain(unsigned int cpu) { return &domain; }
 #define cpufreq_for_each_valid_entry(pos, table)				\
@@ -116,6 +123,8 @@ static int cpufreq_update_policy(unsigned int cpu)
 #define __init
 #define PM_QOS_CPU_ONLINE_MIN 0
 #define PM_QOS_CPU_ONLINE_MAX 1
+#define PM_QOS_M3_MIN 2
+#define PM_QOS_M3_MAX 3
 #define PM_QOS_CPU_ONLINE_MIN_DEFAULT_VALUE 1
 #define PM_QOS_CPU_ONLINE_MAX_DEFAULT_VALUE nr_cpu_ids
 #define UPDATE_ONLINE_CPU 1
@@ -156,7 +165,16 @@ static void cpumask_andnot(struct cpumask *out, const struct cpumask *a, const s
 }
 static void cpu_hotplug_suspend(bool enable) { cpu_hotplug.suspended = enable; }
 static void pm_qos_add_notifier(int kind, struct notifier_block *nb) { }
-static int pm_qos_request(int kind) { return kind == PM_QOS_CPU_ONLINE_MIN ? qos_min_cpus : qos_max_cpus; }
+static unsigned int freq_min;
+static int pm_qos_request(int kind)
+{
+	switch (kind) {
+	case PM_QOS_CPU_ONLINE_MIN: return qos_min_cpus;
+	case PM_QOS_CPU_ONLINE_MAX: return qos_max_cpus;
+	case PM_QOS_M3_MIN: return freq_min;
+	default: return qos;
+	}
+}
 
 static void pm_qos_add_request(struct pm_qos_request *req, int kind, int value)
 {
@@ -181,6 +199,34 @@ static int do_cpu_down(struct cpumask mask, bool fast)
 }
 
 #include "backend.inc"
+
+static unsigned int dm_upper;
+static unsigned long dm_demand;
+
+static bool list_empty(const struct mock_dm_list *list) { return list->empty; }
+
+/* Model a static governor whose earlier apply_pm_qos() leaves demand alone. */
+static unsigned int apply_pm_qos(struct exynos_cpufreq_domain *domain,
+				struct cpufreq_policy *policy, unsigned int target)
+{
+	return target;
+}
+
+static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
+				  unsigned int target, unsigned int relation)
+{
+	return -EOPNOTSUPP;
+}
+
+static int policy_update_with_DM_CALL(unsigned int dm_type, unsigned int floor,
+				      unsigned int max, unsigned long *demand)
+{
+	dm_upper = max;
+	dm_demand = *demand;
+	return 0;
+}
+
+#include "acme-target.inc"
 
 static void test_backend(void)
 {
@@ -218,6 +264,43 @@ static void test_backend(void)
 static int hp(unsigned long action, unsigned long cpu)
 {
 	return pe_hotplug(NULL, action, (void *)cpu);
+}
+
+static void test_dm_demand(const unsigned int *targets)
+{
+	struct cpufreq_policy policy = { 4, 650000, 2314000, { 650000, 2314000 } };
+	unsigned int count, busy;
+
+	domain.pm_qos_min_class = PM_QOS_M3_MIN;
+	domain.pm_qos_max_class = PM_QOS_M3_MAX;
+	for (count = 1; count <= 4; count++) {
+		online.bits = (1U << (4 + count)) - 1;
+		pe_track(-1, false);
+		qos = INT_MAX;
+		/* Zero busy cores takes the single tier in the CrownTrail scheme. */
+		for (busy = 0; busy <= count; busy++) {
+			assert(!exynos_cpufreq_target(&policy, targets[busy ? busy : 1], 0));
+			assert(dm_demand == targets[count] && dm_upper == targets[count]);
+		}
+	}
+	assert(exynos_cpufreq_qos_max(targets[4], -1) == targets[4]);
+	qos = 1980000;
+	freq_min = 2314000;
+	assert(!exynos_cpufreq_target(&policy, 2314000, 0));
+	assert(dm_upper == 1980000 && dm_demand == dm_upper);
+	assert(exynos_cpufreq_limit_target(domain.freq_table, targets[4], dm_upper, qos) ==
+	       1924000);
+	policy.max = 1794000;
+	assert(!exynos_cpufreq_target(&policy, 2314000, 0));
+	assert(dm_upper == 1794000 && dm_demand == dm_upper);
+	assert(!exynos_cpufreq_target(&policy, 1690000, 0));
+	assert(dm_demand == 1690000);
+	/* Preserve demand semantics for domains outside the electrical provider. */
+	policy.cpu = 0;
+	assert(!exynos_cpufreq_target(&policy, 1950000, 0));
+	assert(dm_upper == 1794000 && dm_demand == 1950000);
+	qos = UINT_MAX;
+	freq_min = 0;
 }
 
 static void test_candidate(void)
@@ -338,6 +421,7 @@ static void test_candidate(void)
 		assert(exynos_cpufreq_limit_target(table, 2002000, policy.max, 1980000) == 1924000);
 		assert(exynos_cpufreq_limit_target(table, 2002000, 1794000, 2314000) == 1794000);
 	}
+	test_dm_demand(candidate);
 
 	/* Exercise transitions after admission through the real selection helper. */
 	online.bits = 0x1f;

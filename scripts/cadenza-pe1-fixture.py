@@ -71,6 +71,11 @@ with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
         + section(backend, "static int exynos_cpu_hotplug_pm_notifier", "static struct notifier_block exynos_cpu_hotplug_nb")
         + section(backend, "void __init exynos_cpu_hotplug_cpufreq_ready", "static void __init cpu_hotplug_sysfs_init")
     )
+    target = acme.index("static int exynos_cpufreq_target(",
+                        acme.index("static int __exynos_cpufreq_target("))
+    (scratch / "acme-target.inc").write_text(
+        acme[target:acme.index("static unsigned int exynos_cpufreq_get", target)]
+    )
     exe = scratch / "pe1"
     subprocess.run(
         shlex.split(os.environ.get("CC", "cc"))
