@@ -9,6 +9,7 @@
 #include <linux/delay.h>
 #include <linux/exynos-cpufreq.h>
 #include <linux/of.h>
+#include <linux/pm_qos.h>
 #include <linux/seq_file.h>
 #include <linux/suspend.h>
 #include <soc/samsung/cadenza-power-envelope.h>
@@ -21,6 +22,7 @@ static struct cpumask pe_cpus, pe_reserved;
 static DEFINE_RAW_SPINLOCK(pe_lock);
 static unsigned int pe_limits[CADENZA_PE_MAX_CPUS + 1];
 static unsigned int pe_board_max, pe_safe_limit, pe_cal_id;
+static unsigned int pe_dt_max, pe_dt_policy_max, pe_cal_max;
 static unsigned int pe_count;
 static bool pe_ready, pe_attempted, pe_suspended, pe_uncertain, pe_experimental;
 static atomic_t pe_rejected = ATOMIC_INIT(0);
@@ -286,7 +288,7 @@ static bool pe_candidate_supported(const struct cpufreq_frequency_table *table,
 }
 
 int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
-			  unsigned int board_max,
+			  unsigned int dt_max, unsigned int dt_policy_max,
 			  const struct cpufreq_frequency_table *table)
 {
 	static const char * const props[] = { "dual_freq", "triple_freq", "quad_freq" };
@@ -299,7 +301,8 @@ int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
 	int i, ret = -EINVAL;
 
 	WRITE_ONCE(pe_attempted, true);
-	if (!cpus || !board_max || cpumask_weight(cpus) != CADENZA_PE_MAX_CPUS ||
+	if (!cpus || !dt_max || !dt_policy_max ||
+	    cpumask_weight(cpus) != CADENZA_PE_MAX_CPUS ||
 	    !cpumask_subset(cpus, cpu_possible_mask) ||
 	    cpumask_intersects(cpus, cpu_coregroup_mask(0)))
 		return -EINVAL;
@@ -323,10 +326,14 @@ int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
 		goto put_node;
 
 	pe_safe_limit = pe_limits[4];
-	pe_board_max = board_max;
+	pe_cal_max = maximum;
+	pe_dt_max = dt_max;
+	pe_dt_policy_max = dt_policy_max;
+	/* Preserve both legacy inputs until a separate board limit is qualified. */
+	pe_board_max = min(pe_dt_max, pe_dt_policy_max);
 	if (IS_ENABLED(CONFIG_CADENZA_POWER_ENVELOPE_EXPERIMENTAL)) {
 		/* Require the live CAL-derived table, including its board-clamped OPP. */
-		if (pe_candidate_supported(table, candidate, board_max, pe_safe_limit)) {
+		if (pe_candidate_supported(table, candidate, pe_board_max, pe_safe_limit)) {
 			memcpy(pe_limits, candidate, sizeof(pe_limits));
 			pe_experimental = true;
 		} else {
@@ -368,7 +375,8 @@ put_node:
 #ifdef CONFIG_DEBUG_FS
 static int pe_show(struct seq_file *m, void *unused)
 {
-	unsigned int nominal, online;
+	unsigned int nominal, online, ceiling, policy_max, runtime_bound;
+	int qos_max;
 	struct cpumask mask;
 
 	if (!smp_load_acquire(&pe_ready)) {
@@ -380,6 +388,12 @@ static int pe_show(struct seq_file *m, void *unused)
 	cpumask_and(&mask, &pe_cpus, cpu_online_mask);
 	online = cpumask_first(&mask);
 	nominal = pe_nominal_limit();
+	ceiling = min(nominal, pe_board_max);
+	policy_max = online < nr_cpu_ids ? cpufreq_quick_get_max(online) : 0;
+	qos_max = pm_qos_request(PM_QOS_CLUSTER1_FREQ_MAX);
+	runtime_bound = min(policy_max, ceiling);
+	if (qos_max >= 0)
+		runtime_bound = min(runtime_bound, (unsigned int)qos_max);
 	seq_printf(m, "ready=1 online=%*pbl online_count=%u protected_count=%u pending=%*pbl suspended=%d uncertain=%d rejected=%d\n",
 		   cpumask_pr_args(&mask), cpumask_weight(&mask), READ_ONCE(pe_count),
 		   cpumask_pr_args(&pe_reserved), READ_ONCE(pe_suspended),
@@ -387,8 +401,10 @@ static int pe_show(struct seq_file *m, void *unused)
 	seq_printf(m, "profile=%s nominal_khz=%u/%u/%u/%u applicable_nominal_khz=%u safe_limit_khz=%u board_max_khz=%u ceiling_khz=%u policy_max_khz=%u\n",
 		   pe_experimental ? "experimental" : "conservative",
 		   pe_limits[1], pe_limits[2], pe_limits[3], pe_limits[4],
-		   nominal, pe_safe_limit, pe_board_max, min(nominal, pe_board_max),
-		   online < nr_cpu_ids ? cpufreq_quick_get_max(online) : 0);
+		   nominal, pe_safe_limit, pe_board_max, ceiling, policy_max);
+	seq_printf(m, "dt_max_freq_khz=%u dt_policy_max_khz=%u board_guard=retained_dt cal_max_khz=%u qos_max_khz=%d runtime_upper_bound_khz=%u experimental_requested=%d\n",
+		   pe_dt_max, pe_dt_policy_max, pe_cal_max, qos_max, runtime_bound,
+		   IS_ENABLED(CONFIG_CADENZA_POWER_ENVELOPE_EXPERIMENTAL));
 	put_online_cpus();
 	return 0;
 }

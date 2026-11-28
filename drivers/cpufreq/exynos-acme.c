@@ -340,33 +340,49 @@ static int exynos_cpufreq_driver_init(struct cpufreq_policy *policy)
 	return 0;
 }
 
-static int exynos_cpufreq_verify(struct cpufreq_policy *policy)
-{
-	struct exynos_cpufreq_domain *domain = find_domain(policy->cpu);
-
-	if (!domain)
-		return -EINVAL;
-
-	return cpufreq_frequency_table_verify(policy, domain->freq_table);
-}
-
 static unsigned int
-exynos_cpufreq_limit_target(const struct cpufreq_frequency_table *table,
-			   unsigned int target, unsigned int max_freq, int qos_max)
+exynos_cpufreq_opp_floor(const struct cpufreq_frequency_table *table,
+			unsigned int max_freq)
 {
 	const struct cpufreq_frequency_table *entry;
 	unsigned int floor = 0;
-
-	if (qos_max >= 0)
-		max_freq = min(max_freq, (unsigned int)qos_max);
-	if (target <= max_freq)
-		return target;
 
 	cpufreq_for_each_valid_entry(entry, table)
 		if (entry->frequency <= max_freq && entry->frequency > floor)
 			floor = entry->frequency;
 
 	return floor;
+}
+
+static unsigned int
+exynos_cpufreq_limit_target(const struct cpufreq_frequency_table *table,
+			   unsigned int target, unsigned int max_freq, int qos_max)
+{
+	if (qos_max >= 0)
+		max_freq = min(max_freq, (unsigned int)qos_max);
+	return target <= max_freq ? target : exynos_cpufreq_opp_floor(table, max_freq);
+}
+
+static int exynos_cpufreq_verify(struct cpufreq_policy *policy)
+{
+	struct exynos_cpufreq_domain *domain = find_domain(policy->cpu);
+	unsigned int ceiling, max_opp;
+
+	if (!domain)
+		return -EINVAL;
+
+	ceiling = cadenza_pe_ceiling(policy->cpu);
+	if (ceiling != UINT_MAX) {
+		/*
+		 * Generic verification can round max up if no OPP fits the
+		 * range. Give it a valid maximum below both legitimate caps.
+		 */
+		max_opp = exynos_cpufreq_opp_floor(domain->freq_table, min(policy->max, ceiling));
+		if (!max_opp)
+			return -ERANGE;
+		cpufreq_verify_within_limits(policy, 0, max_opp);
+	}
+	return cpufreq_frequency_table_verify(policy, domain->freq_table);
 }
 
 static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
@@ -855,14 +871,14 @@ static void print_domain_info(struct exynos_cpufreq_domain *domain)
 static __init void set_policy(struct exynos_cpufreq_domain *domain)
 {
 	struct cpufreq_policy *policy;
-	int max;
-
-	if (of_property_read_u32(domain->dn, "policy-max", &max))
-		return;
+	u32 max;
 
 	policy = cpufreq_cpu_get_raw(cpumask_first(&domain->cpus));
-	if (policy)
-		policy->max = min_t(unsigned int, max, cadenza_pe_ceiling(policy->cpu));
+	/* The protected policy was already verified and published at registration. */
+	if (!policy || cadenza_pe_ceiling(policy->cpu) != UINT_MAX)
+		return;
+	if (!of_property_read_u32(domain->dn, "policy-max", &max))
+		policy->max = max;
 }
 
 static __init void init_sysfs(void) { }
@@ -1332,7 +1348,7 @@ static int __init exynos_cpufreq_init_envelope(void)
 		if (!cpumask_equal(&online, &domain->cpus))
 			return -EINVAL;
 		return cadenza_pe_init(&cluster, domain->cal_id,
-				       min(max, policy_max), domain->freq_table);
+				       max, policy_max, domain->freq_table);
 	}
 	return -ENODEV;
 }

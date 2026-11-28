@@ -13,6 +13,8 @@ root = Path(__file__).resolve().parents[1]
 provider = (root / "drivers/soc/samsung/cadenza-power-envelope.c").read_text()
 backend = (root / "drivers/soc/samsung/exynos-cpu_hotplug.c").read_text()
 acme = (root / "drivers/cpufreq/exynos-acme.c").read_text()
+freq_table = (root / "drivers/cpufreq/freq_table.c").read_text()
+cpufreq = (root / "include/linux/cpufreq.h").read_text()
 
 
 def section(source, first, last):
@@ -27,7 +29,13 @@ with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
         + section(provider, "static void pe_track", "static struct notifier_block pe_cpu_nb")
         + section(provider, "static int pe_pm(", "static struct notifier_block pe_pm_nb")
         + section(provider, "static bool pe_has_opp", "int __init cadenza_pe_init")
-        + section(acme, "static unsigned int\nexynos_cpufreq_limit_target",
+        + section(cpufreq, "static inline void cpufreq_verify_within_limits",
+                  "static inline void\ncpufreq_verify_within_cpu_limits")
+        + section(cpufreq, "static inline void\ncpufreq_verify_within_cpu_limits",
+                  "#ifdef CONFIG_CPU_FREQ")
+        + section(freq_table, "int cpufreq_frequency_table_verify(",
+                  "EXPORT_SYMBOL_GPL(cpufreq_frequency_table_verify);")
+        + section(acme, "static unsigned int\nexynos_cpufreq_opp_floor",
                   "static int __exynos_cpufreq_target")
     )
     boards = []
@@ -37,10 +45,10 @@ with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
         domain = re.search(r'domain@1 \{[^}]*sibling-cpus = "4-7";[^}]*', source)[0]
         values = [int(re.search(rf"\b{key} = <(\w+)>;", domain)[1], 0)
                   for key in ("max-freq", "policy-max")]
-        boards.append(min(values))
+        boards.append("{ %d, %d }" % tuple(values))
     (scratch / "boards.inc").write_text(
-        "static const unsigned int board_caps[] = { " +
-        ", ".join(map(str, boards)) + " };\n"
+        "static const unsigned int board_caps[][2] = { " +
+        ", ".join(boards) + " };\n"
     )
     (scratch / "backend.inc").write_text(
         section(backend, "static struct cpumask create_cpumask", "/*\n * do_cpu_hotplug()")

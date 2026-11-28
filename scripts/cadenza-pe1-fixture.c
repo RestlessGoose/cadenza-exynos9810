@@ -46,6 +46,13 @@ static int system_state;
 #define CPUFREQ_ENTRY_INVALID (~0U)
 #define CPUFREQ_TABLE_END (~1U)
 struct cpufreq_frequency_table { unsigned int frequency; };
+struct cpufreq_policy {
+	unsigned int cpu, min, max;
+	struct { unsigned int min_freq, max_freq; } cpuinfo;
+};
+struct exynos_cpufreq_domain { struct cpufreq_frequency_table *freq_table; };
+static struct exynos_cpufreq_domain domain;
+static struct exynos_cpufreq_domain *find_domain(unsigned int cpu) { return &domain; }
 #define cpufreq_for_each_valid_entry(pos, table)				\
 	for (pos = table; pos->frequency != CPUFREQ_TABLE_END; pos++)	\
 		if (pos->frequency == CPUFREQ_ENTRY_INVALID)		\
@@ -53,6 +60,7 @@ struct cpufreq_frequency_table { unsigned int frequency; };
 		else
 #define pr_warn_ratelimited(...)
 #define pr_warn(...)
+#define pr_debug(...)
 #define time_before(a, b) ((a) < (b))
 #define msecs_to_jiffies(ms) (ms)
 static void usleep_range(int a, int b) { jiffies++; }
@@ -223,7 +231,8 @@ static void test_candidate(void)
 	memcpy(stock, pe_limits, sizeof(stock));
 	pe_uncertain = false;
 	for (board = 0; board < sizeof(board_caps) / sizeof(board_caps[0]); board++) {
-		pe_board_max = board_caps[board];
+		assert(board_caps[board][0] == board_caps[board][1]);
+		pe_board_max = min(board_caps[board][0], board_caps[board][1]);
 		assert(pe_board_max == (board == 7 ? 1924000 : 1794000));
 		assert(pe_candidate_supported(table, candidate, pe_board_max, pe_safe_limit));
 		for (mode = 0; mode < 2; mode++) {
@@ -250,6 +259,33 @@ static void test_candidate(void)
 	assert(exynos_cpufreq_limit_target(table, 1924000, 1794000, 2314000) == 1794000);
 	assert(exynos_cpufreq_limit_target(table, 1690000, 1924000, 1750000) == 1690000);
 	assert(!exynos_cpufreq_limit_target(table, 1924000, 1924000, 600000));
+
+	/* A non-OPP maximum must survive generic CPUFreq verification. */
+	{
+		struct cpufreq_policy policy = { 4, 1750000, 1770000, { 650000, 2704000 } };
+		struct cpufreq_policy legacy = policy;
+
+		domain.freq_table = table;
+		assert(!cpufreq_frequency_table_verify(&legacy, table) && legacy.max == 1794000);
+		assert(!exynos_cpufreq_verify(&policy) && policy.min == 1690000 &&
+		       policy.max == 1690000);
+		policy.min = 2314000;
+		policy.max = 2496000;
+		assert(!exynos_cpufreq_verify(&policy) && policy.min == 1924000 &&
+		       policy.max == 1924000);
+		policy.min = 600000;
+		policy.max = 600000;
+		assert(exynos_cpufreq_verify(&policy) == -ERANGE);
+
+		/* With only the 1924 ceiling row missing, a conservative
+		 * policy still remains under the board cap.
+		 */
+		table[4].frequency = CPUFREQ_ENTRY_INVALID;
+		policy.min = 650000;
+		policy.max = 2704000;
+		assert(!exynos_cpufreq_verify(&policy) && policy.max == 1794000);
+		table[4].frequency = 1924000;
+	}
 
 	/* Exercise nominal count transitions in a model without the board clamp. */
 	pe_board_max = 2704000;

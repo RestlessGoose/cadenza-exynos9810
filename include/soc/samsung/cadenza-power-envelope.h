@@ -9,7 +9,7 @@ struct cpufreq_frequency_table;
 
 #ifdef CONFIG_CADENZA_POWER_ENVELOPE
 int cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
-		    unsigned int board_max,
+		    unsigned int dt_max, unsigned int dt_policy_max,
 		    const struct cpufreq_frequency_table *table);
 unsigned int cadenza_pe_ceiling(unsigned int cpu);
 int cadenza_pe_validate_boot(unsigned int cpu);
