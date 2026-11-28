@@ -7,6 +7,9 @@ governors remain subordinate to the electrical, policy, thermal, QoS and
 DM constraints. There is no workload or timed hotplug boost policy.
 Pragmatica remains separate.
 
+[PE3D](power-envelope-pe3d.md) compares CrownTrail's sampled workload
+limits with this physical-count envelope and documents ACME request clipping.
+
 ## Device-tree properties
 
 The optional properties belong to the M3 ACME domain at
