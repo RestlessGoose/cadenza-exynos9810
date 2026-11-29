@@ -13,6 +13,9 @@
 #include "tune.h"
 #include "ems/native.h"
 #include "ems/native-policy.h"
+#ifdef CONFIG_SCHED_EMS
+#include "ems/util.h"
+#endif
 
 int sched_rr_timeslice = RR_TIMESLICE;
 int sysctl_sched_rr_timeslice = (MSEC_PER_SEC / HZ) * RR_TIMESLICE;
@@ -2394,6 +2397,7 @@ __ATTR(rt_ratio_for_freq, 0644, show_rt_ratio_for_freq,
  */
 static int ems_find_rt_cpu(struct task_struct *task, const struct cpumask *lowest)
 {
+	const struct ems_model *model = ems_model_get();
 	const struct root_domain *rd;
 	int prev = task_cpu(task), best = -1, cpu;
 	unsigned long demand = min_t(unsigned long, READ_ONCE(task->rt.avg.util_avg),
@@ -2402,34 +2406,36 @@ static int ems_find_rt_cpu(struct task_struct *task, const struct cpumask *lowes
 	bool boost = threshold && demand >= threshold;
 	unsigned long best_cap = 0, best_spare = 0;
 	unsigned long victim_rt = 0, victim_cap = 0;
+	struct ems_cpu_limits best_limits, victim_limits;
 	int victim = -1;
 	bool best_idle = false, accounted = READ_ONCE(task->rt.avg.last_update_time);
 
-	if (!demand)
+	if (!model || !demand)
 		return -1;
 
 	rcu_read_lock();
 	rd = READ_ONCE(cpu_rq(prev)->rd);
 	for_each_cpu_and(cpu, lowest, cpu_active_mask) {
 		struct rq *rq = cpu_rq(cpu);
-		unsigned long cap, dl, fair, rt, spare;
+		const struct ems_group *group = ems_group_for_cpu(model, cpu);
+		struct ems_cpu_limits limits;
+		struct ems_cpu_budget budget;
+		unsigned long cap, fair, task_util, spare;
 		bool idle;
 
 		if (!cpu_online(cpu) || READ_ONCE(rq->rd) != rd ||
-		    !cpumask_test_cpu(cpu, tsk_cpus_allowed(task)) || !ems_policy_range(cpu))
-			continue;
-		cap = READ_ONCE(rq->cpu_capacity_orig);
-		if (!cap)
+		    !cpumask_test_cpu(cpu, tsk_cpus_allowed(task)) ||
+		    !group || !ems_read_cpu_limits(group, cpu, &limits))
 			continue;
 
-		/* Capacity_orig has already been scaled by policy maximum. */
-		dl = div64_ul(READ_ONCE(rq->dl.avg_bw), cap);
-		fair = READ_ONCE(rq->cfs.avg.util_avg);
-		rt = READ_ONCE(rq->rt.avg.util_avg);
-		if (accounted && cpu == prev)
-			rt -= min(rt, demand);
-		if (!ems_rt_fits(demand, fair, rt, dl, cap)) {
+		cap = limits.range.ceiling;
+		budget = ems_cpu_budget(group, rq, &limits.range,
+					accounted && cpu == prev ? demand : 0);
+		fair = ems_cfs_util(group, cpu, NULL, 0, false, &limits.range);
+		task_util = ems_legacy_demand(group, demand);
+		if (!ems_native_fit(task_util, fair, budget.fair)) {
 			int prio = READ_ONCE(rq->rt.highest_prio.curr);
+			unsigned long rt = min(budget.rt, limits.range.ceiling);
 
 			/*
 			 * CPUpri supplied the lowest-priority bucket. Rank
@@ -2437,19 +2443,19 @@ static int ems_find_rt_cpu(struct task_struct *task, const struct cpumask *lowes
 			 * normalized RT occupancy without tagging tasks.
 			 */
 			if (ems_rt_victim_eligible(task->prio, prio, MAX_RT_PRIO,
-						    demand, dl, cap)) {
-				rt = min(rt, cap);
+						    task_util, budget.dl, cap)) {
 				if (victim < 0 ||
 				    ems_rt_lighter(rt, cap, victim_rt, victim_cap)) {
 					victim = cpu;
 					victim_rt = rt;
 					victim_cap = cap;
+					victim_limits = limits;
 				}
 			}
 			continue;
 		}
 
-		spare = cap - dl - fair - rt - demand;
+		spare = budget.fair - fair - task_util;
 		idle = idle_cpu(cpu);
 		if (best >= 0) {
 			bool better;
@@ -2469,16 +2475,20 @@ static int ems_find_rt_cpu(struct task_struct *task, const struct cpumask *lowes
 		best_cap = cap;
 		best_spare = spare;
 		best_idle = idle;
+		best_limits = limits;
 	}
 	if (best < 0 && victim >= 0) {
 		int prio = READ_ONCE(cpu_rq(victim)->rt.highest_prio.curr);
 
-		if (task->prio < prio && prio < MAX_RT_PRIO)
+		if (task->prio < prio && prio < MAX_RT_PRIO) {
 			best = victim;
+			best_limits = victim_limits;
+		}
 	}
 	if (best >= 0 && (task->prio >= READ_ONCE(cpu_rq(best)->rt.highest_prio.curr) ||
 	    !cpu_active(best) || !cpu_online(best) ||
 	    READ_ONCE(cpu_rq(best)->rd) != rd || READ_ONCE(cpu_rq(prev)->rd) != rd ||
+	    !ems_cpu_limits_valid(ems_group_for_cpu(model, best), best, &best_limits) ||
 	    !cpumask_test_cpu(best, tsk_cpus_allowed(task))))
 		best = -1;
 	rcu_read_unlock();
