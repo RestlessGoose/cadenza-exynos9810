@@ -346,11 +346,13 @@ static void ems_read_ontime(struct ems_model *candidate)
 	candidate->ontime_up_pct = up;
 	candidate->ontime_down_pct = down;
 	candidate->ontime_residency_us = residency;
-	candidate->ontime_domains = !!domains;
 	if (!domains)
 		return;
+	if (!of_device_is_available(domains))
+		goto put_domains;
+	candidate->ontime_domains = true;
 
-	for (i = 0; of_device_is_available(domains) && i < candidate->nr_groups; i++) {
+	for (i = 0; i < candidate->nr_groups; i++) {
 		struct ems_group *group = &candidate->groups[i];
 		struct device_node *child;
 		char name[24];
@@ -379,6 +381,7 @@ static void ems_read_ontime(struct ems_model *candidate)
 		}
 		of_node_put(child);
 	}
+put_domains:
 	of_node_put(domains);
 }
 

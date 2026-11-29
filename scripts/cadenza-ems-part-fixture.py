@@ -86,7 +86,34 @@ static unsigned long split_demand, governor_capacity;
 #define boosted_cpu_util(cpu) 19
 """
 
+DT_SHIM = r"""
+struct device_node { bool present; int cells; unsigned int value; };
+#define of_find_property(node, name, len) ((node)->present)
+#define of_property_count_u32_elems(node, name) ((node)->cells)
+
+static int of_property_read_u32(struct device_node *node, const char *name, unsigned int *value)
+{
+    *value = node->value;
+    return 0;
+}
+"""
+
 TEST = r"""
+static void check_dt_ratio(void)
+{
+    struct device_node node = {};
+    unsigned int ratio = 0;
+
+    assert(part_read_ratio(&node, "", &ratio) && ratio == 0);
+    node = (struct device_node) { .present = true, .cells = 1, .value = 43 };
+    assert(part_read_ratio(&node, "", &ratio) && ratio == 43);
+    node.value = 101;
+    assert(!part_read_ratio(&node, "", &ratio));
+    node.cells = 2;
+    node.value = 50;
+    assert(!part_read_ratio(&node, "", &ratio));
+}
+
 static void check_history(void)
 {
     struct rq rq = {};
@@ -239,6 +266,7 @@ static void check_split_bridge(void)
 
 int main(void)
 {
+    check_dt_ratio();
     check_history();
     check_policy();
     check_split_bridge();
@@ -251,13 +279,15 @@ def main():
     source = (PART / "part.c").read_text()
     tracker = source[source.index("static unsigned int low_patten_count"):
                      source.index("static unsigned int part_package")]
+    dt_ratio = source[source.index("static bool part_read_ratio"):
+                      source.index("static void part_parse_dt")]
     fair = (PART.parent / "fair.c").read_text()
     bridge = fair.split("unsigned long ems_part_pelt_util", 1)[1].split("\n}\n", 1)[0]
     cc = shlex.split(os.environ.get("CC", "cc"))
     with tempfile.TemporaryDirectory(prefix="cadenza-part-fixture.") as temp:
         path = Path(temp)
         fixture = path / "part.c"
-        fixture.write_text(SHIM + tracker + SPLIT_SHIM
+        fixture.write_text(SHIM + tracker + DT_SHIM + dt_ratio + SPLIT_SHIM
                            + "unsigned long ems_part_pelt_util" + bridge + "\n}\n" + TEST)
         binary = path / "part"
         subprocess.run(cc + ["-std=gnu11", "-O2", "-I", PART, fixture, "-o", binary],

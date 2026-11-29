@@ -381,8 +381,8 @@ cross-bucket RT exceptions remain outside this integration.
 ## Phase XIII-D policy adaptation
 
 The [binding](../devicetree/bindings/arm/cadenza-ems-policy.txt) describes
-the optional donor-compatible DT fields. Physical DTS configuration is
-deferred to Phase XIII-E.
+the optional donor-compatible DT fields. Phase XIII-E.2 supplies the
+common Exynos9810 defaults and opt-in presets below.
 
 N975F `ontime.c:ontime_select_fit_cpus()` supplies the upper/lower
 decisions. `ontime_select_target_cpu()` supplies busy coverage and
@@ -420,3 +420,51 @@ vendor sysfs replicas and the separate donor efficiency objective.
 Cadenza keeps the validated CAL cost estimator, runtime energy guards,
 and generic fork/exec placement. The deferred `util_est` prerequisite
 remains separate.
+
+## Phase XIII-E.2 common board defaults
+
+The common `exynos/exynos9810.dts` follows the N975F Android 12 OSRC
+`exynos/exynos9825.dts` layout under `/cpus/ems`. The production defaults
+retain the 80% reachable-capacity Ontime rules and 8192 µs residency,
+the PART ratios of 43/42 for A55 and 30/0 for M3, and the current
+FluidRT CPUpri ranker. The explicit LBT MC table uses 35% on both
+clusters, matching the existing local predicate. The optional DIE
+table stays disabled so the current cross-domain fair-margin rounding
+and runtime override behavior are preserved.
+
+The common tree contains disabled donor-style presets for board
+qualification. They provide a topology-correct starting point.
+
+| Preset | Exynos9810 rationale |
+| --- | --- |
+| Ontime | A55's upper threshold uses 80% of its reference capacity. M3 has no faster group; its lower pair is roughly 80% of A55's class capacity expressed on M3's reference axes (29% USS and 30% SSE). |
+| FluidRT | Coverage starts at the existing 80% fair margin. Activity thresholds use 25% on A55 and 3% on the four-core M3 domain, scaling the donor fast-domain 5% on two CPUs to roughly the same aggregate idle demand. |
+| Band | Try the A55 group at 48% per-CPU occupancy and both groups at 60% aggregate occupancy. The two stages use the existing efficiency and performance groups; membership still requires SchedTune opt-in. |
+| Prefer-performance services | Level 1 attempts A55 and then M3, with an A55 mask for tiny tasks (10 units in either ABI). Level 2 attempts M3 first, with heavy thresholds at 80% of A55's calibrated throughput, rounded up to 299 USS and 300 SSE. |
+
+The disabled status on `ontime` keeps the existing flat policy active.
+An enabled `ontime` parent selects donor domain thresholds, and a
+missing, disabled or invalid child opts its source group out.
+The other presets take effect only when enabled in a board DT.
+Merge replacements into the existing nodes, using a nested root block
+to name each node exactly. For example a board overriding a PART ratio
+could use:
+
+```dts
+/ {
+	cpus {
+		ems {
+			part {
+				coregroup0 {
+					active-ratio-limit = <43>;
+				};
+			};
+		};
+	};
+};
+```
+
+The revision-26 DTB retains its previous PART values and its M3
+electrical envelope. The calibration reference and coefficients match
+the Phase XI model. The calibration ledger documents the uncertainty
+of the aggregate estimates and the modeled core/shared split.

@@ -287,6 +287,14 @@ static unsigned int part_package(int cpu)
 	return MPIDR_AFFINITY_LEVEL(cpu_logical_map(cpu), 1);
 }
 
+static bool part_read_ratio(struct device_node *node, const char *name, unsigned int *ratio)
+{
+	if (!of_find_property(node, name, NULL))
+		return true;
+	return of_property_count_u32_elems(node, name) == 1 &&
+	       !of_property_read_u32(node, name, ratio) && *ratio <= 100;
+}
+
 static void part_parse_dt(void)
 {
 	struct device_node *node;
@@ -310,15 +318,13 @@ static void part_parse_dt(void)
 			continue;
 		snprintf(name, sizeof(name), "coregroup%u", index++);
 		group = of_get_child_by_name(node, name);
-		if (group && of_device_is_available(group)) {
-			of_property_read_u32(group, "active-ratio-limit", &limit);
-			of_property_read_u32(group, "active-ratio-boost", &boost);
-		}
-		of_node_put(group);
-		if (limit > 100 || boost > 100) {
+		if (group && of_device_is_available(group) &&
+		    (!part_read_ratio(group, "active-ratio-limit", &limit) ||
+		     !part_read_ratio(group, "active-ratio-boost", &boost))) {
 			pr_warn("EMS PART: ignoring invalid ratios for %s\n", name);
 			limit = boost = 0;
 		}
+		of_node_put(group);
 		limit = limit * SCHED_CAPACITY_SCALE / 100;
 		boost = boost * SCHED_CAPACITY_SCALE / 100;
 		for_each_possible_cpu(sibling) {

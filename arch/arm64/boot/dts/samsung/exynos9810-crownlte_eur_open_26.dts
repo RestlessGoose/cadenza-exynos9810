@@ -6681,20 +6681,3 @@
 		};
 	};
 };
-
-&{/cpus} {
-	ems {
-		part {
-			/* N975F A55 and highest-capacity cluster profiles. */
-			coregroup0 {
-				active-ratio-limit = <43>;
-				active-ratio-boost = <42>;
-			};
-
-			coregroup1 {
-				active-ratio-limit = <30>;
-				active-ratio-boost = <0>;
-			};
-		};
-	};
-};

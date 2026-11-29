@@ -31,8 +31,9 @@ Bounds are inclusive. Runnable history selects the thresholds for the
 current ABI and converts pre-exec history to equivalent demand. With
 single-class fallback the USS thresholds apply. A missing, disabled or
 invalid group disables its source Ontime policy when the parent is
-present. Without the parent, the flat ontime-up-pct and ontime-down-pct
-settings retain their legacy meaning. Cadenza's ontime-min-residency-us
+present and enabled. With a missing or disabled parent, the flat
+ontime-up-pct and ontime-down-pct settings retain their legacy meaning.
+Cadenza's ontime-min-residency-us
 and schedtune.ontime_en still gate the corresponding decisions.
 
 lbt
@@ -82,6 +83,13 @@ CPU to fit its occupancy threshold; type 2 tests the aggregate.
 Membership uses the schedtune.band setting of the task or its process
 leader. The chosen stage is a shared process hint; final task affinity,
 root domain, active mask, throttling and capacity still govern dispatch.
+
+part
+----
+Available coregroupN children accept one cell each for
+active-ratio-limit and active-ratio-boost, in 0 through 100. A missing
+property defaults to zero. A malformed property disables both ratios
+for that group. The board can override each scalar independently.
 
 calibration
 -----------
