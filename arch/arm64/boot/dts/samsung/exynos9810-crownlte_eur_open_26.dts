@@ -6676,6 +6676,7 @@
 		domain@1 {
 			max-freq = <1924000>;
 			policy-max = <1924000>;
+			cadenza,extra-low-opp-khz = <598000>;
 			cadenza,opp-max-khz = <2314000>;
 			cadenza,protected-m3-ceilings-khz = <2314000 2106000 2106000 2002000>;
 		};

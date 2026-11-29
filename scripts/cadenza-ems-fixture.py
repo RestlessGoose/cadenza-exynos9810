@@ -36,6 +36,7 @@ struct fixture {
 static void check_limits(void)
 {
 	struct ems_opp a55[] = { { .freq = 455000 }, { .freq = 1690000 }, { .freq = 1794000 } };
+	struct ems_opp low_m3 = { .freq = 598000 };
 	struct ems_opp m3[] = { { .freq = 650000 }, { .freq = 1690000 }, { .freq = 1794000 },
 			      { .freq = 1924000 }, { .freq = 2106000 }, { .freq = 2314000 },
 			      { .freq = 2496000 }, { .freq = 2704000 } };
@@ -67,6 +68,8 @@ static void check_limits(void)
 	assert(m3[3].capacity == 728 && m3[4].capacity == 797 && m3[5].capacity == 876 &&
 	       m3[6].capacity == 945 && m3[7].capacity == 1024);
 	assert(a55[2].capacity == 198 && a55[2].core_power == 250 && a55[2].shared_power == 58);
+	ems_map_opp(&groups[1], &low_m3);
+	assert(low_m3.capacity == 226 && low_m3.core_power && low_m3.shared_power);
 
 	limits.policy_max = 1924000;
 	limits.qos_min = 650000;
@@ -369,9 +372,18 @@ def main():
             values = [tuple(map(int, match)) for match in
                       re.findall(r"<(\d+) (\d+) (\d+)>", table)]
             rows = model_rows[cluster]
-            assert len(rows) == len(values)
+            archived_values = values
+            if cluster == "M3":
+                rate, uss, sse = values[0]
+                anchor, anchor_uss, anchor_sse = values[1]
+                assert (rate, anchor) == (598000, 650000)
+                assert (uss, sse) == tuple(
+                    (cost * rate + anchor // 2) // anchor
+                    for cost in (anchor_uss, anchor_sse))
+                archived_values = values[1:]
+            assert len(rows) == len(archived_values)
             assert ref == int(rows[-1]["frequency_khz"])
-            for (freq, uss, sse), row in zip(values, rows):
+            for (freq, uss, sse), row in zip(archived_values, rows):
                 assert freq == int(row["frequency_khz"])
                 for cls, cost, speed in zip(("uss", "sse"), (uss, sse), indices):
                     assert speed == int(row[f"mips_index_{cls}"])

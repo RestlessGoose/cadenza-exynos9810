@@ -346,6 +346,15 @@ static void check_model(void)
 	assert(a55.class_core_power[EMS_SSE] + a55.class_shared_power == 124761);
 	assert(m3.class_core_power[EMS_USS] + m3.class_shared_power == 937696);
 	assert(m3.class_core_power[EMS_SSE] + m3.class_shared_power == 921164);
+
+	m3.freq = 598000;
+	m3.capacity = 226;
+	ems_calibrate_model(model);
+	assert(model->split_status == EMS_SPLIT_READY);
+	assert(m3.class_capacity[EMS_USS] == 226);
+	assert(m3.class_capacity[EMS_SSE] == 219);
+	assert(m3.class_core_power[EMS_USS] + m3.class_shared_power == 137275);
+	assert(m3.class_core_power[EMS_SSE] + m3.class_shared_power == 124912);
 	free(model);
 }
 

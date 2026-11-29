@@ -3355,7 +3355,9 @@
 					reference-khz = <2704000>;
 					capacity-indices = <10000 9671>;
 					/* kHz, USS/SSE single-worker aggregate proxies. */
+					/* M3 598 MHz is estimated from the 650 MHz row. */
 					opp-aggregates =
+						<598000 137275 124912>,
 						<650000 149212 135774>,
 						<741000 173909 164487>,
 						<858000 198921 182741>,
