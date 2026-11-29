@@ -104,7 +104,7 @@ static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time)
 {
 	s64 delta_ns;
 
-	if (sg_policy->work_in_progress)
+	if (smp_load_acquire(&sg_policy->work_in_progress))
 		return false;
 
 	if (unlikely(sg_policy->need_freq_update)) {
@@ -163,7 +163,7 @@ static void sugov_update_commit(struct sugov_policy *sg_policy, u64 time,
 		policy->cur = next_freq;
 		trace_cpu_frequency(next_freq, smp_processor_id());
 	} else {
-		sg_policy->work_in_progress = true;
+		WRITE_ONCE(sg_policy->work_in_progress, true);
 		/*
 		 * Queue on the CPU running the update hook. Remote selection
 		 * can race CPU teardown and strand the work on an offline CPU.
@@ -406,13 +406,23 @@ static void sugov_update_shared(struct update_util_data *hook, u64 time,
 static void sugov_work(struct work_struct *work)
 {
 	struct sugov_policy *sg_policy = container_of(work, struct sugov_policy, work);
+	struct cpufreq_policy *policy = sg_policy->policy;
+	int ret;
 
 	mutex_lock(&sg_policy->work_lock);
-	__cpufreq_driver_target(sg_policy->policy, sg_policy->next_freq,
-				CPUFREQ_RELATION_L);
+	ret = __cpufreq_driver_target(policy, sg_policy->next_freq,
+				      CPUFREQ_RELATION_L);
+	if (ret) {
+		/*
+		 * Retry under the normal rate limits. Compare direction with
+		 * the current frequency and resolve the next request again.
+		 */
+		WRITE_ONCE(sg_policy->next_freq, READ_ONCE(policy->cur));
+		sg_policy->cached_raw_freq = UINT_MAX;
+	}
 	mutex_unlock(&sg_policy->work_lock);
 
-	sg_policy->work_in_progress = false;
+	smp_store_release(&sg_policy->work_in_progress, false);
 }
 
 static void sugov_irq_work(struct irq_work *irq_work)
@@ -943,7 +953,7 @@ static int sugov_pm_qos_callback(struct notifier_block *nb,
 	if (!sg_cpu || !sg_cpu->sg_policy || !sg_cpu->sg_policy->policy)
 		return NOTIFY_BAD;
 
-	next_freq = sg_cpu->sg_policy->next_freq;
+	next_freq = READ_ONCE(sg_cpu->sg_policy->next_freq);
 
 	policy = cpufreq_cpu_get(cpu);
 	if (!policy)
