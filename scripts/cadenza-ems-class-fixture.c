@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 #include <assert.h>
 #include <limits.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "energy.h"
@@ -8,24 +9,102 @@
 #define U32_MAX UINT32_MAX
 #define LOAD_AVG_MAX 47742
 #define LOAD_AVG_PERIOD 32
+#define LOAD_AVG_MAX_N 345
+#define SCHED_CAPACITY_SHIFT 10
+#define CONFIG_SCHED_EMS 1
 #define WRITE_ONCE(x, v) ((x) = (v))
+#define READ_ONCE(x) (x)
+#define likely(x) (x)
 #define unlikely(x) (x)
 #define min(a, b) ((a) < (b) ? (a) : (b))
 #define mul_u64_u32_shr(v, n, shift) ((u64)(((__uint128_t)(v) * (n)) >> (shift)))
+#define container_of(ptr, type, member) ((type *)((char *)(ptr) - offsetof(type, member)))
+#define trace_sched_contrib_scale_f(...) do {} while (0)
 
 struct ems_pelt_avg {
-	u32 sum[EMS_CLASS_COUNT], avg[EMS_CLASS_COUNT];
+	u32 sum[EMS_CLASS_COUNT];
+	u64 avg;
 };
+
+struct sched_avg {
+	u64 last_update_time, load_sum;
+	u32 util_sum, period_contrib;
+	unsigned long load_avg, util_avg;
+	u32 ems_runnable_sum, ems_runnable_avg;
+	struct ems_pelt_avg ems_running, ems_runnable;
+};
+
+struct sched_entity {
+	struct sched_avg avg;
+	bool task;
+	unsigned int ems_class;
+};
+
+struct task_struct {
+	struct sched_entity se;
+	const int *sched_class;
+};
+
+struct rq {
+	u64 clock_task;
+	struct task_struct *curr;
+};
+
+struct cfs_rq {
+	struct sched_avg avg;
+	u64 ems_removed, runnable_load_sum;
+	unsigned long runnable_load_avg;
+	u64 throttled_clock_task, throttled_clock_task_time;
+	unsigned int throttle_count;
+};
+
+static struct rq fixture_rq;
+static int fair_sched_class;
+static unsigned int ems_freq_scale[8];
+static unsigned int ems_cpu_class_capacity[8][EMS_CLASS_COUNT];
+
+#define per_cpu(var, cpu) var[cpu]
+#define cpu_rq(cpu) (&fixture_rq)
+#define rq_of(cfs_rq) (&fixture_rq)
+#define rq_clock_task(rq) ((rq)->clock_task)
+#define entity_is_task(se) ((se)->task)
+#define arch_scale_freq_capacity(sd, cpu) ems_freq_scale[cpu]
+#define arch_scale_cpu_capacity(sd, cpu) ems_cpu_class_capacity[cpu][EMS_USS]
+
+#include "pelt.h"
+
+static bool drain_before_cmpxchg;
+static u64 drained;
+
+static u64 atomic64_read(const u64 *value)
+{
+	return *value;
+}
+
+static u64 atomic64_cmpxchg(u64 *value, u64 old, u64 new)
+{
+	u64 observed;
+
+	if (drain_before_cmpxchg) {
+		drained = *value;
+		*value = 0;
+		drain_before_cmpxchg = false;
+	}
+	observed = *value;
+	if (observed == old)
+		*value = new;
+	return observed;
+}
 
 #include "class-accounting.inc"
 
 static unsigned int fixture_class_capacity[8][EMS_CLASS_COUNT];
 
+#undef per_cpu
 #define per_cpu(var, cpu) fixture_class_capacity[cpu]
 #define cpumask_weight(ptr) __builtin_popcount((ptr)->bits)
 #define for_each_cpu(cpu, ptr) for ((cpu) = 0; (cpu) < 8; (cpu)++) if ((ptr)->bits & (1UL << (cpu)))
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
-#define READ_ONCE(x) (x)
 #define ENODEV 19
 #define EINVAL 22
 #define ENODATA 61
@@ -36,43 +115,112 @@ static unsigned int fixture_class_capacity[8][EMS_CLASS_COUNT];
 static void check_history(void)
 {
 	struct ems_pelt_avg task = {}, leaf = {}, dest = {}, runnable = {};
+	struct ems_pelt_avg sibling = {}, child = {};
+	struct cfs_rq source = {};
+	u64 before;
 	u32 prev;
 
-	/* A newly forked task receives its parent's class, with empty history.
-	 * Wait time contributes to runnable PELT without contributing to running.
-	 */
+	/* A runnable task can wait without accruing running time. */
 	ems_pelt_update(&task, EMS_SSE, 0, 1, 50000 * 500);
 	ems_pelt_update(&runnable, EMS_SSE, 0, 1, 50000 * 512);
 	assert(!task.sum[EMS_USS]);
-	assert(runnable.avg[EMS_SSE] > task.avg[EMS_SSE]);
+	assert(ems_pelt_sse(runnable.avg) > ems_pelt_sse(task.avg));
 
 	/* Close the SSE window at exec, then accrue new work in USS only. */
 	prev = task.sum[EMS_SSE];
 	ems_pelt_update(&task, EMS_USS, 0, 32, 50000 * 300);
-	assert(task.avg[EMS_USS] && task.avg[EMS_SSE]);
+	ems_pelt_update(&runnable, EMS_USS, 0, 32, 50000 * 300);
+	assert(ems_pelt_uss(task.avg) && ems_pelt_sse(task.avg));
+	assert(ems_pelt_uss(runnable.avg) && ems_pelt_sse(runnable.avg));
 	assert(task.sum[EMS_SSE] == decay_load(prev, 32));
 
-	/* Migration removes exactly the old buckets and attaches both at the
-	 * destination. The first sample on the new cluster uses its own scale.
-	 */
+	/* A forked child starts with independent, empty history. */
+	assert(!child.avg && !child.sum[EMS_USS] && !child.sum[EMS_SSE]);
+	ems_pelt_update(&child, EMS_USS, 0, 1, 50000 * 100);
+	assert(!ems_pelt_sse(child.avg) && ems_pelt_sse(task.avg));
+
+	/* A cgroup move subtracts and reattaches the whole running vector. */
 	ems_pelt_attach(&leaf, &task);
-	ems_pelt_sub(&leaf, EMS_USS, task.sum[EMS_USS]);
-	ems_pelt_sub(&leaf, EMS_SSE, task.sum[EMS_SSE]);
+	ems_pelt_sub(&leaf, ems_pelt_pair(task.sum[EMS_USS], task.sum[EMS_SSE]));
 	ems_pelt_attach(&dest, &task);
-	assert(!leaf.avg[EMS_USS] && !leaf.avg[EMS_SSE]);
+	assert(!leaf.avg);
 	assert(dest.sum[EMS_USS] == task.sum[EMS_USS] && dest.sum[EMS_SSE] == task.sum[EMS_SSE]);
 
-	/* Sleeping/throttled updates contribute no work, and exit is saturating. */
+	/* Race a deferred migration/exit with a source drain and a second retire. */
+	ems_pelt_update(&sibling, EMS_SSE, 0, 1, 50000 * 200);
+	ems_pelt_attach(&dest, &sibling);
+	ems_pelt_remove(&source, &task);
+	drain_before_cmpxchg = true;
+	ems_pelt_remove(&source, &sibling);
+	ems_pelt_sub(&dest, drained);
+	assert(dest.avg == sibling.avg);
+	ems_pelt_sub(&dest, source.ems_removed);
+	assert(!dest.avg);
+
+	/* Saturating addition never carries from USS to SSE. */
+	before = ems_pelt_add_pair(ems_pelt_pair(U32_MAX, 4), 1, 3);
+	assert(ems_pelt_uss(before) == U32_MAX && ems_pelt_sse(before) == 7);
+	ems_pelt_sub(&dest, before);
+	assert(!dest.avg);
+
+	/* Wakeup ages both signals. A long sleep leaves no prior demand. */
 	prev = task.sum[EMS_USS];
 	ems_pelt_update(&task, -1, 1000, 32, 1000);
 	assert(task.sum[EMS_USS] == decay_load(prev, 32));
-	ems_pelt_sub(&dest, EMS_USS, U32_MAX);
-	ems_pelt_sub(&dest, EMS_SSE, U32_MAX);
-	assert(!dest.sum[EMS_USS] && !dest.sum[EMS_SSE]);
+	ems_pelt_update(&task, -1, 0, 3000, 0);
+	ems_pelt_update(&runnable, -1, 0, 3000, 0);
+	assert(!task.avg && !runnable.avg);
 
 	leaf.sum[EMS_USS] = U32_MAX;
-	ems_pelt_attach(&leaf, &task);
+	ems_pelt_attach(&leaf, &child);
 	assert(leaf.sum[EMS_USS] == U32_MAX);
+}
+
+static void check_pelt_lifecycle(void)
+{
+	const u64 period = 1024 * 1024;
+	struct task_struct task = {
+		.se = { .task = true, .ems_class = EMS_SSE }, .sched_class = &fair_sched_class,
+	};
+	struct cfs_rq group = {};
+	struct sched_avg *avg = &task.se.avg;
+	u32 sse_before;
+
+	fixture_rq.curr = &task;
+	ems_cpu_class_capacity[0][EMS_USS] = 400;
+	ems_cpu_class_capacity[0][EMS_SSE] = 380;
+	ems_freq_scale[0] = 1024;
+	__update_load_avg(period, 0, avg, 1, true, NULL);
+	__update_load_avg(period, 0, &group.avg, 1, true, &group);
+	assert(avg->ems_running.avg == group.avg.ems_running.avg);
+
+	/* The actual CFS clock excludes a throttled interval from both signals. */
+	group.throttle_count = 1;
+	group.throttled_clock_task = period;
+	fixture_rq.clock_task = period * 50;
+	sse_before = avg->ems_running.sum[EMS_SSE];
+	assert(!__update_load_avg(cfs_rq_clock_task(&group), 0, avg, 1, false, NULL));
+	assert(avg->ems_running.sum[EMS_SSE] == sse_before);
+	assert(avg->ems_runnable.sum[EMS_SSE] == sse_before);
+	group.throttle_count = 0;
+	group.throttled_clock_task_time = period * 49;
+
+	/* Pre-exec work stays in SSE; resumed running and waiting accrue in USS. */
+	task.se.ems_class = EMS_USS;
+	fixture_rq.clock_task = period * 51;
+	__update_load_avg(cfs_rq_clock_task(&group), 0, avg, 1, true, NULL);
+	__update_load_avg(cfs_rq_clock_task(&group), 0, &group.avg, 1, true, &group);
+	assert(avg->ems_running.avg == group.avg.ems_running.avg);
+	assert(avg->ems_running.sum[EMS_SSE] == decay_load(sse_before, 1));
+	assert(avg->ems_running.sum[EMS_USS]);
+	fixture_rq.clock_task = period * 52;
+	__update_load_avg(cfs_rq_clock_task(&group), 0, avg, 1, false, NULL);
+	assert(ems_pelt_uss(avg->ems_runnable.avg) > ems_pelt_uss(avg->ems_running.avg));
+
+	/* A blocked entity adds no demand when wakeup catches up to its queue. */
+	fixture_rq.clock_task = period * 4000;
+	__update_load_avg(cfs_rq_clock_task(&group), 0, avg, 0, false, NULL);
+	assert(!avg->ems_running.avg && !avg->ems_runnable.avg);
 }
 
 static void check_energy(void)
@@ -178,6 +326,7 @@ static void check_model(void)
 int main(void)
 {
 	check_history();
+	check_pelt_lifecycle();
 	check_energy();
 	check_model();
 	puts("PASS: split PELT history, migration, saturation, shared power and capped OPP scoring");

@@ -309,24 +309,35 @@ def main():
         )
         subprocess.run([binary], check=True)
 
-        split = fair.split("static inline void ems_pelt_update(", 1)[1].split(
-            "\n#endif", 1)[0]
-        start = split.index("static inline void ems_pelt_account(")
-        end = split.index("static inline void ems_pelt_sub(", start)
+        split_start = fair.index("static inline void ems_pelt_publish(")
+        split_end = fair.index("\n#endif", split_start)
+        pelt_start = fair.index("static const u32 runnable_avg_yN_inv")
+        pelt_end = fair.index("#ifdef CONFIG_FREQVAR_TUNE", pelt_start)
+        update_end = fair.index("/*\n * Signed add", split_end)
+        clock_start = fair.index("static inline u64 cfs_rq_clock_task(struct cfs_rq *cfs_rq)\n{")
+        clock_end = fair.index("\n}", clock_start) + 2
         (tmp / "class-accounting.inc").write_text(
-            fair[fair.index("static const u32 runnable_avg_yN_inv"):
-                 fair.index("/*", fair.index("static const u32 runnable_avg_yN_inv"))]
-            + "u64 decay_load(u64 val, u64 n)" + decay + "\n}\n"
-            + "static inline void ems_pelt_update(" + split[:start] + split[end:]
+            fair[pelt_start:pelt_end]
+            + "static inline void ems_accumulate_runnable("
+            + accounting.split("\n}\n", 1)[0] + "\n}\n"
+            + fair[split_start:split_end]
+            + fair[split_end + len("\n#endif"):update_end]
+            + fair[clock_start:clock_end]
         )
         # Accounting helpers execute on the host. Check how the kernel lifecycle
         # wires them to the existing CFS migration, exit, and hierarchy hooks.
         assert fair.index("update_load_avg(se, UPDATE_TG);", fair.index("void sched_ems_exec(")) < fair.index(
             "WRITE_ONCE(p->se.ems_class, class);")
-        assert fair.count("atomic_long_add(se->avg.ems_running.sum[") == 2
         assert "ems_pelt_attach(&cfs_rq->avg.ems_running, &se->avg.ems_running);" in fair
-        assert "ems_pelt_sub(avg, i, se->avg.ems_running.sum[i]);" in fair
+        assert "ems_pelt_remove(cfs_rq, &se->avg.ems_running);" in fair
+        assert "ems_pelt_sub(&sa->ems_running, atomic64_xchg(&cfs_rq->ems_removed, 0));" in fair
         assert "ems_propagate_class(cfs_rq, se);" in fair
+        dispatch = fair[fair.index("/* The native dispatcher owns wakes;"):]
+        assert dispatch.index("sd_flag == SD_BALANCE_WAKE") < dispatch.index(
+            "sync_entity_load_avg(&p->se);") < dispatch.index("ems_native_wakeup(")
+        switch = fair[fair.index("The unchanged ancestors still have an open running"):]
+        assert switch.index("prev->se.ems_class != p->se.ems_class") < switch.index(
+            "update_load_avg(pse, UPDATE_TG);") < switch.index("return p;")
         with (ROOT / "Documentation/cadenza/ems-uss-sse-calibration.csv").open() as data:
             model_rows = defaultdict(list)
             for row in csv.DictReader(data):

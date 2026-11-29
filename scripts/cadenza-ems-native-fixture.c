@@ -10,7 +10,8 @@
 typedef uint64_t u64;
 #include "native-policy.h"
 
-struct task_struct { int unused; };
+struct sched_entity { struct { u64 last_update_time; } avg; };
+struct task_struct { struct sched_entity se; };
 struct root_domain { bool overutilized; };
 struct rq { struct root_domain *rd; };
 static struct root_domain root_state;
@@ -19,6 +20,7 @@ static bool native_on, model_ready;
 static bool walt_disabled;
 static unsigned int sysctl_sched_use_walt_cpu_util, sysctl_sched_use_walt_task_util;
 static unsigned int native_calls;
+static unsigned int sync_calls;
 static int native_cpu;
 
 #define CONFIG_SCHED_EMS 1
@@ -36,8 +38,15 @@ static bool ems_model_get(void) { return model_ready; }
 static bool energy_aware(void) { return true; }
 static struct rq *cpu_rq(int cpu) { return &rq; }
 static int select_energy_cpu_brute(struct task_struct *p, int cpu, bool sync) { return cpu; }
+static void sync_entity_load_avg(struct sched_entity *se)
+{
+	se->avg.last_update_time++;
+	sync_calls++;
+}
+
 static int ems_native_wakeup(struct task_struct *p, int cpu, bool sync)
 {
+	assert(p->se.avg.last_update_time == 1 + sync_calls);
 	native_calls++;
 	return native_cpu;
 }
@@ -45,17 +54,19 @@ static int ems_native_wakeup(struct task_struct *p, int cpu, bool sync)
 
 static void check_policy_owner(void)
 {
-	struct task_struct task;
+	struct task_struct task = { .se.avg.last_update_time = 1 };
 
 	rq.rd = &root_state;
 	native_on = default_EMS_NATIVE;
 	assert(native_on);
 	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == 0);
 	assert(!native_calls); /* No published model. */
+	assert(!sync_calls);
 	model_ready = true;
 	native_cpu = 4;
 	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == 4);
 	assert(dispatch(&task, 0, 2, 0) == -1);
+	assert(sync_calls == 1);
 	native_cpu = -1;
 	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == -1);
 	sysctl_sched_use_walt_task_util = 1;
@@ -64,6 +75,7 @@ static void check_policy_owner(void)
 	native_on = false;
 	assert(dispatch(&task, 0, SD_BALANCE_WAKE, 0) == 0);
 	assert(native_calls == 2);
+	assert(sync_calls == native_calls);
 }
 
 int main(void)

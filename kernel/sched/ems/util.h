@@ -61,24 +61,25 @@ static inline unsigned int ems_fair_capacity(struct rq *rq, unsigned int ceiling
 }
 
 #ifdef CONFIG_SCHED_EMS_USS_SSE
+#include "pelt.h"
+
 static inline struct ems_class_util ems_read_class_util(const struct ems_pelt_avg *avg)
 {
-	/* Independent remote samples, like the legacy PELT snapshot. */
+	u64 pair = READ_ONCE(avg->avg);
+
 	return (struct ems_class_util) { .value = {
-		READ_ONCE(avg->avg[EMS_USS]), READ_ONCE(avg->avg[EMS_SSE]),
+		[EMS_USS] = ems_pelt_uss(pair), [EMS_SSE] = ems_pelt_sse(pair),
 	} };
 }
 
-static inline struct ems_class_util ems_cfs_class_util(int cpu, struct task_struct *p,
-						      bool accounted)
+static inline struct ems_class_util
+ems_cfs_class_util(int cpu, const struct ems_class_util *attached)
 {
 	struct ems_class_util util = ems_read_class_util(&cpu_rq(cpu)->cfs.avg.ems_running);
 
-	if (accounted && cpu == task_cpu(p)) {
-		struct ems_class_util task = ems_read_class_util(&p->se.avg.ems_running);
-
-		util.value[EMS_USS] = ems_remove_util(util.value[EMS_USS], task.value[EMS_USS]);
-		util.value[EMS_SSE] = ems_remove_util(util.value[EMS_SSE], task.value[EMS_SSE]);
+	if (attached) {
+		util.value[EMS_USS] = ems_remove_util(util.value[EMS_USS], attached->value[EMS_USS]);
+		util.value[EMS_SSE] = ems_remove_util(util.value[EMS_SSE], attached->value[EMS_SSE]);
 	}
 	return util;
 }
@@ -134,9 +135,17 @@ static inline unsigned long ems_cfs_util(const struct ems_group *group, int cpu,
 	unsigned long fair;
 
 #ifdef CONFIG_SCHED_EMS_USS_SSE
-	if (ems_group_calibrated(group))
-		return min(ems_uss_util(ems_cfs_class_util(cpu, p, accounted), group->class_max),
+	if (ems_group_calibrated(group)) {
+		struct ems_class_util task;
+		const struct ems_class_util *attached = NULL;
+
+		if (accounted && cpu == task_cpu(p)) {
+			task = ems_read_class_util(&p->se.avg.ems_running);
+			attached = &task;
+		}
+		return min(ems_uss_util(ems_cfs_class_util(cpu, attached), group->class_max),
 			   original);
+	}
 #endif
 	fair = READ_ONCE(cpu_rq(cpu)->cfs.avg.util_avg);
 

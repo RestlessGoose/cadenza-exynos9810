@@ -2910,6 +2910,12 @@ static inline void ems_accumulate_runnable(struct sched_avg *sa, bool runnable,
 #endif
 
 #ifdef CONFIG_SCHED_EMS_USS_SSE
+static inline void ems_pelt_publish(struct ems_pelt_avg *avg)
+{
+	WRITE_ONCE(avg->avg, ems_pelt_pair(avg->sum[EMS_USS] / LOAD_AVG_MAX,
+					 avg->sum[EMS_SSE] / LOAD_AVG_MAX));
+}
+
 static inline void ems_pelt_update(struct ems_pelt_avg *avg, int class,
 				   u64 previous, u64 periods, u64 tail)
 {
@@ -2925,9 +2931,9 @@ static inline void ems_pelt_update(struct ems_pelt_avg *avg, int class,
 		if (i == class)
 			sum += tail;
 		avg->sum[i] = min_t(u64, sum, U32_MAX);
-		if (periods)
-			WRITE_ONCE(avg->avg[i], avg->sum[i] / LOAD_AVG_MAX);
 	}
+	if (periods)
+		ems_pelt_publish(avg);
 }
 
 static inline void ems_pelt_account(int cpu, struct sched_avg *sa,
@@ -2966,10 +2972,11 @@ static inline void ems_pelt_account(int cpu, struct sched_avg *sa,
 				previous, periods, tail);
 }
 
-static inline void ems_pelt_sub(struct ems_pelt_avg *avg, unsigned int class, u32 sum)
+static inline void ems_pelt_sub(struct ems_pelt_avg *avg, u64 pair)
 {
-	avg->sum[class] -= min(avg->sum[class], sum);
-	WRITE_ONCE(avg->avg[class], avg->sum[class] / LOAD_AVG_MAX);
+	avg->sum[EMS_USS] -= min(avg->sum[EMS_USS], ems_pelt_uss(pair));
+	avg->sum[EMS_SSE] -= min(avg->sum[EMS_SSE], ems_pelt_sse(pair));
+	ems_pelt_publish(avg);
 }
 
 static inline void ems_pelt_attach(struct ems_pelt_avg *to,
@@ -2981,8 +2988,30 @@ static inline void ems_pelt_attach(struct ems_pelt_avg *to,
 		u64 sum = (u64)to->sum[i] + from->sum[i];
 
 		to->sum[i] = min_t(u64, sum, U32_MAX);
-		WRITE_ONCE(to->avg[i], to->sum[i] / LOAD_AVG_MAX);
 	}
+	ems_pelt_publish(to);
+}
+
+static inline void ems_pelt_remove(struct cfs_rq *cfs_rq,
+				   const struct ems_pelt_avg *avg)
+{
+	u32 uss = avg->sum[EMS_USS], sse = avg->sum[EMS_SSE];
+	u64 old, new, observed;
+
+	if (!uss && !sse)
+		return;
+
+	/*
+	 * A waking migrant can retire history without the source rq lock.
+	 * Queue the whole vector, saturating each half independently so a
+	 * concurrent drain can never split one entity's retirement.
+	 */
+	observed = atomic64_read(&cfs_rq->ems_removed);
+	do {
+		old = observed;
+		new = ems_pelt_add_pair(old, uss, sse);
+		observed = atomic64_cmpxchg(&cfs_rq->ems_removed, old, new);
+	} while (observed != old);
 }
 #endif
 
@@ -3237,10 +3266,10 @@ static inline void ems_propagate_class(struct cfs_rq *cfs_rq,
 		s64 sum = (s64)parent->sum[i] + child->sum[i] - entity->sum[i];
 
 		parent->sum[i] = clamp_t(s64, sum, 0, U32_MAX);
-		WRITE_ONCE(parent->avg[i], parent->sum[i] / LOAD_AVG_MAX);
 		entity->sum[i] = child->sum[i];
-		entity->avg[i] = child->avg[i];
 	}
+	ems_pelt_publish(parent);
+	WRITE_ONCE(entity->avg, READ_ONCE(child->avg));
 }
 #endif
 
@@ -3443,18 +3472,9 @@ update_cfs_rq_load_avg(u64 now, struct cfs_rq *cfs_rq, bool update_freq)
 	}
 
 #ifdef CONFIG_SCHED_EMS_USS_SSE
-	{
-		int i;
-
-		for (i = 0; i < EMS_CLASS_COUNT; i++) {
-			unsigned long sum;
-
-			if (!atomic_long_read(&cfs_rq->ems_removed[i]))
-				continue;
-			sum = atomic_long_xchg(&cfs_rq->ems_removed[i], 0);
-			ems_pelt_sub(&sa->ems_running, i, min_t(u64, sum, U32_MAX));
-			set_tg_cfs_propagate(cfs_rq);
-		}
+	if (atomic64_read(&cfs_rq->ems_removed)) {
+		ems_pelt_sub(&sa->ems_running, atomic64_xchg(&cfs_rq->ems_removed, 0));
+		set_tg_cfs_propagate(cfs_rq);
 	}
 #endif
 
@@ -3556,13 +3576,9 @@ static void detach_entity_load_avg(struct cfs_rq *cfs_rq, struct sched_entity *s
 	sub_positive(&cfs_rq->avg.util_avg, se->avg.util_avg);
 	sub_positive(&cfs_rq->avg.util_sum, se->avg.util_sum);
 #ifdef CONFIG_SCHED_EMS_USS_SSE
-	{
-		struct ems_pelt_avg *avg = &cfs_rq->avg.ems_running;
-		int i;
-
-		for (i = 0; i < EMS_CLASS_COUNT; i++)
-			ems_pelt_sub(avg, i, se->avg.ems_running.sum[i]);
-	}
+	ems_pelt_sub(&cfs_rq->avg.ems_running,
+		     ems_pelt_pair(se->avg.ems_running.sum[EMS_USS],
+				   se->avg.ems_running.sum[EMS_SSE]));
 #endif
 	set_tg_cfs_propagate(cfs_rq);
 
@@ -3650,8 +3666,7 @@ static void remove_entity_load_avg(struct sched_entity *se)
 	atomic_long_add(se->avg.load_avg, &cfs_rq->removed_load_avg);
 	atomic_long_add(se->avg.util_avg, &cfs_rq->removed_util_avg);
 #ifdef CONFIG_SCHED_EMS_USS_SSE
-	atomic_long_add(se->avg.ems_running.sum[EMS_USS], &cfs_rq->ems_removed[EMS_USS]);
-	atomic_long_add(se->avg.ems_running.sum[EMS_SSE], &cfs_rq->ems_removed[EMS_SSE]);
+	ems_pelt_remove(cfs_rq, &se->avg.ems_running);
 #endif
 }
 
@@ -11146,8 +11161,7 @@ void init_cfs_rq(struct cfs_rq *cfs_rq)
 	atomic_long_set(&cfs_rq->removed_load_avg, 0);
 	atomic_long_set(&cfs_rq->removed_util_avg, 0);
 #ifdef CONFIG_SCHED_EMS_USS_SSE
-	atomic_long_set(&cfs_rq->ems_removed[EMS_USS], 0);
-	atomic_long_set(&cfs_rq->ems_removed[EMS_SSE], 0);
+	atomic64_set(&cfs_rq->ems_removed, 0);
 #endif
 #endif
 }

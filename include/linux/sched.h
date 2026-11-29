@@ -1438,7 +1438,7 @@ struct load_weight {
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 struct ems_pelt_avg {
 	u32 sum[EMS_CLASS_COUNT];
-	u32 avg[EMS_CLASS_COUNT];
+	u64 avg; /* USS/SSE pair published together for lockless readers */
 };
 #endif
 

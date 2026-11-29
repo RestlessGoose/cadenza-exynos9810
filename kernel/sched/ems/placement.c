@@ -179,8 +179,12 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 		rt = min_t(unsigned long, ems_rt_util_group(group, rq), original);
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 		if (ems_group_calibrated(group)) {
-			struct ems_class_util fair_class = ems_cfs_class_util(cpu, wake->task, accounted);
+			const struct ems_class_util *attached = NULL;
+			struct ems_class_util fair_class;
 
+			if (accounted && cpu == task_cpu(wake->task))
+				attached = &wake->task_classes;
+			fair_class = ems_cfs_class_util(cpu, attached);
 			fair = min(ems_uss_util(fair_class, group->class_max), original);
 			task = ems_uss_util(wake->task_classes, group->class_max);
 			candidate.load_slot = load.active;
