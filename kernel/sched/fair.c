@@ -7316,6 +7316,13 @@ select_task_rq_fair(struct task_struct *p, int prev_cpu, int sd_flag, int wake_f
 
 		/* The native dispatcher owns wakes; generic fair owns fork/exec. */
 		if (sd_flag == SD_BALANCE_WAKE) {
+			/*
+			 * try_to_wake_up() holds p->pi_lock and has waited for
+			 * p->on_cpu to clear. Age the blocked entity against
+			 * its accounting queue before any native policy reads it.
+			 */
+			if (p->se.avg.last_update_time)
+				sync_entity_load_avg(&p->se);
 			selected_cpu = ems_native_wakeup(p, prev_cpu, sync);
 			if (selected_cpu >= 0)
 				return selected_cpu;
