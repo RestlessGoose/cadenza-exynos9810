@@ -31,14 +31,14 @@ validated CPUFreq/coregroup descriptors for CPUs 0–3 and 4–7.
 | **Energy selection**. `energy.c:find_min_util_cpu()`, `calculate_energy()`, `select_eco_cpu()`, `select_energy_cpu()`. | Essential. Stage 2's selector and strict Samsung whole-system hysteresis now serve native fair directly. Cadenza retains modeled shared/idle costs, its PELT demand and an independently verified destination. Donor multiplies modeled class-specific active utilization by cost. |
 | **USS/SSE and blocked/runnable accounting**. `multi_load.c:update_multi_load()`, `init_multi_load()`, `attach_entity_multi_load()`, `detach_entity_multi_load()`, `remove_entity_multi_load()`, `apply_removed_multi_load()`, `update_tg_multi_load()`, `ml_cpu_util_wake()` and `ml_task_attached_cpu_util()`; donor fair calls the accounting hooks. `kernel/fork.c:copy_process()` initializes SSE and `copy_mm()` classifies from mmap base. Donor carries separate group/CPU state, task lists and util_est. | Split accounting is deferred. `copy_process()` clears `p->sse` and `copy_mm()` sets it only for a nonzero mmap base that fits in 32 bits. This is a fork-time address-layout classifier, not an inference about instruction mix. The donor maintains two frequency- and class-capacity-scaled CPU running sums and a separate per-task runnable signal that includes waiting time. `__normalize_util()` translates between capacity scales before combining sums. Cadenza implements continuous single-class running and separate unweighted task-runnable signals. Ontime uses runnable demand for promotion, timed residency for active work, and running demand for destination fit. The two-bucket calibration remains outstanding. Exact split consumption requires paired per-OPP USS/SSE capacities and costs, an exec/compat classification contract, and a verified 4.9 cgroup attach/detach and blocked-history implementation. |
 | **Initial utilization**. `init_util.c:exynos_init_entity_util_avg()`, `base_cfs_rq_util[_multi_load]()`, `base_inherit_parent_util[_multi_load]()`, `initial_util_type` and `initial_util_ratio`. | Optional tuning and accounting policy. Retained existing Cadenza post-init PELT with the generic initializer. Native wakeup declines ordinary zero-demand energy selection. No donor initialization percentages or alternate class initializers are introduced. |
-| **LBT/domain pressure**. `load_balance.c:init_lbt()`, `parse_lbt_overutil()`, `update_lbt_overutil()`, `lbt_overutilized()`. Donor `fair.c:update_overutilized_status()`, `set_sd_overutilized()`, `update_sd_lb_stats()` and `find_busiest_group()` share pressure across a domain and promote selected observations to parents. | Implemented persistent domain pressure on existing RCU-owned `sched_domain_shared` objects for non-overlapping domains. Enqueue and tick can raise pressure. Group scans acknowledge only previously observed events and only after covering the whole active domain. Native wake energy selection, busiest-group gating and nohz consume it. Cadenza retains the Exynos9810 local 35% and current cross-group fair margin. Writable LBT ratios are available for local and cross-group domains. There is no third topology level or writable CPU membership in the Cadenza interface. |
+| **LBT/domain pressure**. `load_balance.c:init_lbt()`, `parse_lbt_overutil()`, `update_lbt_overutil()`, `lbt_overutilized()`. Donor `fair.c:update_overutilized_status()`, `set_sd_overutilized()`, `update_sd_lb_stats()` and `find_busiest_group()` share pressure across a domain and promote selected observations to parents. | Persistent pressure remains on RCU-owned sched_domain_shared objects. Complete scans acknowledge previously observed events. Native wake energy selection, busiest-group gating and nohz consume it. Phase XIII-D adds validated per-level DT CPU partitions and thresholds, with existing local/cross runtime overrides. |
 | **Passive/active balancing and eligibility**. Donor `fair.c:can_migrate_task()`, `find_busiest_group()`, `find_busiest_queue()`, `need_active_balance()`; `ems/load_balance.c:lb_need_active_balance()`, `lb_add_cfs_task()`, `lb_prefer_cfs_tasks()`, `lb_check_priority()`. | Native gating and initiation handle optional platform balancing. Generic scheduling still owns weighted imbalance, active reservations, eligibility and migration. Explicit misfit initiation uses the existing Boolean marker. Timed Ontime uses the same generic work item and exact-task detach. Donor USS/SSE split candidate lists and newer generic misfit load remain outstanding. |
-| **Ontime**. `ontime.c:ontime_select_fit_cpus()`, `ontime_select_target_cpu()`, `ontime_task_wakeup()`, `ontime_can_migration()`, `ontime_migration()`, `ontime_migration_cpu_stop()`, `init_ontime()`; donor tune supplies `schedtune_ontime_en()`. | Native wake promotion, contention-aware demotion and task-specific sustained promotion are implemented. The running fair task accrues execution-time residence after crossing the local PELT fit threshold. The shared active stopper validates the same task and destination. A bounded search ranks up to five queued entities alongside the current task. Donor per-cgroup Ontime enablement, class-specific runnable and coverage bands, and admission of never-resident queued tasks remain different. |
-| **Wake dispatcher and proper CPU**. `core.c:exynos_wakeup_balance()`, `select_proper_cpu()`, `sync_entity_load_avg()` interaction, `eff_mode` and `sched_topology` sysfs. | Essential. Native takes ordinary wakes at `fair.c:select_task_rq_fair()` and leaves fork/exec to generic fair. It has a spare-capacity fallback and returns to generic fair for missing/invalid snapshots or no fit. Cadenza cannot call the donor 4.14 PELT synchronizer on the 4.9 accounting path. |
-| **Task preferences**. `pcf.c:select_perf_cpu()`, `st_addon.c:prefer_perf_cpu()`, `prefer_idle_cpu()`, `energy.c:select_eff_cpu()` and `select_best_cpu()`. | Implemented with reachable capacity and actual affine/online fitting candidates. Performance uses available fair capacity; idle chooses the lowest fitting performance group and prefers an idle CPU within it. Energy-first mode uses the existing CAL model and hysteresis rather than the donor's per-class efficiency ratio. The donor sync choice remains a hint inside the ordinary native flow. |
-| **SchedTune, userspace, service and global boosts**. `kernel/sched/tune.c`, `service.c:kpp_request()`, `build_prefer_cpus()`, `select_service_cpu()`, `global_boost.c`. | Existing provider ABI retained. Camera and ARGOS use the shared provider. Optional service masks are absent in shipped Exynos9810 DTs. Donor SSE light/heavy thresholds, the request-object KPP ABI and writable per-service tuning remain deferred. Signed boost supplies a preference while accounting retains actual demand. |
-| **Process bands**. `band.c:alloc_bands()`, `newbie_join_band()`, `sync_band()`, `update_band()`, `band_play_cpu()`, `band_schedule`; `core.c` new task hook, `tune.c` cgroup attach hooks, `kernel/exit.c` leave. | Functional opt-in stage placement via `schedtune.band` and ordered DT stages. Cadenza reads the task/leader SchedTune membership under RCU and evaluates stage pressure on use. The donor active-member sum is telemetry and does not choose the stage. No private finite band pool, cached stages, per-thread join/leave lists or writable stage table. Stock DTs have no band stages. |
-| **Fluid RT**. Donor `kernel/sched/rt.c:frt_find_prefer_cpu()`, `find_lowest_rq_fluid()`, `frt_cpu_util_wake()`, `frt_parse_dt()`; per-group `coverage-ratio` and `active-ratio`, and `frt_disable_cpufreq`. | Native CPUpri-constrained fit ranker plus normalized lower-priority RT incumbent fallback within the same CPUpri bucket. Generic RT/DL priorities, bandwidth and push/pull remain authoritative. Native code does not set or honor legacy victim flags. Donor cross-bucket victim search, availability-domain masks and governor bypass are excluded. |
+| **Ontime**. `ontime.c:ontime_select_fit_cpus()`, `ontime_select_target_cpu()`, `ontime_task_wakeup()`, `ontime_can_migration()`, `ontime_migration()`, `ontime_migration_cpu_stop()`, `init_ontime()`; donor tune supplies `schedtune_ontime_en()`. | Wake placement applies configured per-class group boundaries and live coverage. Timed promotion supports global/prefer-performance boost and SchedTune opt-out. The generic stopper revalidates exact task, mode, eligibility and destination. The five-entry queued search and existing residency remain intentional adaptations. |
+| **Wake dispatcher and proper CPU**. `core.c:exynos_wakeup_balance()`, `select_proper_cpu()`, `sync_entity_load_avg()` interaction, `eff_mode` and `sched_topology` sysfs. | Native ordinary wakes age blocked PELT before dispatch. Fork and exec use generic fair. Ontime and the energy stages test their own synchronous hints. The proper-CPU fallback prefers the smallest fitting group, and generic fair handles missing limits or no fit. |
+| **Task preferences**. `pcf.c:select_perf_cpu()`, `st_addon.c:prefer_perf_cpu()`, `prefer_idle_cpu()`, `energy.c:select_eff_cpu()` and `select_best_cpu()`. | Reachable capacity and the fair budget govern fitting candidates. Prefer-idle gives priority to idle CPUs within the smallest fitting group. Energy-first mode uses the CAL model and existing hysteresis; the donor efficiency ratio remains separate. |
+| **SchedTune, userspace, service and global boosts**. `kernel/sched/tune.c`, `service.c:kpp_request()`, `build_prefer_cpus()`, `select_service_cpu()`, `global_boost.c`. | Existing provider ABI retained for camera and ARGOS. Optional service masks support both execution classes on the fixed reference axis. The request-object KPP ABI and writable per-service thresholds remain deferred. Signed boost alters preference while accounting uses actual demand. |
+| **Process bands**. `band.c:alloc_bands()`, `newbie_join_band()`, `sync_band()`, `update_band()`, `band_play_cpu()`, `band_schedule`; `core.c` new task hook, `tune.c` cgroup attach hooks, `kernel/exit.c` leave. | SchedTune opt-in and process-leader inheritance determine live membership. One stage hint persists in signal_struct and is shared by the thread group. The ordered, pressure-based stage selection retains final per-task eligibility. Donor member sums, the finite pool and writable stage table are omitted. |
+| **Fluid RT**. Donor `kernel/sched/rt.c:frt_find_prefer_cpu()`, `find_lowest_rq_fluid()`, `frt_cpu_util_wake()`, `frt_parse_dt()`; per-group `coverage-ratio` and `active-ratio`, and `frt_disable_cpufreq`. | CPUpri-constrained split-aware ranking consumes optional per-group coverage and active ratios. Domain preferences preserve every CPUpri-eligible candidate for fallback. Generic RT/DL priority, bandwidth and push/pull remain authoritative. Cross-bucket victim exceptions and governor bypass remain excluded. |
 | **Frequency governor and PART**. Donor `multi_load.c:update_cpu_active_ratio()`, `part_cpu_active_ratio()`, `init_part()`; `kernel/sched/cpufreq_schedutil.c:sugov_get_util()` and `ems/freqvar_tune.c` bind multi-load/PART and FRT requests to frequency requests. | Deferred to governor work. `part_cpu_active_ratio()` has one policy consumer, donor `sugov_get_util()`. PART tracks active wall-clock slots independently of PELT and may boost or zero the governor input. Tracking it now without that consumer would add hooks and state without functional benefit. Existing donor FRT frequency interaction and freqvar tuning are also outside this phase. |
 | **Hotplug and topology lifecycle**. Donor per-domain state follows the scheduler topology and ACME-backed performance groups. Donor sched-group and FRT lists are constructed from three service/performance groups. | Exynos9810-specific. Use actual validated groups, scheduler active/online masks and root/domain RCU lifetimes. Keep Samsung workload hotplug and its cap/validation interfaces, ACME/DM, QoS, FIPS and thermal/OCP unchanged. |
 | **Tunables**. Donor `core.c:init_sysfs()`, LBT, Ontime, band, service, init-util, PART and FRT attributes; `include/trace/events/ems.h`. | Existing controls, Stage 2/3 tracing and native wake trace remain. Native adds Ontime queue/detach tracing, read-only model residency/band count and the donor-style opt-in SchedTune band bit. No replacement vendor sysfs hierarchy. |
@@ -137,13 +137,14 @@ model construction and never changed by a hot-path consumer.
 
 ### Native wake order
 
-Service for a configured SchedTune preference level → Ontime promotion
-→ SchedTune prefer-perf → process band → positive SchedTune boost or
-the shared global boost registry → valid synchronous wake hint → optional
-energy-first preference → native prefer-idle → ordinary energy selection
-→ most available spare capacity for known demand → generic fair fallback.
-Energy-first and ordinary energy use the same validated CAL evaluator
-and are evaluated at most once on that wake. Negative signed boost
+Service for a configured SchedTune preference level → Ontime
+→ SchedTune prefer-perf → process band → positive SchedTune or shared
+global boost → optional energy-first preference → native prefer-idle
+→ ordinary energy selection → smallest fitting performance group for
+known demand → generic fair fallback. Ontime tests a synchronous target
+inside its eligible group; energy tests it inside the energy stage.
+Both require live fit. Energy-first and ordinary energy use the same
+CAL evaluator and run at most once per wake. Negative signed boost
 asks for energy first, then a fitting low-capacity/idle preference when
 energy declines. It does not rescale physical demand. Generic fair/EAS and CPUpri RT handle fallback.
 Both current-domain pressure and the generic root overutilization latch
@@ -179,8 +180,9 @@ Optional `/cpus/ems/prefer-perf-service` has available child nodes with
 distinct positive `boost` values matching the SchedTune prefer-perf level.
 Each has ordered `prefer-cpus` CPU-list strings, and may include
 `light-prefer-cpus`, `heavy-prefer-cpus`, `light-task-threshold`, and
-`heavy-task-threshold`. Threshold units are the existing PELT scale,
-up to 1024. Baseline masks are required; special masks are tried first
+`heavy-task-threshold`, plus `light-task-threshold-s` and
+`heavy-task-threshold-s` for SSE. Thresholds use the applicable fixed
+reference demand scale, up to 1024. Baseline masks are required; special masks are tried first
 when applicable. The selector chooses the first fitting mask, checking
 eligibility against the current topology at execution time. Android
 and the shipped DTs do not require this optional data. The loader
@@ -195,9 +197,9 @@ wakeup and demotion policy. Runtime capacity changes are checked again
 when committing a destination.
 
 Native `/sys/kernel/ems_lbt_ratios` reads or accepts two percentages
-in the order `local cross`. Each must be 0–100. Zero preserves the
-original predicate for that level. An explicit local ratio uses
-original capacity. An explicit cross-group ratio uses effective fair
+in the order `local cross`. Each must be 0–100. Zero restores the
+per-level DT threshold or the original predicate when absent. An explicit
+local ratio uses reachable capacity. An explicit cross-group ratio uses effective fair
 capacity. A write publishes both values together. Readers use the
 existing topology, so the setting follows rebuilds and hotplug;
 overlapping domains receive no persistent latch. An in-flight scan
@@ -375,3 +377,46 @@ FloydROM init matches and errors can identify consumers of removed
 controls. Their absence does not establish compatibility for native
 binaries or apps. Calibrated dual-class USS/SSE, PART and donor
 cross-bucket RT exceptions remain outside this integration.
+
+## Phase XIII-D policy adaptation
+
+The [binding](../devicetree/bindings/arm/cadenza-ems-policy.txt) describes
+the optional donor-compatible DT fields. Physical DTS configuration is
+deferred to Phase XIII-E.
+
+N975F `ontime.c:ontime_select_fit_cpus()` supplies the upper/lower
+decisions. `ontime_select_target_cpu()` supplies busy coverage and
+idle exit-latency ranking. Cadenza uses live fair budgets for target
+coverage, fixed reference class shares for configured boundaries, and
+the existing generic active stopper. SchedTune groups can opt out via
+`schedtune.ontime_en`. The default is enabled to preserve the existing
+deployment. Global and prefer-performance boost can arm active
+promotion below the upper boundary. Existing execution-time residency,
+the bounded leaf search and stopper revalidation still apply.
+
+N975F `band.c:pick_playable_cpus()` supplies the shared ordered stage
+decision. Cadenza stores one timestamp/stage pair in `signal_struct`.
+A process fork starts empty, threads share it, exec keeps it with the
+thread group, and exit relies on the existing signal lifetime. Live
+SchedTune membership is tested under RCU at use, including after cgroup
+moves and writes. This design avoids a finite global process pool and
+task-reference lists. The 20 ms period limits refresh work on wakes.
+A stale or unusable stage falls through to the remaining dispatcher.
+The donor's member-utilization sum is telemetry; stage selection uses
+CPU pressure.
+
+N975F `ems/load_balance.c:parse_lbt_overutil()` supplies the LBT tables.
+Cadenza validates a whole per-level CPU partition, publishes it with the
+model, and keeps the existing pressure event/acknowledgement state over
+domain lifetime. N975F `rt.c:frt_parse_dt()`,
+`frt_find_prefer_cpu()` and `update_activated_cpus()` supply coverage and
+activity intent. Cadenza uses a bounded live occupancy scan for configured
+groups and treats deactivation as a ranking preference inside CPUpri.
+The generic RT priority checks and migration executor remain in control.
+
+Remaining differences include donor cross-bucket RT victim exceptions
+and frequency bypass, immediate promotion of never-resident tasks,
+vendor sysfs replicas and the separate donor efficiency objective.
+Cadenza keeps the validated CAL cost estimator, runtime energy guards,
+and generic fork/exec placement. The deferred `util_est` prerequisite
+remains separate.

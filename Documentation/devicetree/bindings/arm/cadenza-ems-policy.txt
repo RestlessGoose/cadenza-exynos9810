@@ -1,0 +1,84 @@
+Cadenza Exynos9810 EMS runtime policy
+====================================
+
+Optional children of /cpus/ems. These policies use the validated native
+EMS model, Linux CPUFreq limits and active scheduler topology. Cadenza
+recognizes the N975F Android 12 OSRC property names below. Boards should
+provide their own percentages and masks.
+
+Performance groups are numbered by the first possible CPU of each
+validated core group in ascending CPU order. Linux scheduling domain
+levels are different from performance-group indices. DT settings are
+loaded before model publication and remain fixed for that boot.
+
+ontime
+------
+An optional coregroupN child for each performance group. Its five cells
+are required for that group to participate as a source.
+
+- upper-boundary, lower-boundary: signed USS (AArch64) percentages
+  of the group's full reference capacity.
+- upper-boundary-s, lower-boundary-s: signed SSE (AArch32) percentages
+  of the respective class's full reference capacity.
+- coverage-ratio: percentage of the live fair budget. Busy Ontime
+  targets require total fair demand below this threshold. The source
+  contention escape uses the source threshold and allows generic
+  balancing if the task contributes less than half of fair demand.
+
+Upper and lower values are 0 through 100, with upper at least lower.
+An upper value of -1 disables demand-driven promotion for that class.
+Bounds are inclusive. Runnable history selects the thresholds for the
+current ABI and converts pre-exec history to equivalent demand. With
+single-class fallback the USS thresholds apply. A missing, disabled or
+invalid group disables its source Ontime policy when the parent is
+present. Without the parent, the flat ontime-up-pct and ontime-down-pct
+settings retain their legacy meaning. Cadenza's ontime-min-residency-us
+and schedtune.ontime_en still gate the corresponding decisions.
+
+lbt
+---
+Optional overutil-levelN children indexed by the live sched_domain
+level. Each contains a cpus string list and a parallel ratio cell
+array. CPU lists must form a disjoint partition of the complete possible
+mask at that level. Ratios are 0 through 100 inclusive. Zero means
+pressure on positive demand. A missing or invalid level uses the
+existing default; a nonzero runtime local/cross override takes priority.
+Local thresholds use reachable capacity and cross-group thresholds use
+the live fair budget after reservations. These are per-CPU thresholds
+within each domain and share the existing domain pressure state.
+
+frt
+---
+Optional coregroupN children. coverage-ratio is in 0 through 100 and
+defaults to 100 when omitted or zero, matching the donor. The task's RT
+demand is compared with that share of reachable capacity after DL
+reservation. active-ratio is in 0 through 100 and defaults to zero,
+which disables low-occupancy classification for the group. Occupancy
+uses the active and online CPUs' aggregate live capacity and fair,
+RT and DL demand. A higher idle domain receives a lower preference
+when another idle domain has smaller reference capacity. Coverage and
+occupancy rank CPUs within CPUpri eligibility. Generic RT retains its
+fallback. A missing or invalid child uses defaults; when every child
+is missing or invalid, the original Cadenza RT ranking applies.
+
+prefer-perf-service
+-------------------
+Children have distinct positive boost values matching the SchedTune
+preference and an ordered prefer-cpus string list. Optional
+light-prefer-cpus and heavy-prefer-cpus lists use the respective
+light-task-threshold and heavy-task-threshold for USS, and
+light-task-threshold-s and heavy-task-threshold-s for SSE. Thresholds
+are absolute utilization units, not percentages. Each pair defaults
+to 0 and 1024 and must be ordered within that range. Calibrated demand
+uses the fixed reference units of the current ABI. Legacy fallback
+uses generic PELT and the USS pair. The first eligible fitting group
+wins; normal masks are used if the applicable special masks fail.
+
+band
+----
+Ordered children specify a stage CPU-list string, a crowd percentage
+in 0 through 100 and a type cell. Type 1 requires each participating
+CPU to fit its occupancy threshold; type 2 tests the aggregate.
+Membership uses the schedtune.band setting of the task or its process
+leader. The chosen stage is a shared process hint; final task affinity,
+root domain, active mask, throttling and capacity still govern dispatch.
