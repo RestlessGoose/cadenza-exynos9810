@@ -13,14 +13,13 @@ enum ems_exec_class {
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 #include <linux/percpu.h>
 
-struct device_node;
-
 DECLARE_PER_CPU(unsigned long, ems_freq_scale);
 DECLARE_PER_CPU(unsigned int, ems_cpu_class_capacity[EMS_CLASS_COUNT]);
 
-void ems_init_cpu_class(unsigned int cpu, const struct device_node *node);
+void ems_init_cpu_classes(void);
 void sched_ems_exec(bool compat);
 #else
+static inline void ems_init_cpu_classes(void) {}
 static inline void sched_ems_exec(bool compat) {}
 #endif
 #endif

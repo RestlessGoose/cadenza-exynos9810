@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 #include <assert.h>
+#include <arpa/inet.h>
 #include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -104,13 +105,23 @@ static unsigned int fixture_class_capacity[8][EMS_CLASS_COUNT];
 #undef per_cpu
 #define per_cpu(var, cpu) fixture_class_capacity[cpu]
 #define cpumask_weight(ptr) __builtin_popcount((ptr)->bits)
+#define cpumask_clear(ptr) ((ptr)->bits = 0)
+#define cpumask_empty(ptr) (!(ptr)->bits)
+#define cpumask_subset(a, b) (!((a)->bits & ~(b)->bits))
+#define cpumask_intersects(a, b) ((a)->bits & (b)->bits)
+#define cpumask_equal(a, b) ((a)->bits == (b)->bits)
+#define cpumask_or(d, a, b) ((d)->bits = (a)->bits | (b)->bits)
 #define for_each_cpu(cpu, ptr) for ((cpu) = 0; (cpu) < 8; (cpu)++) if ((ptr)->bits & (1UL << (cpu)))
+#define __ro_after_init
+typedef u32 __be32;
+#define be32_to_cpup(p) ntohl(*(p))
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
 #define ENODEV 19
 #define EINVAL 22
 #define ENODATA 61
 #define pr_info(...) do {} while (0)
 #include "class-model.inc"
+#include "class-dt.inc"
 
 
 static void check_history(void)
@@ -240,9 +251,9 @@ static void check_energy(void)
 	struct ems_group_load load = { .active = 1 };
 	u64 mixed;
 
-	assert(ems_calibrated_capacity(1794000, EMS_A55_USS_INDEX) == 373);
-	assert(ems_calibrated_capacity(2002000, EMS_M3_USS_INDEX) == 758);
-	assert(ems_calibrated_capacity(2704000, EMS_M3_SSE_INDEX) == 990);
+	assert(ems_calibrated_capacity(1794000, 5496, 2704000ULL * 10000) == 373);
+	assert(ems_calibrated_capacity(2002000, 10000, 2704000ULL * 10000) == 758);
+	assert(ems_calibrated_capacity(2704000, 9671, 2704000ULL * 10000) == 990);
 	assert(!ems_energy_range(&group, 650000, 2002000, &range));
 	assert(range.ceiling == 758 && range.last == 1);
 	assert(!ems_group_energy(&group, 0, &load));
@@ -310,6 +321,9 @@ static void check_model(void)
 		fixture_class_capacity[cpu][EMS_SSE] = cpu < 4 ? 374 : 990;
 	}
 
+	ems_calibrate_model(model);
+	assert(model->split_status == EMS_SPLIT_DT_MISSING);
+	calibration = fixture_calibration;
 	/* Unmeasured OPP in either group prevents partial publication. */
 	m3.freq++;
 	ems_calibrate_model(model);
@@ -335,11 +349,54 @@ static void check_model(void)
 	free(model);
 }
 
+static void check_calibration(void)
+{
+	struct ems_calibration data = fixture_calibration;
+	cpumask_t possible = { .bits = 0xff };
+	struct ems_calibration_group group = {};
+	__be32 cells[] = { htonl(2704000), htonl(2664991), htonl(2522351) };
+
+	assert(!ems_decode_calibration_rows(NULL, 0, &group));
+	assert(!ems_decode_calibration_rows(cells, -1, &group));
+	assert(!ems_decode_calibration_rows(cells, sizeof(cells) - 1, &group));
+	assert(!ems_decode_calibration_rows(cells, sizeof(cells) * 33, &group));
+	assert(ems_decode_calibration_rows(cells, sizeof(cells), &group));
+	assert(group.count == 1 && group.rows[0].freq == 2704000);
+	assert(group.rows[0].aggregate[EMS_USS] == 2664991);
+	assert(group.rows[0].aggregate[EMS_SSE] == 2522351);
+
+	assert(ems_validate_calibration(&data, &possible));
+	data.norm_freq = 0;
+	assert(!ems_validate_calibration(&data, &possible));
+	data = fixture_calibration;
+	data.norm_index++;
+	assert(!ems_validate_calibration(&data, &possible));
+	data = fixture_calibration;
+	data.groups[0].index[EMS_SSE] = 0;
+	assert(!ems_validate_calibration(&data, &possible));
+	data = fixture_calibration;
+	data.groups[1].cpus.bits = 0x78;
+	assert(!ems_validate_calibration(&data, &possible));
+	data = fixture_calibration;
+	data.groups[0].rows[1] = data.groups[0].rows[0];
+	assert(!ems_validate_calibration(&data, &possible));
+	data = fixture_calibration;
+	data.groups[1].rows[0].aggregate[EMS_USS] = 0;
+	assert(!ems_validate_calibration(&data, &possible));
+	data = fixture_calibration;
+	data.groups[1].count--;
+	assert(!ems_validate_calibration(&data, &possible));
+	data = fixture_calibration;
+	data.groups[1].count = EMS_CALIBRATION_MAX_OPPS + 1;
+	assert(!ems_validate_calibration(&data, &possible));
+}
+
 int main(void)
 {
 	check_history();
 	check_pelt_lifecycle();
 	check_energy();
+	check_calibration();
 	check_model();
 	puts("PASS: split PELT history, migration, saturation, shared power and capped OPP scoring");
 }

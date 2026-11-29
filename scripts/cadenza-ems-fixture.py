@@ -344,16 +344,48 @@ def main():
         with (ROOT / "Documentation/cadenza/ems-uss-sse-calibration.csv").open() as data:
             model_rows = defaultdict(list)
             for row in csv.DictReader(data):
-                model_rows[row["cluster"]].append(
-                    (int(row["frequency_khz"]), int(row["power_uss_candidate_uw"]),
-                     int(row["power_sse_candidate_uw"])))
+                model_rows[row["cluster"]].append(row)
         class_source = (EMS / "class.c").read_text()
-        (tmp / "class-model.inc").write_text(class_source[class_source.index(
-            "struct ems_calibration_row {"):])
-        for cluster, rows in model_rows.items():
-            table = class_source.split(f"{cluster.lower()}_rows[] = {{", 1)[1].split("};", 1)[0]
-            assert rows == [tuple(map(int, match)) for match in
-                            re.findall(r"\{ (\d+), \{ (\d+), (\d+) \} \}", table)]
+        (tmp / "class-model.inc").write_text(class_source[
+            class_source.index("#define EMS_CALIBRATION_GROUPS"):
+            class_source.index("static bool __init ems_read_calibration_group")])
+        dt = (ROOT / "arch/arm64/boot/dts/exynos/exynos9810.dts").read_text()
+        dt = dt.split("calibration {", 1)[1]
+
+        def cells(text, name):
+            return tuple(map(int, re.search(rf"\b{name} = <([0-9 ]+)>;", text)[1].split()))
+
+        norm, = cells(dt, "normalization-khz")
+        index, = cells(dt, "normalization-index")
+        assert (norm, index) == (2704000, 10000)
+        config = [f".norm_freq = {norm}, .norm_index = {index}, .status = EMS_SPLIT_READY,",
+                  ".groups = {"]
+        for group, cluster in enumerate(("A55", "M3")):
+            text = dt.split(f"coregroup{group} {{", 1)[1].split("};", 1)[0]
+            low, high = map(int, re.search(r'cpus = "(\d+)-(\d+)";', text).groups())
+            ref, = cells(text, "reference-khz")
+            indices = cells(text, "capacity-indices")
+            table = text.split("opp-aggregates =", 1)[1]
+            values = [tuple(map(int, match)) for match in
+                      re.findall(r"<(\d+) (\d+) (\d+)>", table)]
+            rows = model_rows[cluster]
+            assert len(rows) == len(values)
+            assert ref == int(rows[-1]["frequency_khz"])
+            for (freq, uss, sse), row in zip(values, rows):
+                assert freq == int(row["frequency_khz"])
+                for cls, cost, speed in zip(("uss", "sse"), (uss, sse), indices):
+                    assert speed == int(row[f"mips_index_{cls}"])
+                    assert cost == int(row[f"power_{cls}_candidate_uw"])
+                    assert freq * speed * 1024 // (norm * index) == int(row[f"capacity_{cls}_fit"])
+            mask = sum(1 << cpu for cpu in range(low, high + 1))
+            config.append(f"{{ .cpus.bits = {mask}, .ref_freq = {ref},"
+                          f" .index = {{ {indices[0]}, {indices[1]} }},"
+                          f" .count = {len(values)}, .rows = {{")
+            config.extend(f"{{ {freq}, {{ {uss}, {sse} }} }}," for freq, uss, sse in values)
+            config.append("} },")
+        (tmp / "class-dt.inc").write_text(
+            "static const struct ems_calibration fixture_calibration = {\n" +
+            "\n".join(config) + "\n} };\n")
         subprocess.run(
             cc + ["-std=gnu11", "-O2", "-DCONFIG_SCHED_EMS_USS_SSE", "-I", tmp, "-I", EMS,
                   ROOT / "scripts/cadenza-ems-class-fixture.c", EMS / "energy.c", "-o", binary],

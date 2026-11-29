@@ -82,3 +82,35 @@ CPU to fit its occupancy threshold; type 2 tests the aggregate.
 Membership uses the schedtune.band setting of the task or its process
 leader. The chosen stage is a shared process hint; final task affinity,
 root domain, active mask, throttling and capacity still govern dispatch.
+
+calibration
+-----------
+Optional split USS/SSE model under CONFIG_SCHED_EMS_USS_SSE.
+normalization-khz and normalization-index are single nonzero cells.
+The normalized axis is floor(1024 * kHz * class_index /
+(normalization-khz * normalization-index)). A group's USS reference must
+match both normalization cells. All class maxima must fit the same
+1024 scale. For the current model the fixed reference is AArch64 M3
+at 2704000 kHz and a performance index of 10000. CPUFreq table
+truncation and runtime limits do not change that scale.
+
+Two available children, coregroup0 and coregroup1, each supply:
+
+- cpus: one CPU-list string. Both masks must partition possible CPUs
+  and match the actual energy and CPUFreq performance groups.
+- reference-khz: one cell matching the uncapped CAL reference.
+- capacity-indices: two nonzero cells in USS, SSE order.
+- opp-aggregates: 1 to 32 triples of kHz, USS cost, SSE cost. Frequencies
+  must be strictly ascending and end at reference-khz. Each cost is a
+  positive, microwatt-derived single-worker aggregate estimate. The
+  current rows include measured and interpolated costs. They do not
+  separately measure per-core power, shared power, or idle leakage.
+  Cadenza partitions the estimates using the legacy dimensionless
+  core/shared ratio as before.
+
+All live CPUFreq OPPs must match exactly. Keep a reference row even
+when a board restricts the enumerated OPPs. Override complete cell
+arrays on a board. Missing, disabled or malformed calibration, a
+topology/reference mismatch or a missing live row makes both groups
+use the legacy energy model. Parsing happens before secondary CPUs
+start accounting; runtime OPP admission still uses ACME and PM QoS.

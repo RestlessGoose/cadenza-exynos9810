@@ -26,6 +26,8 @@ static void ems_show_states(struct seq_file *m, const char *name,
 
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 static const char * const ems_split_reasons[] = {
+	[EMS_SPLIT_DT_MISSING] = "missing_dt_calibration",
+	[EMS_SPLIT_DT_INVALID] = "invalid_dt_calibration",
 	[EMS_SPLIT_TOPOLOGY] = "unsupported_topology",
 	[EMS_SPLIT_REFERENCE] = "unsupported_reference",
 	[EMS_SPLIT_CPU_CLASS] = "cpu_class_mismatch",

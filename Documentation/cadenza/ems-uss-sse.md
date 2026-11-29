@@ -90,7 +90,17 @@ The [calibration ledger](ems-uss-sse-calibration.md) and its CSV preserve
 the measured and interpolated provenance. M3 capacity 1024 still refers
 to the 2704 MHz calibration point, even with the lower enumerated
 CPUFreq maximum. There is no OPP addition or rescaling of the live
-reference. At every live OPP, the estimator divides class work by
+reference. Phase XIII-E.2 puts the fixed performance indices and
+integer aggregate estimates in `/cpus/ems/calibration` in the common
+Exynos9810 DTS. ARM64 topology initialization validates the complete
+table and installs the class PELT scales before bringing up secondary
+CPUs. Once ACME is ready, EMS checks each live OPP and the observed
+topology against that table and admits both groups together. A missing
+or invalid DT table selects the legacy model and is reported in
+`split_fallback`. A board can override a complete table or group in
+the merged DT.
+
+At every live OPP, the estimator divides class work by
 that row's class capacity to calculate duty. A mixed core uses both
 columns. For an already saturated core, the score caps total duty at
 one while preserving the class mix to Q10 precision.
