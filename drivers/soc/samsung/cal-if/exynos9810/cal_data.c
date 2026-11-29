@@ -220,6 +220,7 @@ int asv_ids_information(enum ids_info id)
 
 #if defined(CONFIG_SEC_PM_DEBUG) && defined(CONFIG_DEBUG_FS)
 #include <linux/debugfs.h>
+#include "../fvmap_asv.h"
 
 #define ASV_SUMMARY_SZ	(dvfs_cp - dvfs_mif + 1)
 
@@ -230,6 +231,7 @@ static int asv_summary_show(struct seq_file *s, void *d)
 		"INTCAM", "FSYS", "CAM", "DISP", "AUD", "IVA", "SCORE", "CP" };
 
 	seq_printf(s, "Table ver: %d\n", asv_get_table_ver());
+	seq_printf(s, "CAL selector: %u\n", asv_table_ver);
 
 	for (i = 0; i < ASV_SUMMARY_SZ ; i++)
 		seq_printf(s, "%s: %d\n", label[i], asv_get_grp(dvfs_mif + i));

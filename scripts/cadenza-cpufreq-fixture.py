@@ -86,6 +86,11 @@ struct sugov_cpu {
 struct rq { struct { struct { unsigned long util_avg; } avg; } rt; };
 struct kobject;
 struct kobj_attribute;
+struct rate_volt {
+    unsigned int rate, volt;
+};
+#define FVMAP_SIZE 8192
+#define IS_ALIGNED(x, a) (!((x) & ((a) - 1)))
 
 static unsigned long freq_scale[CPUS], ems_freq_scale[CPUS], max_freq_scale[CPUS];
 static struct sugov_cpu sugov_cpu[CPUS];
@@ -332,13 +337,47 @@ static void check_dm_and_parser(void)
     assert(ensure_perf_qos[0] == 0 && ensure_perf_qos[1] == 100);
 }
 
+static void check_extra_low_opp(void)
+{
+    unsigned long rates[] = { 2314000, 650000, 598000, 546000 };
+    struct rate_volt rows[] = { { 650000, 700000 }, { 546000, 640000 },
+                               { 598000, 675000 } };
+    unsigned int uv = 0;
+
+    assert(exynos_cpufreq_extra_low_index(rates, 4, 598000, 598000, 650000, 2314000) == 2);
+    assert(exynos_cpufreq_extra_low_index(rates, 2, 598000, 598000, 650000, 2314000) == -ENODATA);
+    assert(exynos_cpufreq_extra_low_index(rates, 4, 0, 598000, 650000, 2314000) == -ERANGE);
+    assert(exynos_cpufreq_extra_low_index(rates, 4, 598000, 650000, 650000, 2314000) == -ERANGE);
+    assert(exynos_cpufreq_extra_low_index(rates, 4, 598000, 598000, 650000, 546000) == -ERANGE);
+    assert(exynos_cpufreq_extra_low_index(rates, 4, 650000, 598000, 650000, 2314000) == -ERANGE);
+    rates[3] = 598000;
+    assert(exynos_cpufreq_extra_low_index(rates, 4, 598000, 598000, 650000, 2314000) == -EINVAL);
+
+    assert(fvmap_rate_span_valid(256, 3));
+    assert(fvmap_rate_span_valid(FVMAP_SIZE - 8, 1));
+    assert(!fvmap_rate_span_valid(FVMAP_SIZE - 8, 2));
+    assert(!fvmap_rate_span_valid(257, 3));
+    assert(!fvmap_rate_span_valid(0, 3));
+
+    assert(fvmap_match_opp(rows, 3, 598000, &uv) == 0 && uv == 675000);
+    assert(fvmap_match_opp(rows, 2, 598000, &uv) == -ENODATA && uv == 675000);
+    assert(fvmap_match_opp(NULL, 0, 598000, &uv) == -ENODATA);
+    rows[2].volt = 0;
+    assert(fvmap_match_opp(rows, 3, 598000, &uv) == -EINVAL);
+    rows[2].volt = 675000;
+    rows[1].rate = 598000;
+    assert(fvmap_match_opp(rows, 3, 598000, &uv) == -EINVAL);
+}
+
 int main(void)
 {
     check_frequency_scale();
     check_local_retry();
     check_shared_and_rt();
     check_dm_and_parser();
+    check_extra_low_opp();
     puts("PASS: CPUFreq scale rollback, sparse-mask local work, retry, stale siblings, RT, DM and QoS parser");
+    puts("PASS: additional OPP CAL bounds and exact FVMAP matching");
 }
 """
 
@@ -368,6 +407,9 @@ def main():
         source += function(gov, signature)
     source += function(dm, "static int scale_dm_order") + function(dm, "static int scaling_callback")
     source += function("kernel/sched/platform_boost.c", "static ssize_t store_ensure_perf")
+    source += function("drivers/cpufreq/exynos-acme.c", "static int exynos_cpufreq_extra_low_index")
+    for signature in ("static bool fvmap_rate_span_valid", "static int fvmap_match_opp"):
+        source += function("drivers/soc/samsung/cal-if/fvmap.c", signature)
     with tempfile.TemporaryDirectory(prefix="cadenza-cpufreq-fixture.") as stage:
         path = Path(stage)
         c_path = path / "fixture.c"

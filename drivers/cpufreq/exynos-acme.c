@@ -20,6 +20,8 @@
 #include <linux/pm_opp.h>
 #include <linux/exynos-ss.h>
 #include <linux/cpu_cooling.h>
+#include <linux/debugfs.h>
+#include <linux/seq_file.h>
 #include <linux/suspend.h>
 
 #include <soc/samsung/cal-if.h>
@@ -923,15 +925,83 @@ static unsigned int exynos_cpufreq_compact_dm_table(struct exynos_dm_freq *rows,
 	return count;
 }
 
+static int exynos_cpufreq_extra_low_index(const unsigned long *rates,
+					 unsigned int count, unsigned int rate,
+					 unsigned int cal_min, unsigned int min,
+					 unsigned int max)
+{
+	int index = -ENODATA;
+	unsigned int i;
+
+	if (!rate || !cal_min || rate < cal_min || rate >= min || rate > max)
+		return -ERANGE;
+
+	for (i = 0; i < count; i++) {
+		if (rates[i] != rate)
+			continue;
+		if (index >= 0)
+			return -EINVAL;
+		index = i;
+	}
+
+	return index;
+}
+
+static __init int init_extra_low_opp(struct exynos_cpufreq_domain *domain,
+				     const unsigned long *rates, struct device *dev)
+{
+	const char *prop = "cadenza,extra-low-opp-khz";
+	unsigned int rate = 0, voltage, qos_class;
+	int index, ret = -EINVAL;
+
+	if (!of_find_property(domain->dn, prop, NULL))
+		return -ENOENT;
+
+	if (of_property_count_u32_elems(domain->dn, prop) != 1 ||
+	    of_property_read_u32(domain->dn, prop, &rate) ||
+	    of_property_read_u32(domain->dn, "pm_qos-max-class", &qos_class) ||
+	    qos_class != PM_QOS_CLUSTER1_FREQ_MAX)
+		goto reject;
+
+	index = exynos_cpufreq_extra_low_index(rates, domain->table_size, rate,
+				cal_dfs_get_min_freq(domain->cal_id),
+				domain->min_freq, domain->max_freq);
+	if (index < 0) {
+		ret = index;
+		goto reject;
+	}
+
+	ret = cal_dfs_get_opp_voltage(domain->cal_id, rate, &voltage);
+	if (ret) {
+		pr_warn("domain%d: no valid FVMAP pair for %u kHz: %d\n",
+			domain->id, rate, ret);
+		goto reject;
+	}
+
+	ret = dev ? dev_pm_opp_add(dev, rate * 1000UL, voltage) : -ENODEV;
+	if (ret)
+		goto reject;
+
+	domain->min_freq = rate;
+	pr_info("domain%d: admitted extra OPP %u kHz at %u uV\n",
+		domain->id, rate, voltage);
+	return index;
+
+reject:
+	pr_warn("domain%d: rejected extra OPP %u kHz: %d\n",
+		domain->id, rate, ret);
+	return ret;
+}
+
 static __init int init_table(struct exynos_cpufreq_domain *domain)
 {
-	unsigned int index;
+	unsigned int index, base_min = domain->min_freq;
 	unsigned long *table;
 	unsigned int *volt_table;
 	struct exynos_cpufreq_dm *dm;
 	struct exynos_ufc *ufc;
 	struct device *dev;
-	int ret = 0;
+	int extra_index, ret = 0;
 
 	/*
 	 * Initialize frequency and voltage table of domain.
@@ -949,7 +1019,7 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 	}
 
 	cal_dfs_get_rate_table(domain->cal_id, table);
-	cal_dfs_get_asv_table(domain->cal_id, volt_table);
+	cal_dfs_get_asv_table(domain->cal_id, volt_table, domain->table_size);
 
 	if (domain->opp_max_freq) {
 		unsigned int max = exynos_cpufreq_cal_floor(table, domain->table_size,
@@ -966,21 +1036,20 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 		}
 	}
 
+	dev = get_cpu_device(cpumask_first_and(&domain->cpus, cpu_online_mask));
+	extra_index = init_extra_low_opp(domain, table, dev);
 	for (index = 0; index < domain->table_size; index++) {
 		domain->freq_table[index].driver_data = index;
 
-		if (!exynos_cpufreq_rate_valid(table[index], domain->min_freq, domain->max_freq))
-			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
-		else {
-			struct cpumask mask;
+		if ((int)index == extra_index) {
 			domain->freq_table[index].frequency = table[index];
-			/* Add OPP table to first cpu of domain */
-			dev = get_cpu_device(cpumask_first(&domain->cpus));
-			if (!dev)
-				continue;
-			cpumask_and(&mask, &domain->cpus, cpu_online_mask);
-			dev_pm_opp_add(get_cpu_device(cpumask_first(&mask)),
-					table[index] * 1000, volt_table[index]);
+		} else if (exynos_cpufreq_rate_valid(table[index], base_min,
+						   domain->max_freq)) {
+			domain->freq_table[index].frequency = table[index];
+			if (dev)
+				dev_pm_opp_add(dev, table[index] * 1000, volt_table[index]);
+		} else {
+			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
 		}
 
 		/* Initialize table of DVFS manager constraint */
@@ -1423,6 +1492,40 @@ static int __init exynos_cpufreq_init_envelope(void)
 }
 #endif
 
+#ifdef CONFIG_DEBUG_FS
+static int exynos_cpufreq_readback_show(struct seq_file *s, void *unused)
+{
+	struct exynos_cpufreq_domain *domain;
+
+	get_online_cpus();
+	list_for_each_entry(domain, &domains, list) {
+		unsigned long actual = 0;
+
+		mutex_lock(&domain->lock);
+		if (domain->enabled && cpumask_intersects(&domain->cpus, cpu_online_mask))
+			actual = cal_dfs_get_rate(domain->cal_id);
+		seq_printf(s, "domain=%u cpus=%*pbl cal_id=%#x cal_khz=%lu cached_khz=%u boot_khz=%u resume_khz=%u\n",
+			   domain->id, cpumask_pr_args(&domain->cpus), domain->cal_id,
+			   actual, domain->old, domain->boot_freq, domain->resume_freq);
+		mutex_unlock(&domain->lock);
+	}
+	put_online_cpus();
+	return 0;
+}
+
+static int exynos_cpufreq_readback_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, exynos_cpufreq_readback_show, NULL);
+}
+
+static const struct file_operations exynos_cpufreq_readback_fops = {
+	.open = exynos_cpufreq_readback_open,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
+#endif
+
 static int __init exynos_cpufreq_init(void)
 {
 	struct device_node *dn = NULL;
@@ -1496,6 +1599,11 @@ static int __init exynos_cpufreq_init(void)
 
 #ifdef CONFIG_CADENZA_POWER_ENVELOPE
 	exynos_cpu_hotplug_cpufreq_ready();
+#endif
+
+#ifdef CONFIG_DEBUG_FS
+	debugfs_create_file("exynos_cpufreq_readback", 0444, NULL, NULL,
+			    &exynos_cpufreq_readback_fops);
 #endif
 
 	pr_info("Initialized Exynos cpufreq driver\n");

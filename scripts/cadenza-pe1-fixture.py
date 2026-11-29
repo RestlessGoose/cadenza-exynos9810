@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
         + section(acme, "static unsigned int\nexynos_cpufreq_opp_floor",
                   "static int __exynos_cpufreq_target")
         + section(acme, "static bool exynos_cpufreq_rate_valid",
-                  "static __init int init_table")
+                  "static int exynos_cpufreq_extra_low_index")
     )
     source = (root / "arch/arm64/boot/dts/samsung/exynos9810-crownlte_eur_open_26.dts").read_text()
     domain = re.search(r"\bcpufreq \{\s*domain@1 \{([^}]+)", source)[1]

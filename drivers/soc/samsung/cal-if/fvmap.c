@@ -227,27 +227,75 @@ int fvmap_set_raw_voltage_table(unsigned int id, int uV)
 	return 0;
 }
 
-int fvmap_get_voltage_table(unsigned int id, unsigned int *table)
+static bool fvmap_rate_span_valid(unsigned int offset, unsigned int count)
 {
-	struct fvmap_header *fvmap_header = fvmap_base;
-	struct rate_volt_header *fv_table;
-	int idx, i;
-	int num_of_lv;
+	return offset && IS_ALIGNED(offset, sizeof(unsigned int)) &&
+		offset < FVMAP_SIZE &&
+		count <= (FVMAP_SIZE - offset) / sizeof(struct rate_volt);
+}
 
-	if (!IS_ACPM_VCLK(id))
+static const struct rate_volt *fvmap_get_opps(unsigned int id,
+					     unsigned int *count)
+{
+	const struct fvmap_header *header = fvmap_base;
+	unsigned int idx = GET_IDX(id);
+	unsigned int offset;
+
+	*count = 0;
+	if (!header || !IS_ACPM_VCLK(id) ||
+	    idx >= cmucal_get_list_size(ACPM_VCLK_TYPE))
+		return NULL;
+
+	offset = header[idx].o_ratevolt;
+	if (!fvmap_rate_span_valid(offset, header[idx].num_of_lv))
+		return NULL;
+
+	*count = header[idx].num_of_lv;
+	return fvmap_base + offset;
+}
+
+int fvmap_get_voltage_table(unsigned int id, unsigned int *table,
+			    unsigned int size)
+{
+	const struct rate_volt *rows;
+	unsigned int count, i;
+
+	rows = fvmap_get_opps(id, &count);
+	if (count > size)
 		return 0;
+	for (i = 0; i < count; i++)
+		table[i] = rows[i].volt;
 
-	idx = GET_IDX(id);
+	return count;
+}
 
-	fvmap_header = fvmap_base;
-	fv_table = fvmap_base + fvmap_header[idx].o_ratevolt;
-	num_of_lv = fvmap_header[idx].num_of_lv;
+static int fvmap_match_opp(const struct rate_volt *rows, unsigned int count,
+			   unsigned int rate, unsigned int *microvolt)
+{
+	unsigned int i, voltage = 0;
 
-	for (i = 0; i < num_of_lv; i++)
-		table[i] = fv_table->table[i].volt;
+	for (i = 0; i < count; i++) {
+		if (rows[i].rate != rate)
+			continue;
+		if (voltage || !rows[i].volt)
+			return -EINVAL;
+		voltage = rows[i].volt;
+	}
 
-	return num_of_lv;
+	if (!voltage)
+		return -ENODATA;
+	*microvolt = voltage;
+	return 0;
+}
 
+int fvmap_get_opp_voltage(unsigned int id, unsigned int rate,
+			  unsigned int *microvolt)
+{
+	const struct rate_volt *rows;
+	unsigned int count;
+
+	rows = fvmap_get_opps(id, &count);
+	return fvmap_match_opp(rows, count, rate, microvolt);
 }
 
 int fvmap_get_raw_voltage_table(unsigned int id)
@@ -495,6 +543,11 @@ static void fvmap_copy_from_sram(void *map_base, void __iomem *sram_base)
 		pr_info("  num_of_lv      : %d\n", dst->num_of_lv);
 		pr_info("  num_of_members : %d\n", dst->num_of_members);
 
+		if (!fvmap_rate_span_valid(dst->o_ratevolt, dst->num_of_lv)) {
+			pr_warn("invalid FVMAP rate/voltage span for %s\n", vclk->name);
+			continue;
+		}
+
 		old = sram_base + dst->o_ratevolt;
 		new = map_base + dst->o_ratevolt;
 
@@ -538,6 +591,8 @@ int fvmap_init(void __iomem *sram_base)
 	struct kobject *kobj;
 
 	map_base = kzalloc(FVMAP_SIZE, GFP_KERNEL);
+	if (!map_base)
+		return -ENOMEM;
 
 	fvmap_base = map_base;
 	sram_fvmap_base = sram_base;
