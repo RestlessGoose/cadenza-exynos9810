@@ -10,6 +10,7 @@
 #include "../sched.h"
 #include "model.h"
 #include "native-policy.h"
+#include "pressure.h"
 
 #define EMS_MAX_BAND_STAGES 8
 
@@ -66,14 +67,13 @@ bool ems_band_stage_available(const struct ems_band_stage *stage,
 	int cpu;
 
 	for_each_cpu_and(cpu, &stage->cpus, sched_domain_span(sd)) {
-		unsigned long util, cap;
+		unsigned long util, orig, cap;
 
 		if (!cpu_active(cpu) || !cpu_online(cpu))
 			continue;
-		cap = capacity_of(cpu);
+		ems_pressure_values(cpu, &util, &orig, &cap);
 		if (!cap || !ems_policy_range(cpu))
 			return false;
-		util = cpu_util(cpu);
 		if (!stage->aggregate && !ems_band_has_room(util, cap, stage->crowd))
 			return false;
 		util_sum += util;

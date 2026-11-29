@@ -60,11 +60,85 @@ static inline unsigned int ems_fair_capacity(struct rq *rq, unsigned int ceiling
 	return ems_scale_fair_capacity(orig, fair, ceiling);
 }
 
-static inline unsigned long ems_cfs_util(int cpu, struct task_struct *p,
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+static inline struct ems_class_util ems_read_class_util(const struct ems_pelt_avg *avg)
+{
+	/* Independent remote samples, like the legacy PELT snapshot. */
+	return (struct ems_class_util) { .value = {
+		READ_ONCE(avg->avg[EMS_USS]), READ_ONCE(avg->avg[EMS_SSE]),
+	} };
+}
+
+static inline struct ems_class_util ems_cfs_class_util(int cpu, struct task_struct *p,
+						      bool accounted)
+{
+	struct ems_class_util util = ems_read_class_util(&cpu_rq(cpu)->cfs.avg.ems_running);
+
+	if (accounted && cpu == task_cpu(p)) {
+		struct ems_class_util task = ems_read_class_util(&p->se.avg.ems_running);
+
+		util.value[EMS_USS] = ems_remove_util(util.value[EMS_USS], task.value[EMS_USS]);
+		util.value[EMS_SSE] = ems_remove_util(util.value[EMS_SSE], task.value[EMS_SSE]);
+	}
+	return util;
+}
+#endif
+
+static inline unsigned int ems_task_util_group(const struct ems_group *group,
+					       struct task_struct *p, unsigned int legacy)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group))
+		return ems_uss_util(ems_read_class_util(&p->se.avg.ems_running), group->class_max);
+#endif
+	return legacy;
+}
+
+static inline unsigned int ems_task_runnable_group(const struct ems_group *group,
+						   struct task_struct *p)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group))
+		return ems_uss_util(ems_read_class_util(&p->se.avg.ems_runnable), group->class_max);
+#endif
+	return ems_task_runnable(p);
+}
+
+static inline unsigned int ems_task_capacity(const struct ems_group *group,
+					      struct task_struct *p,
+					      unsigned int capacity)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group) && READ_ONCE(p->se.ems_class) == EMS_SSE)
+		return div_u64((u64)capacity * group->class_max[EMS_SSE],
+			       group->class_max[EMS_USS]);
+#endif
+	return capacity;
+}
+
+/* RT is still a generic USS-equivalent demand. Translate the legacy scale once. */
+static inline unsigned long ems_rt_util_group(const struct ems_group *group, struct rq *rq)
+{
+	unsigned long rt = READ_ONCE(rq->rt.avg.util_avg);
+
+	if (ems_group_calibrated(group))
+		rt = div_u64((u64)rt * ems_max_capacity(group), ems_legacy_capacity(group));
+	return rt;
+}
+
+static inline unsigned long ems_cfs_util(const struct ems_group *group, int cpu,
+					 struct task_struct *p,
 				 unsigned int task_util, bool accounted,
 				 unsigned int original)
 {
-	unsigned long fair = READ_ONCE(cpu_rq(cpu)->cfs.avg.util_avg);
+	unsigned long fair;
+
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group))
+		return min(ems_uss_util(ems_cfs_class_util(cpu, p, accounted), group->class_max),
+			   original);
+#endif
+	fair = READ_ONCE(cpu_rq(cpu)->cfs.avg.util_avg);
 
 	if (accounted && cpu == task_cpu(p))
 		fair = ems_remove_util(fair, task_util);

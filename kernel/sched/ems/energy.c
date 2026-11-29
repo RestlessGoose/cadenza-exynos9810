@@ -25,7 +25,7 @@ int ems_energy_range(const struct ems_group *group, unsigned int min_freq,
 	/* All mappable OPPs form a contiguous interval in frequency order. */
 	if (!opps[range->first].capacity || !opps[range->last].capacity)
 		return -ERANGE;
-	range->ceiling = opps[range->last].capacity;
+	range->ceiling = ems_opp_capacity(group, &opps[range->last]);
 	return 0;
 }
 
@@ -73,13 +73,65 @@ void ems_energy_add(struct ems_group_load *load, unsigned int old_util,
 		load->busy++;
 }
 
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+static bool ems_class_load_fits(const struct ems_opp *opp, const struct ems_group_load *load)
+{
+	unsigned int cpu, uss = opp->class_capacity[EMS_USS];
+	unsigned int sse = opp->class_capacity[EMS_SSE];
+
+	for (cpu = 0; cpu < load->active; cpu++) {
+		const unsigned int *util = load->classes[cpu].value;
+
+		if ((u64)util[EMS_USS] * sse + (u64)util[EMS_SSE] * uss > (u64)uss * sse)
+			return false;
+	}
+	return true;
+}
+
+static u64 ems_class_energy(const struct ems_opp *opp, const struct ems_group_load *load)
+{
+	u64 energy = 0, shared_duty = 0;
+	unsigned int cpu;
+
+	for (cpu = 0; cpu < load->active; cpu++) {
+		const unsigned int *util = load->classes[cpu].value;
+		u64 uss = div_u64((u64)util[EMS_USS] * SCHED_CAPACITY_SCALE,
+				  opp->class_capacity[EMS_USS]);
+		u64 sse = div_u64((u64)util[EMS_SSE] * SCHED_CAPACITY_SCALE,
+				  opp->class_capacity[EMS_SSE]);
+		u64 duty = uss + sse;
+
+		/* Preserve the class mix if an existing CPU is over capacity. */
+		if (duty > SCHED_CAPACITY_SCALE) {
+			uss = div64_u64(uss * SCHED_CAPACITY_SCALE, duty);
+			sse = SCHED_CAPACITY_SCALE - uss;
+			duty = SCHED_CAPACITY_SCALE;
+		}
+		energy += uss * opp->class_core_power[EMS_USS];
+		energy += sse * opp->class_core_power[EMS_SSE];
+		shared_duty += duty;
+	}
+
+	/* One shared charge. Absolute idle and leakage are uncalibrated. */
+	return energy + min_t(u64, shared_duty, SCHED_CAPACITY_SCALE) * opp->class_shared_power;
+}
+#endif
+
 unsigned int ems_energy_state(const struct ems_group *group,
 			      const struct ems_state_range *range,
 			      const struct ems_group_load *load)
 {
 	unsigned int idx = range->first;
 
-	while (idx < range->last && group->opps[idx].capacity < load->peak)
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group)) {
+		while (idx < range->last && !ems_class_load_fits(&group->opps[idx], load))
+			idx++;
+		return idx;
+	}
+#endif
+
+	while (idx < range->last && ems_opp_capacity(group, &group->opps[idx]) < load->peak)
 		idx++;
 	return idx;
 }
@@ -92,6 +144,10 @@ u64 ems_group_energy(const struct ems_group *group, unsigned int state,
 	const struct ems_opp *opp = &group->opps[state];
 	u64 busy, shared_busy, energy;
 
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group))
+		return ems_class_energy(opp, load);
+#endif
 	if (!load->active)
 		return 0;
 

@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0
 """Exercise the EMS arithmetic and the seven Note9 limit combinations on a host."""
 
+import csv
+from collections import defaultdict
 import os
 from pathlib import Path
 import re
@@ -181,8 +183,12 @@ struct idle_state { unsigned long power; };
 """,
     "math64.h": """#define div_u64(a, b) ((a) / (b))
 #define div64_ul(a, b) ((a) / (b))
+#define div64_u64(a, b) ((a) / (b))
 #define DIV_ROUND_UP_ULL(a, b) (((a) + (b) - 1) / (b))
 """,
+    "sched_ems.h": (ROOT / "include/linux/sched_ems.h").read_text().split(
+        "#ifdef CONFIG_SCHED_EMS_USS_SSE", 1)[0].replace(
+        "#include <linux/types.h>", "") + "#endif\n",
     "errno.h": "#define ENOENT 2\n#define ERANGE 34\n",
 }
 
@@ -278,7 +284,7 @@ def main():
 
         pressure = (EMS / "pressure.c").read_text()
         start = pressure.index("static struct sched_domain_shared *ems_pressure_shared(")
-        end = pressure.index("void ems_pressure_update_cpu(")
+        end = pressure.index("void ems_pressure_values(")
         (tmp / "pressure.inc").write_text(pressure[start:end])
         subprocess.run(
             cc + ["-std=gnu11", "-O2", "-I", tmp,
@@ -299,6 +305,44 @@ def main():
         subprocess.run(
             cc + ["-std=gnu11", "-O2", "-I", tmp,
                   ROOT / "scripts/cadenza-ems-accounting-fixture.c", "-o", binary],
+            check=True,
+        )
+        subprocess.run([binary], check=True)
+
+        split = fair.split("static inline void ems_pelt_update(", 1)[1].split(
+            "\n#endif", 1)[0]
+        start = split.index("static inline void ems_pelt_account(")
+        end = split.index("static inline void ems_pelt_sub(", start)
+        (tmp / "class-accounting.inc").write_text(
+            fair[fair.index("static const u32 runnable_avg_yN_inv"):
+                 fair.index("/*", fair.index("static const u32 runnable_avg_yN_inv"))]
+            + "u64 decay_load(u64 val, u64 n)" + decay + "\n}\n"
+            + "static inline void ems_pelt_update(" + split[:start] + split[end:]
+        )
+        # Accounting helpers execute on the host. Check how the kernel lifecycle
+        # wires them to the existing CFS migration, exit, and hierarchy hooks.
+        assert fair.index("update_load_avg(se, UPDATE_TG);", fair.index("void sched_ems_exec(")) < fair.index(
+            "WRITE_ONCE(p->se.ems_class, class);")
+        assert fair.count("atomic_long_add(se->avg.ems_running.sum[") == 2
+        assert "ems_pelt_attach(&cfs_rq->avg.ems_running, &se->avg.ems_running);" in fair
+        assert "ems_pelt_sub(avg, i, se->avg.ems_running.sum[i]);" in fair
+        assert "ems_propagate_class(cfs_rq, se);" in fair
+        with (ROOT / "Documentation/cadenza/ems-uss-sse-calibration.csv").open() as data:
+            model_rows = defaultdict(list)
+            for row in csv.DictReader(data):
+                model_rows[row["cluster"]].append(
+                    (int(row["frequency_khz"]), int(row["power_uss_candidate_uw"]),
+                     int(row["power_sse_candidate_uw"])))
+        class_source = (EMS / "class.c").read_text()
+        (tmp / "class-model.inc").write_text(class_source[class_source.index(
+            "struct ems_calibration_row {"):])
+        for cluster, rows in model_rows.items():
+            table = class_source.split(f"{cluster.lower()}_rows[] = {{", 1)[1].split("};", 1)[0]
+            assert rows == [tuple(map(int, match)) for match in
+                            re.findall(r"\{ (\d+), \{ (\d+), (\d+) \} \}", table)]
+        subprocess.run(
+            cc + ["-std=gnu11", "-O2", "-DCONFIG_SCHED_EMS_USS_SSE", "-I", tmp, "-I", EMS,
+                  ROOT / "scripts/cadenza-ems-class-fixture.c", EMS / "energy.c", "-o", binary],
             check=True,
         )
         subprocess.run([binary], check=True)

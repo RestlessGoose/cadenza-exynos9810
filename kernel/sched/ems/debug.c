@@ -40,6 +40,8 @@ static int ems_model_show(struct seq_file *m, void *unused)
 
 	seq_printf(m, "model=ready groups=%u capacity_scale=%lu cost=relative\n",
 		   model->nr_groups, (unsigned long)SCHED_CAPACITY_SCALE);
+	seq_printf(m, "class_accounting=%s\n",
+		   ems_group_calibrated(&model->groups[0]) ? "uss-sse-calibrated" : "legacy");
 	seq_printf(m, "ontime_up_pct=%u ontime_down_pct=%u ontime_residency_us=%u\n",
 		   model->ontime_up_pct, model->ontime_down_pct,
 		   model->ontime_residency_us);
@@ -70,6 +72,13 @@ static int ems_model_show(struct seq_file *m, void *unused)
 			seq_printf(m, "    opp[%u] khz=%u capacity=%u core_cost=%u shared_cost=%u\n",
 				   j, opp->freq, opp->capacity, opp->core_power,
 				   opp->shared_power);
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+			if (ems_group_calibrated(group))
+				seq_printf(m, "      uss=%u sse=%u core_proxy_uw=%u/%u shared_proxy_uw=%u\n",
+					   opp->class_capacity[EMS_USS], opp->class_capacity[EMS_SSE],
+					   opp->class_core_power[EMS_USS], opp->class_core_power[EMS_SSE],
+					   opp->class_shared_power);
+#endif
 		}
 	}
 	put_online_cpus();

@@ -10,6 +10,7 @@
 #include "../sched.h"
 #include "native-policy.h"
 #include "pressure.h"
+#include "util.h"
 
 static unsigned int pressure_ratios;
 
@@ -92,15 +93,49 @@ void ems_pressure_scan(struct sched_domain *sd, u64 token, bool busy, bool compl
 	}
 }
 
+void ems_pressure_values(int cpu, unsigned long *util, unsigned long *orig,
+			  unsigned long *fair)
+{
+	*orig = capacity_orig_of(cpu);
+	*fair = capacity_of(cpu);
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	{
+		const struct ems_model *model = ems_model_get();
+		const struct ems_group *group = model ? ems_group_for_cpu(model, cpu) : NULL;
+
+		if (ems_group_calibrated(group)) {
+			unsigned int max_cap = ems_max_capacity(group);
+			unsigned int legacy = ems_legacy_capacity(group);
+			struct ems_class_util classes =
+				ems_read_class_util(&cpu_rq(cpu)->cfs.avg.ems_running);
+
+			*orig = div_u64((u64)*orig * max_cap, legacy);
+			*fair = div_u64((u64)*fair * max_cap, legacy);
+			*util = min_t(unsigned long, ems_uss_util(classes, group->class_max), max_cap);
+			return;
+		}
+	}
+#endif
+	*util = cpu_util(cpu);
+}
+
+bool ems_cpu_pressure(int cpu, bool local, unsigned int ratios)
+{
+	unsigned long util, orig, fair;
+
+	ems_pressure_values(cpu, &util, &orig, &fair);
+	return ems_lbt_configured_pressure(util, orig, fair, local, ratios);
+}
+
 void ems_pressure_update_cpu(struct rq *rq)
 {
 	unsigned int cpu = cpu_of(rq), ratios = ems_pressure_ratios();
-	unsigned long util = cpu_util(cpu);
-	unsigned long orig = capacity_orig_of(cpu), fair = capacity_of(cpu);
+	unsigned long util, orig, fair;
 	struct sched_domain *sd;
 
 	if (!cpu_active(cpu))
 		return;
+	ems_pressure_values(cpu, &util, &orig, &fair);
 	rcu_read_lock();
 	for_each_domain(cpu, sd) {
 		bool local = cpumask_subset(sched_domain_span(sd), cpu_coregroup_mask(cpu));

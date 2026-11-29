@@ -367,6 +367,7 @@ static int ems_model_prepare(void)
 		kfree(candidate);
 		return ret;
 	}
+	ems_calibrate_model(candidate);
 	ems_read_ontime(candidate);
 	ems_read_services(candidate);
 	ems_read_band_stages(candidate);

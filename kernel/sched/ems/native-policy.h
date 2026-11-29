@@ -52,6 +52,22 @@ static inline bool ems_rt_lighter(unsigned long util, unsigned long cap,
 	return util * best_cap < best_util * cap;
 }
 
+static inline bool ems_ontime_allow_demote_between(unsigned int src_task,
+						   unsigned int dst_task,
+						   unsigned int dst_fair,
+						   unsigned int down_pct,
+						   unsigned int queued,
+						   unsigned long src_util,
+						   unsigned int src_fair)
+{
+	/* Invalid views defer to generic balancing. */
+	if (!dst_task || !dst_fair || !src_fair || dst_task * 100U < dst_fair * down_pct)
+		return true;
+
+	/* Preserve the donor's source contention escape in source units. */
+	return queued > 1 && src_util >= src_fair && src_task < (src_util >> 1);
+}
+
 static inline bool ems_ontime_allow_demote(unsigned int task,
 					   unsigned int dst_fair,
 					   unsigned int down_pct,
@@ -59,12 +75,8 @@ static inline bool ems_ontime_allow_demote(unsigned int task,
 					   unsigned long src_util,
 					   unsigned int src_fair)
 {
-	/* Invalid views defer to generic balancing. */
-	if (!task || !dst_fair || !src_fair || task * 100U < dst_fair * down_pct)
-		return true;
-
-	/* Preserve the donor's source contention escape. */
-	return queued > 1 && src_util >= src_fair && task < (src_util >> 1);
+	return ems_ontime_allow_demote_between(task, task, dst_fair, down_pct,
+					      queued, src_util, src_fair);
 }
 
 static inline bool ems_lbt_pressure(unsigned long util, unsigned long orig,

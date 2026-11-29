@@ -4,6 +4,7 @@
 
 #include <linux/cpumask.h>
 #include <linux/sched.h>
+#include "class.h"
 
 struct ems_energy_states {
 	unsigned int nr_cap_states;
@@ -17,18 +18,27 @@ struct ems_opp {
 	unsigned int capacity;
 	u32 core_power;
 	u32 shared_power;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	unsigned int class_capacity[EMS_CLASS_COUNT];
+	u32 class_core_power[EMS_CLASS_COUNT];
+	u32 class_shared_power;
+#endif
 };
 
 struct ems_group {
 	cpumask_t possible_cpus;
 	struct ems_energy_states core;
 	struct ems_energy_states shared;
-	const struct ems_opp *opps;
+	struct ems_opp *opps;
 	unsigned int nr_opps;
 	unsigned int ref_freq;
 	unsigned int qos_min_class;
 	unsigned int qos_max_class;
 	bool dm_ready;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	bool calibrated;
+	unsigned int class_max[EMS_CLASS_COUNT];
+#endif
 };
 
 struct ems_service_masks {
@@ -60,6 +70,39 @@ struct ems_model {
 };
 
 struct sched_domain;
+
+static inline bool ems_group_calibrated(const struct ems_group *group)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	return group && group->calibrated;
+#else
+	return false;
+#endif
+}
+
+static inline unsigned int ems_legacy_capacity(const struct ems_group *group)
+{
+	return group->core.cap_states[group->core.nr_cap_states - 1].cap;
+}
+
+static inline unsigned int ems_max_capacity(const struct ems_group *group)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group))
+		return group->class_max[EMS_USS];
+#endif
+	return ems_legacy_capacity(group);
+}
+
+static inline unsigned int ems_opp_capacity(const struct ems_group *group,
+					    const struct ems_opp *opp)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group))
+		return opp->class_capacity[EMS_USS];
+#endif
+	return opp->capacity;
+}
 
 /* The complete model and its boot-time tables live for the kernel lifetime. */
 const struct ems_model *ems_model_get(void);

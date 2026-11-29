@@ -26,7 +26,8 @@ struct task_struct {
 };
 struct rq { struct task_struct *curr; };
 #define task_on_rq_queued(p) ((p)->queued)
-#define ems_task_runnable(p) ((p)->util)
+#define ems_task_runnable_group(group, p) ((p)->util)
+struct ems_group;
 #define task_cfs_rq(p) (p)
 #define __pick_first_entity(p) ((p)->first)
 #define __pick_next_entity(se) ((se)->next)
@@ -53,19 +54,19 @@ int main(void)
 
 	current.first = &next.se;
 	next.se.task = &next;
-	assert(ems_ontime_pick_task(&rq, 3, 8192) == &next);
-	assert(!ems_ontime_pick_task(&rq, 4, 8192));
+	assert(ems_ontime_pick_task(&rq, NULL, 3, 8192) == &next);
+	assert(!ems_ontime_pick_task(&rq, NULL, 4, 8192));
 	next.flags = PF_EXITING;
-	assert(ems_ontime_pick_task(&rq, 3, 8192) == &current);
+	assert(ems_ontime_pick_task(&rq, NULL, 3, 8192) == &current);
 	next.flags = 0;
 	next.util = 30;
-	assert(ems_ontime_pick_task(&rq, 3, 8192) == &current);
+	assert(ems_ontime_pick_task(&rq, NULL, 3, 8192) == &current);
 
 	current.first = groups;
 	for (i = 0; i < 4; i++)
 		groups[i].next = &groups[i + 1];
 	groups[4].next = &beyond.se;
 	beyond.se.task = &beyond;
-	assert(ems_ontime_pick_task(&rq, 3, 8192) == &current);
+	assert(ems_ontime_pick_task(&rq, NULL, 3, 8192) == &current);
 	puts("PASS: timed Ontime exact-task selection and bounded queued scan");
 }

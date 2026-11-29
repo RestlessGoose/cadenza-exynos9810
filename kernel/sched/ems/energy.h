@@ -34,11 +34,16 @@ struct ems_state_range {
 	unsigned int ceiling;
 };
 
+#define EMS_CALIBRATED_CORES 4
+
 struct ems_group_load {
 	unsigned int sum;
 	unsigned int peak;
 	unsigned int active;
 	unsigned int busy;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	struct ems_class_util classes[EMS_CALIBRATED_CORES];
+#endif
 };
 
 enum ems_limit_issue ems_group_range(const struct ems_group *group,

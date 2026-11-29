@@ -53,6 +53,12 @@ static struct rq *cpu_rq(int cpu) { return &rqs[cpu]; }
 static unsigned long capacity_of(int cpu) { return rqs[cpu].cpu_capacity; }
 static unsigned long capacity_orig_of(int cpu) { return rqs[cpu].cpu_capacity_orig; }
 static unsigned long cpu_util(int cpu) { return pressure[cpu] ? capacity_orig_of(cpu) : 0; }
+static bool ems_cpu_pressure(int cpu, bool local, unsigned int ratios)
+{
+	return ems_lbt_configured_pressure(cpu_util(cpu), capacity_orig_of(cpu),
+					  capacity_of(cpu), local, ratios);
+}
+
 static bool cpu_overutilized(int cpu) { return pressure[cpu]; }
 static bool check_cpu_capacity(struct rq *rq, struct sched_domain *sd)
 {

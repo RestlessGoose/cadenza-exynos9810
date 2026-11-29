@@ -8877,8 +8877,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 		util = cpu_util(i);
 		sgs->group_util += util;
 		if (env->ems && !sgs->ems_pressure)
-			sgs->ems_pressure = ems_lbt_configured_pressure(util,
-				capacity_orig_of(i), capacity_of(i), local_domain, ratios);
+			sgs->ems_pressure = ems_cpu_pressure(i, local_domain, ratios);
 		sgs->sum_nr_running += rq->cfs.h_nr_running;
 
 		nr_running = rq->nr_running;
@@ -9559,8 +9558,7 @@ static bool balance_cpu_overutilized(const struct lb_env *env, int cpu)
 {
 	if (!env->ems)
 		return cpu_overutilized(cpu);
-	return ems_lbt_configured_pressure(cpu_util(cpu), capacity_orig_of(cpu),
-					  capacity_of(cpu), false, ems_pressure_ratios());
+	return ems_cpu_pressure(cpu, false, ems_pressure_ratios());
 }
 
 static enum active_balance_reason need_active_balance(struct lb_env *env)
@@ -10640,6 +10638,7 @@ static bool ems_ontime_resident(struct task_struct *p, unsigned int epoch,
 }
 
 static struct task_struct *ems_ontime_pick_task(struct rq *rq,
+					       const struct ems_group *group,
 					       unsigned int epoch, u64 residency)
 {
 	struct task_struct *curr = rq->curr, *best = NULL;
@@ -10652,7 +10651,7 @@ static struct task_struct *ems_ontime_pick_task(struct rq *rq,
 
 	if (ems_ontime_resident(curr, epoch, residency)) {
 		best = curr;
-		demand = ems_task_runnable(curr);
+		demand = ems_task_runnable_group(group, curr);
 	}
 	/*
 	 * Scan the running task's leaf CFS queue, as in donor Ontime.
@@ -10668,7 +10667,7 @@ static struct task_struct *ems_ontime_pick_task(struct rq *rq,
 		p = task_of(se);
 		if (!ems_ontime_resident(p, epoch, residency))
 			continue;
-		runnable = ems_task_runnable(p);
+		runnable = ems_task_runnable_group(group, p);
 		if (runnable > demand) {
 			best = p;
 			demand = runnable;
@@ -10692,7 +10691,7 @@ static void ems_ontime_balance(struct rq *rq)
 	raw_spin_lock_irq(&rq->lock);
 	if (!cpu_active(src) || rq->active_balance)
 		goto unlock;
-	p = ems_ontime_pick_task(rq, epoch, residency);
+	p = ems_ontime_pick_task(rq, ems_group_for_cpu(model, src), epoch, residency);
 	if (!p)
 		goto unlock;
 
@@ -10732,15 +10731,27 @@ unlock:
 static void ems_ontime_tick(struct rq *rq, struct task_struct *p)
 {
 	const struct ems_model *model = ems_model_get();
+	const struct ems_group *group;
+	int cpu = cpu_of(rq);
+	unsigned long util, orig, fair;
 	unsigned int epoch = ems_native_epoch();
 
 	if (p->se.ems_ontime_epoch != epoch) {
 		p->se.ems_ontime_started = 0;
 		p->se.ems_ontime_epoch = epoch;
 	}
-	if (!model || !model->ontime_residency_us || p->policy == SCHED_IDLE ||
-	    !ems_ontime_promote(ems_task_runnable(p), capacity_of(cpu_of(rq)),
-				model->ontime_up_pct))
+	if (!model) {
+		p->se.ems_ontime_started = 0;
+		return;
+	}
+
+	group = ems_group_for_cpu(model, cpu);
+	if (ems_group_calibrated(group))
+		ems_pressure_values(cpu, &util, &orig, &fair);
+	else
+		fair = capacity_of(cpu);
+	if (!model->ontime_residency_us || p->policy == SCHED_IDLE ||
+	    !ems_ontime_promote(ems_task_runnable_group(group, p), fair, model->ontime_up_pct))
 		p->se.ems_ontime_started = 0;
 	else if (!p->se.ems_ontime_started)
 		p->se.ems_ontime_started = p->se.sum_exec_runtime + 1;
