@@ -49,11 +49,20 @@ threads use USS. AArch32 uses SSE.
   entity. A task's runnable history also includes runnable waiting time.
   Sleeping ages both buckets without adding work. The existing CFS
   clock handles idle intervals and throttling. CFS groups propagate both
-  buckets to the parent.
+  buckets to the parent. A mixed-class switch closes the running interval
+  of any shared CFS ancestor that the fair picker leaves current.
+- Native wake dispatch ages an attached blocked task to its source
+  CFS queue's last published PELT timestamp. The wakeup path holds
+  the task's PI lock and has waited for the previous CPU to finish
+  switching out. The update uses the queue that owns the history,
+  which can differ from the placement hint. It takes no additional
+  runqueue lock and leaves queue averages to their existing owners.
 - Attachment, detachment and the source queue's deferred removal
   carry both running buckets. The existing CFS task-group and
   migration paths own those operations. Exit removes the history
-  under the same contract. Generic RT history lacks a class split, so
+  under the same contract. A source queue drains deferred removals in
+  pairs; a racing drain takes either both buckets of an entity or neither.
+  Generic RT history lacks a class split, so
   entering CFS from RT starts empty class buckets. The generic RT/CFS
   conversion is unchanged.
 - CPUFreq publishes a separate current/reference frequency fraction.
@@ -77,10 +86,13 @@ ranking uses the active image's class. Legacy absolute DT service
 thresholds keep their original units. Fluid RT and generic priority
 and eligibility rules retain their existing inputs.
 
-Remote load reads remain approximate scheduler snapshots. The
-existing affinity, cpuset, CFS bandwidth, hotplug, policy and
-root-domain revalidation still applies. The extra task history remains
-local to the original task and the CFS queues that account for it.
+Each split average publishes both classes through one aligned arm64
+word. Wake energy scoring uses one sampled task vector for both the
+source deduction and destination addition. Remote load reads remain
+approximate across different queues, and destination attachment can
+precede the next source drain. Subtraction is saturating, as with core
+CFS PELT. The existing affinity, cpuset, CFS bandwidth, hotplug, policy
+and root-domain checks still apply.
 
 ## Energy estimation
 
@@ -117,6 +129,41 @@ deltas. The two clusters contain at most four modeled cores each.
 With Q10 duty and the size of the input table values, all products and
 whole-model sums are well within signed 64-bit range.
 
+## Donor utilization estimation
+
+The N975F carries a generic estimate in `kernel/sched/fair.c`
+(`util_est_enqueue()`, `util_est_dequeue()`) and an EMS estimate in
+`kernel/sched/ems/multi_load.c` (`enqueue_multi_load()`,
+`dequeue_multi_load()`, `cfs_se_util_change_multi_load()`). EMS uses
+a per-task last completed activation sample and a one-quarter-weight
+EWMA. `UTIL_EST` controls the queue accounting and the SchedTune
+`util_est_en` property controls per-task learning and usage. It maintains
+separate root CFS queue totals for the two classes. The estimate uses
+running PELT. Dequeue subtracts the queued contribution and learns a
+sample on sleep after PELT changed during the activation.
+`ml_task_util_est()`, `ml_cpu_util_wake()` and
+`ml_task_attached_cpu_util()` fold the estimate into placement; donor
+energy, bands, service placement, LBT and schedutil also use those
+signals directly or via `ml_cpu_util()`.
+
+A Cadenza port needs to save the exact queued contribution and its
+class until removal. A task can change its ABI at exec and can move
+between SchedTune groups while queued. Recomputing a deduction from the
+current class, current PELT or a newly changed opt-in value can leave
+stale demand behind. Define how exec closes the previous activation
+and how bandwidth throttling affects estimates visible in ancestors.
+Keep historical PELT in its original classes. Maintain separate
+per-class estimates or explicitly reset the estimator on ABI
+transitions; either choice needs fork, migration, exit, reclassification
+and throttle coverage.
+
+Estimation should provide a floor on the corresponding observed demand
+after wake-source subtraction, with comparable capacity units at the
+destination. Cadenza's generic PELT and schedutil still use the legacy
+scale, so passing split values to those consumers requires an explicit
+conversion. Keep PART and RT reservations distinct from fair estimates.
+The estimate and SchedTune ABI are deferred in Phase XIII-B.
+
 ## Validation scope
 
 `python3 -B scripts/cadenza-ems-fixture.py` runs the existing EMS
@@ -125,8 +172,11 @@ class PELT helpers, model validation, and energy estimator. It checks
 pure and mixed histories, exec ageing, migration transfer and exit
 subtraction, pure and mixed energy, undersized OPPs, shared charging,
 overflow beyond a 32-bit score, and all-or-legacy model publication.
-Kernel call-site checks cover the connection to lifecycle hooks. Host
-tests do not run the full kernel scheduler or assert hardware timing.
+Phase XIII-B also exercises the real PELT update with a frozen CFS
+bandwidth clock, long sleep and an injected race between deferred removal
+and drain. Kernel call-site checks cover the connection to lifecycle
+hooks. Host tests do not run the full kernel scheduler or assert
+hardware timing.
 
 Targeted arm64 Clang 23 LLVM and ThinLTO probes covered the touched
 scheduler, ELF, topology and CPUFreq objects. Relocatable linking
