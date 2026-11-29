@@ -2371,7 +2371,7 @@ static ssize_t store_rt_ratio_for_freq(struct kobject *kobj,
 	input = input < 0 ? 0 : input;
 	input = input > 100 ? 100 : input;
 
-	sched_rt_remove_ratio_for_freq = 100 - input;
+	WRITE_ONCE(sched_rt_remove_ratio_for_freq, 100 - input);
 
 	return count;
 }

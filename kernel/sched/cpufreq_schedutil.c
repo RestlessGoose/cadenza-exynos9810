@@ -234,6 +234,7 @@ static void sugov_get_util(unsigned long *util, unsigned long *max, u64 time)
 	int cpu = smp_processor_id();
 	unsigned long max_cap;
 	unsigned long rt_avg = cpu_rq(cpu)->rt.avg.util_avg;
+	unsigned int rt_ratio = READ_ONCE(sched_rt_remove_ratio_for_freq);
 
 	max_cap = arch_scale_cpu_capacity(NULL, cpu);
 
@@ -242,8 +243,8 @@ static void sugov_get_util(unsigned long *util, unsigned long *max, u64 time)
 #else
 	*util = boosted_cpu_util(cpu);
 #endif
-	if (sched_rt_remove_ratio_for_freq)
-		*util -= ((rt_avg * sched_rt_remove_ratio_for_freq) / 100);
+	if (rt_ratio)
+		*util -= min(*util, rt_avg * rt_ratio / 100);
 	if (likely(use_pelt()))
 		*util = min(*util, max_cap);
 
