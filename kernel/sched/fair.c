@@ -8915,8 +8915,6 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 	unsigned long load;
 	int i, nr_running;
 	unsigned int sg_cpu;
-	bool local_domain = env->ems &&
-		cpumask_subset(sched_domain_span(env->sd), cpu_coregroup_mask(env->dst_cpu));
 
 	memset(sgs, 0, sizeof(*sgs));
 
@@ -8940,7 +8938,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 		util = cpu_util(i);
 		sgs->group_util += util;
 		if (env->ems && !sgs->ems_pressure)
-			sgs->ems_pressure = ems_cpu_pressure(i, local_domain, ratios);
+			sgs->ems_pressure = ems_cpu_pressure(i, env->sd, ratios);
 		sgs->sum_nr_running += rq->cfs.h_nr_running;
 
 		nr_running = rq->nr_running;
@@ -9621,7 +9619,7 @@ static bool balance_cpu_overutilized(const struct lb_env *env, int cpu)
 {
 	if (!env->ems)
 		return cpu_overutilized(cpu);
-	return ems_cpu_pressure(cpu, false, ems_pressure_ratios());
+	return ems_cpu_pressure(cpu, env->sd, ems_pressure_ratios());
 }
 
 static enum active_balance_reason need_active_balance(struct lb_env *env)

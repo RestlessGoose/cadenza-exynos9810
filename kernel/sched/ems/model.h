@@ -78,6 +78,13 @@ struct ems_band_stage {
 	bool aggregate;
 };
 
+#define EMS_LBT_MAX_LEVELS 8
+
+struct ems_lbt_level {
+	bool configured;
+	u8 ratio[NR_CPUS];
+};
+
 struct ems_model {
 	unsigned int nr_groups;
 	unsigned int ontime_up_pct, ontime_down_pct;
@@ -87,6 +94,7 @@ struct ems_model {
 	const struct ems_service *services;
 	unsigned int nr_band_stages;
 	const struct ems_band_stage *band_stages;
+	struct ems_lbt_level lbt[EMS_LBT_MAX_LEVELS];
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	enum ems_split_status split_status;
 	unsigned int split_failed_group;
@@ -134,6 +142,7 @@ static inline unsigned int ems_opp_capacity(const struct ems_group *group,
 const struct ems_model *ems_model_get(void);
 const struct ems_group *ems_group_for_cpu(const struct ems_model *model, int cpu);
 void ems_read_services(struct ems_model *model);
+void ems_read_lbt(struct ems_model *model);
 void ems_read_band_stages(struct ems_model *model);
 bool ems_band_stage_available(const struct ems_band_stage *stage);
 const struct ems_band_stage *ems_band_stage(const struct ems_model *model,

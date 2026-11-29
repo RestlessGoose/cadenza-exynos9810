@@ -405,6 +405,7 @@ static int ems_model_prepare(void)
 	}
 	ems_calibrate_model(candidate);
 	ems_read_ontime(candidate);
+	ems_read_lbt(candidate);
 	ems_read_services(candidate);
 	ems_read_band_stages(candidate);
 	smp_store_release(&model, candidate);

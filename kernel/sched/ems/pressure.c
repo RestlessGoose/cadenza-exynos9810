@@ -5,6 +5,7 @@
  * reduced while retrying pinned tasks, so only complete scans clear.
  */
 #include <linux/kobject.h>
+#include <linux/of.h>
 #include <linux/sysfs.h>
 
 #include "../sched.h"
@@ -109,12 +110,27 @@ void ems_pressure_values(int cpu, unsigned long *util, unsigned long *orig,
 	*util = ems_cfs_util(group, cpu, NULL, 0, false, &range);
 }
 
-bool ems_cpu_pressure(int cpu, bool local, unsigned int ratios)
+static bool ems_domain_pressure(int cpu, struct sched_domain *sd, unsigned int ratios,
+				unsigned long util, unsigned long orig, unsigned long fair)
+{
+	const struct ems_model *model = ems_model_get();
+	bool local = cpumask_subset(sched_domain_span(sd), cpu_coregroup_mask(cpu));
+	unsigned int override = local ? ratios & 0xff : ratios >> 8;
+
+	if (!override && model && (unsigned int)sd->level < EMS_LBT_MAX_LEVELS &&
+	    model->lbt[sd->level].configured && orig && fair)
+		return ems_lbt_ratio_pressure(util, local ? orig : fair,
+					      model->lbt[sd->level].ratio[cpu]);
+
+	return ems_lbt_configured_pressure(util, orig, fair, local, ratios);
+}
+
+bool ems_cpu_pressure(int cpu, struct sched_domain *sd, unsigned int ratios)
 {
 	unsigned long util, orig, fair;
 
 	ems_pressure_values(cpu, &util, &orig, &fair);
-	return ems_lbt_configured_pressure(util, orig, fair, local, ratios);
+	return ems_domain_pressure(cpu, sd, ratios, util, orig, fair);
 }
 
 void ems_pressure_update_cpu(struct rq *rq)
@@ -128,10 +144,56 @@ void ems_pressure_update_cpu(struct rq *rq)
 	ems_pressure_values(cpu, &util, &orig, &fair);
 	rcu_read_lock();
 	for_each_domain(cpu, sd) {
-		bool local = cpumask_subset(sched_domain_span(sd), cpu_coregroup_mask(cpu));
-
-		if (ems_lbt_configured_pressure(util, orig, fair, local, ratios))
+		if (ems_domain_pressure(cpu, sd, ratios, util, orig, fair))
 			ems_pressure_scan(sd, 0, true, false);
 	}
 	rcu_read_unlock();
+}
+
+/* Donor load_balance.c:parse_lbt_overutil(), with a validated partition per level. */
+void ems_read_lbt(struct ems_model *model)
+{
+	struct device_node *node = of_find_node_by_path("/cpus/ems/lbt");
+	unsigned int level;
+
+	if (!node)
+		return;
+	for (level = 0; of_device_is_available(node) && level < EMS_LBT_MAX_LEVELS; level++) {
+		struct ems_lbt_level *config = &model->lbt[level];
+		struct device_node *child;
+		cpumask_t covered;
+		char name[24];
+		int i, count;
+
+		snprintf(name, sizeof(name), "overutil-level%u", level);
+		child = of_get_child_by_name(node, name);
+		if (!child)
+			continue;
+
+		cpumask_clear(&covered);
+		count = of_property_count_strings(child, "cpus");
+		if (!of_device_is_available(child) || count <= 0 || count > num_possible_cpus() ||
+		    count != of_property_count_u32_elems(child, "ratio"))
+			goto put_child;
+		for (i = 0; i < count; i++) {
+			cpumask_t mask;
+			const char *cpus;
+			u32 ratio;
+			int cpu;
+
+			if (of_property_read_string_index(child, "cpus", i, &cpus) ||
+			    of_property_read_u32_index(child, "ratio", i, &ratio) || ratio > 100 ||
+			    cpulist_parse(cpus, &mask) || cpumask_empty(&mask) ||
+			    !cpumask_subset(&mask, cpu_possible_mask) ||
+			    cpumask_intersects(&mask, &covered))
+				goto put_child;
+			for_each_cpu(cpu, &mask)
+				config->ratio[cpu] = ratio;
+			cpumask_or(&covered, &covered, &mask);
+		}
+		config->configured = cpumask_equal(&covered, cpu_possible_mask);
+put_child:
+		of_node_put(child);
+	}
+	of_node_put(node);
 }

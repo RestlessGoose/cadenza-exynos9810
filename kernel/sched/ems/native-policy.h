@@ -81,6 +81,12 @@ static inline bool ems_lbt_pressure(unsigned long util, unsigned long orig,
 	return util * (orig + (orig >> 2)) > fair * orig;
 }
 
+static inline bool ems_lbt_ratio_pressure(unsigned long util, unsigned long cap,
+					  unsigned int ratio)
+{
+	return (u64)util * 100 > (u64)cap * ratio;
+}
+
 /* A zero ratio selects the original platform predicate for that level. */
 static inline bool ems_lbt_configured_pressure(unsigned long util,
 		unsigned long orig, unsigned long fair, bool local,
@@ -90,7 +96,7 @@ static inline bool ems_lbt_configured_pressure(unsigned long util,
 
 	if (!ratio || !orig || !fair)
 		return ems_lbt_pressure(util, orig, fair, local);
-	return util * 100 > (local ? orig : fair) * ratio;
+	return ems_lbt_ratio_pressure(util, local ? orig : fair, ratio);
 }
 
 static inline bool ems_lbt_allows(bool pressure, bool overloaded, bool misfit,
