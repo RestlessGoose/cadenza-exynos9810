@@ -811,15 +811,16 @@ static int __DM_CALL(enum exynos_dm_type dm_type, unsigned long *target_freq)
 	max_constraint_data_updater(dm_type, 1);
 
 	if (dm->target_freq > dm->cur_freq)
-		scaling_callback(UP, relation);
+		ret = scaling_callback(UP, relation);
 	else if (dm->target_freq < dm->cur_freq)
-		scaling_callback(DOWN, relation);
+		ret = scaling_callback(DOWN, relation);
 	else if (dm->min_freq > old_min_freq)
-		scaling_callback(UP, relation);
+		ret = scaling_callback(UP, relation);
 	else if (dm->min_freq < old_min_freq)
-		scaling_callback(DOWN, relation);
+		ret = scaling_callback(DOWN, relation);
 
-	/* min/max order clear */
+	/* Clear the order even when a scaler rejected its target. */
+	max_flag = false;
 	for (i = 0; i <= DM_TYPE_END; i++) {
 		min_order[i] = DM_EMPTY;
 		max_order[i] = DM_EMPTY;
@@ -834,7 +835,7 @@ static int __DM_CALL(enum exynos_dm_type dm_type, unsigned long *target_freq)
 
 	exynos_ss_dm((int)dm_type, *target_freq, 3, pre_time, time);
 
-	return 0;
+	return ret;
 }
 
 static int dm_data_updater(enum exynos_dm_type dm_type)
@@ -989,99 +990,58 @@ static int max_constraint_data_updater(enum exynos_dm_type dm_type, int cnt)
 	return 0;
 }
 
-/*
- * Scaling Callback
- * Call callback function in each DVFS drivers to scaling frequency
- */
+/* Walk the same dependency order as before, stopping at a failed scaler. */
+static int scale_dm_order(const enum exynos_dm_type *order, bool reverse,
+			  unsigned int relation)
+{
+	int i;
+
+	for (i = reverse ? DM_TYPE_END : 1;
+	     i > 0 && i <= DM_TYPE_END; i += reverse ? -1 : 1) {
+		struct exynos_dm_data *dm;
+		int ret;
+
+		if (order[i] == DM_EMPTY)
+			continue;
+		dm = &exynos_dm->dm_data[order[i]];
+		if (!dm->constraint_checked)
+			continue;
+
+		dm->constraint_checked = 0;
+		if (!dm->freq_scaler)
+			continue;
+		ret = dm->freq_scaler(dm->dm_type, dm->target_freq, relation);
+		if (ret)
+			return ret;
+		dm->cur_freq = dm->target_freq;
+	}
+
+	return 0;
+}
+
 static int scaling_callback(enum dvfs_direction dir, unsigned int relation)
 {
-	struct exynos_dm_data *dm;
-	int i;
+	int ret = 0;
 
 	switch (dir) {
 	case DOWN:
-		if (min_order[0] == 0 && max_flag == false) {
-			for (i = 1; i <= DM_TYPE_END; i++) {
-				if (min_order[i] == DM_EMPTY)
-					continue;
-
-				dm = &exynos_dm->dm_data[min_order[i]];
-				if (dm->constraint_checked) {
-					if (dm->freq_scaler) {
-						dm->freq_scaler(dm->dm_type, dm->target_freq, relation);
-						dm->cur_freq = dm->target_freq;
-					}
-					dm->constraint_checked = 0;
-				}
-			}
-		} else if (max_order[0] == 0 && max_flag == true) {
-			for (i = DM_TYPE_END; i > 0; i--) {
-				if (max_order[i] == DM_EMPTY)
-					continue;
-
-				dm = &exynos_dm->dm_data[max_order[i]];
-				if (dm->constraint_checked) {
-					if (dm->freq_scaler) {
-						dm->freq_scaler(dm->dm_type, dm->target_freq, relation);
-						dm->cur_freq = dm->target_freq;
-					}
-					dm->constraint_checked = 0;
-				}
-			}
-		}
+		if (min_order[0] == 0 && !max_flag)
+			ret = scale_dm_order(min_order, false, relation);
+		else if (max_order[0] == 0 && max_flag)
+			ret = scale_dm_order(max_order, true, relation);
 		break;
 	case UP:
-		if (min_order[0] == 0) {
-			for (i = DM_TYPE_END; i > 0; i--) {
-				if (min_order[i] == DM_EMPTY)
-					continue;
-
-				dm = &exynos_dm->dm_data[min_order[i]];
-				if (dm->constraint_checked) {
-					if (dm->freq_scaler) {
-						dm->freq_scaler(dm->dm_type, dm->target_freq, relation);
-						dm->cur_freq = dm->target_freq;
-					}
-					dm->constraint_checked = 0;
-				}
-			}
-		} else if (max_order[0] == 0) {
-			for (i = 1; i <= DM_TYPE_END; i++) {
-				if (max_order[i] == DM_EMPTY)
-					continue;
-
-				dm = &exynos_dm->dm_data[max_order[i]];
-				if (dm->constraint_checked) {
-					if (dm->freq_scaler) {
-						dm->freq_scaler(dm->dm_type, dm->target_freq, relation);
-						dm->cur_freq = dm->target_freq;
-					}
-					dm->constraint_checked = 0;
-				}
-			}
-		}
+		if (min_order[0] == 0)
+			ret = scale_dm_order(min_order, true, relation);
+		else if (max_order[0] == 0)
+			ret = scale_dm_order(max_order, false, relation);
 		break;
 	default:
 		break;
 	}
-
-	for (i = 1; i <= DM_TYPE_END; i++) {
-		if (min_order[i] == DM_EMPTY)
-			continue;
-
-		dm = &exynos_dm->dm_data[min_order[i]];
-		if (dm->constraint_checked) {
-			if (dm->freq_scaler) {
-				dm->freq_scaler(dm->dm_type, dm->target_freq, relation);
-				dm->cur_freq = dm->target_freq;
-			}
-			dm->constraint_checked = 0;
-		}
-	}
-
-	max_flag = false;
-
-	return 0;
+	if (ret)
+		return ret;
+	return scale_dm_order(min_order, false, relation);
 }
 
 static void get_governor_min_freq(struct exynos_dm_data *dm_data, u32 *gov_min_freq)

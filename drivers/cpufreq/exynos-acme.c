@@ -420,6 +420,7 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 	index = cpufreq_frequency_table_target(policy, target_freq, relation);
 	if (index < 0) {
 		pr_err("target frequency(%d) out of range\n", target_freq);
+		ret = index;
 		goto out;
 	}
 
