@@ -119,7 +119,7 @@ static ssize_t store_ensure_perf(struct kobject *kobj,
 {
 	int domain, value;
 
-	if (!sscanf(buf, "%d %d", &domain, &value))
+	if (sscanf(buf, "%d %d", &domain, &value) != 2)
 		return -EINVAL;
 
 	if (value < 0 || domain < 0 || domain >= smp_load_acquire(&cpufreq_domain_count))
