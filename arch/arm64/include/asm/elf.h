@@ -17,7 +17,6 @@
 #define __ASM_ELF_H
 
 #include <asm/hwcap.h>
-#include <linux/sched_ems.h>
 
 /*
  * ELF register definitions..
@@ -121,6 +120,8 @@
 #define ELF_ET_DYN_BASE		(2 * TASK_SIZE_64 / 3)
 
 #ifndef __ASSEMBLY__
+
+#include <linux/sched_ems.h>
 
 typedef unsigned long elf_greg_t;
 

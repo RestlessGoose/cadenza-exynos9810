@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0 */
-#ifndef _LINUX_SCHED_EMS_H
+#if !defined(__ASSEMBLY__) && !defined(_LINUX_SCHED_EMS_H)
 #define _LINUX_SCHED_EMS_H
 
 #include <linux/types.h>
