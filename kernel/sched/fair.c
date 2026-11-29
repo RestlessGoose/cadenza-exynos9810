@@ -7715,6 +7715,18 @@ again:
 
 		put_prev_entity(cfs_rq, pse);
 		set_next_entity(cfs_rq, se);
+
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+		/*
+		 * The unchanged ancestors still have an open running
+		 * interval. Close it while rq->curr identifies the old
+		 * class, even though their current group entity stays put.
+		 */
+		if (prev->se.ems_class != p->se.ems_class) {
+			for (pse = parent_entity(pse); pse; pse = parent_entity(pse))
+				update_load_avg(pse, UPDATE_TG);
+		}
+#endif
 	}
 
 	if (hrtick_enabled(rq))
