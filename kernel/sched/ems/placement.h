@@ -26,6 +26,7 @@ struct ems_placement_guard {
 	u64 policy;
 	int qos_min;
 	int qos_max;
+	struct ems_state_range range;
 };
 
 struct ems_placement_result {
@@ -33,7 +34,6 @@ struct ems_placement_result {
 	int cpu;
 	unsigned int task_util;
 	unsigned int capacity;
-	unsigned int ceiling;
 	struct ems_placement_guard guard;
 };
 

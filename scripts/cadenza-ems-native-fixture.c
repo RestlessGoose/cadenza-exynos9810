@@ -9,6 +9,7 @@
 #include "util.inc"
 typedef uint64_t u64;
 #include "native-policy.h"
+#include "energy.h"
 
 struct sched_entity { struct { u64 last_update_time; } avg; };
 struct task_struct { struct sched_entity se; };
@@ -34,7 +35,12 @@ static int native_cpu;
 #define sched_feat(x) (native_on)
 #define EMS_NATIVE 1
 
-static bool ems_model_get(void) { return model_ready; }
+const struct ems_model *ems_model_get(void)
+{
+	static const struct ems_model model;
+
+	return model_ready ? &model : NULL;
+}
 static bool energy_aware(void) { return true; }
 static struct rq *cpu_rq(int cpu) { return &rq; }
 static int select_energy_cpu_brute(struct task_struct *p, int cpu, bool sync) { return cpu; }
@@ -86,16 +92,18 @@ int main(void)
 	assert(ems_remove_util(10UL, 30UL) == 0);
 	assert(ems_remove_util(0UL, ULONG_MAX) == 0);
 
-	assert(ems_native_fit(80, 60, 20, 198, 198));
-	assert(!ems_native_fit(80, 60, 59, 198, 198)); /* RT ceiling */
-	assert(!ems_native_fit(80, 60, 0, 140, 198)); /* DL/fair reservation */
-	assert(!ems_native_fit(1, ULONG_MAX, 0, 640, 679));
-	assert(!ems_native_fit(1, 0, ULONG_MAX, 640, 679));
-	assert(ems_rt_fits(50, 100, 20, 10, 198));
-	assert(!ems_rt_fits(68, 100, 20, 10, 198));
-	assert(!ems_rt_fits(1, 0, 0, ULONG_MAX, 198));
-	assert(!ems_rt_fits(1, ULONG_MAX, 0, 0, 198));
-	assert(!ems_rt_fits(1, 0, ULONG_MAX, 0, 198));
+	assert(ems_native_fit(80, 60, ems_available_capacity(198, 20, 0)));
+	assert(!ems_native_fit(80, 60, ems_available_capacity(198, 59, 0)));
+	assert(!ems_native_fit(80, 60, ems_available_capacity(198, 20, 38)));
+	assert(!ems_native_fit(1, ULONG_MAX, 640));
+	assert(ems_native_fit(50, 100, ems_available_capacity(198, 20, 10)));
+	assert(!ems_native_fit(68, 100, ems_available_capacity(198, 20, 10)));
+	assert(!ems_available_capacity(198, UINT32_MAX, UINT32_MAX));
+	assert(ems_convert_demand(20, 198, 198) == 20);
+	assert(ems_convert_demand(20, 198, 373) == 38);
+	assert(ems_convert_demand(ULONG_MAX, 198, 373) == 373);
+	assert(ems_dl_util(0) == 0 && ems_dl_util(-1) == 0);
+	assert(ems_dl_util(10 * 1024) == 10 && ems_dl_util(10 * 1024 + 1) == 11);
 	assert(ems_rt_victim_eligible(30, 60, 100, 60, 10, 198));
 	assert(!ems_rt_victim_eligible(60, 60, 100, 60, 10, 198));
 	assert(!ems_rt_victim_eligible(70, 60, 100, 60, 10, 198));
@@ -122,13 +130,13 @@ int main(void)
 	assert(!ems_ontime_promote(520, 679, 80));
 	assert(!ems_ontime_promote(1024, 0, 80));
 
-	assert(ems_ontime_allow_demote(90, 198, 80, 1, 300, 640));
-	assert(!ems_ontime_allow_demote(159, 198, 80, 1, 700, 640));
-	assert(ems_ontime_allow_demote(159, 198, 80, 2, 700, 640));
-	assert(!ems_ontime_allow_demote(400, 198, 80, 2, 700, 640));
-	assert(ems_ontime_allow_demote(0, 198, 80, 1, 700, 640));
-	assert(ems_ontime_allow_demote(400, 0, 80, 2, 700, 640));
-	assert(ems_ontime_allow_demote(400, 198, 80, 2, 700, 0));
+	assert(ems_ontime_allow_demote_between(90, 90, 198, 80, 1, 300, 640));
+	assert(!ems_ontime_allow_demote_between(159, 159, 198, 80, 1, 700, 640));
+	assert(ems_ontime_allow_demote_between(159, 159, 198, 80, 2, 700, 640));
+	assert(!ems_ontime_allow_demote_between(400, 400, 198, 80, 2, 700, 640));
+	assert(ems_ontime_allow_demote_between(0, 0, 198, 80, 1, 700, 640));
+	assert(!ems_ontime_allow_demote_between(400, 400, 0, 80, 2, 700, 640));
+	assert(ems_ontime_allow_demote_between(150, 200, 198, 80, 2, 400, 0));
 
 	assert(!ems_lbt_pressure(69, 198, 198, true));
 	assert(ems_lbt_pressure(70, 198, 198, true));

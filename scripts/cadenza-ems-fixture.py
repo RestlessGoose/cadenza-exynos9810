@@ -178,6 +178,7 @@ typedef int64_t s64;
 #define min_t(t, a, b) ((t)(a) < (t)(b) ? (t)(a) : (t)(b))
 #define max_t(t, a, b) ((t)(a) > (t)(b) ? (t)(a) : (t)(b))
 #define max(a, b) ((a) > (b) ? (a) : (b))
+#define min(a, b) ((a) < (b) ? (a) : (b))
 struct capacity_state { unsigned long cap, power; };
 struct idle_state { unsigned long power; };
 """,

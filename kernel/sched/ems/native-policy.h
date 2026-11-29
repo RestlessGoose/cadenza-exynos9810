@@ -6,11 +6,9 @@
 #define EMS_ONTIME_DEFAULT_PCT 80
 
 static inline bool ems_native_fit(unsigned long task, unsigned long cfs,
-				  unsigned long rt, unsigned int fair,
-				  unsigned int ceiling)
+				  unsigned int fair)
 {
-	return cfs < fair && task < fair - cfs &&
-	       rt < ceiling && cfs < ceiling - rt && task < ceiling - rt - cfs;
+	return cfs < fair && task < fair - cfs;
 }
 
 static inline bool ems_ontime_promote(unsigned int util, unsigned int ceiling,
@@ -28,13 +26,6 @@ static inline bool ems_ontime_mature(u64 start, u64 runtime, u64 residency)
 static inline bool ems_band_has_room(u64 util, u64 cap, unsigned int crowd)
 {
 	return cap && util * 100 <= cap * crowd;
-}
-
-static inline bool ems_rt_fits(unsigned long task, unsigned long cfs,
-			       unsigned long rt, unsigned long dl, unsigned long cap)
-{
-	return dl < cap && cfs < cap - dl && rt < cap - dl - cfs &&
-	       task < cap - dl - cfs - rt;
 }
 
 static inline bool ems_rt_victim_eligible(int task_prio, int incumbent_prio,
@@ -60,23 +51,12 @@ static inline bool ems_ontime_allow_demote_between(unsigned int src_task,
 						   unsigned long src_util,
 						   unsigned int src_fair)
 {
-	/* Invalid views defer to generic balancing. */
-	if (!dst_task || !dst_fair || !src_fair || dst_task * 100U < dst_fair * down_pct)
+	/* Callers have already declined unavailable OPP snapshots. */
+	if (!dst_task || dst_task * 100U < dst_fair * down_pct)
 		return true;
 
 	/* Preserve the donor's source contention escape in source units. */
 	return queued > 1 && src_util >= src_fair && src_task < (src_util >> 1);
-}
-
-static inline bool ems_ontime_allow_demote(unsigned int task,
-					   unsigned int dst_fair,
-					   unsigned int down_pct,
-					   unsigned int queued,
-					   unsigned long src_util,
-					   unsigned int src_fair)
-{
-	return ems_ontime_allow_demote_between(task, task, dst_fair, down_pct,
-					      queued, src_util, src_fair);
 }
 
 static inline bool ems_lbt_pressure(unsigned long util, unsigned long orig,

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "energy.h"
+#include "native-policy.h"
 
 #define U32_MAX UINT32_MAX
 #define LOAD_AVG_MAX 47742
@@ -246,6 +247,17 @@ static void check_energy(void)
 	assert(range.ceiling == 758 && range.last == 1);
 	assert(!ems_group_energy(&group, 0, &load));
 
+	/* Mixed occupancy is measured in the capped row's USS units. */
+	load.classes[0] = (struct ems_class_util) { .value = { 100, 117 } };
+	assert(ems_uss_util_ceil(load.classes[0], opps[range.last].class_capacity) == 221);
+	assert(ems_uss_util_ceil(load.classes[0], opps[2].class_capacity) == 222);
+	assert(ems_native_fit(416, 221, ems_available_capacity(range.ceiling, 80, 40)));
+	assert(!ems_native_fit(417, 221, ems_available_capacity(range.ceiling, 80, 40)));
+	assert(ems_ontime_allow_demote_between(174, 176, 222, 80, 1, 650, 638));
+	assert(!ems_ontime_allow_demote_between(174, 176, 219, 80, 1, 650, 638));
+	assert(ems_ontime_allow_demote_between(174, 176, 219, 80, 2, 650, 638));
+
+	load.classes[0].value[EMS_SSE] = 0;
 	load.classes[0].value[EMS_USS] = 246;
 	assert(ems_energy_state(&group, &range, &load) == 0);
 	assert(ems_group_energy(&group, 0, &load) == 1024 * 140000ULL);

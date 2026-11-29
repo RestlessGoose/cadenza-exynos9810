@@ -40,4 +40,12 @@ static inline unsigned int ems_uss_util(struct ems_class_util util,
 		div_u64((u64)util.value[EMS_SSE] * cap[EMS_USS], cap[EMS_SSE]);
 }
 
+/* Fit checks round SSE demand up to the next whole USS unit. */
+static inline unsigned int ems_uss_util_ceil(struct ems_class_util util,
+					    const unsigned int *cap)
+{
+	return util.value[EMS_USS] +
+	       DIV_ROUND_UP_ULL((u64)util.value[EMS_SSE] * cap[EMS_USS], cap[EMS_SSE]);
+}
+
 #endif

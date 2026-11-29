@@ -4,21 +4,34 @@
 
 #include "energy.h"
 
+static unsigned int ems_opp_bound(const struct ems_group *group, unsigned int freq,
+				  bool upper)
+{
+	unsigned int lo = 0, hi = group->nr_opps;
+
+	while (lo < hi) {
+		unsigned int mid = lo + (hi - lo) / 2;
+		unsigned int point = group->opps[mid].freq;
+
+		if (point < freq || (upper && point == freq))
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
 int ems_energy_range(const struct ems_group *group, unsigned int min_freq,
 		     unsigned int max_freq, struct ems_state_range *range)
 {
 	const struct ems_opp *opps = group->opps;
-	unsigned int nr = group->nr_opps;
 	unsigned int i;
 
 	if (!max_freq || min_freq > max_freq || max_freq > group->ref_freq)
 		return -ERANGE;
 
-	for (i = 0; i < nr && opps[i].freq < min_freq; i++)
-		;
-	range->first = i;
-	for (; i < nr && opps[i].freq <= max_freq; i++)
-		;
+	range->first = ems_opp_bound(group, min_freq, false);
+	i = ems_opp_bound(group, max_freq, true);
 	if (i == range->first)
 		return -ENOENT;
 	range->last = i - 1;

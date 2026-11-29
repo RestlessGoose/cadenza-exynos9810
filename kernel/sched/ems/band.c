@@ -72,7 +72,7 @@ bool ems_band_stage_available(const struct ems_band_stage *stage,
 		if (!cpu_active(cpu) || !cpu_online(cpu))
 			continue;
 		ems_pressure_values(cpu, &util, &orig, &cap);
-		if (!cap || !ems_policy_range(cpu))
+		if (!cap)
 			return false;
 		if (!stage->aggregate && !ems_band_has_room(util, cap, stage->crowd))
 			return false;

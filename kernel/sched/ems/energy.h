@@ -52,6 +52,24 @@ enum ems_limit_issue ems_group_range(const struct ems_group *group,
 int ems_energy_range(const struct ems_group *group, unsigned int min_freq,
 		     unsigned int max_freq, struct ems_state_range *range);
 
+static inline unsigned int ems_convert_demand(unsigned long util, unsigned int from,
+					       unsigned int to)
+{
+	return DIV_ROUND_UP_ULL((u64)min_t(unsigned long, util, from) * to, from);
+}
+
+static inline unsigned long ems_dl_util(s64 bandwidth)
+{
+	return bandwidth > 0 ? DIV_ROUND_UP_ULL(bandwidth, SCHED_CAPACITY_SCALE) : 0;
+}
+
+static inline unsigned int ems_available_capacity(unsigned int cap, unsigned int rt,
+						  unsigned int dl)
+{
+	cap -= min(cap, rt);
+	return cap - min(cap, dl);
+}
+
 /* Preserve the fraction left after RT/DL on a fresh policy/QoS ceiling. */
 static inline unsigned int ems_scale_fair_capacity(unsigned long orig,
 						   unsigned long fair,

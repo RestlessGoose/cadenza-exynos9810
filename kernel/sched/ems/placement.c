@@ -9,6 +9,7 @@
 
 #include "../sched.h"
 #include "placement.h"
+#include "native-policy.h"
 #include "util.h"
 
 struct ems_candidate {
@@ -16,8 +17,6 @@ struct ems_candidate {
 	unsigned int util;
 	unsigned int old_util;
 	unsigned int capacity;
-	unsigned int ceiling;
-	unsigned int spare_capacity;
 	bool eligible;
 	bool fits;
 	s64 gain;
@@ -166,17 +165,20 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 		.policy = policy,
 		.qos_min = limits.qos_min,
 		.qos_max = limits.qos_max,
+		.range = range,
 	};
 
 	for_each_cpu_and(cpu, wake->active, &group->possible_cpus) {
 		struct ems_candidate candidate = { .cpu = cpu };
 		struct rq *rq = cpu_rq(cpu);
+		struct ems_cpu_budget budget;
 		unsigned long fair, rt, task = wake->util;
 
 		if (!cpu_online(cpu) || ems_policy_range(cpu) != policy)
 			return EMS_PLACEMENT_SNAPSHOT_CHANGED;
 
-		rt = min_t(unsigned long, ems_rt_util_group(group, rq), original);
+		budget = ems_cpu_budget(group, rq, &range, 0);
+		rt = budget.rt;
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 		if (ems_group_calibrated(group)) {
 			const struct ems_class_util *attached = NULL;
@@ -185,25 +187,20 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 			if (accounted && cpu == task_cpu(wake->task))
 				attached = &wake->task_classes;
 			fair_class = ems_cfs_class_util(cpu, attached);
-			fair = min(ems_uss_util(fair_class, group->class_max), original);
-			task = ems_uss_util(wake->task_classes, group->class_max);
+			fair = min(ems_opp_uss_util(group, &range, fair_class), original);
+			task = ems_opp_uss_util(group, &range, wake->task_classes);
 			candidate.load_slot = load.active;
 			candidate.added = wake->task_classes;
 			fair_class.value[EMS_USS] += rt;
 			load.classes[load.active] = fair_class;
 		} else
 #endif
-			fair = ems_cfs_util(group, cpu, wake->task, wake->util, accounted, original);
+			fair = ems_cfs_util(group, cpu, wake->task, wake->util, accounted, &range);
 		candidate.util = fair + rt + task;
 		candidate.old_util = min_t(unsigned long, fair + rt, range.ceiling);
-		candidate.capacity = ems_fair_capacity(rq, range.ceiling);
-		candidate.ceiling = range.ceiling;
-		candidate.spare_capacity = candidate.capacity -
-					  min_t(unsigned long, fair, candidate.capacity);
+		candidate.capacity = budget.fair;
 		candidate.eligible = ems_cpu_eligible(wake->task, wake->sd, wake->rd, cpu);
-		candidate.fits = candidate.eligible &&
-				 task < candidate.spare_capacity &&
-				 candidate.util < range.ceiling;
+		candidate.fits = candidate.eligible && ems_native_fit(task, fair, budget.fair);
 		load.active++;
 		ems_energy_add(&load, 0, candidate.old_util);
 
@@ -262,7 +259,8 @@ static bool ems_candidate_changed(const struct ems_wake *wake,
 
 	return !cpu_online(cpu) ||
 	       !ems_cpu_eligible(wake->task, wake->sd, wake->rd, cpu) ||
-	       ems_fair_capacity(cpu_rq(cpu), candidate->ceiling) != candidate->capacity ||
+	       ems_cpu_budget(candidate->guard.group, cpu_rq(cpu),
+			      &candidate->guard.range, 0).fair != candidate->capacity ||
 	       ems_guard_changed(&candidate->guard, cpu);
 }
 
@@ -362,9 +360,9 @@ void ems_select_placement(struct sched_domain *sd, struct task_struct *p,
 	selected = ems_apply_margin(&wake);
 	result->cpu = selected->cpu;
 	result->capacity = selected->capacity;
-	result->ceiling = selected->ceiling;
 	result->guard = selected->guard;
-	result->task_util = ems_task_util_group(selected->guard.group, p, result->task_util);
+	result->task_util = ems_reachable_task_util(selected->guard.group,
+						    &selected->guard.range, p, result->task_util);
 }
 
 bool ems_placement_valid(struct sched_domain *sd, struct task_struct *p,
@@ -372,8 +370,8 @@ bool ems_placement_valid(struct sched_domain *sd, struct task_struct *p,
 {
 	const struct ems_placement_guard *guard = &result->guard;
 	const struct ems_group *group = guard->group;
-	unsigned int original, fair_cap;
-	unsigned long fair, rt, task;
+	unsigned int fair_cap;
+	unsigned long fair, task;
 	int cpu = result->cpu;
 	bool accounted;
 
@@ -384,20 +382,17 @@ bool ems_placement_valid(struct sched_domain *sd, struct task_struct *p,
 	    !ems_cpu_eligible(p, sd, guard->rd, cpu))
 		return false;
 
-	fair_cap = ems_fair_capacity(cpu_rq(cpu), result->ceiling);
+	fair_cap = ems_cpu_budget(group, cpu_rq(cpu), &guard->range, 0).fair;
 	if (fair_cap != result->capacity)
 		return false;
 
 	accounted = READ_ONCE(p->se.avg.last_update_time) && cpu_active(task_cpu(p));
 	if (accounted && ems_cpu_throttled(p, task_cpu(p)))
 		return false;
-	original = ems_max_capacity(group);
-	fair = ems_cfs_util(group, cpu, p, result->task_util, accounted, original);
-	rt = min_t(unsigned long, ems_rt_util_group(group, cpu_rq(cpu)), original);
-	task = ems_task_util_group(group, p, result->task_util);
+	fair = ems_cfs_util(group, cpu, p, result->task_util, accounted, &guard->range);
+	task = ems_reachable_task_util(group, &guard->range, p, result->task_util);
 
-	return fair + task < fair_cap &&
-	       fair + rt + task < result->ceiling &&
+	return ems_native_fit(task, fair, fair_cap) &&
 	       !ems_guard_changed(guard, cpu) &&
 	       cpu_active(cpu);
 }

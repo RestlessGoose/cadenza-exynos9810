@@ -3,6 +3,8 @@
 #define _SCHED_EMS_UTIL_H
 
 #include "energy.h"
+#include <linux/pm_qos.h>
+#include "native-policy.h"
 
 /*
  * Keep one CFS accounting owner. This is the single-signal counterpart of
@@ -49,19 +51,60 @@ static inline bool ems_cpu_eligible(struct task_struct *p, struct sched_domain *
 	       !ems_cpu_throttled(p, cpu);
 }
 
-/* cpu_capacity is already reduced for RT/DL. Scale its remaining fraction
- * to the fresh ceiling, then compare it with CFS demand alone.
- */
-static inline unsigned int ems_fair_capacity(struct rq *rq, unsigned int ceiling)
-{
-	unsigned long orig = READ_ONCE(rq->cpu_capacity_orig);
-	unsigned long fair = READ_ONCE(rq->cpu_capacity);
+struct ems_cpu_limits {
+	u64 policy;
+	int qos_min, qos_max;
+	struct ems_state_range range;
+};
 
-	return ems_scale_fair_capacity(orig, fair, ceiling);
+static inline bool ems_cpu_limits_valid(const struct ems_group *group, int cpu,
+					const struct ems_cpu_limits *limits)
+{
+	return limits->policy == ems_policy_range(cpu) &&
+	       limits->qos_min == pm_qos_request(group->qos_min_class) &&
+	       limits->qos_max == pm_qos_request(group->qos_max_class);
+}
+
+static inline bool ems_read_cpu_limits(const struct ems_group *group, int cpu,
+				       struct ems_cpu_limits *limits)
+{
+	struct ems_limit_sample sample;
+
+	limits->policy = ems_policy_range(cpu);
+	limits->qos_min = pm_qos_request(group->qos_min_class);
+	limits->qos_max = pm_qos_request(group->qos_max_class);
+	sample = (struct ems_limit_sample) {
+		.policy_min = (u32)limits->policy, .policy_max = limits->policy >> 32,
+		.qos_min = limits->qos_min, .qos_max = limits->qos_max,
+	};
+
+	return ems_group_range(group, &sample, &limits->range) == EMS_LIMIT_OK &&
+	       ems_cpu_limits_valid(group, cpu, limits);
+}
+
+static inline bool ems_sample_range(const struct ems_group *group, int cpu,
+				    struct ems_state_range *range)
+{
+	struct ems_cpu_limits limits;
+
+	if (!ems_read_cpu_limits(group, cpu, &limits))
+		return false;
+	*range = limits.range;
+	return true;
 }
 
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 #include "pelt.h"
+
+static inline unsigned int ems_opp_uss_util(const struct ems_group *group,
+					    const struct ems_state_range *range,
+					    struct ems_class_util util)
+{
+	const unsigned int *cap = group->opps[range->last].class_capacity;
+
+	return ems_uss_util_ceil(util, cap);
+}
+
 
 static inline struct ems_class_util ems_read_class_util(const struct ems_pelt_avg *avg)
 {
@@ -90,68 +133,118 @@ static inline unsigned int ems_task_util_group(const struct ems_group *group,
 {
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	if (ems_group_calibrated(group))
-		return ems_uss_util(ems_read_class_util(&p->se.avg.ems_running), group->class_max);
+		return ems_uss_util_ceil(ems_read_class_util(&p->se.avg.ems_running),
+					 group->class_max);
 #endif
 	return legacy;
 }
 
 static inline unsigned int ems_task_runnable_group(const struct ems_group *group,
+						   const struct ems_state_range *range,
 						   struct task_struct *p)
 {
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	if (ems_group_calibrated(group))
-		return ems_uss_util(ems_read_class_util(&p->se.avg.ems_runnable), group->class_max);
+		return ems_opp_uss_util(group, range, ems_read_class_util(&p->se.avg.ems_runnable));
 #endif
 	return ems_task_runnable(p);
 }
 
 static inline unsigned int ems_task_capacity(const struct ems_group *group,
 					      struct task_struct *p,
+					      const struct ems_state_range *range,
 					      unsigned int capacity)
 {
 #ifdef CONFIG_SCHED_EMS_USS_SSE
-	if (ems_group_calibrated(group) && READ_ONCE(p->se.ems_class) == EMS_SSE)
-		return div_u64((u64)capacity * group->class_max[EMS_SSE],
-			       group->class_max[EMS_USS]);
+	if (ems_group_calibrated(group) && READ_ONCE(p->se.ems_class) == EMS_SSE) {
+		const unsigned int *caps = range ? group->opps[range->last].class_capacity :
+						    group->class_max;
+
+		return div_u64((u64)capacity * caps[EMS_SSE], caps[EMS_USS]);
+	}
 #endif
 	return capacity;
 }
 
-/* RT is still a generic USS-equivalent demand. Translate the legacy scale once. */
-static inline unsigned long ems_rt_util_group(const struct ems_group *group, struct rq *rq)
+static inline unsigned int ems_legacy_demand(const struct ems_group *group,
+					     unsigned long util)
+{
+	unsigned int legacy = ems_legacy_capacity(group);
+
+	return ems_convert_demand(util, legacy, ems_max_capacity(group));
+}
+
+struct ems_cpu_budget {
+	unsigned int rt, dl, fair;
+};
+
+/*
+ * The OPP ceiling and RT PELT are both absolute demand units. DL avg_bw is
+ * Q20 system bandwidth, converted to generic Q10 before model conversion.
+ * Account each reservation once; cached generic rq capacity is independent.
+ */
+static inline struct ems_cpu_budget
+ems_cpu_budget(const struct ems_group *group, struct rq *rq,
+	       const struct ems_state_range *range, unsigned long remove_rt)
 {
 	unsigned long rt = READ_ONCE(rq->rt.avg.util_avg);
+	s64 bw = READ_ONCE(rq->dl.avg_bw);
+	struct ems_cpu_budget budget = {
+		.rt = ems_legacy_demand(group, ems_remove_util(rt, remove_rt)),
+		.dl = ems_legacy_demand(group, ems_dl_util(bw)),
+	};
 
+	budget.fair = ems_available_capacity(range->ceiling, budget.rt, budget.dl);
+	return budget;
+}
+
+static inline bool ems_ontime_cpu_promotes(const struct ems_model *model,
+					   const struct ems_group *group,
+					   const struct ems_state_range *range,
+					   struct task_struct *p)
+{
+	return ems_ontime_promote(ems_task_runnable_group(group, range, p),
+				   range->ceiling, model->ontime_up_pct);
+}
+
+static inline unsigned int ems_reachable_task_util(const struct ems_group *group,
+						   const struct ems_state_range *range,
+						   struct task_struct *p, unsigned int legacy)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
 	if (ems_group_calibrated(group))
-		rt = div_u64((u64)rt * ems_max_capacity(group), ems_legacy_capacity(group));
-	return rt;
+		return ems_opp_uss_util(group, range, ems_read_class_util(&p->se.avg.ems_running));
+#endif
+	return legacy;
 }
 
 static inline unsigned long ems_cfs_util(const struct ems_group *group, int cpu,
 					 struct task_struct *p,
 				 unsigned int task_util, bool accounted,
-				 unsigned int original)
+				 const struct ems_state_range *range)
 {
 	unsigned long fair;
 
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	if (ems_group_calibrated(group)) {
-		struct ems_class_util task;
+		struct ems_class_util task, util;
 		const struct ems_class_util *attached = NULL;
 
 		if (accounted && cpu == task_cpu(p)) {
 			task = ems_read_class_util(&p->se.avg.ems_running);
 			attached = &task;
 		}
-		return min(ems_uss_util(ems_cfs_class_util(cpu, attached), group->class_max),
-			   original);
+		util = ems_cfs_class_util(cpu, attached);
+		return min(range ? ems_opp_uss_util(group, range, util) :
+				   ems_uss_util(util, group->class_max),
+			   ems_max_capacity(group));
 	}
 #endif
 	fair = READ_ONCE(cpu_rq(cpu)->cfs.avg.util_avg);
 
 	if (accounted && cpu == task_cpu(p))
 		fair = ems_remove_util(fair, task_util);
-	return min_t(unsigned long, fair, original);
+	return min_t(unsigned long, fair, ems_max_capacity(group));
 }
 
 #endif

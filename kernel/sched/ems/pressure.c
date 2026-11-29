@@ -96,27 +96,17 @@ void ems_pressure_scan(struct sched_domain *sd, u64 token, bool busy, bool compl
 void ems_pressure_values(int cpu, unsigned long *util, unsigned long *orig,
 			  unsigned long *fair)
 {
-	*orig = capacity_orig_of(cpu);
-	*fair = capacity_of(cpu);
-#ifdef CONFIG_SCHED_EMS_USS_SSE
-	{
-		const struct ems_model *model = ems_model_get();
-		const struct ems_group *group = model ? ems_group_for_cpu(model, cpu) : NULL;
+	const struct ems_model *model = ems_model_get();
+	const struct ems_group *group = model ? ems_group_for_cpu(model, cpu) : NULL;
+	struct ems_state_range range;
 
-		if (ems_group_calibrated(group)) {
-			unsigned int max_cap = ems_max_capacity(group);
-			unsigned int legacy = ems_legacy_capacity(group);
-			struct ems_class_util classes =
-				ems_read_class_util(&cpu_rq(cpu)->cfs.avg.ems_running);
+	*util = *orig = *fair = 0;
+	if (!group || !ems_sample_range(group, cpu, &range))
+		return;
 
-			*orig = div_u64((u64)*orig * max_cap, legacy);
-			*fair = div_u64((u64)*fair * max_cap, legacy);
-			*util = min_t(unsigned long, ems_uss_util(classes, group->class_max), max_cap);
-			return;
-		}
-	}
-#endif
-	*util = cpu_util(cpu);
+	*orig = range.ceiling;
+	*fair = ems_cpu_budget(group, cpu_rq(cpu), &range, 0).fair;
+	*util = ems_cfs_util(group, cpu, NULL, 0, false, &range);
 }
 
 bool ems_cpu_pressure(int cpu, bool local, unsigned int ratios)
