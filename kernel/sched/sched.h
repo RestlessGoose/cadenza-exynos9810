@@ -683,7 +683,12 @@ extern struct root_domain def_root_domain;
  * (such as the load balancing or the thread migration code), lock
  * acquire operations must be ordered by ascending &runqueue.
  */
+#include "ems/part.h"
+
 struct rq {
+#ifdef CONFIG_SCHED_EMS_PART
+	struct ems_part part;
+#endif
 	/* runqueue lock: */
 	raw_spinlock_t lock;
 
@@ -1592,6 +1597,8 @@ static inline void __add_nr_running(struct rq *rq, unsigned count)
 {
 	unsigned prev_nr = rq->nr_running;
 
+	if (!prev_nr && count)
+		ems_part_transition(rq, true);
 	rq->nr_running = prev_nr + count;
 
 	if (prev_nr < 2 && rq->nr_running >= 2) {
@@ -1606,6 +1613,8 @@ static inline void __add_nr_running(struct rq *rq, unsigned count)
 
 static inline void __sub_nr_running(struct rq *rq, unsigned count)
 {
+	if (count && rq->nr_running == count)
+		ems_part_transition(rq, false);
 	rq->nr_running -= count;
 	/* Check if we still need preemption */
 	sched_update_tick_dependency(rq);

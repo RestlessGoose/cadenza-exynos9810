@@ -1414,6 +1414,14 @@ config SCHED_EMS_USS_SSE
 	  Retain the legacy EMS model if the live topology or OPPs cannot
 	  be matched. Intended for development and device qualification.
 
+config SCHED_EMS_PART
+	bool "Exynos9810 EMS Periodic Active Ratio Tracking"
+	depends on SCHED_EMS && CPU_FREQ_GOV_SCHEDUTIL && !SCHED_WALT
+	help
+	  Collect fixed-period CPU activity history for schedutil. Platform
+	  DT or the PART sysfs controls set the active-ratio limit and boost.
+	  PART does not replace PELT or EMS execution-class accounting.
+
 config DEFAULT_USE_ENERGY_AWARE
 	bool "Default to enabling the Energy Aware Scheduler feature"
 	default n

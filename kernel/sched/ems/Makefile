@@ -5,3 +5,4 @@ ifeq ($(CONFIG_SCHED_DEBUG),y)
 obj-$(CONFIG_TRACING) += migration.o
 endif
 obj-$(CONFIG_SCHED_EMS_USS_SSE) += class.o
+obj-$(CONFIG_SCHED_EMS_PART) += part.o

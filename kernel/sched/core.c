@@ -2650,6 +2650,7 @@ void wake_up_new_task(struct task_struct *p)
 
 	walt_mark_task_starting(p);
 
+	ems_part_fork(rq);
 	activate_task(rq, p, ENQUEUE_WAKEUP_NEW);
 	p->on_rq = TASK_ON_RQ_QUEUED;
 	trace_sched_wakeup_new(p);
@@ -3270,6 +3271,7 @@ void scheduler_tick(void)
 	sched_clock_tick();
 
 	raw_spin_lock(&rq->lock);
+	ems_part_start(rq);
 	walt_set_window_start(rq);
 	update_rq_clock(rq);
 	curr->sched_class->task_tick(rq, curr, 0);
@@ -7718,6 +7720,7 @@ static void sched_rq_cpu_starting(unsigned int cpu)
 {
 	struct rq *rq = cpu_rq(cpu);
 
+	ems_part_restart(rq);
 	rq->calc_load_update = calc_load_update;
 	update_max_interval();
 }
@@ -7747,6 +7750,7 @@ int sched_cpu_dying(unsigned int cpu)
 	}
 	migrate_tasks(rq);
 	BUG_ON(rq->nr_running != 1);
+	ems_part_stop(rq);
 	raw_spin_unlock_irqrestore(&rq->lock, flags);
 	calc_load_migrate(rq);
 	update_max_interval();
