@@ -14625,3 +14625,5 @@
 		panel_0 = "/panel_drv@001";
 	};
 };
+
+#include "exynos9810-crownlte-part.dtsi"

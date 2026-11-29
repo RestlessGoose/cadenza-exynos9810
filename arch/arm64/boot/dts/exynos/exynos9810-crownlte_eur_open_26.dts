@@ -14646,3 +14646,5 @@
 };
 
 #include "exynos9810-cadenza-m3-envelope.dtsi"
+
+#include "exynos9810-crownlte-part.dtsi"
