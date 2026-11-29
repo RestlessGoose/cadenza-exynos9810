@@ -327,9 +327,9 @@ DEFINE_PER_CPU(unsigned long, ems_freq_scale);
 #endif
 
 static void
-scale_freq_capacity(struct cpufreq_policy *policy, struct cpufreq_freqs *freqs)
+scale_freq_capacity(struct cpufreq_policy *policy, unsigned long cur,
+		    bool update_max)
 {
-	unsigned long cur = freqs ? freqs->new : policy->cur;
 	unsigned long scale = (cur << SCHED_CAPACITY_SHIFT) / policy->max;
 	struct cpufreq_cpuinfo *cpuinfo = &policy->cpuinfo;
 	int cpu;
@@ -347,7 +347,7 @@ scale_freq_capacity(struct cpufreq_policy *policy, struct cpufreq_freqs *freqs)
 		WRITE_ONCE(per_cpu(ems_freq_scale, cpu), min_t(unsigned long, scale, SCHED_CAPACITY_SCALE));
 #endif
 
-	if (freqs)
+	if (!update_max)
 		return;
 
 	scale = (policy->max << SCHED_CAPACITY_SHIFT) / cpufreq_capacity_ref_freq(cpuinfo);
@@ -448,10 +448,6 @@ static void cpufreq_notify_post_transition(struct cpufreq_policy *policy,
 void cpufreq_freq_transition_begin(struct cpufreq_policy *policy,
 		struct cpufreq_freqs *freqs)
 {
-#ifdef CONFIG_SMP
-	int cpu;
-#endif
-
 	/*
 	 * Catch double invocations of _begin() which lead to self-deadlock.
 	 * ASYNC_NOTIFICATION drivers are left out because the cpufreq core
@@ -478,12 +474,6 @@ wait:
 
 	spin_unlock(&policy->transition_lock);
 
-	scale_freq_capacity(policy, freqs);
-#ifdef CONFIG_SMP
-	for_each_cpu(cpu, policy->cpus)
-		trace_cpu_capacity(capacity_curr_of(cpu), cpu);
-#endif
-
 	cpufreq_notify_transition(policy, freqs, CPUFREQ_PRECHANGE);
 }
 EXPORT_SYMBOL_GPL(cpufreq_freq_transition_begin);
@@ -491,9 +481,20 @@ EXPORT_SYMBOL_GPL(cpufreq_freq_transition_begin);
 void cpufreq_freq_transition_end(struct cpufreq_policy *policy,
 		struct cpufreq_freqs *freqs, int transition_failed)
 {
+#ifdef CONFIG_SMP
+	int cpu;
+#endif
+
 	if (unlikely(WARN_ON(!policy->transition_ongoing)))
 		return;
 
+	/* Never use an uncommitted target for scheduler accounting. */
+	scale_freq_capacity(policy, transition_failed ? freqs->old : freqs->new,
+			    false);
+#ifdef CONFIG_SMP
+	for_each_cpu(cpu, policy->cpus)
+		trace_cpu_capacity(capacity_curr_of(cpu), cpu);
+#endif
 	cpufreq_notify_post_transition(policy, freqs, transition_failed);
 
 	policy->transition_ongoing = false;
@@ -2296,7 +2297,7 @@ static int cpufreq_set_policy(struct cpufreq_policy *policy,
 			CPUFREQ_NOTIFY, new_policy);
 
 	new_policy->cur = policy->cur;
-	scale_freq_capacity(new_policy, NULL);
+	scale_freq_capacity(new_policy, new_policy->cur, true);
 
 	policy->min = new_policy->min;
 	policy->max = new_policy->max;
