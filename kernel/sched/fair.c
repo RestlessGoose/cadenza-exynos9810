@@ -6401,16 +6401,46 @@ schedtune_pi_min_threshold(struct sched_group *sg)
 }
 #endif /* CONFIG_SCHED_TUNE */
 
-unsigned long
-boosted_cpu_util(int cpu)
+static unsigned long boost_cpu_util(int cpu, unsigned long util)
 {
-	unsigned long util = cpu_util(cpu);
 	long margin = schedtune_cpu_margin(util, cpu);
 
 	trace_sched_boost_cpu(cpu, util, margin);
 
 	return util + margin;
 }
+
+unsigned long boosted_cpu_util(int cpu)
+{
+	return boost_cpu_util(cpu, cpu_util(cpu));
+}
+
+#ifdef CONFIG_SCHED_EMS_PART
+unsigned long ems_part_pelt_util(int cpu)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	const struct ems_model *model = ems_model_get();
+	const struct ems_group *group;
+
+	if (model && ems_native_enabled() && ems_part_configured(cpu)) {
+		group = ems_group_for_cpu(model, cpu);
+		if (ems_group_calibrated(group)) {
+			unsigned long util;
+			struct rq *rq = cpu_rq(cpu);
+
+			/* Put split CFS demand back in the governor's legacy units. */
+			util = ems_cfs_util(group, cpu, NULL, 0, false,
+					    ems_max_capacity(group));
+			util = div_u64((u64)util * ems_legacy_capacity(group),
+				       ems_max_capacity(group));
+			util += READ_ONCE(rq->rt.avg.util_avg);
+			return boost_cpu_util(cpu, min(util, capacity_orig_of(cpu)));
+		}
+	}
+#endif
+	return boosted_cpu_util(cpu);
+}
+#endif
 
 unsigned long
 boosted_task_util(struct task_struct *task)

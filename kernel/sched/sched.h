@@ -17,6 +17,7 @@
 #include "cpupri.h"
 #include "cpudeadline.h"
 #include "cpuacct.h"
+#include "ems/part.h"
 
 #ifdef CONFIG_SCHED_DEBUG
 #define SCHED_WARN_ON(x)	WARN_ONCE(x, #x)
@@ -683,12 +684,7 @@ extern struct root_domain def_root_domain;
  * (such as the load balancing or the thread migration code), lock
  * acquire operations must be ordered by ascending &runqueue.
  */
-#include "ems/part.h"
-
 struct rq {
-#ifdef CONFIG_SCHED_EMS_PART
-	struct ems_part part;
-#endif
 	/* runqueue lock: */
 	raw_spinlock_t lock;
 
@@ -870,6 +866,10 @@ struct rq {
 	/* Must be inspected within a rcu lock section */
 	struct cpuidle_state *idle_state;
 	int idle_state_idx;
+#endif
+
+#ifdef CONFIG_SCHED_EMS_PART
+	struct ems_part part;
 #endif
 };
 

@@ -261,13 +261,18 @@ static void sugov_get_util(unsigned long *util, unsigned long *max, u64 time)
 
 	max_cap = arch_scale_cpu_capacity(NULL, cpu);
 
+#ifdef CONFIG_SCHED_EMS_PART
+	*util = ems_part_pelt_util(cpu);
+#else
 	*util = boosted_cpu_util(cpu);
+#endif
 	if (sched_rt_remove_ratio_for_freq)
 		*util -= ((rt_avg * sched_rt_remove_ratio_for_freq) / 100);
 	if (likely(use_pelt()))
 		*util = min(*util, max_cap);
 
 	*max = max_cap;
+	ems_part_apply(cpu_rq(cpu), util, max);
 }
 
 static void sugov_set_iowait_boost(struct sugov_cpu *sg_cpu, u64 time,

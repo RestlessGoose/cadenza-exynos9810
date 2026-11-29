@@ -5,8 +5,13 @@
  *
  * Original multi_load.c copyright (C) 2018 Samsung Electronics Co., Ltd.
  */
+#include <linux/kobject.h>
 #include <linux/math64.h>
+#include <linux/of.h>
 #include <linux/timekeeping.h>
+
+#include <asm/cputype.h>
+#include <asm/smp_plat.h>
 
 #include "../sched.h"
 
@@ -167,3 +172,347 @@ void ems_part_restart(struct rq *rq)
 	rq->part = (struct ems_part) {};
 	raw_spin_unlock_irqrestore(&rq->lock, flags);
 }
+
+enum part_policy {
+	PART_RECENT,
+	PART_MAX,
+	PART_MAX_RECENT_MAX,
+	PART_LAST,
+	PART_MAX_RECENT_LAST,
+	PART_MAX_RECENT_AVG,
+	PART_POLICY_COUNT,
+};
+
+static const char * const part_policies[] = {
+	[PART_RECENT] = "RECENT",
+	[PART_MAX] = "MAX",
+	[PART_MAX_RECENT_MAX] = "MAX_RECENT_MAX",
+	[PART_LAST] = "LAST",
+	[PART_MAX_RECENT_LAST] = "MAX_RECENT_LAST",
+	[PART_MAX_RECENT_AVG] = "MAX_RECENT_AVG",
+};
+
+static unsigned int part_policy = PART_MAX_RECENT_LAST;
+static unsigned int high_patten_thres = 700;
+static unsigned int high_patten_stdev = 200;
+
+/* Publish the limit and boost together, in Q10. Unconfigured CPUs have 0/0. */
+static DEFINE_PER_CPU(unsigned int, part_config);
+static DEFINE_MUTEX(part_config_lock);
+
+#define PART_LIMIT(v)	((v) & 0xffff)
+#define PART_BOOST(v)	((v) >> 16)
+#define PART_CONFIG(limit, boost)	((limit) | ((boost) << 16))
+
+bool ems_part_configured(int cpu)
+{
+	return READ_ONCE(per_cpu(part_config, cpu)) != 0;
+}
+
+static void part_demand(const struct ems_part *part, unsigned int policy,
+			unsigned int limit, unsigned int boost,
+			unsigned long *util, unsigned long *max)
+{
+	unsigned int demand, ratio;
+
+	if (!*max)
+		return;
+	ratio = div64_ul((u64)*util * SCHED_CAPACITY_SCALE, *max);
+	if (part->boosted && ratio < boost) {
+		demand = boost;
+		goto apply;
+	}
+	if (ratio > limit)
+		return;
+	if (!part->running && (part->average < READ_ONCE(high_patten_thres) ||
+			       part->deviation > READ_ONCE(high_patten_stdev))) {
+		demand = 0;
+		goto apply;
+	}
+
+	switch (policy) {
+	case PART_RECENT:
+		demand = part->recent;
+		break;
+	case PART_MAX:
+		demand = part->maximum;
+		break;
+	case PART_MAX_RECENT_MAX:
+		demand = max(part->recent, part->maximum);
+		break;
+	case PART_LAST:
+		demand = part->history[part->last];
+		break;
+	case PART_MAX_RECENT_LAST:
+		demand = max(part->recent, part->history[part->last]);
+		break;
+	case PART_MAX_RECENT_AVG:
+		demand = max(part->recent, part->average);
+		break;
+	default:
+		return;
+	}
+	demand = min(max(demand, part->estimate), limit);
+	if (ratio > demand)
+		return;
+
+apply:
+	*util = demand;
+	*max = SCHED_CAPACITY_SCALE;
+}
+
+void ems_part_apply(struct rq *rq, unsigned long *util, unsigned long *max)
+{
+	struct ems_part *part = &rq->part;
+	unsigned int config = READ_ONCE(per_cpu(part_config, cpu_of(rq)));
+
+	if (!config || part->offline)
+		return;
+
+	lockdep_assert_held(&rq->lock);
+	ems_part_start(rq);
+	/* Expire a fork boost and age NO_HZ history before using either. */
+	part_account(part, ktime_get_ns());
+	part_demand(part, READ_ONCE(part_policy),
+		    PART_LIMIT(config), PART_BOOST(config), util, max);
+}
+
+/*
+ * Exynos9810 non-SMT package topology comes from MPIDR Aff1, as in
+ * store_cpu_topology(). The logical map covers possible CPUs at boot
+ * even when the first sibling never came online.
+ */
+static unsigned int part_package(int cpu)
+{
+	return MPIDR_AFFINITY_LEVEL(cpu_logical_map(cpu), 1);
+}
+
+static void part_parse_dt(void)
+{
+	struct device_node *node;
+	cpumask_t covered;
+	unsigned int index = 0;
+	int cpu, sibling;
+
+	node = of_find_node_by_path("/cpus/ems/part");
+	if (!node)
+		return;
+	if (!of_device_is_available(node))
+		goto put_node;
+
+	cpumask_clear(&covered);
+	for_each_possible_cpu(cpu) {
+		struct device_node *group;
+		unsigned int limit = 0, boost = 0;
+		char name[24];
+
+		if (cpumask_test_cpu(cpu, &covered))
+			continue;
+		snprintf(name, sizeof(name), "coregroup%u", index++);
+		group = of_get_child_by_name(node, name);
+		if (group && of_device_is_available(group)) {
+			of_property_read_u32(group, "active-ratio-limit", &limit);
+			of_property_read_u32(group, "active-ratio-boost", &boost);
+		}
+		of_node_put(group);
+		if (limit > 100 || boost > 100) {
+			pr_warn("EMS PART: ignoring invalid ratios for %s\n", name);
+			limit = boost = 0;
+		}
+		limit = limit * SCHED_CAPACITY_SCALE / 100;
+		boost = boost * SCHED_CAPACITY_SCALE / 100;
+		for_each_possible_cpu(sibling) {
+			if (part_package(sibling) != part_package(cpu))
+				continue;
+			WRITE_ONCE(per_cpu(part_config, sibling),
+				   PART_CONFIG(limit, boost));
+			cpumask_set_cpu(sibling, &covered);
+		}
+	}
+put_node:
+	of_node_put(node);
+}
+
+static ssize_t policy_show(struct kobject *kobj, struct kobj_attribute *attr,
+			   char *buf)
+{
+	unsigned int policy = READ_ONCE(part_policy);
+
+	return scnprintf(buf, PAGE_SIZE, "%u. %s\n", policy, part_policies[policy]);
+}
+
+static ssize_t policy_store(struct kobject *kobj, struct kobj_attribute *attr,
+			    const char *buf, size_t count)
+{
+	unsigned int policy;
+
+	if (kstrtouint(buf, 10, &policy) || policy >= PART_POLICY_COUNT)
+		return -EINVAL;
+	WRITE_ONCE(part_policy, policy);
+	return count;
+}
+
+static ssize_t policy_list_show(struct kobject *kobj, struct kobj_attribute *attr,
+				char *buf)
+{
+	size_t len = 0;
+	unsigned int i;
+
+	for (i = 0; i < PART_POLICY_COUNT; i++)
+		len += scnprintf(buf + len, PAGE_SIZE - len, "%u. %s\n",
+				 i, part_policies[i]);
+	return len;
+}
+
+#define PART_TUNABLE(name, max_value)					\
+static ssize_t name##_show(struct kobject *kobj,			\
+			   struct kobj_attribute *attr, char *buf)	\
+{									\
+	return scnprintf(buf, PAGE_SIZE, "%u\n", READ_ONCE(name));	\
+}									\
+static ssize_t name##_store(struct kobject *kobj,			\
+			    struct kobj_attribute *attr,			\
+			    const char *buf, size_t count)		\
+{									\
+	unsigned int value;						\
+									\
+	if (kstrtouint(buf, 10, &value) || value > (max_value))		\
+		return -EINVAL;						\
+	WRITE_ONCE(name, value);					\
+	return count;							\
+}									\
+static struct kobj_attribute name##_attr = __ATTR_RW(name)
+
+PART_TUNABLE(high_patten_thres, SCHED_CAPACITY_SCALE);
+PART_TUNABLE(high_patten_stdev, SCHED_CAPACITY_SCALE);
+PART_TUNABLE(low_patten_count, PART_HISTORY_SIZE / 2);
+PART_TUNABLE(low_patten_thres, SCHED_CAPACITY_SCALE * 2);
+PART_TUNABLE(low_patten_stdev, SCHED_CAPACITY_SCALE);
+
+static ssize_t part_ratio_show(char *buf, bool boost)
+{
+	int cpu;
+	size_t len = 0;
+
+	for_each_possible_cpu(cpu) {
+		unsigned int config = READ_ONCE(per_cpu(part_config, cpu));
+
+		len += scnprintf(buf + len, PAGE_SIZE - len, "cpu%d ratio:%3u\n",
+				 cpu, boost ? PART_BOOST(config) : PART_LIMIT(config));
+	}
+	return len;
+}
+
+static ssize_t part_ratio_store(const char *buf, size_t count, bool boost)
+{
+	unsigned int cpu, ratio;
+	int sibling;
+	char extra;
+
+	if (sscanf(buf, "%u %u %c", &cpu, &ratio, &extra) != 2 ||
+	    cpu >= nr_cpu_ids || !cpu_possible(cpu) || ratio > SCHED_CAPACITY_SCALE)
+		return -EINVAL;
+
+	mutex_lock(&part_config_lock);
+	for_each_possible_cpu(sibling) {
+		unsigned int config;
+
+		if (part_package(sibling) != part_package(cpu))
+			continue;
+		config = READ_ONCE(per_cpu(part_config, sibling));
+		WRITE_ONCE(per_cpu(part_config, sibling),
+			   boost ? PART_CONFIG(PART_LIMIT(config), ratio) :
+				   PART_CONFIG(ratio, PART_BOOST(config)));
+	}
+	mutex_unlock(&part_config_lock);
+	return count;
+}
+
+#define PART_RATIO_ATTR(name, boost)					\
+static ssize_t name##_show(struct kobject *kobj,			\
+			   struct kobj_attribute *attr, char *buf)	\
+{									\
+	return part_ratio_show(buf, boost);				\
+}									\
+static ssize_t name##_store(struct kobject *kobj,			\
+			    struct kobj_attribute *attr,			\
+			    const char *buf, size_t count)		\
+{									\
+	return part_ratio_store(buf, count, boost);			\
+}									\
+static struct kobj_attribute name##_attr = __ATTR_RW(name)
+
+PART_RATIO_ATTR(active_ratio_limit, false);
+PART_RATIO_ATTR(active_ratio_boost, true);
+
+static ssize_t stats_show(struct kobject *kobj, struct kobj_attribute *attr,
+			  char *buf)
+{
+	size_t len = 0;
+	int cpu;
+
+	for_each_possible_cpu(cpu) {
+		struct rq *rq = cpu_rq(cpu);
+		struct ems_part sample;
+		unsigned long flags;
+		int i;
+
+		raw_spin_lock_irqsave(&rq->lock, flags);
+		sample = rq->part;
+		raw_spin_unlock_irqrestore(&rq->lock, flags);
+		if (sample.initialized)
+			part_account(&sample, ktime_get_ns());
+
+		len += scnprintf(buf + len, PAGE_SIZE - len,
+				 "cpu%d initialized=%d offline=%d running=%d boosted=%d ",
+				 cpu, sample.initialized, sample.offline || !cpu_online(cpu),
+				 sample.running, sample.boosted);
+		len += scnprintf(buf + len, PAGE_SIZE - len,
+				 "recent=%u avg=%u max=%u estimate=%u stdev=%u last=%u history=",
+				 sample.recent, sample.average, sample.maximum,
+				 sample.estimate, sample.deviation, sample.last);
+		for (i = 0; i < PART_HISTORY_SIZE; i++)
+			len += scnprintf(buf + len, PAGE_SIZE - len, "%s%u",
+					 i ? "," : "", sample.history[i]);
+		len += scnprintf(buf + len, PAGE_SIZE - len, "\n");
+	}
+	return len;
+}
+
+static struct kobj_attribute policy_attr = __ATTR_RW(policy);
+static struct kobj_attribute policy_list_attr = __ATTR_RO(policy_list);
+static struct kobj_attribute stats_attr = __ATTR_RO(stats);
+static struct attribute *part_attrs[] = {
+	&policy_attr.attr,
+	&policy_list_attr.attr,
+	&high_patten_thres_attr.attr,
+	&high_patten_stdev_attr.attr,
+	&low_patten_count_attr.attr,
+	&low_patten_thres_attr.attr,
+	&low_patten_stdev_attr.attr,
+	&active_ratio_limit_attr.attr,
+	&active_ratio_boost_attr.attr,
+	&stats_attr.attr,
+	NULL,
+};
+
+static const struct attribute_group part_attr_group = {
+	.name = "part",
+	.attrs = part_attrs,
+};
+
+static int __init part_init(void)
+{
+	struct kobject *ems;
+	int ret;
+
+	part_parse_dt();
+	ems = kobject_create_and_add("ems", kernel_kobj);
+	if (!ems)
+		return -ENOMEM;
+	ret = sysfs_create_group(ems, &part_attr_group);
+	if (ret)
+		kobject_put(ems);
+	return ret;
+}
+late_initcall(part_init);
