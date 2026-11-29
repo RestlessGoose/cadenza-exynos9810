@@ -4,6 +4,8 @@
 
 /* Same guard as the 125% legacy fair capacity margin. */
 #define EMS_ONTIME_DEFAULT_PCT 80
+#define EMS_BAND_STAGE_MASK 15ULL
+#define EMS_BAND_UPDATE_NS 20000000ULL
 
 static inline bool ems_native_fit(unsigned long task, unsigned long cfs,
 				  unsigned int fair)
@@ -15,6 +17,16 @@ static inline bool ems_ontime_promote(unsigned int util, unsigned int ceiling,
 				      unsigned int up_pct)
 {
 	return util && ceiling && util * 100U >= ceiling * up_pct;
+}
+
+static inline bool ems_ontime_boundary(unsigned int util, unsigned int reference, int pct)
+{
+	return pct >= 0 && reference && (u64)util * 100 >= (u64)reference * pct;
+}
+
+static inline bool ems_ontime_covered(unsigned long cfs, unsigned int fair, unsigned int ratio)
+{
+	return (u64)cfs * 100 < (u64)fair * ratio;
 }
 
 /* Encode timestamp zero separately from the unarmed state. */

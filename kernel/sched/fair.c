@@ -10701,6 +10701,7 @@ static bool ems_ontime_resident(struct task_struct *p, unsigned int epoch,
 }
 
 static struct task_struct *ems_ontime_pick_task(struct rq *rq,
+					       const struct ems_model *model,
 					       const struct ems_group *group,
 					       const struct ems_state_range *range,
 					       unsigned int epoch, u64 residency)
@@ -10713,7 +10714,10 @@ static struct task_struct *ems_ontime_pick_task(struct rq *rq,
 	if (curr->sched_class != &fair_sched_class)
 		return NULL;
 
-	if (ems_ontime_resident(curr, epoch, residency)) {
+	if (ems_ontime_resident(curr, epoch, residency) &&
+	    ems_ontime_action(model, group, range, curr, true) == EMS_ONTIME_PROMOTE) {
+		if (global_boost() || schedtune_prefer_perf(curr) > 0)
+			return curr;
 		best = curr;
 		demand = ems_task_runnable_group(group, range, curr);
 	}
@@ -10729,8 +10733,11 @@ static struct task_struct *ems_ontime_pick_task(struct rq *rq,
 		if (!entity_is_task(se))
 			continue;
 		p = task_of(se);
-		if (!ems_ontime_resident(p, epoch, residency))
+		if (!ems_ontime_resident(p, epoch, residency) ||
+		    ems_ontime_action(model, group, range, p, true) != EMS_ONTIME_PROMOTE)
 			continue;
+		if (schedtune_prefer_perf(p) > 0)
+			return p;
 		runnable = ems_task_runnable_group(group, range, p);
 		if (runnable > demand) {
 			best = p;
@@ -10760,7 +10767,7 @@ static void ems_ontime_balance(struct rq *rq)
 	group = ems_group_for_cpu(model, src);
 	if (!group || !ems_sample_range(group, src, &range))
 		goto unlock;
-	p = ems_ontime_pick_task(rq, group, &range, epoch, residency);
+	p = ems_ontime_pick_task(rq, model, group, &range, epoch, residency);
 	if (!p)
 		goto unlock;
 
@@ -10817,7 +10824,7 @@ static void ems_ontime_tick(struct rq *rq, struct task_struct *p)
 	group = ems_group_for_cpu(model, cpu);
 	if (!model->ontime_residency_us || p->policy == SCHED_IDLE || !group ||
 	    !ems_sample_range(group, cpu, &range) ||
-	    !ems_ontime_cpu_promotes(model, group, &range, p))
+	    ems_ontime_action(model, group, &range, p, true) != EMS_ONTIME_PROMOTE)
 		p->se.ems_ontime_started = 0;
 	else if (!p->se.ems_ontime_started)
 		p->se.ems_ontime_started = p->se.sum_exec_runtime + 1;

@@ -1,4 +1,7 @@
 
+#ifndef _KERNEL_SCHED_TUNE_H
+#define _KERNEL_SCHED_TUNE_H
+
 #ifdef CONFIG_SCHED_TUNE
 
 #include <linux/reciprocal_div.h>
@@ -25,6 +28,7 @@ int schedtune_perf_threshold(void);
 int schedtune_prefer_idle(struct task_struct *tsk);
 #ifdef CONFIG_SCHED_EMS
 bool schedtune_process_band(struct task_struct *p);
+bool schedtune_ontime_enabled(struct task_struct *p);
 #endif
 int schedtune_prefer_perf(struct task_struct *tsk);
 
@@ -68,3 +72,10 @@ int schedtune_accept_deltas(int nrg_delta, int cap_delta,
 #define schedtune_accept_deltas(nrg_delta, cap_delta, task) nrg_delta
 
 #endif /* CONFIG_SCHED_TUNE */
+
+#ifndef CONFIG_CGROUP_SCHEDTUNE
+static inline bool schedtune_ontime_enabled(struct task_struct *p) { return true; }
+static inline int schedtune_prefer_perf(struct task_struct *p) { return 0; }
+#endif
+
+#endif /* _KERNEL_SCHED_TUNE_H */

@@ -5,6 +5,7 @@
  * idle and cross-group choices follow ems/pcf.c, st_addon.c and ontime.c.
  */
 #include <linux/pm_qos.h>
+#include <linux/cpuidle.h>
 #include <linux/exynos_sched_boost.h>
 
 #include "../sched.h"
@@ -36,13 +37,13 @@ enum ems_native_pick {
 	EMS_PICK_PROMOTE,
 	EMS_PICK_PERFORMANCE,
 	EMS_PICK_IDLE,
-	EMS_PICK_SPARE,
+	EMS_PICK_PROPER,
 	EMS_PICK_BAND,
 };
 
 struct ems_native_cpu {
 	int cpu;
-	unsigned int nominal, fair, spare, util, performance;
+	unsigned int nominal, fair, spare, util, performance, exit_latency;
 	bool idle;
 	const struct ems_group *group;
 	struct ems_cpu_limits limits;
@@ -56,11 +57,13 @@ static bool ems_native_rank(enum ems_native_pick pick,
 		return true;
 	if (pick == EMS_PICK_PERFORMANCE && trial->performance != best->performance)
 		return trial->performance > best->performance;
-	if ((pick == EMS_PICK_PROMOTE || pick == EMS_PICK_IDLE) &&
+	if ((pick == EMS_PICK_PROMOTE || pick == EMS_PICK_IDLE || pick == EMS_PICK_PROPER) &&
 	    trial->nominal != best->nominal)
 		return trial->nominal < best->nominal;
-	if (pick != EMS_PICK_SPARE && trial->idle != best->idle)
+	if (pick != EMS_PICK_PROPER && trial->idle != best->idle)
 		return trial->idle;
+	if (pick == EMS_PICK_PROMOTE && trial->idle && trial->exit_latency != best->exit_latency)
+		return trial->exit_latency < best->exit_latency;
 	if (pick == EMS_PICK_BAND && trial->util != best->util)
 		return trial->util < best->util;
 	if (pick != EMS_PICK_BAND && trial->spare != best->spare)
@@ -72,7 +75,7 @@ static bool ems_native_rank(enum ems_native_pick pick,
 static bool ems_native_sample(struct task_struct *p, struct sched_domain *sd,
 			      const struct root_domain *rd,
 			      struct ems_native_cpu *trial, unsigned int task,
-			      bool accounted)
+			      bool accounted, enum ems_native_pick pick)
 {
 	int cpu = trial->cpu;
 	struct rq *rq = cpu_rq(cpu);
@@ -85,9 +88,17 @@ static bool ems_native_sample(struct task_struct *p, struct sched_domain *sd,
 	task = ems_reachable_task_util(trial->group, &trial->limits.range, p, task);
 	if (!ems_native_fit(task, cfs, trial->fair))
 		return false;
+	trial->idle = idle_cpu(cpu);
+	if (pick == EMS_PICK_PROMOTE && trial->group->ontime.enabled && trial->idle) {
+		struct cpuidle_state *state = idle_get_state(rq);
+
+		trial->exit_latency = state ? state->exit_latency : 0;
+	}
+	if (pick == EMS_PICK_PROMOTE && trial->group->ontime.enabled && !trial->idle &&
+	    !ems_ontime_covered(cfs + task, trial->fair, trial->group->ontime.coverage))
+		return false;
 	trial->performance = ems_task_capacity(trial->group, p, &trial->limits.range,
 					       trial->fair);
-	trial->idle = idle_cpu(cpu);
 	trial->util = cfs;
 	trial->spare = trial->fair - cfs - task;
 	return true;
@@ -109,7 +120,8 @@ static int ems_native_pick_cpu(const struct ems_model *model,
 		struct ems_cpu_limits limits;
 		int cpu, first;
 
-		if (nominal <= min_nominal)
+		if (nominal <= min_nominal ||
+		    (mask && !cpumask_intersects(mask, &group->possible_cpus)))
 			continue;
 		first = cpumask_first_and(cpu_active_mask, &group->possible_cpus);
 		if (first >= nr_cpu_ids || !ems_read_cpu_limits(group, first, &limits))
@@ -122,7 +134,7 @@ static int ems_native_pick_cpu(const struct ems_model *model,
 
 			if ((mask && !cpumask_test_cpu(cpu, mask)) ||
 			    ems_policy_range(cpu) != limits.policy ||
-			    !ems_native_sample(p, sd, rd, &trial, task, accounted))
+			    !ems_native_sample(p, sd, rd, &trial, task, accounted, pick))
 				continue;
 			if (ems_native_rank(pick, &trial, &best, prev))
 				best = trial;
@@ -131,7 +143,7 @@ static int ems_native_pick_cpu(const struct ems_model *model,
 
 	if (best.cpu < 0 || READ_ONCE(cpu_rq(prev)->rd) != rd ||
 	    !ems_cpu_limits_valid(best.group, best.cpu, &best.limits) ||
-	    !ems_native_sample(p, sd, rd, &best, task, accounted))
+	    !ems_native_sample(p, sd, rd, &best, task, accounted, pick))
 		return -1;
 	return best.cpu;
 }
@@ -157,7 +169,7 @@ int ems_native_ontime_cpu(struct task_struct *p, int src, int dst)
 
 	task = ems_task_util(p);
 	if (!ems_read_cpu_limits(from, src, &limits) ||
-	    !ems_ontime_cpu_promotes(model, from, &limits.range, p))
+	    ems_ontime_action(model, from, &limits.range, p, true) != EMS_ONTIME_PROMOTE)
 		return -1;
 
 	rcu_read_lock();
@@ -195,6 +207,9 @@ static int ems_native_service(const struct ems_model *model,
 			       int prev, unsigned int task, bool accounted, int pref)
 {
 	const struct ems_service *rule;
+	const struct ems_group *group = ems_group_for_cpu(model, task_cpu(p));
+	unsigned int class = ems_task_class(group, p);
+	unsigned int demand = ems_service_demand(group, p, task);
 	unsigned int i;
 	int cpu = -1;
 
@@ -205,10 +220,9 @@ static int ems_native_service(const struct ems_model *model,
 		return -1;
 
 	rule = &model->services[i];
-	/* DT service thresholds retain their legacy units. */
-	if (task <= rule->light_threshold && rule->light.count)
+	if (demand <= rule->light_threshold[class] && rule->light.count)
 		cpu = ems_native_service_masks(model, sd, p, prev, task, accounted, &rule->light);
-	else if (task >= rule->heavy_threshold && rule->heavy.count)
+	else if (demand >= rule->heavy_threshold[class] && rule->heavy.count)
 		cpu = ems_native_service_masks(model, sd, p, prev, task, accounted, &rule->heavy);
 	if (cpu >= 0)
 		return cpu;
@@ -220,38 +234,88 @@ static int ems_native_band(const struct ems_model *model, struct sched_domain *s
 			   bool accounted)
 {
 #ifdef CONFIG_CGROUP_SCHEDTUNE
-	unsigned int i;
+	const struct ems_band_stage *stage;
+	int cpu;
 
 	if (!model->nr_band_stages || !schedtune_process_band(p))
 		return -1;
-	for (i = 0; i < model->nr_band_stages; i++) {
-		const struct ems_band_stage *stage = &model->band_stages[i];
-		int cpu;
-
-		if (!ems_band_stage_available(stage, sd))
-			continue;
-		cpu = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
-					     EMS_PICK_BAND, 0, &stage->cpus);
-		if (cpu >= 0 && ems_band_stage_available(stage, sd))
-			return cpu;
-	}
+	stage = ems_band_stage(model, p);
+	if (!stage)
+		return -1;
+	cpu = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
+				     EMS_PICK_BAND, 0, &stage->cpus);
+	if (cpu >= 0 && ems_band_stage_available(stage))
+		return cpu;
 #endif
 	return -1;
 }
 
-static int ems_native_energy(struct sched_domain *sd, struct task_struct *p,
-			      int prev, unsigned int task)
+static int ems_native_energy(const struct ems_model *model, struct sched_domain *sd,
+			      struct task_struct *p, int prev, unsigned int task,
+			      bool sync, bool accounted)
 {
 	struct ems_placement_result result = {};
 
 	if (!task || !sched_feat(ENERGY_AWARE) || ems_domain_busy(sd) ||
 	    READ_ONCE(cpu_rq(prev)->rd->overutilized))
 		return -1;
+	if (sync && READ_ONCE(sysctl_sched_sync_hint_enable)) {
+		int cpu = ems_native_pick_cpu(model, sd, p, prev, ems_task_util(p), accounted,
+					      EMS_PICK_PROPER, 0, cpumask_of(smp_processor_id()));
+
+		if (cpu >= 0 && !ems_domain_busy(sd) &&
+		    !READ_ONCE(cpu_rq(prev)->rd->overutilized))
+			return cpu;
+	}
 	ems_select_placement(sd, p, prev, &result);
 	if (sd == rcu_dereference(per_cpu(sd_ea, prev)) && !ems_domain_busy(sd) &&
 	    ems_placement_valid(sd, p, prev, &result))
 		return result.cpu;
 	return -1;
+}
+
+static int ems_native_ontime_wake(const struct ems_model *model,
+				  const struct ems_group *group,
+				  struct sched_domain *sd, struct task_struct *p,
+				  int prev, bool sync, unsigned int task, bool accounted)
+{
+	const struct cpumask *mask = NULL;
+	unsigned int nominal = ems_task_capacity(group, p, NULL, ems_max_capacity(group));
+	unsigned int minimum = nominal;
+	struct ems_cpu_limits limits;
+	enum ems_ontime_action action;
+	int src = task_cpu(p), target = -1;
+
+	if (!ems_read_cpu_limits(group, src, &limits))
+		return -1;
+	action = ems_ontime_action(model, group, &limits.range, p, false);
+	if (action == EMS_ONTIME_NONE)
+		return -1;
+	if (action == EMS_ONTIME_LOCAL) {
+		unsigned int i;
+
+		for (i = 0; i < model->nr_groups; i++) {
+			const struct ems_group *other = &model->groups[i];
+
+			if (ems_task_capacity(other, p, NULL, ems_max_capacity(other)) < nominal)
+				break;
+		}
+		if (i == model->nr_groups)
+			return -1;
+		minimum = 0;
+		mask = &group->possible_cpus;
+	}
+	if (sync && READ_ONCE(sysctl_sched_sync_hint_enable)) {
+		int cpu = smp_processor_id();
+
+		if (!mask || cpumask_test_cpu(cpu, mask))
+			target = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
+						     EMS_PICK_PROMOTE, minimum, cpumask_of(cpu));
+	}
+	if (target < 0)
+		target = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
+					     EMS_PICK_PROMOTE, minimum, mask);
+	return ems_cpu_limits_valid(group, src, &limits) ? target : -1;
 }
 
 static int ems_native_select(struct task_struct *p, int prev, bool sync,
@@ -262,7 +326,6 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 	unsigned int task = ems_task_util(p);
 	const struct ems_group *group = ems_group_for_cpu(model, source);
 	unsigned int known_task = ems_task_util_group(group, p, task);
-	struct ems_cpu_limits limits;
 	bool accounted = READ_ONCE(p->se.avg.last_update_time) && cpu_active(source);
 	long boost = schedtune_task_boost(p);
 	int pref = 0;
@@ -284,13 +347,9 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 		}
 	}
 
-	/* Ontime promotion takes priority over preferences on ordinary wakes. */
-	if (group && cpu_active(source) && ems_read_cpu_limits(group, source, &limits) &&
-	    ems_ontime_cpu_promotes(model, group, &limits.range, p) &&
-	    ems_cpu_limits_valid(group, source, &limits))
-		target = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
-					     EMS_PICK_PROMOTE,
-						     ems_task_capacity(group, p, NULL, ems_max_capacity(group)), NULL);
+	/* Ontime takes priority over preferences on ordinary wakes. */
+	if (group && cpu_active(source))
+		target = ems_native_ontime_wake(model, group, sd, p, prev, sync, task, accounted);
 	if (target >= 0) {
 		*policy = "ontime";
 		return target;
@@ -311,7 +370,7 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 		return target;
 	}
 
-	if (pref <= 0 && (boost > 0 || global_boost())) {
+	if (boost > 0 || global_boost()) {
 		target = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
 					     EMS_PICK_PERFORMANCE, 0, NULL);
 		if (target >= 0) {
@@ -320,19 +379,9 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 		}
 	}
 
-	if (sync && READ_ONCE(sysctl_sched_sync_hint_enable)) {
-		int cpu = smp_processor_id();
-		const struct root_domain *rd = READ_ONCE(cpu_rq(prev)->rd);
-
-		if (cpu_active(cpu) && cpu_online(cpu) && ems_cpu_eligible(p, sd, rd, cpu)) {
-			*policy = "sync";
-			return cpu;
-		}
-	}
-
 	/* The donor's efficiency mode precedes prefer-idle. Reuse CAL costs. */
 	if (efficiency) {
-		target = ems_native_energy(sd, p, prev, known_task);
+		target = ems_native_energy(model, sd, p, prev, known_task, sync, accounted);
 		if (target >= 0) {
 			*policy = "efficiency";
 			return target;
@@ -349,7 +398,7 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 	}
 
 	if (!efficiency) {
-		target = ems_native_energy(sd, p, prev, known_task);
+		target = ems_native_energy(model, sd, p, prev, known_task, sync, accounted);
 		if (target >= 0) {
 			*policy = "energy";
 			return target;
@@ -360,7 +409,7 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 	if (!known_task)
 		return -1;
 	target = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
-				     EMS_PICK_SPARE, 0, NULL);
+				     EMS_PICK_PROPER, 0, NULL);
 	if (target >= 0)
 		*policy = "spare";
 	return target;
@@ -381,7 +430,7 @@ int ems_native_wakeup(struct task_struct *p, int prev, bool sync)
 	    (sd != rcu_dereference(per_cpu(sd_ea, prev)) ||
 	     !cpu_active(cpu) || !cpu_online(cpu) ||
 	     READ_ONCE(cpu_rq(cpu)->rd) != READ_ONCE(cpu_rq(prev)->rd) ||
-	     !cpumask_test_cpu(cpu, tsk_cpus_allowed(p)))) {
+	     !ems_cpu_eligible(p, sd, READ_ONCE(cpu_rq(prev)->rd), cpu))) {
 		cpu = -1;
 		policy = "generic_fallback";
 	}
@@ -404,7 +453,10 @@ bool ems_native_can_migrate(struct task_struct *p, int src, int dst)
 		return true;
 	from = ems_group_for_cpu(model, src);
 	to = ems_group_for_cpu(model, dst);
-	if (!from || !to || from == to || ems_max_capacity(from) <= ems_max_capacity(to))
+	if (!from || !to || from == to ||
+	    ems_task_capacity(from, p, NULL, ems_max_capacity(from)) <=
+	    ems_task_capacity(to, p, NULL, ems_max_capacity(to)) ||
+	    !schedtune_ontime_enabled(p) || (model->ontime_domains && !from->ontime.enabled))
 		return true;
 #ifdef CONFIG_CGROUP_SCHEDTUNE
 	if (schedtune_prefer_perf(p) > 0)
@@ -417,6 +469,19 @@ bool ems_native_can_migrate(struct task_struct *p, int src, int dst)
 	src_fair = ems_cpu_budget(from, rq, &source.range, 0).fair;
 	dst_fair = ems_cpu_budget(to, cpu_rq(dst), &destination.range, 0).fair;
 	util = ems_cfs_util(from, src, NULL, 0, false, &source.range);
+
+	if (model->ontime_domains) {
+		unsigned int class = ems_task_class(from, p);
+		unsigned int runnable = ems_task_runnable_group(from, NULL, p);
+		unsigned int running = ems_reachable_task_util(from, &source.range, p, task);
+
+		return !ems_ontime_boundary(runnable, ems_max_capacity(from),
+					    from->ontime.lower[class]) ||
+		       (rq->cfs.h_nr_running > 1 &&
+			!ems_ontime_covered(util, src_fair, from->ontime.coverage) &&
+			running < (util >> 1)) ||
+		       !ems_cpu_limits_valid(from, src, &source);
+	}
 
 	return ems_ontime_allow_demote_between(
 			ems_reachable_task_util(from, &source.range, p, task),

@@ -183,6 +183,7 @@ struct schedtune {
 	int prefer_perf;
 #ifdef CONFIG_SCHED_EMS
 	bool band;
+	bool ontime_en;
 #endif
 
 	/* SchedTune group balancer */
@@ -220,6 +221,9 @@ root_schedtune = {
 	.perf_constrain_idx = 0,
 	.prefer_idle = 0,
 	.prefer_perf = 0,
+#ifdef CONFIG_SCHED_EMS
+	.ontime_en = true,
+#endif
 };
 
 int
@@ -598,6 +602,31 @@ int schedtune_task_boost(struct task_struct *p)
 }
 
 #ifdef CONFIG_SCHED_EMS
+bool schedtune_ontime_enabled(struct task_struct *p)
+{
+	bool enabled;
+
+	if (!READ_ONCE(schedtune_initialized))
+		return true;
+	rcu_read_lock();
+	enabled = READ_ONCE(task_schedtune(p)->ontime_en);
+	rcu_read_unlock();
+	return enabled;
+}
+
+static u64 ontime_en_read(struct cgroup_subsys_state *css, struct cftype *cft)
+{
+	return READ_ONCE(css_st(css)->ontime_en);
+}
+
+static int ontime_en_write(struct cgroup_subsys_state *css, struct cftype *cft, u64 val)
+{
+	if (val > 1)
+		return -EINVAL;
+	WRITE_ONCE(css_st(css)->ontime_en, val);
+	return 0;
+}
+
 /* Caller holds RCU. No custom band or task membership references are kept. */
 bool schedtune_process_band(struct task_struct *p)
 {
@@ -1064,6 +1093,11 @@ static struct cftype files[] = {
 		.read_u64 = band_read,
 		.write_u64 = band_write,
 	},
+	{
+		.name = "ontime_en",
+		.read_u64 = ontime_en_read,
+		.write_u64 = ontime_en_write,
+	},
 #endif
 	{
 		.name = "gb_util",
@@ -1169,6 +1203,9 @@ schedtune_css_alloc(struct cgroup_subsys_state *parent_css)
 	st = kzalloc(sizeof(*st), GFP_KERNEL);
 	if (!st)
 		goto out;
+#ifdef CONFIG_SCHED_EMS
+	st->ontime_en = true;
+#endif
 
 	schedtune_group_balancer_init(st);
 

@@ -692,6 +692,10 @@ struct autogroup;
  * the locking of signal_struct.
  */
 struct signal_struct {
+#ifdef CONFIG_SCHED_EMS
+	/* One stage hint for the lifetime of this thread group. */
+	atomic64_t ems_band_stage;
+#endif
 	atomic_t		sigcnt;
 	atomic_t		live;
 	int			nr_threads;

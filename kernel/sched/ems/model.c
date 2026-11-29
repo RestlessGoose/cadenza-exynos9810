@@ -327,8 +327,10 @@ static int ems_build_model(struct ems_model *candidate)
 static void ems_read_ontime(struct ems_model *candidate)
 {
 	struct device_node *node = of_find_node_by_path("/cpus/ems");
+	struct device_node *domains = node ? of_get_child_by_name(node, "ontime") : NULL;
 	u32 up = EMS_ONTIME_DEFAULT_PCT, down = EMS_ONTIME_DEFAULT_PCT;
 	u32 residency = 8192; /* Exynos9810 legacy default, in microseconds. */
+	unsigned int i;
 
 	if (node) {
 		of_property_read_u32(node, "ontime-up-pct", &up);
@@ -344,6 +346,40 @@ static void ems_read_ontime(struct ems_model *candidate)
 	candidate->ontime_up_pct = up;
 	candidate->ontime_down_pct = down;
 	candidate->ontime_residency_us = residency;
+	candidate->ontime_domains = !!domains;
+	if (!domains)
+		return;
+
+	for (i = 0; of_device_is_available(domains) && i < candidate->nr_groups; i++) {
+		struct ems_group *group = &candidate->groups[i];
+		struct device_node *child;
+		char name[24];
+		s32 *upper = group->ontime.upper, *lower = group->ontime.lower;
+		u32 coverage;
+
+		snprintf(name, sizeof(name), "coregroup%u", i);
+		child = of_get_child_by_name(domains, name);
+		if (!child)
+			continue;
+		if (of_device_is_available(child) &&
+		    !of_property_read_s32(child, "upper-boundary", &upper[EMS_USS]) &&
+		    !of_property_read_s32(child, "lower-boundary", &lower[EMS_USS]) &&
+		    !of_property_read_s32(child, "upper-boundary-s", &upper[EMS_SSE]) &&
+		    !of_property_read_s32(child, "lower-boundary-s", &lower[EMS_SSE]) &&
+		    !of_property_read_u32(child, "coverage-ratio", &coverage) &&
+		    coverage <= 100 &&
+		    upper[EMS_USS] >= -1 && upper[EMS_USS] <= 100 &&
+		    upper[EMS_SSE] >= -1 && upper[EMS_SSE] <= 100 &&
+		    lower[EMS_USS] >= 0 && lower[EMS_USS] <= 100 &&
+		    lower[EMS_SSE] >= 0 && lower[EMS_SSE] <= 100 &&
+		    (upper[EMS_USS] == -1 || lower[EMS_USS] <= upper[EMS_USS]) &&
+		    (upper[EMS_SSE] == -1 || lower[EMS_SSE] <= upper[EMS_SSE])) {
+			group->ontime.coverage = coverage;
+			group->ontime.enabled = true;
+		}
+		of_node_put(child);
+	}
+	of_node_put(domains);
 }
 
 static int ems_model_prepare(void)

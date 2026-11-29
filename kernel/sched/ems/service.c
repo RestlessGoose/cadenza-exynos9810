@@ -2,7 +2,7 @@
 /*
  * Ordered service masks from Samsung N975F OSRC 4.14.113,
  * kernel/sched/ems/service.c:build_prefer_cpus(), select_service_cpu().
- * Cadenza uses its existing SchedTune preference and single PELT scale.
+ * Cadenza classifies work on the fixed EMS reference scale when calibrated.
  */
 #include <linux/of.h>
 #include <linux/slab.h>
@@ -45,19 +45,29 @@ static int ems_read_service(struct device_node *np, struct ems_service *service,
 			    unsigned int groups)
 {
 	u32 preference, light = 0, heavy = SCHED_CAPACITY_SCALE;
+	u32 light_s = 0, heavy_s = SCHED_CAPACITY_SCALE;
 	int ret;
 
 	if (of_property_read_u32(np, "boost", &preference) ||
 	    !preference || preference > INT_MAX)
 		return -EINVAL;
-	of_property_read_u32(np, "light-task-threshold", &light);
-	of_property_read_u32(np, "heavy-task-threshold", &heavy);
-	if (light > heavy || heavy > SCHED_CAPACITY_SCALE)
+	if ((of_find_property(np, "light-task-threshold", NULL) &&
+	     of_property_read_u32(np, "light-task-threshold", &light)) ||
+	    (of_find_property(np, "heavy-task-threshold", NULL) &&
+	     of_property_read_u32(np, "heavy-task-threshold", &heavy)) ||
+	    (of_find_property(np, "light-task-threshold-s", NULL) &&
+	     of_property_read_u32(np, "light-task-threshold-s", &light_s)) ||
+	    (of_find_property(np, "heavy-task-threshold-s", NULL) &&
+	     of_property_read_u32(np, "heavy-task-threshold-s", &heavy_s)) ||
+	    light > heavy || heavy > SCHED_CAPACITY_SCALE ||
+	    light_s > heavy_s || heavy_s > SCHED_CAPACITY_SCALE)
 		return -EINVAL;
 
 	service->preference = preference;
-	service->light_threshold = light;
-	service->heavy_threshold = heavy;
+	service->light_threshold[EMS_USS] = light;
+	service->heavy_threshold[EMS_USS] = heavy;
+	service->light_threshold[EMS_SSE] = light_s;
+	service->heavy_threshold[EMS_SSE] = heavy_s;
 	ret = ems_read_service_masks(np, "prefer-cpus", &service->normal, groups);
 	if (ret || !service->normal.count)
 		return ret ?: -EINVAL;
@@ -78,6 +88,8 @@ void ems_read_services(struct ems_model *model)
 	np = of_find_node_by_path("/cpus/ems/prefer-perf-service");
 	if (!np)
 		return;
+	if (!of_device_is_available(np))
+		goto out_node;
 	count = of_get_available_child_count(np);
 	if (!count)
 		goto out_node;

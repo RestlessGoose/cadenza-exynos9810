@@ -12,7 +12,9 @@ typedef uint64_t u64;
 #include "energy.h"
 
 struct sched_entity { struct { u64 last_update_time; } avg; };
-struct task_struct { struct sched_entity se; };
+typedef u64 atomic64_t;
+struct signal_struct { atomic64_t ems_band_stage; };
+struct task_struct { struct sched_entity se; struct signal_struct *signal; };
 struct root_domain { bool overutilized; };
 struct rq { struct root_domain *rd; };
 static struct root_domain root_state;
@@ -57,6 +59,60 @@ static int ems_native_wakeup(struct task_struct *p, int cpu, bool sync)
 	return native_cpu;
 }
 #include "native-dispatch.inc"
+
+static u64 clock_ns;
+static unsigned int available;
+static u64 race_value;
+
+static u64 ktime_get_ns(void) { return clock_ns; }
+static u64 atomic64_read(const atomic64_t *v) { return *v; }
+static u64 atomic64_cmpxchg(atomic64_t *v, u64 old, u64 new)
+{
+	u64 observed;
+
+	if (race_value) {
+		*v = race_value;
+		race_value = 0;
+	}
+	observed = *v;
+	if (old == observed)
+		*v = new;
+	return observed;
+}
+
+bool ems_band_stage_available(const struct ems_band_stage *stage)
+{
+	return stage->cpus.bits & available;
+}
+
+#include "band-stage.inc"
+
+static void check_band_lifetime(void)
+{
+	const struct ems_band_stage stages[] = { { .cpus.bits = 1 }, { .cpus.bits = 2 } };
+	const struct ems_model model = { .nr_band_stages = 2, .band_stages = stages };
+	struct signal_struct shared = {}, child = {};
+	struct task_struct thread_a = { .signal = &shared }, thread_b = { .signal = &shared };
+	struct task_struct fork = { .signal = &child };
+
+	clock_ns = EMS_BAND_UPDATE_NS;
+	available = 3;
+	assert(ems_band_stage(&model, &thread_a) == &stages[0]);
+	available = 2;
+	assert(ems_band_stage(&model, &thread_b) == &stages[0]);
+	assert(ems_band_stage(&model, &fork) == &stages[1]);
+	clock_ns += EMS_BAND_UPDATE_NS;
+	assert(ems_band_stage(&model, &thread_b) == &stages[1]);
+	clock_ns += EMS_BAND_UPDATE_NS;
+	available = 0;
+	assert(!ems_band_stage(&model, &thread_a));
+	available = 3;
+	assert(!ems_band_stage(&model, &thread_b));
+	clock_ns += EMS_BAND_UPDATE_NS;
+	race_value = clock_ns | 2;
+	assert(ems_band_stage(&model, &thread_a) == &stages[1]);
+	assert(ems_band_stage(&model, &thread_b) == &stages[1]);
+}
 
 static void check_policy_owner(void)
 {
@@ -129,6 +185,11 @@ int main(void)
 	assert(ems_ontime_promote(520, 640, 80));
 	assert(!ems_ontime_promote(520, 679, 80));
 	assert(!ems_ontime_promote(1024, 0, 80));
+	assert(ems_ontime_boundary(111, 373, 29));
+	assert(!ems_ontime_boundary(111, 373, 30));
+	assert(!ems_ontime_boundary(1024, 373, -1));
+	assert(ems_ontime_covered(99, 200, 50));
+	assert(!ems_ontime_covered(100, 200, 50));
 
 	assert(ems_ontime_allow_demote_between(90, 90, 198, 80, 1, 300, 640));
 	assert(!ems_ontime_allow_demote_between(159, 159, 198, 80, 1, 700, 640));
@@ -159,5 +220,6 @@ int main(void)
 	assert(ems_lbt_allows(false, false, false, false, false, true));
 
 	check_policy_owner();
-	puts("PASS: native EMS single PELT signal, fit, Ontime and contention escape");
+	check_band_lifetime();
+	puts("PASS: native EMS fit, Ontime and shared band lifetime");
 }

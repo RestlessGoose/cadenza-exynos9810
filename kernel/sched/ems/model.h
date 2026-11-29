@@ -48,6 +48,11 @@ struct ems_group {
 	unsigned int qos_min_class;
 	unsigned int qos_max_class;
 	bool dm_ready;
+	struct {
+		bool enabled;
+		s32 upper[EMS_CLASS_COUNT], lower[EMS_CLASS_COUNT];
+		u32 coverage;
+	} ontime;
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	bool calibrated;
 	unsigned int class_max[EMS_CLASS_COUNT];
@@ -63,7 +68,7 @@ struct ems_service_masks {
 
 struct ems_service {
 	int preference;
-	unsigned int light_threshold, heavy_threshold;
+	unsigned int light_threshold[EMS_CLASS_COUNT], heavy_threshold[EMS_CLASS_COUNT];
 	struct ems_service_masks normal, light, heavy;
 };
 
@@ -77,6 +82,7 @@ struct ems_model {
 	unsigned int nr_groups;
 	unsigned int ontime_up_pct, ontime_down_pct;
 	unsigned int ontime_residency_us;
+	bool ontime_domains;
 	unsigned int nr_services;
 	const struct ems_service *services;
 	unsigned int nr_band_stages;
@@ -89,6 +95,7 @@ struct ems_model {
 };
 
 struct sched_domain;
+struct task_struct;
 
 static inline bool ems_group_calibrated(const struct ems_group *group)
 {
@@ -128,8 +135,9 @@ const struct ems_model *ems_model_get(void);
 const struct ems_group *ems_group_for_cpu(const struct ems_model *model, int cpu);
 void ems_read_services(struct ems_model *model);
 void ems_read_band_stages(struct ems_model *model);
-bool ems_band_stage_available(const struct ems_band_stage *stage,
-			       struct sched_domain *sd);
+bool ems_band_stage_available(const struct ems_band_stage *stage);
+const struct ems_band_stage *ems_band_stage(const struct ems_model *model,
+					   struct task_struct *p);
 void ems_map_opp(const struct ems_group *group, struct ems_opp *opp);
 int ems_model_error(void);
 

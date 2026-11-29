@@ -5,6 +5,7 @@
  * the donor's separately logged sum of thread utilization estimates.
  */
 #include <linux/of.h>
+#include <linux/ktime.h>
 #include <linux/slab.h>
 
 #include "../sched.h"
@@ -23,6 +24,8 @@ void ems_read_band_stages(struct ems_model *model)
 	node = of_find_node_by_path("/cpus/ems/band");
 	if (!node)
 		return;
+	if (!of_device_is_available(node))
+		goto put_node;
 	count = of_get_available_child_count(node);
 	if (!count)
 		goto put_node;
@@ -60,13 +63,12 @@ put_node:
 	of_node_put(node);
 }
 
-bool ems_band_stage_available(const struct ems_band_stage *stage,
-			       struct sched_domain *sd)
+bool ems_band_stage_available(const struct ems_band_stage *stage)
 {
 	unsigned long util_sum = 0, cap_sum = 0;
 	int cpu;
 
-	for_each_cpu_and(cpu, &stage->cpus, sched_domain_span(sd)) {
+	for_each_cpu_and(cpu, &stage->cpus, cpu_active_mask) {
 		unsigned long util, orig, cap;
 
 		if (!cpu_active(cpu) || !cpu_online(cpu))
@@ -82,4 +84,34 @@ bool ems_band_stage_available(const struct ems_band_stage *stage,
 
 	return cap_sum && (!stage->aggregate ||
 			   ems_band_has_room(util_sum, cap_sum, stage->crowd));
+}
+
+/*
+ * SchedTune determines live membership; signal_struct is the shared process
+ * state. Fork allocates a zeroed signal for new processes, CLONE_THREAD
+ * shares it, and exec/exit need no task lists or separately managed refs.
+ * Concurrent refreshers publish one timestamp/stage pair.
+ */
+const struct ems_band_stage *ems_band_stage(const struct ems_model *model,
+					   struct task_struct *p)
+{
+	atomic64_t *slot = &p->signal->ems_band_stage;
+	u64 old = atomic64_read(slot), now = ktime_get_ns();
+	unsigned int stage = old & EMS_BAND_STAGE_MASK;
+	u64 stamp = old & ~EMS_BAND_STAGE_MASK;
+
+	if (!old || now - stamp >= EMS_BAND_UPDATE_NS) {
+		u64 observed;
+
+		for (stage = 0; stage < model->nr_band_stages; stage++)
+			if (ems_band_stage_available(&model->band_stages[stage]))
+				break;
+		/* Zero is a cached no-stage decision; valid stages are one-based. */
+		stage = stage < model->nr_band_stages ? stage + 1 : 0;
+		observed = atomic64_cmpxchg(slot, old, (now & ~EMS_BAND_STAGE_MASK) | stage);
+		if (observed != old)
+			stage = observed & EMS_BAND_STAGE_MASK;
+	}
+
+	return stage && stage <= model->nr_band_stages ? &model->band_stages[stage - 1] : NULL;
 }

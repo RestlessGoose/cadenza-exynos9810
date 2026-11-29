@@ -4,7 +4,9 @@
 
 #include "energy.h"
 #include <linux/pm_qos.h>
+#include <linux/exynos_sched_boost.h>
 #include "native-policy.h"
+#include "../tune.h"
 
 /*
  * Keep one CFS accounting owner. This is the single-signal counterpart of
@@ -144,10 +146,41 @@ static inline unsigned int ems_task_runnable_group(const struct ems_group *group
 						   struct task_struct *p)
 {
 #ifdef CONFIG_SCHED_EMS_USS_SSE
-	if (ems_group_calibrated(group))
-		return ems_opp_uss_util(group, range, ems_read_class_util(&p->se.avg.ems_runnable));
+	if (ems_group_calibrated(group)) {
+		struct ems_class_util util = ems_read_class_util(&p->se.avg.ems_runnable);
+
+		return range ? ems_opp_uss_util(group, range, util) :
+			       ems_uss_util_ceil(util, group->class_max);
+	}
 #endif
 	return ems_task_runnable(p);
+}
+
+static inline unsigned int ems_task_class(const struct ems_group *group,
+					  const struct task_struct *p)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group))
+		return READ_ONCE(p->se.ems_class);
+#endif
+	return EMS_USS;
+}
+
+static inline unsigned int ems_service_demand(const struct ems_group *group,
+					      struct task_struct *p, unsigned int legacy)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group)) {
+		struct ems_class_util util = ems_read_class_util(&p->se.avg.ems_running);
+
+		if (ems_task_class(group, p) == EMS_SSE)
+			return util.value[EMS_SSE] +
+			       DIV_ROUND_UP_ULL((u64)util.value[EMS_USS] * group->class_max[EMS_SSE],
+						group->class_max[EMS_USS]);
+		return ems_uss_util_ceil(util, group->class_max);
+	}
+#endif
+	return legacy;
 }
 
 static inline unsigned int ems_task_capacity(const struct ems_group *group,
@@ -198,13 +231,36 @@ ems_cpu_budget(const struct ems_group *group, struct rq *rq,
 	return budget;
 }
 
-static inline bool ems_ontime_cpu_promotes(const struct ems_model *model,
-					   const struct ems_group *group,
-					   const struct ems_state_range *range,
-					   struct task_struct *p)
+enum ems_ontime_action {
+	EMS_ONTIME_NONE,
+	EMS_ONTIME_LOCAL,
+	EMS_ONTIME_PROMOTE,
+};
+
+static inline enum ems_ontime_action
+ems_ontime_action(const struct ems_model *model, const struct ems_group *group,
+		  const struct ems_state_range *range, struct task_struct *p, bool active)
 {
-	return ems_ontime_promote(ems_task_runnable_group(group, range, p),
-				   range->ceiling, model->ontime_up_pct);
+	unsigned int runnable, class, reference;
+
+	if (!schedtune_ontime_enabled(p) || (model->ontime_domains && !group->ontime.enabled))
+		return EMS_ONTIME_NONE;
+	if (active && (global_boost() || schedtune_prefer_perf(p) > 0))
+		return EMS_ONTIME_PROMOTE;
+	if (!model->ontime_domains)
+		return ems_ontime_promote(ems_task_runnable_group(group, range, p),
+					  range->ceiling, model->ontime_up_pct) ?
+			EMS_ONTIME_PROMOTE : EMS_ONTIME_NONE;
+
+	class = ems_task_class(group, p);
+	runnable = ems_task_runnable_group(group, NULL, p);
+	/* Both sides are in reference USS units. The ratio is ABI-specific. */
+	reference = ems_max_capacity(group);
+	if (ems_ontime_boundary(runnable, reference, group->ontime.upper[class]))
+		return EMS_ONTIME_PROMOTE;
+	if (ems_ontime_boundary(runnable, reference, group->ontime.lower[class]))
+		return EMS_ONTIME_LOCAL;
+	return EMS_ONTIME_NONE;
 }
 
 static inline unsigned int ems_reachable_task_util(const struct ems_group *group,

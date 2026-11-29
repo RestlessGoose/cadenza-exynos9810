@@ -171,10 +171,12 @@ SHIMS = {
     "sched.h": """#include <stdbool.h>
 #include <stdint.h>
 typedef uint64_t u64;
+typedef uint8_t u8;
 typedef uint32_t u32;
 typedef int32_t s32;
 typedef int64_t s64;
 #define SCHED_CAPACITY_SCALE 1024
+#define NR_CPUS 8
 #define min_t(t, a, b) ((t)(a) < (t)(b) ? (t)(a) : (t)(b))
 #define max_t(t, a, b) ((t)(a) > (t)(b) ? (t)(a) : (t)(b))
 #define max(a, b) ((a) > (b) ? (a) : (b))
@@ -370,6 +372,10 @@ def main():
             mode.split("\n}\n", 1)[0] + "\n}\n"
             + "static int dispatch(struct task_struct *p, int prev_cpu, int sd_flag, bool sync)\n{\n"
             + fair_dispatch.split("\n\trcu_read_lock();", 1)[0] + "\n\treturn -1;\n}\n"
+        )
+        band = (EMS / "band.c").read_text()
+        (tmp / "band-stage.inc").write_text(
+            band[band.index("const struct ems_band_stage *ems_band_stage("):]
         )
         subprocess.run(
             cc + ["-std=gnu11", "-O2", "-I", tmp, "-I", EMS, "-iquote", EMS.parent,
