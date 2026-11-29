@@ -8,7 +8,10 @@ summary and press Enter to start. Declining, closing input, or pressing
 Ctrl+C at a prompt cancels the build. Set `NO_COLOR` to disable colors.
 
 The supported packaging path is the Galaxy Note9 SM-N960F boot image with
-a crownlte rev 26–255 DTBH and the existing ramdisk template. The wizard
+a crownlte rev 26–255 DTBH and the existing ramdisk template. Kbuild
+and the packer use `samsung/exynos9810-crownlte_eur_open_26.dtb`,
+built from the rev-26 board source and the common `exynos/exynos9810.dts`.
+The wizard
 shows Galaxy S9, Galaxy S9+, and the multi-device ZIP as unavailable.
 This checkout lacks the device DTS files and boot templates for the S9
 and S9+, and there is no multi-device ZIP packager. KernelSU Next requires

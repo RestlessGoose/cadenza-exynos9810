@@ -16,7 +16,7 @@ EMS = ROOT / "kernel/sched/ems"
 
 
 def note9_tables():
-    dts = ROOT / "arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dts"
+    dts = ROOT / "arch/arm64/boot/dts/exynos/exynos9810.dts"
     for name, cells in re.findall(
         r"(core-core[01]|cluster-core[01])\s*\{\s*busy-cost-data = <([^>]+)>",
         dts.read_text(),

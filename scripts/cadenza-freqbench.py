@@ -302,9 +302,9 @@ def compare(groups, idles, loads, request, prev, minimums, maximums):
 
 
 def scenario_rows(rows):
-    board = (Path(__file__).resolve().parents[1] / "arch/arm64/boot/dts/exynos"
-             / "exynos9810-crownlte_eur_open_26.dts").read_text()
-    legacy, idles = legacy_groups(board, rows)
+    soc = (Path(__file__).resolve().parents[1] / "arch/arm64/boot/dts/exynos"
+           / "exynos9810.dts").read_text()
+    legacy, idles = legacy_groups(soc, rows)
     measured = {(r["cpu"], r["khz"]): r["fitted_aggregate_mw"] for r in rows}
     models = [("legacy_relative", legacy, idles)]
     for fraction in (0, 50, 100):

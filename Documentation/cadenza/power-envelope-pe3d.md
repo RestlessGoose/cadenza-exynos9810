@@ -18,8 +18,8 @@ the count limit with the boost limiter and optional modeled power budget.
 `pe_workfn()` updates its persistent `PM_QOS_CLUSTER1_FREQ_MAX` request
 when the combined ceiling changes. The optional power budget is disabled
 by the zero value in the `samsung,exynos9810-cl1-envelope` node of
-`arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dts`
-(`4899de1d9cce`).
+CrownTrail's `arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_26.dts`
+at `4899de1d9cce`.
 
 `kernel/sched/ems/boost_limiter.c` began in `e371e31f7622` as a separate
 limit suggestion. In `9efccff3ee70`, the envelope worker calls

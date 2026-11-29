@@ -1,5 +1,23 @@
 # Crownlte device-tree warning audit
 
+The inventory and reproduction steps below describe the original
+eight-revision audit through `2741e5093398`. Phase XIII-E.1 kept the
+revision-26 source under `arch/arm64/boot/dts/samsung/` and moved shared
+nodes to `arch/arm64/boot/dts/exynos/exynos9810.dts`. The new revision-26
+DTB retains the same 101 diagnostics. Kbuild emits only
+`samsung/exynos9810-crownlte_eur_open_26.dtb`.
+
+The source split follows the SoC and board separation in the N770F and
+N975F OSRC trees. The Cadenza board includes the shared source at
+compile time and still produces one flat DTB. It keeps Crown wiring,
+reserved memory, aliases, symbols, the M3 envelope and PART settings.
+Binary FDT comparison against the previous revision-26 target matched
+all 1,382 node paths and 10,517 property payloads, including 794 phandle
+IDs and 794 symbols. The boot CPU ID, reservation map and lookup order
+among nodes sharing a name or compatible matched. The serialized
+ordering of unrelated nodes and properties can differ. The packaged
+DTBH entry retains the original revision bounds of 26 through 255.
+
 Baseline `b7f9d398103e` has 128 DTC warnings on each supported
 crownlte revision. The eight matching Samsung N960F EUR QQ OSRC
 warning logs are identical to Cadenza's baseline logs. Samsung N770F

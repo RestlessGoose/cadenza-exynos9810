@@ -4,7 +4,7 @@ set -Eeuo pipefail
 readonly CADENZA_REVISION="00"
 readonly HOST_FLAGS="-Wall -Wmissing-prototypes -Wstrict-prototypes -O2 -fomit-frame-pointer -std=gnu89 -fcommon"
 readonly DEFCONFIG=exynos9810-crownlte_defconfig
-readonly DTB_TARGET=exynos/exynos9810-crownlte_eur_open_26.dtb
+readonly DTB_TARGET=samsung/exynos9810-crownlte_eur_open_26.dtb
 readonly DTB_HW_REV_START=26
 readonly DTB_HW_REV_END=255
 readonly BUILD_OUTPUT=out

@@ -56,8 +56,8 @@ offline. Each group accepts the optional u32 percent properties
 groups have both values zero, so their schedutil input is unchanged.
 Disabled PART DT nodes are ignored.
 
-All eight crownlte revisions include
-`arch/arm64/boot/dts/exynos/exynos9810-crownlte-part.dtsi`.
+The revision-26 board carries these settings under `/cpus/ems/part` in
+`arch/arm64/boot/dts/samsung/exynos9810-crownlte_eur_open_26.dts`.
 Cortex-A55 uses the donor A55 ratios (43% limit, 42% fork boost).
 M3 starts with the donor's highest-capacity-group profile (30% limit,
 no fork boost). These are initial donor policy settings. They do not

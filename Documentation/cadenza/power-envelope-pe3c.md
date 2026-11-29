@@ -14,11 +14,9 @@ limits with this physical-count envelope and documents ACME request clipping.
 
 The optional properties belong to the M3 ACME domain at
 `/cpufreq/domain@1`, identified by `PM_QOS_CLUSTER1_FREQ_MAX`.
-`arch/arm64/boot/dts/exynos/exynos9810-cadenza-m3-envelope.dtsi`
-provides the common configuration. Only
-`exynos9810-crownlte_eur_open_26.dts` includes it. A board can override
-individual properties in its own exact ACME node. Earlier crownlte
-revisions 17, 18, 19, 21, 23, 24 and 25 keep their existing policy.
+The revision-26 board defines them in the exact M3 ACME node in
+`arch/arm64/boot/dts/samsung/exynos9810-crownlte_eur_open_26.dts`.
+The earlier revision columns below describe the historical PE3C targets.
 
 | Property | Format | Rev-26 development value |
 | --- | --- | --- |
@@ -39,8 +37,9 @@ enumerates up to the highest valid OPP below it and declines the
 experimental envelope. A missing or malformed cap leaves the original
 CAL-backed enumeration and selects the conservative runtime guard.
 A cap below all available OPPs declines the experimental configuration;
-the conservative policy remains available. The earlier revisions omit
-both properties and have no added enumeration maximum.
+the conservative policy remains available. The historical earlier
+revision sources omitted both properties and had no added enumeration
+maximum.
 
 ## ACME, CAL, DM and EMS
 

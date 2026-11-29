@@ -41,29 +41,21 @@ with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
         + section(acme, "static bool exynos_cpufreq_rate_valid",
                   "static __init int init_table")
     )
-    boards = []
-    for rev in (17, 18, 19, 21, 23, 24, 25, 26):
-        path = root / f"arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_{rev}.dts"
-        source = path.read_text()
-        domain = re.search(r'domain@1 \{[^}]*sibling-cpus = "4-7";[^}]*', source)[0]
-        values = [int(re.search(rf"\b{key} = <(\w+)>;", domain)[1], 0)
-                  for key in ("max-freq", "policy-max")]
-        revision = int(re.search(r"model_info-hw_rev = <(\w+)>;", source)[1], 0)
-        crown_v06 = bool(re.search(r'compatible = "Samsung, Crown rev0\.6"', source))
-        assert revision == rev
-        overlay = re.search(r'#include "([^"]+-m3-envelope\.dtsi)"', source)
-        limit, ceilings = 0, [0] * 4
-        if overlay:
-            config = path.with_name(overlay[1]).read_text()
-            limit = int(re.search(r"cadenza,opp-max-khz = <(\w+)>;", config)[1], 0)
-            ceilings = [int(x, 0) for x in re.search(
-                r"cadenza,protected-m3-ceilings-khz = <([^>]+)>;", config)[1].split()]
-            assert len(ceilings) == 4
-        boards.append("{ %d, %d, %d, %d, %d, %d, %d, %d, %d }" %
-                      (*values, revision, crown_v06, limit, *ceilings))
+    source = (root / "arch/arm64/boot/dts/samsung/exynos9810-crownlte_eur_open_26.dts").read_text()
+    domain = re.search(r"\bcpufreq \{\s*domain@1 \{([^}]+)", source)[1]
+    values = [int(re.search(rf"\b{key} = <(\w+)>;", domain)[1], 0)
+              for key in ("max-freq", "policy-max", "cadenza,opp-max-khz")]
+    revision = int(re.search(r"model_info-hw_rev = <(\w+)>;", source)[1], 0)
+    crown_v06 = int(bool(re.search(r'compatible = "Samsung, Crown rev0\.6"', source)))
+    ceilings = [int(x, 0) for x in re.search(
+        r"cadenza,protected-m3-ceilings-khz = <([^>]+)>;", domain)[1].split()]
+    assert revision == 26 and len(ceilings) == 4
+    supported = (values[0], values[1], revision, crown_v06, values[2], *ceilings)
+    # A synthetic earlier board still checks unsupported-board behavior.
+    boards = [(1794000, 1794000, 25, 0, 0, 0, 0, 0, 0), supported]
     (scratch / "boards.inc").write_text(
         "static const unsigned int board_caps[][9] = { " +
-        ", ".join(boards) + " };\n"
+        ", ".join("{ " + ", ".join(map(str, row)) + " }" for row in boards) + " };\n"
     )
     (scratch / "backend.inc").write_text(
         section(backend, "static struct cpumask create_cpumask", "/*\n * do_cpu_hotplug()")

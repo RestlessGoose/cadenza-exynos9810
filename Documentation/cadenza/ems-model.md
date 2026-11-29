@@ -100,7 +100,7 @@ for profile in llvm thinlto; do
     else
         grep -Fx CONFIG_LTO_NONE=y "$out/.config"
     fi
-    "${build[@]}" -j"$(nproc)" Image exynos/exynos9810-crownlte_eur_open_26.dtb
+    "${build[@]}" -j"$(nproc)" Image samsung/exynos9810-crownlte_eur_open_26.dtb
 done
 ```
 
