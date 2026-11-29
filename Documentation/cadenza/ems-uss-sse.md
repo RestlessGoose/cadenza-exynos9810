@@ -73,18 +73,8 @@ threads use USS. AArch32 uses SSE.
   acquisitions in the new per-wakeup calculation.
 
 Generic PELT, capacity, the EAS root-domain latch and schedutil retain
-their existing scale. The calibrated axis is used by EMS. Each
-candidate converts mixed history to USS-equivalent work using that
-destination group's class ratio. Reachable capacity comes from the live
-compatible OPP table. The scheduler's reservation fraction applies to
-that reachable cap. Generic RT demand is translated once from legacy
-units where included in wakeup fit and energy. Optional balance pressure
-and process bands convert cached capacity to the same scale as their
-split utilization. Ontime uses calibrated runnable history and
-distinct source/destination conversions for demotion. Performance
-ranking uses the active image's class. Legacy absolute DT service
-thresholds keep their original units. Fluid RT and generic priority
-and eligibility rules retain their existing inputs.
+their existing scale. See the native capacity contract below for the
+policy conversions.
 
 Each split average publishes both classes through one aligned arm64
 word. Wake energy scoring uses one sampled task vector for both the
@@ -128,6 +118,49 @@ uses 64-bit arithmetic for capacity products, costs and signed
 deltas. The two clusters contain at most four modeled cores each.
 With Q10 duty and the size of the input table values, all products and
 whole-model sums are well within signed 64-bit range.
+
+## Native capacity contract
+
+The group's full reference capacity defines the units of PELT history
+and nominal performance-group ordering. The reference stays fixed
+when CPUFreq or QoS caps a cluster. The highest admitted model row
+from the CPUFreq policy and PM QoS snapshot supplies its reachable
+capacity. OPP bounds use the same ACME/DM-compatible range resolver
+for both legacy and calibrated models.
+
+The reachable row defines the USS/SSE ratio for fit and occupancy.
+An SSE sample converts to USS units by multiplying by the row's
+USS capacity and dividing by its SSE capacity, rounding demand up.
+Energy scoring retains the two demand buckets and checks their
+combined duty against each candidate OPP. For fair admission,
+subtract RT PELT and DL bandwidth from reachable capacity with
+saturation. RT PELT already includes frequency and generic CPU
+capacity scaling. DL `avg_bw` uses Q20 system bandwidth
+(`kernel/sched/core.c:to_ratio()`), reduced to Q10 using a fixed
+divisor. Both reservations convert from generic to EMS units through
+the ratio of full reference capacities. The resulting fair budget
+compares with CFS demand alone. RT demand also contributes once to
+the energy score as a USS activity proxy. DL bandwidth reserves
+capacity and supplies no measured energy demand.
+
+LBT uses the reachable and reserved capacities for its existing local
+and cross-group predicates respectively. Process-band occupancy uses
+the fair budget. Ontime tracks runnable demand against the reachable
+ceiling for promotion, revalidates destination fit against its fair
+budget, and evaluates demotion with separate source and destination
+budgets. Performance preference converts capacity after reservations
+using the active image's class when ranking performance. Legacy
+absolute DT service thresholds retain their original units.
+
+FluidRT compares split-aware fair occupancy and reachable capacity
+inside the CPUpri result, with RT demand and DL bandwidth on the same
+axis. It preserves the legacy RT boost threshold and strictly
+lower-priority victim admission. If the capacity sample is missing,
+native wake and RT searches skip that candidate, optional Ontime
+demotion leaves the decision to the generic balancer, and LBT does
+not suppress balancing. No extra runqueue lock is taken by the EMS
+readers. Frequency bounds are rechecked where candidates are accepted;
+load and reservation samples can still change remotely.
 
 ## Donor utilization estimation
 
@@ -177,6 +210,13 @@ bandwidth clock, long sleep and an injected race between deferred removal
 and drain. Kernel call-site checks cover the connection to lifecycle
 hooks. Host tests do not run the full kernel scheduler or assert
 hardware timing.
+
+Phase XIII-C covers the capped OPP row's mixed-class ratio, combined
+RT/DL reservations, saturating capacity, CPUpri victim arithmetic and
+Ontime's source-contention escape. The expanded probe compiles and
+partially links the fair and RT schedulers with native EMS, including
+ThinLTO materialization. LLVM probes also cover legacy EMS accounting
+and the EMS-disabled configuration.
 
 Targeted arm64 Clang 23 LLVM and ThinLTO probes covered the touched
 scheduler, ELF, topology and CPUFreq objects. Relocatable linking
