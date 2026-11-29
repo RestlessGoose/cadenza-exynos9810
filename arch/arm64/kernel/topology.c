@@ -22,6 +22,7 @@
 #include <linux/sched.h>
 #include <linux/sched_energy.h>
 #include <linux/slab.h>
+#include <linux/sched_ems.h>
 
 #include <asm/cputype.h>
 #include <asm/topology.h>
@@ -295,6 +296,14 @@ static void update_cpu_capacity(unsigned int cpu)
 	}
 
 	set_capacity_scale(cpu, capacity);
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	{
+		struct device_node *node = of_get_cpu_node(cpu, NULL);
+
+		ems_init_cpu_class(cpu, node);
+		of_node_put(node);
+	}
+#endif
 
 	pr_debug("CPU%d: update cpu_capacity %lu\n",
 		cpu, arch_scale_cpu_capacity(NULL, cpu));

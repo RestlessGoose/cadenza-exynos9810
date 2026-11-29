@@ -4,3 +4,4 @@ obj-y += energy.o placement.o native.o pressure.o
 ifeq ($(CONFIG_SCHED_DEBUG),y)
 obj-$(CONFIG_TRACING) += migration.o
 endif
+obj-$(CONFIG_SCHED_EMS_USS_SSE) += class.o

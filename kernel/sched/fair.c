@@ -774,6 +774,12 @@ void init_entity_runnable_average(struct sched_entity *se)
 #ifdef CONFIG_SCHED_EMS
 	sa->ems_runnable_sum = 0;
 	sa->ems_runnable_avg = 0;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (entity_is_task(se) && (task_of(se)->flags & PF_KTHREAD))
+		se->ems_class = EMS_USS;
+	memset(&sa->ems_running, 0, sizeof(sa->ems_running));
+	memset(&sa->ems_runnable, 0, sizeof(sa->ems_runnable));
+#endif
 #endif
 	/* when this task enqueue'ed, it will contribute to its cfs_rq's load_avg */
 
@@ -2903,6 +2909,83 @@ static inline void ems_accumulate_runnable(struct sched_avg *sa, bool runnable,
 }
 #endif
 
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+static inline void ems_pelt_update(struct ems_pelt_avg *avg, int class,
+				   u64 previous, u64 periods, u64 tail)
+{
+	int i;
+
+	for (i = 0; i < EMS_CLASS_COUNT; i++) {
+		u64 sum = avg->sum[i];
+
+		if (i == class)
+			sum += previous;
+		if (periods)
+			sum = decay_load(sum, periods);
+		if (i == class)
+			sum += tail;
+		avg->sum[i] = min_t(u64, sum, U32_MAX);
+		if (periods)
+			WRITE_ONCE(avg->avg[i], avg->sum[i] / LOAD_AVG_MAX);
+	}
+}
+
+static inline void ems_pelt_account(int cpu, struct sched_avg *sa,
+				   struct cfs_rq *cfs_rq, bool running,
+				   bool runnable, u32 previous, u64 periods, u32 tail)
+{
+	struct sched_entity *se = container_of(sa, struct sched_entity, avg);
+	int class = -1;
+	unsigned int scale = 0;
+	u64 frequency;
+
+	if (!cfs_rq && entity_is_task(se)) {
+		class = se->ems_class;
+	} else if (running) {
+		/*
+		 * Ancestor queues/entities accrue the running leaf's class.
+		 * CFS accounts elapsed time before replacing rq->curr.
+		 * CFS bandwidth stops the corresponding cfs_rq clock.
+		 */
+		struct task_struct *curr = cpu_rq(cpu)->curr;
+
+		if (curr->sched_class == &fair_sched_class)
+			class = curr->se.ems_class;
+	}
+
+	if (class >= 0)
+		scale = READ_ONCE(per_cpu(ems_cpu_class_capacity, cpu)[class]);
+	frequency = READ_ONCE(per_cpu(ems_freq_scale, cpu));
+	previous = (previous * frequency >> SCHED_CAPACITY_SHIFT) * scale;
+	tail = (tail * frequency >> SCHED_CAPACITY_SHIFT) * scale;
+
+	ems_pelt_update(&sa->ems_running, running ? class : -1,
+			previous, periods, tail);
+	if (!cfs_rq && entity_is_task(se))
+		ems_pelt_update(&sa->ems_runnable, runnable ? class : -1,
+				previous, periods, tail);
+}
+
+static inline void ems_pelt_sub(struct ems_pelt_avg *avg, unsigned int class, u32 sum)
+{
+	avg->sum[class] -= min(avg->sum[class], sum);
+	WRITE_ONCE(avg->avg[class], avg->sum[class] / LOAD_AVG_MAX);
+}
+
+static inline void ems_pelt_attach(struct ems_pelt_avg *to,
+				  const struct ems_pelt_avg *from)
+{
+	int i;
+
+	for (i = 0; i < EMS_CLASS_COUNT; i++) {
+		u64 sum = (u64)to->sum[i] + from->sum[i];
+
+		to->sum[i] = min_t(u64, sum, U32_MAX);
+		WRITE_ONCE(to->avg[i], to->sum[i] / LOAD_AVG_MAX);
+	}
+}
+#endif
+
 static __always_inline int
 __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 		  unsigned long weight, int running, struct cfs_rq *cfs_rq)
@@ -2915,6 +2998,9 @@ __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 	bool ems_task = !cfs_rq &&
 		entity_is_task(container_of(sa, struct sched_entity, avg));
 	u64 ems_previous = 0, ems_periods = 0, ems_tail = 0;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	u32 split_previous = 0, split_tail = 0;
+#endif
 #endif
 
 	delta = now - sa->last_update_time;
@@ -2986,6 +3072,10 @@ __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 
 		/* Efficiently calculate \sum (1..n_period) 1024*y^i */
 		contrib = __compute_runnable_contrib(periods);
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+		split_previous = delta_w;
+		split_tail = contrib;
+#endif
 		contrib = cap_scale(contrib, scale_freq);
 #ifdef CONFIG_SCHED_EMS
 		ems_previous = (u64)scaled_delta_w * scale_cpu;
@@ -3015,6 +3105,10 @@ __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 	if (ems_task)
 		ems_accumulate_runnable(sa, weight != 0, ems_previous, ems_periods,
 					ems_tail + scaled_delta * scale_cpu);
+#endif
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	ems_pelt_account(cpu, sa, cfs_rq, running, weight != 0,
+			 split_previous, ems_periods, split_tail + delta);
 #endif
 	sa->period_contrib += delta;
 
@@ -3130,6 +3224,26 @@ void set_task_rq_fair(struct sched_entity *se,
 	}
 }
 
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+static inline void ems_propagate_class(struct cfs_rq *cfs_rq,
+				      struct sched_entity *se)
+{
+	const struct ems_pelt_avg *child = &group_cfs_rq(se)->avg.ems_running;
+	struct ems_pelt_avg *parent = &cfs_rq->avg.ems_running;
+	struct ems_pelt_avg *entity = &se->avg.ems_running;
+	int i;
+
+	for (i = 0; i < EMS_CLASS_COUNT; i++) {
+		s64 sum = (s64)parent->sum[i] + child->sum[i] - entity->sum[i];
+
+		parent->sum[i] = clamp_t(s64, sum, 0, U32_MAX);
+		WRITE_ONCE(parent->avg[i], parent->sum[i] / LOAD_AVG_MAX);
+		entity->sum[i] = child->sum[i];
+		entity->avg[i] = child->avg[i];
+	}
+}
+#endif
+
 /* Take into account change of utilization of a child task group */
 static inline void
 update_tg_cfs_util(struct cfs_rq *cfs_rq, struct sched_entity *se)
@@ -3244,6 +3358,9 @@ static inline int propagate_entity_load_avg(struct sched_entity *se)
 
 	set_tg_cfs_propagate(cfs_rq);
 
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	ems_propagate_class(cfs_rq, se);
+#endif
 	update_tg_cfs_util(cfs_rq, se);
 	update_tg_cfs_load(cfs_rq, se);
 
@@ -3325,6 +3442,22 @@ update_cfs_rq_load_avg(u64 now, struct cfs_rq *cfs_rq, bool update_freq)
 		set_tg_cfs_propagate(cfs_rq);
 	}
 
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	{
+		int i;
+
+		for (i = 0; i < EMS_CLASS_COUNT; i++) {
+			unsigned long sum;
+
+			if (!atomic_long_read(&cfs_rq->ems_removed[i]))
+				continue;
+			sum = atomic_long_xchg(&cfs_rq->ems_removed[i], 0);
+			ems_pelt_sub(&sa->ems_running, i, min_t(u64, sum, U32_MAX));
+			set_tg_cfs_propagate(cfs_rq);
+		}
+	}
+#endif
+
 	decayed = __update_load_avg(now, cpu_of(rq_of(cfs_rq)), sa,
 		scale_load_down(cfs_rq->load.weight), cfs_rq->curr != NULL, cfs_rq);
 
@@ -3399,6 +3532,9 @@ static void attach_entity_load_avg(struct cfs_rq *cfs_rq, struct sched_entity *s
 	cfs_rq->avg.load_sum += se->avg.load_sum;
 	cfs_rq->avg.util_avg += se->avg.util_avg;
 	cfs_rq->avg.util_sum += se->avg.util_sum;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	ems_pelt_attach(&cfs_rq->avg.ems_running, &se->avg.ems_running);
+#endif
 	set_tg_cfs_propagate(cfs_rq);
 
 	cfs_rq_util_change(cfs_rq);
@@ -3419,6 +3555,15 @@ static void detach_entity_load_avg(struct cfs_rq *cfs_rq, struct sched_entity *s
 	sub_positive(&cfs_rq->avg.load_sum, se->avg.load_sum);
 	sub_positive(&cfs_rq->avg.util_avg, se->avg.util_avg);
 	sub_positive(&cfs_rq->avg.util_sum, se->avg.util_sum);
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	{
+		struct ems_pelt_avg *avg = &cfs_rq->avg.ems_running;
+		int i;
+
+		for (i = 0; i < EMS_CLASS_COUNT; i++)
+			ems_pelt_sub(avg, i, se->avg.ems_running.sum[i]);
+	}
+#endif
 	set_tg_cfs_propagate(cfs_rq);
 
 	cfs_rq_util_change(cfs_rq);
@@ -3504,7 +3649,37 @@ static void remove_entity_load_avg(struct sched_entity *se)
 	sync_entity_load_avg(se);
 	atomic_long_add(se->avg.load_avg, &cfs_rq->removed_load_avg);
 	atomic_long_add(se->avg.util_avg, &cfs_rq->removed_util_avg);
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	atomic_long_add(se->avg.ems_running.sum[EMS_USS], &cfs_rq->ems_removed[EMS_USS]);
+	atomic_long_add(se->avg.ems_running.sum[EMS_SSE], &cfs_rq->ems_removed[EMS_SSE]);
+#endif
 }
+
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+void sched_ems_exec(bool compat)
+{
+	struct task_struct *p = current;
+	unsigned int class = compat ? EMS_SSE : EMS_USS;
+	struct sched_entity *se;
+	struct rq_flags rf;
+	struct rq *rq;
+
+	if (p->se.ems_class == class)
+		return;
+
+	rq = task_rq_lock(p, &rf);
+	update_rq_clock(rq);
+	if (p->sched_class == &fair_sched_class) {
+		se = &p->se;
+		for_each_sched_entity(se)
+			update_load_avg(se, UPDATE_TG);
+	}
+	/* Historical work remains in its original class through decay/migration. */
+	WRITE_ONCE(p->se.ems_class, class);
+	p->se.ems_ontime_started = 0;
+	task_rq_unlock(rq, p, &rf);
+}
+#endif
 
 static inline unsigned long cfs_rq_runnable_load_avg(struct cfs_rq *cfs_rq)
 {
@@ -10859,6 +11034,11 @@ extern unsigned int sched_switch_to_fair_load_ratio;
 static void switched_to_fair(struct rq *rq, struct task_struct *p)
 {
 	copy_sched_avg(&p->rt.avg, &p->se.avg, sched_switch_to_fair_load_ratio);
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	/* RT's generic history has no execution-class decomposition. */
+	memset(&p->se.avg.ems_running, 0, sizeof(p->se.avg.ems_running));
+	memset(&p->se.avg.ems_runnable, 0, sizeof(p->se.avg.ems_runnable));
+#endif
 	attach_task_cfs_rq(p);
 
 	if (task_on_rq_queued(p)) {
@@ -10905,6 +11085,10 @@ void init_cfs_rq(struct cfs_rq *cfs_rq)
 #endif
 	atomic_long_set(&cfs_rq->removed_load_avg, 0);
 	atomic_long_set(&cfs_rq->removed_util_avg, 0);
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	atomic_long_set(&cfs_rq->ems_removed[EMS_USS], 0);
+	atomic_long_set(&cfs_rq->ems_removed[EMS_SSE], 0);
+#endif
 #endif
 }
 

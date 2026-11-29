@@ -32,6 +32,7 @@
 #include <linux/tick.h>
 #ifdef CONFIG_SMP
 #include <linux/sched.h>
+#include <linux/sched_ems.h>
 #endif
 #include <linux/ologk.h>
 #include <trace/events/power.h>
@@ -321,6 +322,10 @@ static void adjust_jiffies(unsigned long val, struct cpufreq_freqs *ci)
 static DEFINE_PER_CPU(unsigned long, freq_scale) = SCHED_CAPACITY_SCALE;
 static DEFINE_PER_CPU(unsigned long, max_freq_scale) = SCHED_CAPACITY_SCALE;
 
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+DEFINE_PER_CPU(unsigned long, ems_freq_scale);
+#endif
+
 static void
 scale_freq_capacity(struct cpufreq_policy *policy, struct cpufreq_freqs *freqs)
 {
@@ -334,6 +339,13 @@ scale_freq_capacity(struct cpufreq_policy *policy, struct cpufreq_freqs *freqs)
 
 	for_each_cpu(cpu, policy->related_cpus)
 		WRITE_ONCE(per_cpu(freq_scale, cpu), scale);
+
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	/* Publish one fixed-reference factor, independent of the policy max. */
+	scale = (cur << SCHED_CAPACITY_SHIFT) / cpufreq_capacity_ref_freq(cpuinfo);
+	for_each_cpu(cpu, policy->related_cpus)
+		WRITE_ONCE(per_cpu(ems_freq_scale, cpu), min_t(unsigned long, scale, SCHED_CAPACITY_SCALE));
+#endif
 
 	if (freqs)
 		return;

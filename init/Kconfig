@@ -1405,6 +1405,15 @@ config SCHED_EMS
 	  ready. SCHED_DEBUG exposes a runtime switch for generic fallback.
 	  Firmware, thermal and hotplug limits are unchanged.
 
+config SCHED_EMS_USS_SSE
+	bool "Exynos9810 EMS calibrated AArch32/AArch64 accounting"
+	depends on SCHED_EMS && COMPAT && !SCHED_WALT
+	help
+	  Track separate AArch64 and AArch32 fair utilization and use
+	  workload-calibrated capacities and estimated energy costs in EMS.
+	  Retain the legacy EMS model if the live topology or OPPs cannot
+	  be matched. Intended for development and device qualification.
+
 config DEFAULT_USE_ENERGY_AWARE
 	bool "Default to enabling the Energy Aware Scheduler feature"
 	default n

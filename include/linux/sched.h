@@ -42,6 +42,7 @@ struct sched_param {
 #include <linux/topology.h>
 #include <linux/seccomp.h>
 #include <linux/rcupdate.h>
+#include <linux/sched_ems.h>
 #include <linux/rculist.h>
 #include <linux/rtmutex.h>
 
@@ -1434,6 +1435,13 @@ struct load_weight {
  * Then it is the load_weight's responsibility to consider overflow
  * issues.
  */
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+struct ems_pelt_avg {
+	u32 sum[EMS_CLASS_COUNT];
+	u32 avg[EMS_CLASS_COUNT];
+};
+#endif
+
 struct sched_avg {
 	u64 last_update_time, load_sum;
 	u32 util_sum, period_contrib;
@@ -1441,6 +1449,9 @@ struct sched_avg {
 #ifdef CONFIG_SCHED_EMS
 	/* Task-only, unweighted time eligible to run, on the CFS scale. */
 	u32 ems_runnable_sum, ems_runnable_avg;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	struct ems_pelt_avg ems_running, ems_runnable;
+#endif
 #endif
 #ifdef CONFIG_SCHED_HMP
 	u64 hmp_load_sum, hmp_load_avg;
@@ -1551,6 +1562,9 @@ struct ravg {
 #endif
 
 struct sched_entity {
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	unsigned int ems_class;
+#endif
 	struct load_weight	load;		/* for load-balancing */
 	struct rb_node		run_node;
 	struct list_head	group_node;
