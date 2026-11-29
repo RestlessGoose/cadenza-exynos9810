@@ -214,6 +214,10 @@ int main(void)
 	assert(ems_lbt_ratio_pressure(1, 500, 0));
 	assert(!ems_lbt_ratio_pressure(100, 400, 25));
 	assert(ems_lbt_ratio_pressure(101, 400, 25));
+	assert(ems_frt_below_ratio(59, 200, 30));
+	assert(!ems_frt_below_ratio(60, 200, 30));
+	assert(ems_frt_domain_tier(true, true) > ems_frt_domain_tier(false, false));
+	assert(ems_frt_domain_tier(true, false) > ems_frt_domain_tier(true, true));
 	assert(!ems_lbt_allows(false, false, false, false, false, false));
 	assert(ems_lbt_allows(true, false, false, false, false, false));
 	assert(ems_lbt_allows(false, true, false, false, false, false));
@@ -224,5 +228,5 @@ int main(void)
 
 	check_policy_owner();
 	check_band_lifetime();
-	puts("PASS: native EMS fit, Ontime, LBT thresholds and shared band lifetime");
+	puts("PASS: native EMS fit, Ontime, LBT/FRT thresholds and shared band lifetime");
 }

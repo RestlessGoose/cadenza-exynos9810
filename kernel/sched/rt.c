@@ -2392,6 +2392,49 @@ __ATTR(rt_ratio_for_freq, 0644, show_rt_ratio_for_freq,
 		store_rt_ratio_for_freq);
 
 #if defined(CONFIG_SCHED_USE_FLUID_RT) && defined(CONFIG_SCHED_EMS)
+/*
+ * Donor update_activated_cpus() keeps the smallest idle domain among idle
+ * domains. Treat that as a preference inside CPUpri; a higher idle domain
+ * can still be the only legal or fitting destination.
+ */
+static unsigned int ems_frt_idle_domains(const struct ems_model *model,
+					  struct cpumask *idle_domains)
+{
+	unsigned int i, smallest = UINT_MAX;
+
+	cpumask_clear(idle_domains);
+	for (i = 0; i < model->nr_groups; i++) {
+		const struct ems_group *group = &model->groups[i];
+		unsigned long used = 0, cap = 0;
+		struct ems_cpu_limits limits;
+		int cpu, first;
+
+		if (!group->frt.active)
+			continue;
+		first = cpumask_first_and(&group->possible_cpus, cpu_active_mask);
+		if (first >= nr_cpu_ids || !ems_read_cpu_limits(group, first, &limits))
+			continue;
+		for_each_cpu_and(cpu, &group->possible_cpus, cpu_active_mask) {
+			struct ems_cpu_budget budget;
+			unsigned long cfs;
+
+			if (!cpu_online(cpu) || ems_policy_range(cpu) != limits.policy)
+				break;
+			budget = ems_cpu_budget(group, cpu_rq(cpu), &limits.range, 0);
+			cfs = ems_cfs_util(group, cpu, NULL, 0, false, &limits.range);
+			used += limits.range.ceiling - budget.fair +
+				min_t(unsigned long, cfs, budget.fair);
+			cap += limits.range.ceiling;
+		}
+		if (cpu < nr_cpu_ids || !ems_cpu_limits_valid(group, first, &limits) ||
+		    !ems_frt_below_ratio(used, cap, group->frt.active))
+			continue;
+		cpumask_or(idle_domains, idle_domains, &group->possible_cpus);
+		smallest = min(smallest, ems_max_capacity(group));
+	}
+	return smallest;
+}
+
 /* N975F OSRC 4.14.113 rt.c: prefer an available fitting CPU. Reuse CPUpri
  * admission and leave generic RT priority and migration to the caller.
  */
@@ -2407,6 +2450,8 @@ static int ems_find_rt_cpu(struct task_struct *task, const struct cpumask *lowes
 	unsigned long best_cap = 0, best_spare = 0;
 	unsigned long victim_rt = 0, victim_cap = 0;
 	struct ems_cpu_limits best_limits, victim_limits;
+	cpumask_t idle_domains;
+	unsigned int smallest_idle = UINT_MAX, best_tier = 0;
 	int victim = -1;
 	bool best_idle = false, accounted = READ_ONCE(task->rt.avg.last_update_time);
 
@@ -2415,12 +2460,15 @@ static int ems_find_rt_cpu(struct task_struct *task, const struct cpumask *lowes
 
 	rcu_read_lock();
 	rd = READ_ONCE(cpu_rq(prev)->rd);
+	if (model->frt_domains && !boost)
+		smallest_idle = ems_frt_idle_domains(model, &idle_domains);
 	for_each_cpu_and(cpu, lowest, cpu_active_mask) {
 		struct rq *rq = cpu_rq(cpu);
 		const struct ems_group *group = ems_group_for_cpu(model, cpu);
 		struct ems_cpu_limits limits;
 		struct ems_cpu_budget budget;
 		unsigned long cap, fair, task_util, spare;
+		unsigned int tier = 0;
 		bool idle;
 
 		if (!cpu_online(cpu) || READ_ONCE(rq->rd) != rd ||
@@ -2457,13 +2505,25 @@ static int ems_find_rt_cpu(struct task_struct *task, const struct cpumask *lowes
 
 		spare = budget.fair - fair - task_util;
 		idle = idle_cpu(cpu);
+		if (model->frt_domains && !boost) {
+			bool parked = smallest_idle != UINT_MAX &&
+				      cpumask_test_cpu(cpu, &idle_domains) &&
+				      ems_max_capacity(group) > smallest_idle;
+			unsigned int coverage = group->frt.configured ? group->frt.coverage : 100;
+
+			tier = ems_frt_domain_tier(
+				ems_frt_below_ratio(task_util, cap - budget.dl, coverage), parked);
+		}
 		if (best >= 0) {
 			bool better;
 
 			if (idle != best_idle)
 				better = idle;
+			else if (tier != best_tier)
+				better = tier > best_tier;
 			else if (cap != best_cap)
-				better = boost ? cap > best_cap : cap < best_cap;
+				better = boost || (model->frt_domains && tier < 2) ?
+					 cap > best_cap : cap < best_cap;
 			else if (spare != best_spare)
 				better = spare > best_spare;
 			else
@@ -2475,6 +2535,7 @@ static int ems_find_rt_cpu(struct task_struct *task, const struct cpumask *lowes
 		best_cap = cap;
 		best_spare = spare;
 		best_idle = idle;
+		best_tier = tier;
 		best_limits = limits;
 	}
 	if (best < 0 && victim >= 0) {

@@ -40,6 +40,17 @@ static inline bool ems_band_has_room(u64 util, u64 cap, unsigned int crowd)
 	return cap && util * 100 <= cap * crowd;
 }
 
+static inline bool ems_frt_below_ratio(unsigned long util, unsigned long cap,
+				       unsigned int ratio)
+{
+	return cap && (u64)util * 100 < (u64)cap * ratio;
+}
+
+static inline unsigned int ems_frt_domain_tier(bool covered, bool parked)
+{
+	return 2 * covered + !parked;
+}
+
 static inline bool ems_rt_victim_eligible(int task_prio, int incumbent_prio,
 					   int max_rt_prio, unsigned long task,
 					   unsigned long dl, unsigned long cap)

@@ -382,6 +382,40 @@ static void ems_read_ontime(struct ems_model *candidate)
 	of_node_put(domains);
 }
 
+/* N975F rt.c:frt_parse_dt(), indexed by validated performance group. */
+static void ems_read_frt(struct ems_model *model)
+{
+	struct device_node *node = of_find_node_by_path("/cpus/ems/frt");
+	unsigned int i;
+
+	if (!node)
+		return;
+	for (i = 0; of_device_is_available(node) && i < model->nr_groups; i++) {
+		struct ems_group *group = &model->groups[i];
+		struct device_node *child;
+		u32 coverage = 100, active = 0;
+		char name[24];
+
+		snprintf(name, sizeof(name), "coregroup%u", i);
+		child = of_get_child_by_name(node, name);
+		if (!child)
+			continue;
+		if (of_device_is_available(child) &&
+		    (!of_find_property(child, "coverage-ratio", NULL) ||
+		     !of_property_read_u32(child, "coverage-ratio", &coverage)) &&
+		    (!of_find_property(child, "active-ratio", NULL) ||
+		     !of_property_read_u32(child, "active-ratio", &active)) &&
+		    coverage <= 100 && active <= 100) {
+			group->frt.coverage = coverage ?: 100;
+			group->frt.active = active;
+			group->frt.configured = true;
+			model->frt_domains = true;
+		}
+		of_node_put(child);
+	}
+	of_node_put(node);
+}
+
 static int ems_model_prepare(void)
 {
 	struct ems_model *candidate;
@@ -405,6 +439,7 @@ static int ems_model_prepare(void)
 	}
 	ems_calibrate_model(candidate);
 	ems_read_ontime(candidate);
+	ems_read_frt(candidate);
 	ems_read_lbt(candidate);
 	ems_read_services(candidate);
 	ems_read_band_stages(candidate);

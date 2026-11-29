@@ -53,6 +53,10 @@ struct ems_group {
 		s32 upper[EMS_CLASS_COUNT], lower[EMS_CLASS_COUNT];
 		u32 coverage;
 	} ontime;
+	struct {
+		bool configured;
+		u32 coverage, active;
+	} frt;
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	bool calibrated;
 	unsigned int class_max[EMS_CLASS_COUNT];
@@ -90,6 +94,7 @@ struct ems_model {
 	unsigned int ontime_up_pct, ontime_down_pct;
 	unsigned int ontime_residency_us;
 	bool ontime_domains;
+	bool frt_domains;
 	unsigned int nr_services;
 	const struct ems_service *services;
 	unsigned int nr_band_stages;
