@@ -1,12 +1,9 @@
 # Phase XI: Exynos9810 USS/SSE
 
 `CONFIG_SCHED_EMS_USS_SSE` opts into experimental calibrated native EMS.
-The shipped defconfig continues to use the legacy EMS energy model.
-The option requires arm64 compat exec, EMS and the PELT configuration.
-For a disposable configuration generated from the usual crownlte defconfig,
-enable `SCHED_EMS_USS_SSE` with `scripts/config --file <output>/.config --enable SCHED_EMS_USS_SSE`
-and run `olddefconfig` with the same Kbuild settings. Build from that
-configuration directly. The regular frontend generates its own defconfig.
+The crownlte development defconfig enables it. The regular build frontend
+uses that defconfig and requires no additional build options. Other
+configurations can select it with EMS, arm64 compat exec and PELT.
 
 On a test image with debugfs mounted:
 
@@ -16,13 +13,20 @@ adb shell su -c 'cat /sys/kernel/debug/ems/model'
 adb shell su -c 'dmesg | grep -i "split calibration"'
 ```
 
-A matched model reports `class_accounting=uss-sse-calibrated` and its live
-OPP rows. A topology mismatch, uncalibrated OPP, invalid legacy row or
-capacity-reference mismatch leaves all groups on the legacy model.
-`NO_EMS_NATIVE` retains its existing generic scheduler meaning on
-scheduler-debug builds. History keeps ageing while EMS policy is disabled.
-Clearing the Kconfig option and booting the resulting image restores the
-legacy EMS policy and its original accounting overhead.
+A matched and enabled model reports `split_active=1 split_fallback=none`.
+Each group's `calibrated_opps` compares matched rows with the number of
+enumerated CPUFreq OPPs at model initialization. The `uss_max` and
+`sse_max` fields are full-reference capacities, with zero indicating
+an unavailable value. The enumerated maxima describe the highest OPP
+admitted to the model, before runtime policy and QoS restrictions.
+
+On fallback, `split_fallback` gives the first rejection reason and
+includes the group and frequency where applicable. Any calibration
+failure leaves all groups on the legacy model. A ready split model
+reports `native_disabled` after `NO_EMS_NATIVE` on a scheduler-debug
+build. This selects generic scheduling while class history continues
+to age. Clearing the Kconfig option and booting the resulting image
+restores the legacy EMS policy and its original accounting overhead.
 
 ## Accounting and classification
 

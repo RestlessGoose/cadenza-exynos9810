@@ -24,15 +24,64 @@ static void ems_show_states(struct seq_file *m, const char *name,
 			   states->idle_states[i].power);
 }
 
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+static const char * const ems_split_reasons[] = {
+	[EMS_SPLIT_TOPOLOGY] = "unsupported_topology",
+	[EMS_SPLIT_REFERENCE] = "unsupported_reference",
+	[EMS_SPLIT_CPU_CLASS] = "cpu_class_mismatch",
+	[EMS_SPLIT_MISSING_OPP] = "missing_calibration_opp",
+	[EMS_SPLIT_UNMAPPED_OPP] = "unmapped_legacy_opp",
+	[EMS_SPLIT_LEGACY_COST] = "invalid_legacy_cost",
+	[EMS_SPLIT_CAPACITY] = "invalid_calibrated_capacity",
+};
+
+static void ems_show_split(struct seq_file *m, const struct ems_model *model,
+			   bool native)
+{
+	unsigned int failed;
+
+	if (!model) {
+		seq_puts(m, "split_active=0 split_fallback=model_unavailable\n");
+		return;
+	}
+	if (model->split_status == EMS_SPLIT_READY) {
+		seq_printf(m, "split_active=%d split_fallback=%s\n",
+			   native, native ? "none" : "native_disabled");
+		return;
+	}
+
+	seq_printf(m, "split_active=0 split_fallback=%s",
+		   ems_split_reasons[model->split_status]);
+	failed = model->split_failed_group;
+	if (failed < model->nr_groups) {
+		unsigned int freq = model->groups[failed].split_failed_khz;
+
+		seq_printf(m, " failed_group=%u", failed);
+		if (freq)
+			seq_printf(m, " failed_opp_khz=%u", freq);
+	}
+	seq_putc(m, '\n');
+}
+#else
+static void ems_show_split(struct seq_file *m, const struct ems_model *model,
+			   bool native)
+{
+	seq_puts(m, "split_active=0 split_fallback=config_disabled\n");
+}
+#endif
+
 static int ems_model_show(struct seq_file *m, void *unused)
 {
 	const struct ems_model *model;
 	cpumask_t mask;
 	unsigned int i;
+	bool native;
 	int ret;
 
 	model = ems_model_get();
-	seq_printf(m, "native_active=%d\n", ems_native_enabled());
+	native = model && ems_native_enabled();
+	seq_printf(m, "native_active=%d\n", native);
+	ems_show_split(m, model, native);
 	if (!model) {
 		seq_printf(m, "model=unavailable error=%d\n", ems_model_error());
 		return 0;
@@ -66,6 +115,18 @@ static int ems_model_show(struct seq_file *m, void *unused)
 		ems_show_states(m, "shared", &group->shared);
 		seq_printf(m, "  opps=%u ref_freq=%u dm_ready=%d\n",
 			   group->nr_opps, group->ref_freq, group->dm_ready);
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+		seq_printf(m, "  calibrated_opps=%u/%u uss_max=%u sse_max=%u\n",
+			   group->calibrated_opps, group->nr_opps,
+			   group->class_max[EMS_USS], group->class_max[EMS_SSE]);
+		if (ems_group_calibrated(group)) {
+			const struct ems_opp *last = &group->opps[group->nr_opps - 1];
+
+			seq_printf(m, "  uss_enumerated_max=%u sse_enumerated_max=%u\n",
+				   last->class_capacity[EMS_USS],
+				   last->class_capacity[EMS_SSE]);
+		}
+#endif
 		for (j = 0; j < group->nr_opps; j++) {
 			const struct ems_opp *opp = &group->opps[j];
 

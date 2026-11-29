@@ -155,10 +155,18 @@ static void check_model(void)
 	ems_calibrate_model(model);
 	assert(!ems_group_calibrated(&model->groups[0]));
 	assert(!ems_group_calibrated(&model->groups[1]));
+	assert(model->split_status == EMS_SPLIT_MISSING_OPP);
+	assert(model->split_failed_group == 1);
+	assert(model->groups[1].split_failed_khz == m3.freq);
+	assert(model->groups[0].calibrated_opps == 1);
+	assert(model->groups[1].calibrated_opps == 0);
 	m3.freq--;
 	ems_calibrate_model(model);
 	assert(ems_group_calibrated(&model->groups[0]));
 	assert(ems_group_calibrated(&model->groups[1]));
+	assert(model->split_status == EMS_SPLIT_READY);
+	assert(model->groups[1].calibrated_opps == 1);
+	assert(model->groups[1].split_failed_khz == 0);
 	assert(m3.class_capacity[EMS_SSE] == 733);
 	assert(a55.class_core_power[EMS_USS] + a55.class_shared_power == 135790);
 	assert(a55.class_core_power[EMS_SSE] + a55.class_shared_power == 124761);

@@ -25,6 +25,19 @@ struct ems_opp {
 #endif
 };
 
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+enum ems_split_status {
+	EMS_SPLIT_READY,
+	EMS_SPLIT_TOPOLOGY,
+	EMS_SPLIT_REFERENCE,
+	EMS_SPLIT_CPU_CLASS,
+	EMS_SPLIT_MISSING_OPP,
+	EMS_SPLIT_UNMAPPED_OPP,
+	EMS_SPLIT_LEGACY_COST,
+	EMS_SPLIT_CAPACITY,
+};
+#endif
+
 struct ems_group {
 	cpumask_t possible_cpus;
 	struct ems_energy_states core;
@@ -38,6 +51,8 @@ struct ems_group {
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	bool calibrated;
 	unsigned int class_max[EMS_CLASS_COUNT];
+	unsigned int calibrated_opps;
+	unsigned int split_failed_khz;
 #endif
 };
 
@@ -66,6 +81,10 @@ struct ems_model {
 	const struct ems_service *services;
 	unsigned int nr_band_stages;
 	const struct ems_band_stage *band_stages;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	enum ems_split_status split_status;
+	unsigned int split_failed_group;
+#endif
 	struct ems_group groups[];
 };
 
