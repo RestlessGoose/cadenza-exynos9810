@@ -117,8 +117,8 @@ struct exynos_ocp_data {
 /*			HELPER FUNCTION				*/
 /****************************************************************/
 
-#define SYS_READ(reg, val)	asm volatile("mrs %0, " reg : "=r" (val))
-#define SYS_WRITE(reg, val)	asm volatile("msr " reg ", %0" :: "r" (val))
+#define SYS_READ(reg, val)	asm volatile("mrs %0, " reg : "=r" (val) :: "memory")
+#define SYS_WRITE(reg, val)	asm volatile("msr " reg ", %0" :: "r" (val) : "memory")
 static int ocp_freq_index(const struct ocp_stats *stats, unsigned int freq)
 {
 	unsigned int i;
@@ -260,8 +260,10 @@ unlock:
 
 static void control_ocp_interrupt(int enable)
 {
+	enum ess_ocp_path path = enable ? ESS_OCP_REARM : ESS_OCP_ACK;
 	u64 val;
 
+	exynos_ss_ocp_mark(path, ESS_OCP_GCUCTL_READ);
 	SYS_READ(GCUCTL, val);
 
 	if (enable)
@@ -269,6 +271,7 @@ static void control_ocp_interrupt(int enable)
 	else
 		val &= ~((u64)OCPTHROTTERRAEN_MASK << OCPTHROTTERRAEN_SHIFT);
 
+	exynos_ss_ocp_mark(path, ESS_OCP_GCUCTL_WRITE);
 	SYS_WRITE(GCUCTL, val);
 }
 
@@ -276,6 +279,7 @@ static int check_ocp_interrupt(void)
 {
 	u64 val;
 
+	exynos_ss_ocp_mark(ESS_OCP_ACK, ESS_OCP_STATUS_READ);
 	SYS_READ(OCPTHROTTCTL, val);
 	val = (val >> OCPTHROTTERRA_SHIFT) & OCPTHROTTERRA_MASK;
 
@@ -286,8 +290,10 @@ static void clear_ocp_interrupt(void)
 {
 	u64 val;
 
+	exynos_ss_ocp_mark(ESS_OCP_ACK, ESS_OCP_CLEAR_READ);
 	SYS_READ(OCPTHROTTCTL, val);
 	val &= ~((u64)OCPTHROTTERRA_MASK << OCPTHROTTERRA_SHIFT);
+	exynos_ss_ocp_mark(ESS_OCP_ACK, ESS_OCP_CLEAR_WRITE);
 	SYS_WRITE(OCPTHROTTCTL, val);
 }
 
@@ -295,19 +301,28 @@ static void ocp_ack_event(void *arg)
 {
 	bool *pending = arg;
 
-	if (read_cpuid_implementor() != ARM_CPU_IMP_SEC)
+	exynos_ss_ocp_mark(ESS_OCP_ACK, ESS_OCP_ENTRY);
+	if (read_cpuid_implementor() != ARM_CPU_IMP_SEC) {
+		exynos_ss_ocp_mark(ESS_OCP_ACK, ESS_OCP_SKIPPED);
 		return;
+	}
 
 	control_ocp_interrupt(0);
 	*pending = check_ocp_interrupt();
 	if (*pending)
 		clear_ocp_interrupt();
+	exynos_ss_ocp_mark(ESS_OCP_ACK, *pending ? ESS_OCP_PENDING : ESS_OCP_DONE);
 }
 
 static void ocp_rearm_event(void *unused)
 {
-	if (read_cpuid_implementor() == ARM_CPU_IMP_SEC)
-		control_ocp_interrupt(1);
+	exynos_ss_ocp_mark(ESS_OCP_REARM, ESS_OCP_ENTRY);
+	if (read_cpuid_implementor() != ARM_CPU_IMP_SEC) {
+		exynos_ss_ocp_mark(ESS_OCP_REARM, ESS_OCP_SKIPPED);
+		return;
+	}
+	control_ocp_interrupt(1);
+	exynos_ss_ocp_mark(ESS_OCP_REARM, ESS_OCP_DONE);
 }
 
 static void ocp_schedule_release(struct exynos_ocp_data *data)
@@ -390,9 +405,13 @@ static irqreturn_t exynos_ocp_irq_handler(int irq, void *id)
 {
 	struct exynos_ocp_data *data = id;
 
+	exynos_ss_ocp_mark(ESS_OCP_IRQ, ESS_OCP_ENTRY);
 	if (READ_ONCE(data->ready)) {
 		atomic_set(&data->event_pending, 1);
 		schedule_work(&data->work);
+		exynos_ss_ocp_mark(ESS_OCP_IRQ, ESS_OCP_DONE);
+	} else {
+		exynos_ss_ocp_mark(ESS_OCP_IRQ, ESS_OCP_SKIPPED);
 	}
 	return IRQ_HANDLED;
 }
@@ -414,18 +433,26 @@ static int exynos_ocp_policy_callback(struct notifier_block *nb,
 static void exynos_ocp_irq_work(struct irq_work *work)
 {
 	struct exynos_ocp_data *data = container_of(work, struct exynos_ocp_data, irq_work);
+	enum ess_ocp_stage stage = ESS_OCP_SKIPPED;
 	unsigned long flags;
 	u64 val;
 
+	exynos_ss_ocp_mark(ESS_OCP_IRP, ESS_OCP_ENTRY);
 	raw_spin_lock_irqsave(&data->cpu_lock, flags);
+	exynos_ss_ocp_mark(ESS_OCP_IRP, ESS_OCP_LOCKED);
 	if (data->ready && cpumask_test_cpu(smp_processor_id(), &data->online) &&
 	    read_cpuid_implementor() == ARM_CPU_IMP_SEC) {
+		exynos_ss_ocp_mark(ESS_OCP_IRP, ESS_OCP_INTCTL_READ);
 		SYS_READ(OCPINTCTL, val);
 		val &= ~((u64)IRP_MASK << IRP_SHIFT);
 		val |= ocp_irp(data->cur_freq, data->min_freq) << IRP_SHIFT;
+		exynos_ss_ocp_mark(ESS_OCP_IRP, ESS_OCP_IRP_WRITE);
 		SYS_WRITE(OCPINTCTL, val);
+		exynos_ss_ocp_mark(ESS_OCP_IRP, ESS_OCP_IRP_WRITTEN);
+		stage = ESS_OCP_DONE;
 	}
 	raw_spin_unlock_irqrestore(&data->cpu_lock, flags);
+	exynos_ss_ocp_mark(ESS_OCP_IRP, stage);
 }
 
 /* CPU_DOWN_PREPARE removes the target before the hotplug IRQ-work drain. */

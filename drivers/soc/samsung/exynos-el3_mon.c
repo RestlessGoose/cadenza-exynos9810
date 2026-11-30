@@ -13,6 +13,7 @@
 #include <linux/slab.h>
 #include <linux/smc.h>
 #include <linux/kallsyms.h>
+#include <linux/exynos-ss.h>
 #include <asm/cacheflush.h>
 
 #include <soc/samsung/exynos-el3_mon.h>
@@ -293,6 +294,8 @@ static void exynos_smart_exception_handler(unsigned int id,
 				       i, ptr[i], i + 1, ptr[i + 1]);
 			pr_err("x%02d : 0x%016lx\n", i, ptr[i]);
 		}
+
+		exynos_ss_ocp_dump("EL3");
 	}
 
 	pr_err("\n[WARNING] IT'S GOING TO CAUSE KERNEL PANIC FOR DEBUGGING.\n\n");

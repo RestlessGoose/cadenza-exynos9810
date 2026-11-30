@@ -596,6 +596,8 @@ static void __init exynos_ss_fixmap_header(void)
 	if (!exynos_ss_get_enable("header"))
 		return;
 
+	exynos_ss_ocp_dump("previous boot");
+
 	/*  initialize kernel event to 0 except only header */
 	memset((size_t *)(vaddr + ESS_KEEP_HEADER_SZ), 0, size - ESS_KEEP_HEADER_SZ);
 }

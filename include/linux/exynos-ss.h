@@ -14,6 +14,35 @@
 #ifndef EXYNOS_SNAPSHOT_H
 #define EXYNOS_SNAPSHOT_H
 
+enum ess_ocp_path {
+	ESS_OCP_IRP, ESS_OCP_IRQ, ESS_OCP_ACK, ESS_OCP_REARM, ESS_OCP_PATHS,
+};
+
+enum ess_ocp_stage {
+	ESS_OCP_ENTRY = 1,
+	ESS_OCP_LOCKED,
+	ESS_OCP_INTCTL_READ,
+	ESS_OCP_IRP_WRITE,
+	ESS_OCP_IRP_WRITTEN,
+	ESS_OCP_GCUCTL_READ,
+	ESS_OCP_GCUCTL_WRITE,
+	ESS_OCP_STATUS_READ,
+	ESS_OCP_CLEAR_READ,
+	ESS_OCP_CLEAR_WRITE,
+	ESS_OCP_PENDING,
+	ESS_OCP_DONE,
+	ESS_OCP_SKIPPED,
+};
+
+#if defined(CONFIG_EXYNOS_SNAPSHOT) && defined(CONFIG_EXYNOS_OCP)
+void exynos_ss_ocp_mark(enum ess_ocp_path path, enum ess_ocp_stage stage);
+void exynos_ss_ocp_dump(const char *where);
+#else
+static inline void exynos_ss_ocp_mark(enum ess_ocp_path path,
+				     enum ess_ocp_stage stage) { }
+static inline void exynos_ss_ocp_dump(const char *where) { }
+#endif
+
 #ifdef CONFIG_EXYNOS_SNAPSHOT
 #include <asm/ptrace.h>
 #include <linux/bug.h>

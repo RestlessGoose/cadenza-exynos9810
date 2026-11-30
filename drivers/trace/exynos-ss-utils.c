@@ -20,6 +20,7 @@
 #include <linux/input.h>
 #include <linux/smc.h>
 #include <linux/bitops.h>
+#include <linux/timekeeping.h>
 
 #ifdef CONFIG_EXYNOS_SNAPSHOT_CRASH_KEY
 #include <linux/gpio_keys.h>
@@ -62,6 +63,87 @@ void __iomem *exynos_ss_get_base_paddr(void)
 {
 	return (void __iomem *)(ess_base.paddr);
 }
+
+#ifdef CONFIG_EXYNOS_OCP
+/* Use the reserved header tail beyond the firmware and UFS areas. */
+struct ess_ocp_log {
+	u64 last[ESS_NR_CPUS][ESS_OCP_PATHS];
+};
+
+#define ESS_OCP_SIGNATURE	(0x4f43ULL << 48)
+#define ESS_OCP_TIME_MASK	GENMASK_ULL(39, 0)
+
+static struct ess_ocp_log __iomem *exynos_ss_ocp_log(void)
+{
+	struct exynos_ss_base *header = &ess_items[ess_desc.header_num].entry;
+
+	if (!READ_ONCE(header->enabled) || !header->vaddr ||
+	    header->size < ESS_HEADER_TOTAL_SZ + sizeof(struct ess_ocp_log))
+		return NULL;
+
+	return (void __iomem *)(header->vaddr + ESS_HEADER_TOTAL_SZ);
+}
+
+void exynos_ss_ocp_mark(enum ess_ocp_path path, enum ess_ocp_stage stage)
+{
+	struct ess_ocp_log __iomem *log;
+	u64 us;
+
+	if (!READ_ONCE(ess_base.enabled))
+		return;
+	log = exynos_ss_ocp_log();
+	if (!log)
+		return;
+
+	us = ktime_get_mono_fast_ns() / NSEC_PER_USEC;
+	writeq_relaxed(ESS_OCP_SIGNATURE | ((us & ESS_OCP_TIME_MASK) << 8) | stage,
+		       &log->last[raw_smp_processor_id()][path]);
+	/* Complete the uncached store before the next marked operation. */
+	mb();
+}
+
+void exynos_ss_ocp_dump(const char *where)
+{
+	static const char * const paths[] = {
+		[ESS_OCP_IRP] = "irp", [ESS_OCP_IRQ] = "irq",
+		[ESS_OCP_ACK] = "ack", [ESS_OCP_REARM] = "rearm",
+	};
+	static const char * const stages[] = {
+		[ESS_OCP_ENTRY] = "entry",
+		[ESS_OCP_LOCKED] = "locked",
+		[ESS_OCP_INTCTL_READ] = "intctl-read",
+		[ESS_OCP_IRP_WRITE] = "irp-write",
+		[ESS_OCP_IRP_WRITTEN] = "irp-written",
+		[ESS_OCP_GCUCTL_READ] = "gcuctl-read",
+		[ESS_OCP_GCUCTL_WRITE] = "gcuctl-write",
+		[ESS_OCP_STATUS_READ] = "status-read",
+		[ESS_OCP_CLEAR_READ] = "clear-read",
+		[ESS_OCP_CLEAR_WRITE] = "clear-write",
+		[ESS_OCP_PENDING] = "pending-acked",
+		[ESS_OCP_DONE] = "done",
+		[ESS_OCP_SKIPPED] = "skipped",
+	};
+	struct ess_ocp_log __iomem *log = exynos_ss_ocp_log();
+	unsigned int cpu, path, stage;
+	u64 word;
+
+	if (!log)
+		return;
+
+	for_each_possible_cpu(cpu) {
+		for (path = 0; path < ESS_OCP_PATHS; path++) {
+			word = readq_relaxed(&log->last[cpu][path]);
+			stage = word & 0xff;
+			if ((word & GENMASK_ULL(63, 48)) != ESS_OCP_SIGNATURE ||
+			    !stage || stage >= ARRAY_SIZE(stages))
+				continue;
+			pr_emerg("OCP snapshot (%s): cpu=%u path=%s stage=%s time_us=%llu\n",
+				 where, cpu, paths[path], stages[stage],
+				 (word >> 8) & ESS_OCP_TIME_MASK);
+		}
+	}
+}
+#endif
 
 static void exynos_ss_set_core_power_stat(unsigned int val, unsigned int cpu)
 {
