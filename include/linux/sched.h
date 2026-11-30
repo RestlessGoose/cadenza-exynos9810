@@ -1606,6 +1606,9 @@ struct sched_entity {
 	 * collide with read-mostly values above.
 	 */
 	struct sched_avg	avg ____cacheline_aligned_in_smp;
+#if defined(CONFIG_SCHED_TUNE) && !defined(CONFIG_SCHED_HMP)
+	u64			load_update_stamp;
+#endif
 #endif
 };
 

@@ -317,6 +317,17 @@ static int max_extfrag_threshold = 1000;
 #endif
 
 static struct ctl_table kern_table[] = {
+#if defined(CONFIG_SMP) && !defined(CONFIG_SCHED_HMP)
+	{
+		.procname	= "sched_pelt_multiplier",
+		.data		= &sysctl_sched_pelt_multiplier,
+		.maxlen		= sizeof(int),
+		.mode		= 0644,
+		.proc_handler	= sched_pelt_multiplier_handler,
+		.extra1		= &one,
+		.extra2		= &two,
+	},
+#endif
 	{
 		.procname	= "sched_child_runs_first",
 		.data		= &sysctl_sched_child_runs_first,

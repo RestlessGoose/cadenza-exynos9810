@@ -68,7 +68,7 @@ static unsigned int ems_cpu_class_capacity[8][EMS_CLASS_COUNT];
 #define per_cpu(var, cpu) var[cpu]
 #define cpu_rq(cpu) (&fixture_rq)
 #define rq_of(cfs_rq) (&fixture_rq)
-#define rq_clock_task(rq) ((rq)->clock_task)
+#define rq_clock_pelt(rq) ((rq)->clock_task)
 #define entity_is_task(se) ((se)->task)
 #define arch_scale_freq_capacity(sd, cpu) ems_freq_scale[cpu]
 #define arch_scale_cpu_capacity(sd, cpu) ems_cpu_class_capacity[cpu][EMS_USS]

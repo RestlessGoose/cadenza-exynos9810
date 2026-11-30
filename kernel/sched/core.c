@@ -102,16 +102,15 @@
 DEFINE_MUTEX(sched_domains_mutex);
 DEFINE_PER_CPU_SHARED_ALIGNED(struct rq, runqueues);
 
+#ifdef CONFIG_SMP
+int __read_mostly sysctl_sched_pelt_multiplier = 2;
+#endif
+
 static void update_rq_clock_task(struct rq *rq, s64 delta);
 
-void update_rq_clock(struct rq *rq)
+static void advance_rq_clock(struct rq *rq)
 {
 	s64 delta;
-
-	lockdep_assert_held(&rq->lock);
-
-	if (rq->clock_skip_update & RQCF_ACT_SKIP)
-		return;
 
 	delta = sched_clock_cpu(cpu_of(rq)) - rq->clock;
 	if (delta < 0)
@@ -119,6 +118,49 @@ void update_rq_clock(struct rq *rq)
 	rq->clock += delta;
 	update_rq_clock_task(rq, delta);
 }
+
+void update_rq_clock(struct rq *rq)
+{
+	lockdep_assert_held(&rq->lock);
+
+	if (!(rq->clock_skip_update & RQCF_ACT_SKIP))
+		advance_rq_clock(rq);
+}
+
+#if defined(CONFIG_SMP) && defined(CONFIG_SYSCTL)
+static int set_pelt_multiplier(void *arg)
+{
+	int cpu;
+
+	/* Account pending time at the old rate, including on offline queues. */
+	for_each_possible_cpu(cpu) {
+		struct rq *rq = cpu_rq(cpu);
+
+		raw_spin_lock(&rq->lock);
+		advance_rq_clock(rq);
+		raw_spin_unlock(&rq->lock);
+	}
+	WRITE_ONCE(sysctl_sched_pelt_multiplier, *(int *)arg);
+	return 0;
+}
+
+int sched_pelt_multiplier_handler(struct ctl_table *table, int write,
+				 void __user *buffer, size_t *lenp, loff_t *ppos)
+{
+	static DEFINE_MUTEX(pelt_multiplier_mutex);
+	struct ctl_table tmp = *table;
+	int value, ret;
+
+	mutex_lock(&pelt_multiplier_mutex);
+	value = READ_ONCE(sysctl_sched_pelt_multiplier);
+	tmp.data = &value;
+	ret = proc_dointvec_minmax(&tmp, write, buffer, lenp, ppos);
+	if (!ret && write && value != READ_ONCE(sysctl_sched_pelt_multiplier))
+		ret = stop_machine(set_pelt_multiplier, &value, NULL);
+	mutex_unlock(&pelt_multiplier_mutex);
+	return ret;
+}
+#endif
 
 /*
  * Debugging: various feature bits
@@ -851,6 +893,9 @@ static void update_rq_clock_task(struct rq *rq, s64 delta)
 #endif
 
 	rq->clock_task += delta;
+#ifdef CONFIG_SMP
+	rq->clock_task_mult += (u64)delta << (READ_ONCE(sysctl_sched_pelt_multiplier) - 1);
+#endif
 
 #if defined(CONFIG_IRQ_TIME_ACCOUNTING) || defined(CONFIG_PARAVIRT_TIME_ACCOUNTING)
 	if ((irq_delta + steal) && sched_feat(NONTASK_CAPACITY))

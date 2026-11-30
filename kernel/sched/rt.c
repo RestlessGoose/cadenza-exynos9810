@@ -1602,7 +1602,7 @@ static void __enqueue_rt_entity(struct sched_rt_entity *rt_se, unsigned int flag
 	struct rt_prio_array *array = &rt_rq->active;
 	struct rt_rq *group_rq = group_rt_rq(rt_se);
 	struct list_head *queue = array->queue + rt_se_prio(rt_se);
-	u64 now = rq_clock_task(rq_of_rt_rq(rt_rq));
+	u64 now = rq_clock_pelt(rq_of_rt_rq(rt_rq));
 
 	/*
 	 * Don't enqueue the group if its throttled, or when empty.
@@ -1640,7 +1640,7 @@ static void __dequeue_rt_entity(struct sched_rt_entity *rt_se, unsigned int flag
 {
 	struct rt_rq *rt_rq = rt_rq_of_se(rt_se);
 	struct rt_prio_array *array = &rt_rq->active;
-	u64 now = rq_clock_task(rq_of_rt_rq(rt_rq));
+	u64 now = rq_clock_pelt(rq_of_rt_rq(rt_rq));
 
 	if (move_entity(flags)) {
 		WARN_ON_ONCE(!rt_se->on_list);
@@ -1710,7 +1710,7 @@ enqueue_task_rt(struct rq *rq, struct task_struct *p, int flags)
 	if (flags & ENQUEUE_WAKEUP)
 		rt_se->timeout = 0;
 
-	update_rt_rq_load_avg(rq_clock_task(rq), cpu_of(rq), &rq->rt, 0);
+	update_rt_rq_load_avg(rq_clock_pelt(rq), cpu_of(rq), &rq->rt, 0);
 
 	enqueue_rt_entity(rt_se, flags);
 	walt_inc_cumulative_runnable_avg(rq, p);
@@ -1954,7 +1954,7 @@ static void attach_task_rt_rq(struct task_struct *p)
 {
 	struct sched_rt_entity *rt_se = &p->rt;
 	struct rt_rq *rt_rq = rt_rq_of_se(rt_se);
-	u64 now = rq_clock_task(rq_of_rt_rq(rt_rq));
+	u64 now = rq_clock_pelt(rq_of_rt_rq(rt_rq));
 
 	update_rt_load_avg(now, rt_se, rt_rq, cpu_of(rq_of_rt_rq(rt_rq)));
 	attach_entity_load_avg(rt_rq, rt_se);
@@ -1964,7 +1964,7 @@ static void detach_task_rt_rq(struct task_struct *p)
 {
 	struct sched_rt_entity *rt_se = &p->rt;
 	struct rt_rq *rt_rq = rt_rq_of_se(rt_se);
-	u64 now = rq_clock_task(rq_of_rt_rq(rt_rq));
+	u64 now = rq_clock_pelt(rq_of_rt_rq(rt_rq));
 
 	update_rt_load_avg(now, rt_se, rt_rq, cpu_of(rq_of_rt_rq(rt_rq)));
 	detach_entity_load_avg(rt_rq, rt_se);
@@ -2146,7 +2146,7 @@ static struct task_struct *_pick_next_task_rt(struct rq *rq)
 	struct sched_rt_entity *rt_se;
 	struct task_struct *p;
 	struct rt_rq *rt_rq  = &rq->rt;
-	u64 now = rq_clock_task(rq_of_rt_rq(rt_rq));
+	u64 now = rq_clock_pelt(rq_of_rt_rq(rt_rq));
 
 	do {
 		rt_se = pick_next_rt_entity(rq, rt_rq);
@@ -2216,7 +2216,7 @@ pick_next_task_rt(struct rq *rq, struct task_struct *prev, struct pin_cookie coo
 
 	queue_push_tasks(rq);
 
-	update_rt_rq_load_avg(rq_clock_task(rq), cpu_of(rq), rt_rq,
+	update_rt_rq_load_avg(rq_clock_pelt(rq), cpu_of(rq), rt_rq,
 			rq->curr->sched_class == &rt_sched_class);
 
 	return p;
@@ -2226,7 +2226,7 @@ static void put_prev_task_rt(struct rq *rq, struct task_struct *p)
 {
 	struct sched_rt_entity *rt_se = &p->rt;
 	struct rt_rq *rt_rq = rt_rq_of_se(rt_se);
-	u64 now = rq_clock_task(rq_of_rt_rq(rt_rq));
+	u64 now = rq_clock_pelt(rq_of_rt_rq(rt_rq));
 
 	update_curr_rt(rq);
 
@@ -3231,7 +3231,7 @@ static void watchdog(struct rq *rq, struct task_struct *p)
 static void task_tick_rt(struct rq *rq, struct task_struct *p, int queued)
 {
 	struct sched_rt_entity *rt_se = &p->rt;
-	u64 now = rq_clock_task(rq);
+	u64 now = rq_clock_pelt(rq);
 
 	update_curr_rt(rq);
 

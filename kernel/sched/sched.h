@@ -747,6 +747,9 @@ struct rq {
 	unsigned int clock_skip_update;
 	u64 clock;
 	u64 clock_task;
+#if defined(CONFIG_SMP) && !defined(CONFIG_SCHED_HMP)
+	u64 clock_task_mult;
+#endif
 
 	atomic_t nr_iowait;
 
@@ -911,6 +914,16 @@ static inline u64 rq_clock_task(struct rq *rq)
 {
 	lockdep_assert_held(&rq->lock);
 	return rq->clock_task;
+}
+
+static inline u64 rq_clock_pelt(struct rq *rq)
+{
+#if defined(CONFIG_SMP) && !defined(CONFIG_SCHED_HMP)
+	lockdep_assert_held(&rq->lock);
+	return rq->clock_task_mult;
+#else
+	return rq_clock_task(rq);
+#endif
 }
 
 #define RQCF_REQ_SKIP	0x01

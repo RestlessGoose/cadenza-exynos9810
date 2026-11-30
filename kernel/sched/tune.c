@@ -789,13 +789,18 @@ static void __schedtune_group_util_update(struct schedtune *st)
 
 	css_task_iter_start(&st->css, &it);
 	while ((p = css_task_iter_next(&it))) {
-		unsigned long clock_task, delta, util;
+		u64 clock_task, stamp;
+		unsigned long util;
 
 		total++;
 
-		clock_task = task_rq(p)->clock_task;
-		delta = clock_task - p->se.avg.last_update_time;
-		if (p->se.avg.last_update_time && delta > gb->window)
+		clock_task = READ_ONCE(task_rq(p)->clock_task);
+#ifdef CONFIG_SCHED_HMP
+		stamp = READ_ONCE(p->se.avg.last_update_time);
+#else
+		stamp = READ_ONCE(p->se.load_update_stamp);
+#endif
+		if (stamp && clock_task - stamp > gb->window)
 			continue;
 
 		util = p->se.avg.util_avg;
