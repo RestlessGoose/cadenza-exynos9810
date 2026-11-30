@@ -53,6 +53,7 @@ typedef int64_t s64;
 #define for_each_cpu_and(cpu, a, b) for_each_cpu(cpu, (a) & (b))
 #define container_of(ptr, type, member) ((type *)((char *)(ptr) - offsetof(type, member)))
 #define min(a, b) ((a) < (b) ? (a) : (b))
+#define max(a, b) ((a) > (b) ? (a) : (b))
 #define min_t(type, a, b) min((type)(a), (type)(b))
 #define mutex_lock(x) ((void)(x))
 #define mutex_unlock(x) ((void)(x))
@@ -103,12 +104,19 @@ struct rate_volt {
 #define kfree free
 #define pr_info(...) do {} while (0)
 #define pr_warn(...) do {} while (0)
+#define THERMAL_CSTATE_INVALID ULONG_MAX
+
+struct cpufreq_cooling_device {
+    unsigned int max_level;
+    const unsigned int *freq_table;
+};
+struct thermal_cooling_device { void *devdata; };
 
 typedef uint32_t __be32;
 #define be32_to_cpu(x) (x)
 struct property { const void *value; int length; };
 struct device_node {
-    struct property allowlist;
+    struct property allowlist, high_allowlist;
     bool has_allowlist;
     unsigned int qos_class;
     const unsigned int *constraint;
@@ -120,6 +128,7 @@ struct exynos_cpufreq_domain {
     struct device_node *dn;
     struct cpufreq_frequency_table *freq_table;
     unsigned int id, cal_id, table_size, base_min_freq, min_freq, max_freq, pm_qos_max_class;
+    unsigned int base_max_freq, capacity_ref_freq;
 };
 struct exynos_dm_freq { unsigned int master_freq, constraint_freq; };
 struct exynos_cpufreq_dm {
@@ -147,6 +156,8 @@ static int dev_pm_opp_add(struct device *dev, unsigned long hz, unsigned int uv)
 }
 static const struct property *of_find_property(struct device_node *dn, const char *key, int *len)
 {
+    if (!strcmp(key, "cadenza,extra-high-opp-khz"))
+        return dn->high_allowlist.value ? &dn->high_allowlist : NULL;
     assert(!strcmp(key, "cadenza,extra-low-opp-khz"));
     return dn->has_allowlist ? &dn->allowlist : NULL;
 }
@@ -300,13 +311,21 @@ static void check_frequency_scale(void)
     assert(freq_scale[2] == 0);
 
     policy = (struct cpufreq_policy) {
-        .cpuinfo = { .max_freq = 1794000, .reference = 1794000 },
+        .cpuinfo = { .max_freq = 1794000, .reference = 2002000 },
         .max = 1794000, .related_cpus = 0xf,
     };
     scale_freq_capacity(&policy, 208000, true);
-    assert(freq_scale[0] == 118 && ems_freq_scale[0] == 118 && max_freq_scale[0] == 1024);
+    assert(freq_scale[0] == 118 && ems_freq_scale[0] == 106 && max_freq_scale[0] == 917);
     scale_freq_capacity(&policy, 299000, false);
-    assert(freq_scale[0] == 170 && ems_freq_scale[0] == 170 && max_freq_scale[0] == 1024);
+    assert(freq_scale[0] == 170 && ems_freq_scale[0] == 152 && max_freq_scale[0] == 917);
+    policy.max = 1950000;
+    scale_freq_capacity(&policy, 1950000, true);
+    assert(freq_scale[0] == 1024 && ems_freq_scale[0] == 997 && max_freq_scale[0] == 997);
+    policy.max = 2002000;
+    scale_freq_capacity(&policy, 1950000, true);
+    assert(freq_scale[0] == 997 && ems_freq_scale[0] == 997 && max_freq_scale[0] == 1024);
+    scale_freq_capacity(&policy, 2002000, false);
+    assert(freq_scale[0] == 1024 && ems_freq_scale[0] == 1024);
 }
 
 static void drain_local_work(struct sugov_policy *sg)
@@ -442,15 +461,13 @@ static void check_extra_low_opp(void)
                                { 598000, 675000 } };
     unsigned int uv = 0;
 
-    assert(exynos_cpufreq_extra_low_index(rates, 4, 598000, 598000, 650000, 2314000, false) == 2);
-    assert(exynos_cpufreq_extra_low_index(rates, 2, 598000, 598000, 650000, 2314000, false) == -ENODATA);
-    assert(exynos_cpufreq_extra_low_index(rates, 4, 0, 598000, 650000, 2314000, false) == -ERANGE);
-    assert(exynos_cpufreq_extra_low_index(rates, 4, 598000, 650000, 650000, 2314000, false) == -ERANGE);
-    assert(exynos_cpufreq_extra_low_index(rates, 4, 598000, 598000, 650000, 546000, false) == -ERANGE);
-    assert(exynos_cpufreq_extra_low_index(rates, 4, 650000, 598000, 650000, 2314000, false) == -ERANGE);
-    assert(exynos_cpufreq_extra_low_index(rates, 4, 546000, UINT_MAX, 650000, 2314000, true) == -ERANGE);
+    assert(exynos_cpufreq_extra_opp_index(rates, 4, 598000, 598000, 649999) == 2);
+    assert(exynos_cpufreq_extra_opp_index(rates, 2, 598000, 598000, 649999) == -ENODATA);
+    assert(exynos_cpufreq_extra_opp_index(rates, 4, 0, 598000, 649999) == -ERANGE);
+    assert(exynos_cpufreq_extra_opp_index(rates, 4, 546000, 598000, 649999) == -ERANGE);
+    assert(exynos_cpufreq_extra_opp_index(rates, 4, 650000, 598000, 649999) == -ERANGE);
     rates[3] = 598000;
-    assert(exynos_cpufreq_extra_low_index(rates, 4, 598000, 598000, 650000, 2314000, false) == -EINVAL);
+    assert(exynos_cpufreq_extra_opp_index(rates, 4, 598000, 598000, 649999) == -EINVAL);
 
     assert(fvmap_rate_span_valid(256, 3));
     assert(fvmap_rate_span_valid(FVMAP_SIZE - 8, 1));
@@ -480,6 +497,7 @@ static void check_a55_allowlist(void)
     };
     struct exynos_cpufreq_domain domain = {
         .dn = &dn, .freq_table = table, .table_size = 5, .max_freq = 1794000,
+        .base_max_freq = 1794000,
         .base_min_freq = 455000, .min_freq = 455000,
     };
     struct device dev = {};
@@ -487,7 +505,7 @@ static void check_a55_allowlist(void)
     cal_min = 455000;
     opp_volts = rows;
     opp_volt_count = 3;
-    init_extra_low_opps(&domain, rates, &dev);
+    init_extra_opps(&domain, rates, &dev, false);
     assert(table[0].frequency == 0 && table[4].frequency == 208000);
     assert(table[3].frequency == 299000 && domain.min_freq == 208000);
     assert(cal_min == 455000 && domain.base_min_freq == 455000 && domain.max_freq == 1794000);
@@ -496,21 +514,69 @@ static void check_a55_allowlist(void)
     memset(table, 0, sizeof(table));
     domain.min_freq = 455000;
     dn.allowlist.length--;
-    init_extra_low_opps(&domain, rates, &dev);
+    init_extra_opps(&domain, rates, &dev, false);
     assert(domain.min_freq == 455000);
     dn.allowlist.length++;
     allowlist[1] = 208000;
-    init_extra_low_opps(&domain, rates, &dev);
+    init_extra_opps(&domain, rates, &dev, false);
     assert(domain.min_freq == 455000);
     allowlist[1] = 299000;
     rows[1].volt = 0;
     dev.rejected_hz = 299000000;
-    init_extra_low_opps(&domain, rates, &dev);
+    init_extra_opps(&domain, rates, &dev, false);
     assert(domain.min_freq == 455000 && !table[4].frequency && !table[3].frequency);
 
     dev.rejected_hz = 0;
-    init_extra_low_opps(&domain, rates, &dev);
+    init_extra_opps(&domain, rates, &dev, false);
     assert(domain.min_freq == 299000 && !table[4].frequency && table[3].frequency == 299000);
+}
+
+static void check_a55_upper_allowlist(void)
+{
+    unsigned long rates[] = { 2002000, 1950000, 1794000, 455000, 299000, 208000 };
+    __be32 allowlist[] = { 1950000, 2002000 };
+    struct rate_volt rows[] = { { 1950000, 1062500 }, { 2002000, 1131250 },
+                               { 208000, 581250 } };
+    struct cpufreq_frequency_table table[6] = {};
+    struct device_node dn = {
+        .high_allowlist = { allowlist, sizeof(allowlist) }, .qos_class = PM_QOS_CLUSTER0_FREQ_MAX,
+    };
+    struct exynos_cpufreq_domain domain = {
+        .dn = &dn, .freq_table = table, .table_size = 6, .max_freq = 1794000,
+        .base_max_freq = 1794000, .base_min_freq = 455000, .min_freq = 455000,
+        .capacity_ref_freq = 2002000,
+    };
+    struct device dev = {};
+
+    cal_min = 455000;
+    opp_volts = rows;
+    opp_volt_count = 3;
+    init_extra_opps(&domain, rates, &dev, true);
+    assert(table[0].frequency == 2002000 && table[1].frequency == 1950000);
+    assert(domain.max_freq == 2002000 && domain.base_max_freq == 1794000);
+    assert(domain.min_freq == 455000 && !table[4].frequency && !table[5].frequency);
+    assert(dev.last_hz == 2002000000 && dev.last_uv == 1131250);
+
+    memset(table, 0, sizeof(table));
+    domain.max_freq = 1794000;
+    rows[0].volt = 0;
+    init_extra_opps(&domain, rates, &dev, true);
+    assert(table[0].frequency == 2002000 && !table[1].frequency);
+
+    memset(table, 0, sizeof(table));
+    domain.max_freq = 1794000;
+    rows[0].volt = 1062500;
+    rows[1].rate = 2001000;
+    init_extra_opps(&domain, rates, &dev, true);
+    assert(domain.max_freq == 1950000 && !table[0].frequency);
+    assert(domain.capacity_ref_freq == 2002000);
+
+    memset(table, 0, sizeof(table));
+    domain.max_freq = 1794000;
+    rates[1] = 1949000;
+    init_extra_opps(&domain, rates, &dev, true);
+    assert(domain.max_freq == 1794000 && domain.capacity_ref_freq == 2002000);
+    assert(!table[0].frequency && !table[1].frequency);
 }
 
 static void check_a55_mif_rows(void)
@@ -540,6 +606,37 @@ static void check_a55_mif_rows(void)
     fixture_minlock = NULL;
 }
 
+static void check_a55_upper_mif_rows(void)
+{
+    struct cpufreq_frequency_table table[] = { { 2002000 }, { CPUFREQ_ENTRY_INVALID }, { 1794000 } };
+    struct exynos_dm_freq votes[] = { { 2002000 }, { 1950000 }, { 1794000 } };
+    const unsigned int perf[] = { 2002000, 845000, 1950000, 845000, 1794000, 845000 };
+    struct device_node dn = { .constraint = perf, .constraint_cells = 6 };
+    struct exynos_cpufreq_domain domain = { .freq_table = table, .table_size = 3 };
+    struct exynos_cpufreq_dm dm = { .c = { .freq_table = votes, .constraint_dm_type = DM_MIF } };
+
+    assert(!init_constraint_table_dt(&domain, &dm, &dn));
+    assert(exynos_cpufreq_compact_dm_table(votes, table, 3) == 2);
+    assert(votes[0].master_freq == 2002000 && votes[0].constraint_freq == 845000);
+    assert(votes[1].master_freq == 1794000 && votes[1].constraint_freq == 845000);
+}
+
+static void check_a55_cooling_level(void)
+{
+    const unsigned int full[] = { 2002000, 1950000, 1794000, 1690000, 455000, 208000 };
+    const unsigned int missing[] = { 2002000, 1794000, 1690000, 455000, 208000 };
+    struct cpufreq_cooling_device cooling = { .max_level = 5, .freq_table = full };
+    struct thermal_cooling_device cdev = { .devdata = &cooling };
+
+    assert(exynos_cpufreq_cooling_get_level(&cdev, 1950000) == 1);
+    assert(exynos_cpufreq_cooling_get_level(&cdev, 1690000) == 3);
+    cooling.freq_table = missing;
+    cooling.max_level = 4;
+    assert(exynos_cpufreq_cooling_get_level(&cdev, 1950000) == -1);
+    assert(cooling.freq_table[cooling.max_level] == 208000);
+    assert(exynos_cpufreq_cooling_get_level(&cdev, 1690000) == 2);
+}
+
 int main(void)
 {
     check_frequency_scale();
@@ -548,7 +645,10 @@ int main(void)
     check_dm_and_parser();
     check_extra_low_opp();
     check_a55_allowlist();
+    check_a55_upper_allowlist();
     check_a55_mif_rows();
+    check_a55_upper_mif_rows();
+    check_a55_cooling_level();
     puts("PASS: CPUFreq scale rollback, sparse-mask local work, retry, stale siblings, RT, DM and QoS parser");
     puts("PASS: extra OPP admission, A55 capacity reference, and CPU-to-MIF constraints");
 }
@@ -581,12 +681,21 @@ def main():
     source += function(dm, "static int scale_dm_order") + function(dm, "static int scaling_callback")
     source += function("kernel/sched/platform_boost.c", "static ssize_t store_ensure_perf")
     acme = "drivers/cpufreq/exynos-acme.c"
-    for signature in ("static int exynos_cpufreq_extra_low_index", "static __init void init_extra_low_opps",
+    for signature in ("static int exynos_cpufreq_extra_opp_index", "static __init void init_extra_opps",
                       "static int init_constraint_table_dt", "static int init_constraint_table_ect",
                       "static unsigned int exynos_cpufreq_compact_dm_table"):
         source += function(acme, signature)
     for signature in ("static bool fvmap_rate_span_valid", "static int fvmap_match_opp"):
         source += function("drivers/soc/samsung/cal-if/fvmap.c", signature)
+    cooling = "drivers/thermal/cpu_cooling.c"
+    for signature in ("static unsigned long get_level", "static int exynos_cpufreq_cooling_get_level"):
+        source += function(cooling, signature)
+    thermal_bind = function("drivers/thermal/of-thermal.c", "static int of_thermal_bind")
+    assert "if (level == THERMAL_CSTATE_INVALID)\n\t\t\t\t\tlevel = max_level;" in thermal_bind
+    boot_qos = function(acme, "static __init void set_boot_qos")
+    assert "boot_qos = domain->base_max_freq;" in boot_qos
+    suspend = function(acme, "static int __exynos_cpufreq_suspend")
+    assert "freq = domain->resume_freq;" in suspend
     with tempfile.TemporaryDirectory(prefix="cadenza-cpufreq-fixture.") as stage:
         path = Path(stage)
         c_path = path / "fixture.c"

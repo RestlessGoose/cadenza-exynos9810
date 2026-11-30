@@ -45,6 +45,7 @@ struct exynos_cpufreq_domain {
 	struct cpufreq_frequency_table	*freq_table;
 
 	unsigned int			max_freq;
+	unsigned int			base_max_freq;
 	unsigned int			capacity_ref_freq;
 	unsigned int			opp_max_freq;
 	int				opp_max_status;

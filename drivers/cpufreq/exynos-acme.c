@@ -925,17 +925,14 @@ static unsigned int exynos_cpufreq_compact_dm_table(struct exynos_dm_freq *rows,
 	return count;
 }
 
-static int exynos_cpufreq_extra_low_index(const unsigned long *rates,
+static int exynos_cpufreq_extra_opp_index(const unsigned long *rates,
 					 unsigned int count, unsigned int rate,
-					 unsigned int cal_min, unsigned int min,
-					 unsigned int max, bool extend_cal_min)
+					 unsigned int min, unsigned int max)
 {
 	int index = -ENODATA;
 	unsigned int i;
 
-	if (!rate || !cal_min || cal_min > max || min > max ||
-	    (!extend_cal_min && rate < cal_min) ||
-	    rate >= min || rate > max)
+	if (!rate || rate < min || rate > max)
 		return -ERANGE;
 
 	for (i = 0; i < count; i++) {
@@ -949,16 +946,18 @@ static int exynos_cpufreq_extra_low_index(const unsigned long *rates,
 	return index;
 }
 
-static __init void init_extra_low_opps(struct exynos_cpufreq_domain *domain,
-				      const unsigned long *rates, struct device *dev)
+static __init void init_extra_opps(struct exynos_cpufreq_domain *domain,
+				   const unsigned long *rates, struct device *dev,
+				   bool high)
 {
+	const char *name = high ? "cadenza,extra-high-opp-khz" :
+				  "cadenza,extra-low-opp-khz";
 	const struct property *prop;
 	const __be32 *allowlist;
-	unsigned int qos_class, cal_min, prev = 0;
-	bool extend_cal_min;
+	unsigned int qos_class, cal_min, lower, upper, prev = 0;
 	int bytes, count, i;
 
-	prop = of_find_property(domain->dn, "cadenza,extra-low-opp-khz", NULL);
+	prop = of_find_property(domain->dn, name, NULL);
 	if (!prop)
 		return;
 
@@ -966,7 +965,7 @@ static __init void init_extra_low_opps(struct exynos_cpufreq_domain *domain,
 	bytes = prop->length;
 	if (of_property_read_u32(domain->dn, "pm_qos-max-class", &qos_class) ||
 	    (qos_class != PM_QOS_CLUSTER0_FREQ_MAX &&
-	     qos_class != PM_QOS_CLUSTER1_FREQ_MAX) ||
+	     (high || qos_class != PM_QOS_CLUSTER1_FREQ_MAX)) ||
 	    !allowlist || bytes <= 0 || bytes % sizeof(*allowlist))
 		goto malformed;
 
@@ -981,16 +980,23 @@ static __init void init_extra_low_opps(struct exynos_cpufreq_domain *domain,
 		prev = rate;
 	}
 
-	/* CL0 board exceptions extend only ACME's enumeration, leaving CAL intact. */
-	extend_cal_min = qos_class == PM_QOS_CLUSTER0_FREQ_MAX;
 	cal_min = cal_dfs_get_min_freq(domain->cal_id);
+	if (!cal_min || cal_min > domain->base_max_freq ||
+	    !domain->base_min_freq || domain->base_min_freq > domain->base_max_freq ||
+	    (high && domain->capacity_ref_freq <= domain->base_max_freq))
+		goto malformed;
+
+	/* CL0 board exceptions extend ACME's enumeration while leaving CAL intact. */
+	lower = high ? domain->base_max_freq + 1 :
+		       (qos_class == PM_QOS_CLUSTER0_FREQ_MAX ? 1 : cal_min);
+	upper = high ? domain->capacity_ref_freq : domain->base_min_freq - 1;
 	for (i = 0; i < count; i++) {
 		unsigned int rate = be32_to_cpu(allowlist[i]);
 		unsigned int voltage;
 		int index, ret;
 
-		index = exynos_cpufreq_extra_low_index(rates, domain->table_size, rate,
-				cal_min, domain->base_min_freq, domain->max_freq, extend_cal_min);
+		index = exynos_cpufreq_extra_opp_index(rates, domain->table_size,
+						     rate, lower, upper);
 		if (index < 0) {
 			pr_warn("domain%d: rejected extra OPP %u kHz: %d\n",
 				domain->id, rate, index);
@@ -1012,14 +1018,17 @@ static __init void init_extra_low_opps(struct exynos_cpufreq_domain *domain,
 		}
 
 		domain->freq_table[index].frequency = rate;
-		domain->min_freq = min(domain->min_freq, rate);
+		if (high)
+			domain->max_freq = max(domain->max_freq, rate);
+		else
+			domain->min_freq = min(domain->min_freq, rate);
 		pr_info("domain%d: admitted extra OPP %u kHz at %u uV\n",
 			domain->id, rate, voltage);
 	}
 	return;
 
 malformed:
-	pr_warn("domain%d: invalid extra-low OPP allowlist\n", domain->id);
+	pr_warn("domain%d: invalid %s allowlist or bounds\n", domain->id, name);
 }
 
 static __init int init_table(struct exynos_cpufreq_domain *domain)
@@ -1065,13 +1074,15 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 		}
 	}
 
+	domain->base_max_freq = domain->max_freq;
 	dev = get_cpu_device(cpumask_first_and(&domain->cpus, cpu_online_mask));
-	init_extra_low_opps(domain, table, dev);
+	init_extra_opps(domain, table, dev, false);
+	init_extra_opps(domain, table, dev, true);
 	for (index = 0; index < domain->table_size; index++) {
 		domain->freq_table[index].driver_data = index;
 
 		if (exynos_cpufreq_rate_valid(table[index], domain->base_min_freq,
-						   domain->max_freq)) {
+						   domain->base_max_freq)) {
 			domain->freq_table[index].frequency = table[index];
 			if (dev)
 				dev_pm_opp_add(dev, table[index] * 1000, volt_table[index]);
@@ -1106,12 +1117,10 @@ static __init void set_boot_qos(struct exynos_cpufreq_domain *domain)
 	struct device_node *dn = domain->dn;
 
 	/*
-	 * Basically booting pm_qos is set to max frequency of domain.
-	 * But if pm_qos-booting exists in device tree,
-	 * booting pm_qos is selected to smaller one
-	 * between max frequency of domain and the value defined in device tree.
+	 * Use the original domain ceiling during the boot QoS window, or a
+	 * lower pm_qos-booting limit from DT.
 	 */
-	boot_qos = domain->max_freq;
+	boot_qos = domain->base_max_freq;
 	if (!of_property_read_u32(dn, "pm_qos-booting", &val))
 		boot_qos = min(boot_qos, val);
 
@@ -1303,7 +1312,9 @@ static int init_dm(struct exynos_cpufreq_domain *domain,
 
 		dm->c.table_length = domain->table_size;
 		/* Keep DM master/slave rows paired, excluding filtered OPPs. */
-		if (domain->capacity_ref_freq || domain->min_freq < domain->base_min_freq)
+		if ((domain->opp_max_freq && domain->capacity_ref_freq) ||
+		    domain->min_freq < domain->base_min_freq ||
+		    domain->max_freq > domain->base_max_freq)
 			dm->c.table_length = exynos_cpufreq_compact_dm_table(dm->c.freq_table,
 						domain->freq_table, domain->table_size);
 
@@ -1354,6 +1365,20 @@ static __init int init_domain(struct exynos_cpufreq_domain *domain,
 	if (!of_property_read_u32(dn, "min-freq", &val))
 		domain->min_freq = max(domain->min_freq, val);
 	domain->base_min_freq = domain->min_freq;
+	/*
+	 * The CL0 accounting reference describes the DT curves. Keep it fixed
+	 * when the live OPP table or a thermal / QoS cap has a lower maximum.
+	 */
+	if (!of_property_read_u32(dn, "pm_qos-max-class", &val) &&
+	    val == PM_QOS_CLUSTER0_FREQ_MAX &&
+	    of_find_property(dn, "cadenza,capacity-ref-khz", NULL)) {
+		if (of_property_count_u32_elems(dn, "cadenza,capacity-ref-khz") == 1 &&
+		    !of_property_read_u32(dn, "cadenza,capacity-ref-khz", &val) &&
+		    val && val >= domain->max_freq && val <= INT_MAX)
+			domain->capacity_ref_freq = val;
+		else
+			pr_warn("domain%d: invalid fixed capacity reference\n", domain->id);
+	}
 #ifdef CONFIG_SEC_PM
 	if (!of_property_read_u32(dn, "max-freq", &val))
 		domain->max_usable_freq = min(domain->max_freq, val);
