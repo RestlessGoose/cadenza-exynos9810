@@ -20,6 +20,9 @@
 static char *smc_lockup;
 static char *smc_debug_mem;
 
+#define SMC_DEBUG_SIZE		(2 * PAGE_SIZE)
+#define SMC_DEBUG_REGS		31
+
 #define EXYNOS_GET_IN_PD_DOWN			0
 #define EXYNOS_WAKEUP_PD_DOWN			1
 
@@ -95,32 +98,28 @@ core_initcall(exynos_protect_kernel_text);
 static int  __init exynos_set_debug_mem(void)
 {
 	int ret;
-	char *phys;
-	unsigned int size = PAGE_SIZE * 2;
+	char *buf;
+	phys_addr_t phys;
 
-	smc_debug_mem = kmalloc(size, GFP_KERNEL);
-
-	if (!smc_debug_mem) {
+	buf = kzalloc(SMC_DEBUG_SIZE, GFP_KERNEL);
+	if (!buf) {
 		pr_err("%s: kmalloc for smc_debug failed.\n", __func__);
 		return 0;
 	}
 
-	/* to map & flush memory */
-	memset(smc_debug_mem, 0x00, size);
-	__flush_dcache_area(smc_debug_mem, size);
-
-	phys = (char *)virt_to_phys(smc_debug_mem);
-	pr_err("%s: alloc kmem for smc_dbg virt: 0x%pK phys: 0x%pK size: %d.\n",
-			__func__, smc_debug_mem, phys, size);
-	ret = exynos_smc(SMC_CMD_SET_DEBUG_MEM, (u64)phys, (u64)size, 0);
+	__flush_dcache_area(buf, SMC_DEBUG_SIZE);
+	phys = virt_to_phys(buf);
+	ret = exynos_smc(SMC_CMD_SET_DEBUG_MEM, phys, SMC_DEBUG_SIZE, 0);
 
 	/* correct return value is input size */
-	if (ret != size) {
+	if (ret != SMC_DEBUG_SIZE) {
 		pr_err("%s: Can not set the address to el3 monitor. "
 				"ret = 0x%x. free the kmem\n", __func__, ret);
-		kfree(smc_debug_mem);
+		kfree(buf);
+		return 0;
 	}
 
+	smp_store_release(&smc_debug_mem, buf);
 	return 0;
 }
 late_initcall(exynos_set_debug_mem);
@@ -242,6 +241,17 @@ check_exit:
 	return ret;
 }
 
+static const unsigned long *exynos_debug_regs(unsigned int offset)
+{
+	const char *buf = smp_load_acquire(&smc_debug_mem);
+
+	if (!buf || !offset || !IS_ALIGNED(offset, 8) ||
+	    offset > SMC_DEBUG_SIZE - SMC_DEBUG_REGS * sizeof(unsigned long))
+		return NULL;
+
+	return (const unsigned long *)(buf + offset);
+}
+
 static void exynos_smart_exception_handler(unsigned int id,
 				unsigned long elr, unsigned long esr,
 				unsigned long sctlr, unsigned long ttbr,
@@ -249,8 +259,7 @@ static void exynos_smart_exception_handler(unsigned int id,
 				unsigned int offset)
 {
 	int i;
-	unsigned long *ptr;
-	unsigned long tmp;
+	const unsigned long *ptr;
 
 	pr_err("========================================="
 		"=========================================\n");
@@ -277,18 +286,12 @@ static void exynos_smart_exception_handler(unsigned int id,
 		pr_err("tcr_el3   : 0x%016lx, \tscr_el3  : 0x%016lx\n\n",
 								tcr, x6);
 
-		if ((offset > 0x0 && offset < (PAGE_SIZE * 2))
-				&& !(offset % 0x8) && (smc_debug_mem)) {
-			tmp = (unsigned long)smc_debug_mem;
-			tmp += (unsigned long)offset;
-			ptr = (unsigned long *)tmp;
-
-			for (i = 0; i < 15; i++) {
+		ptr = exynos_debug_regs(offset);
+		if (ptr) {
+			for (i = 0; i < SMC_DEBUG_REGS - 1; i += 2)
 				pr_err("x%02d : 0x%016lx, \tx%02d : 0x%016lx\n",
-					i * 2, ptr[i * 2],
-					i * 2 + 1, ptr[i * 2 + 1]);
-			}
-			pr_err("x%02d : 0x%016lx\n", i * 2,  ptr[i * 2]);
+				       i, ptr[i], i + 1, ptr[i + 1]);
+			pr_err("x%02d : 0x%016lx\n", i, ptr[i]);
 		}
 	}
 
