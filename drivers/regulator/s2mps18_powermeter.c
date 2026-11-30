@@ -16,6 +16,7 @@
 #include <linux/mfd/samsung/s2mps18.h>
 #include <linux/mfd/samsung/s2mps18-private.h>
 #include <linux/platform_device.h>
+#include <linux/of.h>
 #include <linux/ktime.h>
 #include <linux/timekeeping.h>
 
@@ -788,9 +789,40 @@ static struct attribute *adc_attrs[] = {
 };
 ATTRIBUTE_GROUPS(adc);
 
-void s2mps18_powermeter_init(struct s2mps18_dev *pmic)
+static void adc_parse_map(struct s2mps18_dev *pmic)
 {
 	static const u8 defaults[ADC_CHANNELS] = { 1, 2, 3, 4, 5, 6, 8, 14 };
+	const char *prop = "samsung,adc-channel-map";
+	struct device_node *np = pmic->dev->of_node;
+	u32 map[ADC_CHANNELS];
+	int i, j;
+
+	memcpy(adc_meter->adc_reg, defaults, sizeof(defaults));
+	if (!np || !of_find_property(np, prop, NULL))
+		return;
+
+	/* An explicit map lists one regulator ID for each of the eight slots. */
+	if (of_property_count_u32_elems(np, prop) != ADC_CHANNELS ||
+	    of_property_read_u32_array(np, prop, map, ADC_CHANNELS))
+		goto invalid;
+	for (i = 0; i < ADC_CHANNELS; i++) {
+		if (!adc_valid_rail(map[i]))
+			goto invalid;
+		for (j = 0; j < i; j++)
+			if (map[j] == map[i])
+				goto invalid;
+	}
+	for (i = 0; i < ADC_CHANNELS; i++)
+		adc_meter->adc_reg[i] = map[i];
+	dev_info(pmic->dev, "ADC channel map: %*ph\n", ADC_CHANNELS, adc_meter->adc_reg);
+	return;
+
+invalid:
+	dev_warn(pmic->dev, "invalid %s, using legacy ADC channels\n", prop);
+}
+
+void s2mps18_powermeter_init(struct s2mps18_dev *pmic)
+{
 	u8 ctrl;
 	int ret;
 
@@ -804,7 +836,7 @@ void s2mps18_powermeter_init(struct s2mps18_dev *pmic)
 	adc_meter->adc_mode = pmic->adc_mode;
 	adc_meter->adc_sync_mode = pmic->adc_sync_mode;
 	mutex_init(&adc_meter->adc_lock);
-	memcpy(adc_meter->adc_reg, defaults, sizeof(defaults));
+	adc_parse_map(pmic);
 	memcpy(adc_meter->cache.rail, adc_meter->adc_reg, sizeof(adc_meter->adc_reg));
 	adc_meter->cache.current_bits = 8;
 
