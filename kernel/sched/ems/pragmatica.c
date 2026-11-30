@@ -17,7 +17,8 @@ static bool ems_pragmatica_domain(struct pragmatica_domain *domain)
 		return false;
 
 	domain->provider_data = group;
-	domain->reference_capacity[PRAGMATICA_NATIVE] = ems_legacy_capacity(group);
+	domain->legacy_capacity = ems_legacy_capacity(group);
+	domain->reference_capacity[PRAGMATICA_NATIVE] = domain->legacy_capacity;
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	if (ems_group_calibrated(group)) {
 		domain->nr_classes = PRAGMATICA_NR_CLASSES;
@@ -75,25 +76,27 @@ static unsigned long ems_pragmatica_fair_util(struct rq *rq,
 					     unsigned long generic,
 					     struct pragmatica_workload *workload)
 {
-#ifdef CONFIG_SCHED_EMS_USS_SSE
 	const struct ems_model *model = ems_model_get();
+	const struct ems_group *group;
 	int cpu = cpu_of(rq);
 
-	if (model && ems_native_enabled()) {
-		const struct ems_group *group = ems_group_for_cpu(model, cpu);
+	if (!model || !ems_native_enabled())
+		return generic;
+	group = ems_group_for_cpu(model, cpu);
+	if (workload)
+		workload->provider_data = group;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group)) {
+		struct ems_class_util classes = ems_cfs_class_util(cpu, NULL);
+		unsigned int reference = ems_max_capacity(group);
+		unsigned int util = min(ems_uss_util(classes, group->class_max), reference);
 
-		if (ems_group_calibrated(group)) {
-			struct ems_class_util classes = ems_cfs_class_util(cpu, NULL);
-			unsigned int reference = ems_max_capacity(group);
-			unsigned int util = min(ems_uss_util(classes, group->class_max), reference);
-
-			if (workload) {
-				workload->nr_classes = PRAGMATICA_NR_CLASSES;
-				workload->fair[PRAGMATICA_NATIVE] = classes.value[EMS_USS];
-				workload->fair[PRAGMATICA_COMPAT] = classes.value[EMS_SSE];
-			}
-			return div_u64((u64)util * ems_legacy_capacity(group), reference);
+		if (workload) {
+			workload->nr_classes = PRAGMATICA_NR_CLASSES;
+			workload->fair[PRAGMATICA_NATIVE] = classes.value[EMS_USS];
+			workload->fair[PRAGMATICA_COMPAT] = classes.value[EMS_SSE];
 		}
+		return div_u64((u64)util * ems_legacy_capacity(group), reference);
 	}
 #endif
 	return generic;

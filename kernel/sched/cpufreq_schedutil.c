@@ -65,6 +65,7 @@ struct sugov_policy {
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	struct pragmatica_freq_table *pragmatica_freqs;
 	struct pragmatica_demand demand;
+	struct pragmatica_load load;
 #endif
 };
 
@@ -80,6 +81,10 @@ struct sugov_cpu {
 	unsigned long util;
 	unsigned long max;
 	unsigned int flags;
+
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	struct pragmatica_workload workload;
+#endif
 
 	/* The field below is for single-CPU policies only. */
 #ifdef CONFIG_NO_HZ_COMMON
@@ -164,6 +169,14 @@ static void sugov_update_commit(struct sugov_policy *sg_policy, u64 time,
 	if (sg_policy->pragmatica) {
 		unsigned int current_freq = READ_ONCE(policy->cur);
 
+		if (!sg_policy->demand.deadline) {
+			unsigned int energy_freq;
+
+			energy_freq = pragmatica_energy_freq(policy, sg_policy->pragmatica_freqs,
+							    &sg_policy->load);
+			if (energy_freq)
+				next_freq = energy_freq;
+		}
 		WRITE_ONCE(sg_policy->raw_target, next_freq);
 		next_freq = pragmatica_resolve_freq(policy, sg_policy->pragmatica_freqs, next_freq);
 		if (!next_freq)
@@ -273,12 +286,6 @@ static void sugov_get_util(unsigned long *util, unsigned long *max, u64 time)
 	unsigned long max_cap, rt_avg;
 	unsigned int rt_ratio;
 
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	if (per_cpu(sugov_cpu, cpu).sg_policy->pragmatica) {
-		pragmatica_read_demand(cpu_rq(cpu), util, max, NULL);
-		return;
-	}
-#endif
 	rt_avg = cpu_rq(cpu)->rt.avg.util_avg;
 	rt_ratio = READ_ONCE(sched_rt_remove_ratio_for_freq);
 	max_cap = arch_scale_cpu_capacity(NULL, cpu);
@@ -349,7 +356,7 @@ static void sugov_update_single(struct update_util_data *hook, u64 time,
 	struct sugov_cpu *sg_cpu = container_of(hook, struct sugov_cpu, update_util);
 	struct sugov_policy *sg_policy = sg_cpu->sg_policy;
 	struct cpufreq_policy *policy = sg_policy->policy;
-	unsigned long util = 0, max = 1;
+	unsigned long util, max;
 	unsigned int next_f;
 	bool busy;
 
@@ -358,6 +365,29 @@ static void sugov_update_single(struct update_util_data *hook, u64 time,
 
 	if (!sugov_should_update_freq(sg_policy, time))
 		return;
+
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (sg_policy->pragmatica) {
+		struct pragmatica_workload workload;
+		bool deadline = flags & SCHED_CPUFREQ_DL;
+
+		sg_policy->demand = (struct pragmatica_demand) {};
+		pragmatica_begin_load(sg_policy->pragmatica_freqs, &sg_policy->load);
+		if (deadline) {
+			pragmatica_add_demand(&sg_policy->demand, 0, 1, true);
+			next_f = policy->cpuinfo.max_freq;
+		} else {
+			pragmatica_read_demand(cpu_rq(smp_processor_id()), &util, &max, &workload);
+			sugov_iowait_boost(sg_cpu, &util, &max);
+			pragmatica_add_demand(&sg_policy->demand, util, max, false);
+			pragmatica_add_work(&sg_policy->load, &workload,
+					    workload.burst || (flags & SCHED_CPUFREQ_IOWAIT));
+			next_f = get_next_freq(sg_policy, util, max);
+		}
+		sugov_update_commit(sg_policy, time, next_f);
+		return;
+	}
+#endif
 
 	busy = sugov_cpu_is_busy(sg_cpu);
 
@@ -371,15 +401,9 @@ static void sugov_update_single(struct update_util_data *hook, u64 time,
 		 * Do not reduce the frequency if the CPU has not been idle
 		 * recently, as the reduction is likely to be premature then.
 		 */
-		if (!sg_policy->pragmatica && busy && next_f < sg_policy->next_freq)
+		if (busy && next_f < sg_policy->next_freq)
 			next_f = sg_policy->next_freq;
 	}
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	if (sg_policy->pragmatica) {
-		sg_policy->demand = (struct pragmatica_demand) {};
-		pragmatica_add_demand(&sg_policy->demand, util, max, flags & SCHED_CPUFREQ_DL);
-	}
-#endif
 	sugov_update_commit(sg_policy, time, next_f);
 }
 
@@ -391,6 +415,9 @@ static unsigned int sugov_next_freq_shared(struct sugov_cpu *sg_cpu, u64 time)
 	unsigned int j;
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	struct pragmatica_demand demand = {};
+
+	if (sg_policy->pragmatica)
+		pragmatica_begin_load(sg_policy->pragmatica_freqs, &sg_policy->load);
 #endif
 
 	for_each_cpu_and(j, policy->related_cpus, cpu_online_mask) {
@@ -411,6 +438,14 @@ static unsigned int sugov_next_freq_shared(struct sugov_cpu *sg_cpu, u64 time)
 			sugov_iowait_boost(j_sg_cpu, &j_util, &j_max);
 			pragmatica_add_demand(&demand, j_util, j_max,
 					      j_sg_cpu->flags & SCHED_CPUFREQ_DL);
+			if (j_max) {
+				bool burst = j_sg_cpu->workload.burst ||
+					     (j_sg_cpu->flags & SCHED_CPUFREQ_IOWAIT);
+
+				pragmatica_add_work(&sg_policy->load, &j_sg_cpu->workload,
+						    burst && delta_ns <= TICK_NSEC);
+			} else if (!idle_cpu(j))
+				sg_policy->load.energy = NULL;
 			continue;
 		}
 #endif
@@ -447,13 +482,24 @@ static void sugov_update_shared(struct update_util_data *hook, u64 time,
 	unsigned long util, max;
 	unsigned int next_f;
 
-	sugov_get_util(&util, &max, time);
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	struct pragmatica_workload workload;
+
+	if (sg_policy->pragmatica)
+		pragmatica_read_demand(cpu_rq(smp_processor_id()), &util, &max, &workload);
+	else
+#endif
+		sugov_get_util(&util, &max, time);
 
 	raw_spin_lock(&sg_policy->update_lock);
 
 	sg_cpu->util = util;
 	sg_cpu->max = max;
 	sg_cpu->flags = flags;
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (sg_policy->pragmatica)
+		sg_cpu->workload = workload;
+#endif
 
 	sugov_set_iowait_boost(sg_cpu, time, flags);
 	sg_cpu->last_update = time;
@@ -488,8 +534,11 @@ static void sugov_work(struct work_struct *work)
 		sg_policy->cached_raw_freq = UINT_MAX;
 	}
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	else if (sg_policy->pragmatica)
-		sg_policy->applied_freq = READ_ONCE(policy->cur);
+	if (sg_policy->pragmatica) {
+		if (!ret)
+			sg_policy->applied_freq = READ_ONCE(policy->cur);
+		pragmatica_prepare_energy(policy, sg_policy->pragmatica_freqs);
+	}
 #endif
 	mutex_unlock(&sg_policy->work_lock);
 
@@ -675,7 +724,7 @@ static void sugov_policy_free(struct sugov_policy *sg_policy)
 {
 	mutex_destroy(&sg_policy->work_lock);
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	kfree(sg_policy->pragmatica_freqs);
+	pragmatica_free_freqs(sg_policy->pragmatica_freqs);
 #endif
 	kfree(sg_policy);
 }
@@ -823,8 +872,9 @@ static int sugov_start(struct cpufreq_policy *policy)
 	sg_policy->applied_freq = 0;
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	if (sg_policy->pragmatica) {
-		kfree(sg_policy->pragmatica_freqs);
+		pragmatica_free_freqs(sg_policy->pragmatica_freqs);
 		sg_policy->pragmatica_freqs = pragmatica_prepare_freqs(policy);
+		pragmatica_prepare_energy(policy, sg_policy->pragmatica_freqs);
 		sg_policy->demand = (struct pragmatica_demand) {};
 	}
 #endif

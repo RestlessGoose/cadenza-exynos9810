@@ -7,6 +7,7 @@
 struct cpufreq_policy;
 struct cpumask;
 struct pragmatica_freq_table;
+struct pragmatica_energy;
 struct rq;
 
 enum pragmatica_class {
@@ -18,7 +19,7 @@ enum pragmatica_class {
 struct pragmatica_domain {
 	const struct cpumask *cpus;
 	unsigned int reference_khz;
-	unsigned int nr_classes;
+	unsigned int nr_classes, legacy_capacity;
 	unsigned int reference_capacity[PRAGMATICA_NR_CLASSES];
 	const void *provider_data;
 };
@@ -35,6 +36,9 @@ struct pragmatica_workload {
 	unsigned long fair[PRAGMATICA_NR_CLASSES];
 	unsigned int nr_classes;
 	unsigned long rt;	/* Generic scheduler units */
+	unsigned long demand;	/* Absolute demand in generic capacity units */
+	const void *provider_data;
+	bool burst;
 };
 
 struct pragmatica_provider {
@@ -50,6 +54,13 @@ struct pragmatica_demand {
 	/* Sum of per-CPU demand ratios in Q10. May exceed one CPU. */
 	u64 total;
 	bool deadline;
+};
+
+struct pragmatica_load {
+	struct pragmatica_energy *energy;
+	u64 total[PRAGMATICA_NR_CLASSES];
+	unsigned int count;
+	bool burst;
 };
 
 struct pragmatica_activity {
@@ -72,6 +83,17 @@ void pragmatica_add_demand(struct pragmatica_demand *demand, unsigned long util,
 			   unsigned long capacity, bool deadline);
 
 struct pragmatica_freq_table *pragmatica_prepare_freqs(struct cpufreq_policy *policy);
+void pragmatica_prepare_energy(struct cpufreq_policy *policy,
+			      struct pragmatica_freq_table *table);
+void pragmatica_free_freqs(struct pragmatica_freq_table *table);
+void pragmatica_begin_load(const struct pragmatica_freq_table *table,
+			  struct pragmatica_load *load);
+void pragmatica_add_work(struct pragmatica_load *load,
+			const struct pragmatica_workload *workload, bool burst);
+unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
+				   const struct pragmatica_freq_table *table,
+				   const struct pragmatica_load *load);
+
 unsigned int pragmatica_resolve_freq(struct cpufreq_policy *policy,
 				     const struct pragmatica_freq_table *table,
 				     unsigned int target);

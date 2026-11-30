@@ -9,8 +9,30 @@
 
 struct pragmatica_freq_table {
 	const struct cpufreq_frequency_table *source;
+	struct pragmatica_energy *energy;
 	unsigned int nr_all, nr_normal;
 	unsigned int rates[];
+};
+
+#define PRAGMATICA_TIME_SHIFT 12
+#define PRAGMATICA_RATIO_SHIFT 16
+
+struct pragmatica_opp_cost {
+	u32 time[PRAGMATICA_NR_CLASSES];
+	u32 core[PRAGMATICA_NR_CLASSES];
+	u32 shared;
+};
+
+struct pragmatica_work {
+	u16 value[PRAGMATICA_NR_CLASSES];
+};
+
+struct pragmatica_energy {
+	struct pragmatica_domain domain;
+	struct pragmatica_work *work;
+	unsigned int nr_cpus;
+	u32 legacy_ratio, class_ratio[PRAGMATICA_NR_CLASSES];
+	struct pragmatica_opp_cost costs[];
 };
 
 extern unsigned int sched_rt_remove_ratio_for_freq;
@@ -65,6 +87,7 @@ void pragmatica_read_demand(struct rq *rq, unsigned long *util, unsigned long *c
 	unsigned long orig = capacity_orig_of(cpu);
 	unsigned int rt_ratio = READ_ONCE(sched_rt_remove_ratio_for_freq);
 	unsigned long fair = READ_ONCE(rq->cfs.avg.util_avg);
+	unsigned long base, capacity_base, deduction = 0;
 
 	lockdep_assert_held(&rq->lock);
 	if (workload)
@@ -76,10 +99,18 @@ void pragmatica_read_demand(struct rq *rq, unsigned long *util, unsigned long *c
 
 	*capacity = arch_scale_cpu_capacity(NULL, cpu);
 	*util = boost_cpu_util(cpu, min_t(u64, (u64)fair + rt, orig));
-	if (rt_ratio)
-		*util -= min_t(u64, *util, div_u64((u64)rt * rt_ratio, 100));
-	*util = min(*util, *capacity);
+	if (rt_ratio) {
+		deduction = min_t(u64, *util, div_u64((u64)rt * rt_ratio, 100));
+		*util -= deduction;
+	}
+	base = *util = min(*util, *capacity);
+	capacity_base = *capacity;
 	ems_part_apply(rq, util, capacity);
+	if (workload && *capacity) {
+		workload->rt -= min(rt, deduction);
+		workload->demand = DIV_ROUND_UP_ULL((u64)*util * capacity_base, *capacity);
+		workload->burst = (u64)*util * capacity_base > (u64)base * *capacity;
+	}
 }
 
 void pragmatica_add_demand(struct pragmatica_demand *demand, unsigned long util,
@@ -126,6 +157,7 @@ struct pragmatica_freq_table *pragmatica_prepare_freqs(struct cpufreq_policy *po
 		return NULL;
 
 	table->source = policy->freq_table;
+	table->energy = NULL;
 	table->nr_all = all;
 	table->nr_normal = normal;
 	cpufreq_for_each_valid_entry(entry, table->source) {
@@ -194,4 +226,221 @@ unsigned int pragmatica_resolve_freq(struct cpufreq_policy *policy,
 	}
 
 	return pick == UINT_MAX ? floor : pick;
+}
+
+static u32 pragmatica_ratio_scale(unsigned int ref)
+{
+	return DIV_ROUND_UP(SCHED_CAPACITY_SCALE << PRAGMATICA_RATIO_SHIFT, ref);
+}
+
+void pragmatica_prepare_energy(struct cpufreq_policy *policy,
+			      struct pragmatica_freq_table *table)
+{
+	struct pragmatica_domain domain;
+	struct pragmatica_energy *energy;
+	unsigned int i, nr_rates;
+
+	if (!table || table->energy || table->source != policy->freq_table ||
+	    !pragmatica_read_domain(policy, &domain) || !domain.legacy_capacity ||
+	    domain.legacy_capacity > SCHED_CAPACITY_SCALE ||
+	    !domain.nr_classes || domain.nr_classes > PRAGMATICA_NR_CLASSES)
+		return;
+
+	for (i = 0; i < domain.nr_classes; i++)
+		if (!domain.reference_capacity[i] ||
+		    domain.reference_capacity[i] > SCHED_CAPACITY_SCALE)
+			return;
+
+	nr_rates = table->nr_all + table->nr_normal;
+	energy = kzalloc(struct_size(energy, costs, nr_rates), GFP_KERNEL);
+	if (!energy)
+		return;
+	energy->domain = domain;
+	energy->legacy_ratio = pragmatica_ratio_scale(domain.legacy_capacity);
+	for (i = 0; i < domain.nr_classes; i++)
+		energy->class_ratio[i] = pragmatica_ratio_scale(domain.reference_capacity[i]);
+	energy->nr_cpus = cpumask_weight(domain.cpus);
+	energy->work = kmalloc_array(energy->nr_cpus, sizeof(*energy->work), GFP_KERNEL);
+	if (!energy->work) {
+		kfree(energy);
+		return;
+	}
+
+	for (i = 0; i < nr_rates; i++) {
+		struct pragmatica_opp_cost *cost = &energy->costs[i];
+		struct pragmatica_opp opp;
+		unsigned int class;
+
+		if (!pragmatica_read_opp(&domain, table->rates[i], &opp))
+			continue;
+		for (class = 0; class < domain.nr_classes; class++) {
+			unsigned int ref = domain.reference_capacity[class];
+			unsigned int cap = opp.capacity[class];
+
+			if (!cap || cap > ref || (!opp.core[class] && !opp.shared))
+				break;
+			cost->time[class] = DIV_ROUND_UP(ref << PRAGMATICA_TIME_SHIFT, cap);
+			cost->core[class] = opp.core[class];
+		}
+		if (class != domain.nr_classes) {
+			cost->time[0] = 0;
+			continue;
+		}
+		cost->shared = opp.shared;
+	}
+	smp_store_release(&table->energy, energy);
+}
+
+void pragmatica_free_freqs(struct pragmatica_freq_table *table)
+{
+	if (table && table->energy) {
+		kfree(table->energy->work);
+		kfree(table->energy);
+	}
+	kfree(table);
+}
+
+void pragmatica_begin_load(const struct pragmatica_freq_table *table,
+			  struct pragmatica_load *load)
+{
+	*load = (struct pragmatica_load) {
+		.energy = table ? smp_load_acquire(&table->energy) : NULL,
+	};
+}
+
+static unsigned int pragmatica_work_ratio(unsigned long util, unsigned int ref, u32 scale)
+{
+	unsigned int bounded = min_t(unsigned long, util, ref);
+	unsigned int ratio = (bounded * scale) >> PRAGMATICA_RATIO_SHIFT;
+
+	return ratio + (ratio * ref < bounded * SCHED_CAPACITY_SCALE);
+}
+
+void pragmatica_add_work(struct pragmatica_load *load,
+			const struct pragmatica_workload *workload, bool burst)
+{
+	struct pragmatica_energy *energy = load->energy;
+	const struct pragmatica_domain *domain;
+	unsigned int demand, compat = 0;
+
+	if (!energy)
+		return;
+	domain = &energy->domain;
+	if (workload->provider_data != domain->provider_data ||
+	    workload->nr_classes != domain->nr_classes ||
+	    load->count >= energy->nr_cpus) {
+		load->energy = NULL;
+		return;
+	}
+
+	demand = pragmatica_work_ratio(workload->demand, domain->legacy_capacity,
+				      energy->legacy_ratio);
+	if (!demand)
+		return;
+	if (domain->nr_classes == PRAGMATICA_NR_CLASSES && workload->fair[PRAGMATICA_COMPAT]) {
+		unsigned int native = pragmatica_work_ratio(workload->fair[PRAGMATICA_NATIVE],
+							   domain->reference_capacity[PRAGMATICA_NATIVE],
+							   energy->class_ratio[PRAGMATICA_NATIVE]);
+		unsigned int sse = pragmatica_work_ratio(workload->fair[PRAGMATICA_COMPAT],
+							domain->reference_capacity[PRAGMATICA_COMPAT],
+							energy->class_ratio[PRAGMATICA_COMPAT]);
+
+		native += pragmatica_work_ratio(workload->rt, domain->legacy_capacity,
+					       energy->legacy_ratio);
+		compat = demand * sse / (native + sse);
+	}
+
+	/* Split the predicted work by observed mix; boosts are already in demand. */
+	energy->work[load->count++] = (struct pragmatica_work) {
+		.value = { demand - compat, compat },
+	};
+	load->total[PRAGMATICA_NATIVE] += demand - compat;
+	load->total[PRAGMATICA_COMPAT] += compat;
+	load->burst |= burst;
+}
+
+static int pragmatica_score(const struct pragmatica_load *load,
+			   const struct pragmatica_opp_cost *cost, u64 *score,
+			   unsigned int *duration)
+{
+	u64 time, peak = 0, energy, component;
+	unsigned int i, class;
+
+	for (i = 0; i < load->count; i++) {
+		const struct pragmatica_work *work = &load->energy->work[i];
+
+		time = (u64)work->value[0] * cost->time[0] +
+		       (u64)work->value[1] * cost->time[1];
+		if (time > (SCHED_CAPACITY_SCALE << PRAGMATICA_TIME_SHIFT))
+			return -ENOSPC;
+		peak = max(peak, time);
+	}
+
+	/* Shared active cost lasts until the busiest CPU finishes its work. */
+	*duration = DIV_ROUND_UP_ULL(peak, 1U << PRAGMATICA_TIME_SHIFT);
+	energy = (u64)*duration * cost->shared;
+	for (class = 0; class < PRAGMATICA_NR_CLASSES; class++) {
+		time = load->total[class] * cost->time[class];
+		time = DIV_ROUND_UP_ULL(time, 1U << PRAGMATICA_TIME_SHIFT);
+		if (check_mul_overflow(time, (u64)cost->core[class], &component) ||
+		    check_add_overflow(energy, component, &energy))
+			return -EOVERFLOW;
+	}
+
+	if (!load->burst) {
+		*score = energy;
+		return 0;
+	}
+
+	/* For a latency hint, minimize the same work's energy-delay product. */
+	return check_mul_overflow(energy, (u64)*duration, score) ? -EOVERFLOW : 0;
+}
+
+unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
+				   const struct pragmatica_freq_table *table,
+				   const struct pragmatica_load *load)
+{
+	unsigned int lower, upper, first, last, i, best = 0, highest = 0;
+	unsigned int best_duration = UINT_MAX, duration;
+	u64 best_score = U64_MAX, score;
+
+	if (!load->energy || table->source != policy->freq_table ||
+	    !arch_scale_freq_invariant())
+		return 0;
+	cpufreq_driver_get_freq_limits(policy, &lower, &upper);
+	if (cpufreq_boost_enabled()) {
+		first = 0;
+		last = table->nr_all;
+	} else {
+		first = table->nr_all;
+		last = first + table->nr_normal;
+	}
+
+	for (i = first; i < last; i++) {
+		unsigned int freq = table->rates[i];
+		const struct pragmatica_opp_cost *cost = &load->energy->costs[i];
+		int ret;
+
+		if (freq > upper)
+			break;
+		if (freq < lower)
+			continue;
+		if (!load->count)
+			return freq;
+		highest = freq;
+		if (!cost->time[0])
+			return 0;
+		ret = pragmatica_score(load, cost, &score, &duration);
+		if (ret == -ENOSPC)
+			continue;
+		if (ret)
+			return 0;
+		if (!best || score < best_score ||
+		    (load->burst && score == best_score && duration < best_duration)) {
+			best = freq;
+			best_score = score;
+			best_duration = duration;
+		}
+	}
+	return best ?: highest;
 }
