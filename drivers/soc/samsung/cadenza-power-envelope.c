@@ -8,6 +8,7 @@
 #include <linux/debugfs.h>
 #include <linux/delay.h>
 #include <linux/exynos-cpufreq.h>
+#include <linux/notifier.h>
 #include <linux/of.h>
 #include <linux/pm_qos.h>
 #include <linux/seq_file.h>
@@ -29,6 +30,22 @@ static unsigned int pe_dt_ceilings[CADENZA_PE_MAX_CPUS];
 static unsigned int pe_count;
 static bool pe_ready, pe_attempted, pe_suspended, pe_uncertain;
 static atomic_t pe_rejected = ATOMIC_INIT(0);
+static ATOMIC_NOTIFIER_HEAD(pe_notifiers);
+
+int cadenza_pe_register_notifier(struct notifier_block *nb)
+{
+	return atomic_notifier_chain_register(&pe_notifiers, nb);
+}
+
+int cadenza_pe_unregister_notifier(struct notifier_block *nb)
+{
+	return atomic_notifier_chain_unregister(&pe_notifiers, nb);
+}
+
+static void pe_notify(void)
+{
+	atomic_notifier_call_chain(&pe_notifiers, 0, NULL);
+}
 
 enum pe_admission {
 	PE_NOT_REQUESTED,
@@ -124,6 +141,7 @@ void cadenza_pe_uncertain_cpu(unsigned int cpu)
 		return;
 
 	WRITE_ONCE(pe_uncertain, true);
+	pe_notify();
 	atomic_inc(&pe_rejected);
 	pr_warn("cadenza-pe: CPU%u power state uncertain, holding quad ceiling\n", cpu);
 }
@@ -175,6 +193,7 @@ static void pe_track(int cpu, bool reserve)
 	cpumask_or(&count, &count, &pe_reserved);
 	smp_store_release(&pe_count, cpumask_weight(&count));
 	raw_spin_unlock_irqrestore(&pe_lock, flags);
+	pe_notify();
 }
 
 static int pe_refresh_policy(unsigned int cpu, bool frozen)
@@ -283,6 +302,7 @@ static int pe_pm(struct notifier_block *nb, unsigned long event, void *data)
 		WRITE_ONCE(pe_suspended, false);
 	}
 	put_online_cpus();
+	pe_notify();
 
 	return notifier_from_errno(ret);
 }

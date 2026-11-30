@@ -1150,6 +1150,11 @@ static __init int init_pm_qos(struct exynos_cpufreq_domain *domain,
 	domain->pm_qos_min_notifier.priority = INT_MAX;
 	domain->pm_qos_max_notifier.notifier_call = exynos_cpufreq_pm_qos_callback;
 	domain->pm_qos_max_notifier.priority = INT_MAX;
+	/* Let the CL1 policy refresh queue before a transition can stop the chain. */
+	if (IS_ENABLED(CONFIG_CADENZA_POWER_ENVELOPE) &&
+	    IS_ENABLED(CONFIG_SCHED_EMS_USS_SSE) &&
+	    domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX)
+		domain->pm_qos_max_notifier.priority--;
 
 	pm_qos_add_notifier(domain->pm_qos_min_class,
 				&domain->pm_qos_min_notifier);

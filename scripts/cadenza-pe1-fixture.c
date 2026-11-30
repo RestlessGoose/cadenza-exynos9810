@@ -117,6 +117,7 @@ static int cpufreq_update_policy(unsigned int cpu)
 	return 0;
 }
 
+static void pe_notify(void) {}
 #include "provider.inc"
 #include "boards.inc"
 

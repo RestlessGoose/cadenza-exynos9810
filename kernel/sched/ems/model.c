@@ -447,6 +447,7 @@ static int ems_model_prepare(void)
 	ems_read_services(candidate);
 	ems_read_band_stages(candidate);
 	smp_store_release(&model, candidate);
+	ems_cl1_budget_start(candidate);
 	return 0;
 }
 
