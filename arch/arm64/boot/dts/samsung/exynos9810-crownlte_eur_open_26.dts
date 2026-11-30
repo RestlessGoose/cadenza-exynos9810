@@ -6684,6 +6684,8 @@
 			cadenza,extra-low-opp-khz = <598000>;
 			cadenza,opp-max-khz = <2314000>;
 			cadenza,protected-m3-ceilings-khz = <2314000 2106000 2106000 2002000>;
+			/* Maximum kHz for 0-1, 2-3, and 4 busy cores. */
+			cadenza,workload-max-khz = <2314000 2106000 2002000>;
 		};
 	};
 };
