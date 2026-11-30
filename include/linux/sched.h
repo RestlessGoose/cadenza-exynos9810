@@ -1565,6 +1565,11 @@ struct ravg {
 };
 #endif
 
+/* Last completed activation and its exponentially weighted history. */
+struct util_est {
+	u16 last, ewma;
+} __aligned(4);
+
 struct sched_entity {
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	unsigned int ems_class;
@@ -1606,6 +1611,13 @@ struct sched_entity {
 	 * collide with read-mostly values above.
 	 */
 	struct sched_avg	avg ____cacheline_aligned_in_smp;
+	struct util_est		util_est;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	struct util_est		class_util_est;
+#endif
+	/* Charged legacy and current-class estimates, 16 bits each. */
+	u32			util_est_enqueued;
+	bool			util_est_updated;
 #if defined(CONFIG_SCHED_TUNE) && !defined(CONFIG_SCHED_HMP)
 	u64			load_update_stamp;
 #endif
@@ -2837,6 +2849,12 @@ extern unsigned long long
 task_sched_runtime(struct task_struct *task);
 
 /* sched_exec is called by processes performing an exec */
+#ifdef CONFIG_SMP
+void sched_util_est_exec(void);
+#else
+static inline void sched_util_est_exec(void) {}
+#endif
+
 #ifdef CONFIG_SMP
 extern void sched_exec(void);
 #else

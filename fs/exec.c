@@ -1404,6 +1404,7 @@ void setup_new_exec(struct linux_binprm * bprm)
 	arch_pick_mmap_layout(current->mm);
 
 	/* This is the point of no return */
+	sched_util_est_exec();
 	current->sas_ss_sp = current->sas_ss_size = 0;
 
 	if (uid_eq(current_euid(), current_uid()) && gid_eq(current_egid(), current_gid()))

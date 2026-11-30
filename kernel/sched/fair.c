@@ -40,6 +40,7 @@
 #include "tune.h"
 #include "walt.h"
 
+#include "util_est.h"
 #include "ems/migration.h"
 #include "ems/native.h"
 #include "ems/native-policy.h"
@@ -783,6 +784,12 @@ void init_entity_runnable_average(struct sched_entity *se)
 		sysctl_sched_initial_task_util :
 		0;
 	sa->util_sum = 0;
+	se->util_est = (struct util_est) {};
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	se->class_util_est = (struct util_est) {};
+#endif
+	se->util_est_enqueued = 0;
+	se->util_est_updated = false;
 #ifdef CONFIG_SCHED_EMS
 	sa->ems_runnable_sum = 0;
 	sa->ems_runnable_avg = 0;
@@ -3531,9 +3538,12 @@ static inline void update_load_avg(struct sched_entity *se, int flags)
 	 * track group sched_entity load average for task_h_load calc in migration
 	 */
 	if (last && !(flags & SKIP_AGE_LOAD)) {
-		__update_load_avg(now, cpu, &se->avg,
-			  se->on_rq * scale_load_down(se->load.weight),
-			  cfs_rq->curr == se, NULL);
+		bool running = cfs_rq->curr == se;
+
+		if (__update_load_avg(now, cpu, &se->avg,
+				      se->on_rq * scale_load_down(se->load.weight),
+				      running, NULL) && running && entity_is_task(se))
+			se->util_est_updated = true;
 		if (last != se->avg.last_update_time)
 			update_load_stamp(se, rq);
 	}
@@ -3687,6 +3697,8 @@ static void remove_entity_load_avg(struct sched_entity *se)
 #endif
 }
 
+static void util_est_reset(struct task_struct *p);
+
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 void sched_ems_exec(bool compat)
 {
@@ -3706,12 +3718,137 @@ void sched_ems_exec(bool compat)
 		for_each_sched_entity(se)
 			update_load_avg(se, UPDATE_TG);
 	}
+	util_est_reset(p);
 	/* Historical work remains in its original class through decay/migration. */
 	WRITE_ONCE(p->se.ems_class, class);
 	p->se.ems_ontime_started = 0;
 	task_rq_unlock(rq, p, &rf);
 }
 #endif
+
+static inline int cfs_rq_throttled(struct cfs_rq *cfs_rq);
+
+static struct cfs_rq *util_est_parent(struct cfs_rq *cfs_rq)
+{
+#ifdef CONFIG_FAIR_GROUP_SCHED
+	struct sched_entity *se = cfs_rq->tg->se[cpu_of(rq_of(cfs_rq))];
+
+	if (se)
+		return cfs_rq_of(se);
+#endif
+	return NULL;
+}
+
+static void util_est_propagate(struct cfs_rq *cfs_rq, u32 util, u64 classes,
+			       bool enqueue)
+{
+	for (; cfs_rq; cfs_rq = util_est_parent(cfs_rq)) {
+		/* A task contributes at most 1024; PID_MAX_LIMIT bounds each sum. */
+		if (enqueue)
+			WRITE_ONCE(cfs_rq->util_est, cfs_rq->util_est + util);
+		else
+			WRITE_ONCE(cfs_rq->util_est, cfs_rq->util_est - util);
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+		if (enqueue)
+			WRITE_ONCE(cfs_rq->class_util_est, cfs_rq->class_util_est + classes);
+		else
+			WRITE_ONCE(cfs_rq->class_util_est, cfs_rq->class_util_est - classes);
+#endif
+		if (cfs_rq_throttled(cfs_rq))
+			break;
+	}
+}
+
+#ifdef CONFIG_CFS_BANDWIDTH
+static void util_est_group(struct cfs_rq *cfs_rq, bool enqueue)
+{
+	u64 classes = 0;
+
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	classes = cfs_rq->class_util_est;
+#endif
+	if (cfs_rq->util_est || classes)
+		util_est_propagate(util_est_parent(cfs_rq), cfs_rq->util_est, classes, enqueue);
+}
+#endif
+
+/* Keep accounting live across sched_features changes. */
+static void util_est_account(struct task_struct *p, bool enqueue)
+{
+	struct sched_entity *se = &p->se;
+	u32 util, split = 0;
+	u64 classes = 0;
+
+	if (enqueue) {
+		util = task_util_est_value(se->util_est);
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+		split = task_util_est_value(se->class_util_est);
+#endif
+		WRITE_ONCE(se->util_est_enqueued, util | (split << 16));
+	} else {
+		util = se->util_est_enqueued & U16_MAX;
+		split = se->util_est_enqueued >> 16;
+		WRITE_ONCE(se->util_est_enqueued, 0);
+	}
+
+	if (!util && !split)
+		return;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	classes = se->ems_class == EMS_USS ? ems_pelt_pair(split, 0) : ems_pelt_pair(0, split);
+#endif
+	util_est_propagate(cfs_rq_of(se), util, classes, enqueue);
+}
+
+static void util_est_reset(struct task_struct *p)
+{
+	struct sched_entity *se = &p->se;
+
+	/* If queued, withdraw the exact snapshot before clearing the history. */
+	util_est_account(p, false);
+	WRITE_ONCE(se->util_est, (struct util_est) {});
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	WRITE_ONCE(se->class_util_est, (struct util_est) {});
+#endif
+	se->util_est_updated = false;
+}
+
+void sched_util_est_exec(void)
+{
+	struct rq_flags rf;
+	struct rq *rq = task_rq_lock(current, &rf);
+
+	util_est_reset(current);
+	task_rq_unlock(rq, current, &rf);
+}
+
+static struct util_est util_est_sample(struct util_est est, unsigned long util)
+{
+	util = min_t(unsigned long, util, SCHED_CAPACITY_SCALE);
+	est.last = util;
+	/* Fast rise, 1/4 EWMA on decreases. */
+	if (util >= est.ewma)
+		est.ewma = util;
+	else if (est.ewma - util > SCHED_CAPACITY_SCALE / 100)
+		est.ewma = (3 * est.ewma + util) >> 2;
+	return est;
+}
+
+static void util_est_update(struct task_struct *p)
+{
+	struct sched_entity *se = &p->se;
+
+	if (!se->util_est_updated)
+		return;
+	se->util_est_updated = false;
+
+	WRITE_ONCE(se->util_est, util_est_sample(se->util_est, se->avg.util_avg));
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	/* Old-class PELT survives exec, but cannot train the new class. */
+	WRITE_ONCE(se->class_util_est, util_est_sample(se->class_util_est,
+		se->ems_class == EMS_USS ? ems_pelt_uss(se->avg.ems_running.avg) :
+					  ems_pelt_sse(se->avg.ems_running.avg)));
+#endif
+}
 
 static inline unsigned long cfs_rq_runnable_load_avg(struct cfs_rq *cfs_rq)
 {
@@ -4485,6 +4622,7 @@ static void throttle_cfs_rq(struct cfs_rq *cfs_rq)
 	if (!se)
 		sub_nr_running(rq, task_delta);
 
+	util_est_group(cfs_rq, false);
 	cfs_rq->throttled = 1;
 	cfs_rq->throttled_clock = rq_clock(rq);
 	raw_spin_lock(&cfs_b->lock);
@@ -4521,6 +4659,7 @@ void unthrottle_cfs_rq(struct cfs_rq *cfs_rq)
 	se = cfs_rq->tg->se[cpu_of(rq)];
 
 	cfs_rq->throttled = 0;
+	util_est_group(cfs_rq, true);
 
 	update_rq_clock(rq);
 
@@ -5133,6 +5272,8 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 #ifdef CONFIG_SMP
 	int task_new = flags & ENQUEUE_WAKEUP_NEW;
 	int task_wakeup = flags & ENQUEUE_WAKEUP;
+
+	util_est_account(p, true);
 #endif
 
 	/*
@@ -5237,6 +5378,10 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	struct sched_entity *se = &p->se;
 	int task_sleep = flags & DEQUEUE_SLEEP;
 
+#ifdef CONFIG_SMP
+	util_est_account(p, false);
+#endif
+
 #if defined(CONFIG_SCHED_EMS)
 	p->se.ems_ontime_started = 0;
 #endif
@@ -5295,6 +5440,8 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	 * selection of the OPP.
 	 */
 	schedtune_dequeue_task(p, cpu_of(rq));
+	if (task_sleep)
+		util_est_update(p);
 
 	if (!se) {
 		walt_dec_cumulative_runnable_avg(rq, p);
@@ -11125,6 +11272,9 @@ void copy_sched_avg(struct sched_avg *from, struct sched_avg *to, unsigned int r
 
 static void switched_from_fair(struct rq *rq, struct task_struct *p)
 {
+#ifdef CONFIG_SMP
+	util_est_reset(p);
+#endif
 	detach_task_cfs_rq(p);
 }
 
@@ -11179,6 +11329,10 @@ void init_cfs_rq(struct cfs_rq *cfs_rq)
 	cfs_rq->min_vruntime_copy = cfs_rq->min_vruntime;
 #endif
 #ifdef CONFIG_SMP
+	cfs_rq->util_est = 0;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	cfs_rq->class_util_est = 0;
+#endif
 #ifdef CONFIG_FAIR_GROUP_SCHED
 	cfs_rq->propagate_avg = 0;
 #endif
