@@ -87,7 +87,7 @@ static bool cl1_sampling_useful(unsigned int cpu, enum cl1_tier reachable)
 {
 	unsigned int ceiling = cadenza_pe_ceiling(cpu);
 
-	return ceiling != UINT_MAX && ceiling > cl1_limits[reachable];
+	return ceiling > cl1_limits[reachable];
 }
 
 static int cl1_sample(const struct cpumask *online)
@@ -246,12 +246,38 @@ static enum hrtimer_restart cl1_tick(struct hrtimer *timer)
 	return HRTIMER_RESTART;
 }
 
-static int cl1_pe_event(struct notifier_block *nb, unsigned long action, void *data)
+static int cl1_topology_event(struct notifier_block *nb, unsigned long action,
+			      void *data)
 {
+#ifndef CONFIG_CADENZA_POWER_ENVELOPE
+	if ((action & ~CPU_TASKS_FROZEN) != CPU_ONLINE &&
+	    (action & ~CPU_TASKS_FROZEN) != CPU_DEAD)
+		return NOTIFY_OK;
+	if (!cpumask_test_cpu((unsigned long)data, &cl1_group->possible_cpus))
+		return NOTIFY_OK;
+#endif
 	cl1_queue(CL1_ENVELOPE);
 	return NOTIFY_OK;
 }
-static struct notifier_block cl1_pe_nb = { .notifier_call = cl1_pe_event };
+static struct notifier_block cl1_topology_nb = { .notifier_call = cl1_topology_event };
+
+static int cl1_register_topology_notifier(void)
+{
+#ifdef CONFIG_CADENZA_POWER_ENVELOPE
+	return cadenza_pe_register_notifier(&cl1_topology_nb);
+#else
+	return register_hotcpu_notifier(&cl1_topology_nb);
+#endif
+}
+
+static void cl1_unregister_topology_notifier(void)
+{
+#ifdef CONFIG_CADENZA_POWER_ENVELOPE
+	cadenza_pe_unregister_notifier(&cl1_topology_nb);
+#else
+	unregister_hotcpu_notifier(&cl1_topology_nb);
+#endif
+}
 
 static int cl1_qos_event(struct notifier_block *nb, unsigned long action, void *data)
 {
@@ -350,19 +376,19 @@ void ems_cl1_budget_start(const struct ems_model *model)
 	ret = pm_qos_add_notifier(PM_QOS_CLUSTER1_FREQ_MAX, &cl1_qos_nb);
 	if (ret)
 		goto unlock;
-	ret = cadenza_pe_register_notifier(&cl1_pe_nb);
+	ret = cl1_register_topology_notifier();
 	if (ret)
 		goto remove_qos;
 	ret = register_pm_notifier(&cl1_pm_nb);
 	if (ret)
-		goto remove_pe;
+		goto remove_topology;
 	pm_qos_add_request(&cl1_request, PM_QOS_CLUSTER1_FREQ_MAX, PM_QOS_DEFAULT_VALUE);
 	smp_store_release(&cl1_enabled, true);
 	cl1_queue(CL1_QOS);
 	goto unlock;
 
-remove_pe:
-	cadenza_pe_unregister_notifier(&cl1_pe_nb);
+remove_topology:
+	cl1_unregister_topology_notifier();
 remove_qos:
 	pm_qos_remove_notifier(PM_QOS_CLUSTER1_FREQ_MAX, &cl1_qos_nb);
 unlock:

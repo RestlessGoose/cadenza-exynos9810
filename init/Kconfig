@@ -1416,7 +1416,7 @@ config SCHED_EMS_USS_SSE
 
 config SCHED_EMS_CL1_BUDGET
 	bool "Exynos9810 schedutil workload frequency budget"
-	depends on SCHED_EMS_USS_SSE && CADENZA_POWER_ENVELOPE && CPU_FREQ_GOV_SCHEDUTIL
+	depends on SCHED_EMS_USS_SSE && CPU_FREQ_GOV_SCHEDUTIL
 	help
 	  Apply the optional board-configured CL1 workload QoS ceilings while
 	  schedutil is active. Electrical and thermal limits are independent.

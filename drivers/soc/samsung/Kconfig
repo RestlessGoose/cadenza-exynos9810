@@ -135,11 +135,15 @@ config USI
 	default y
 
 config CADENZA_POWER_ENVELOPE
-	def_bool y
+	bool "Cadenza Exynos9810 physical-core electrical envelope"
+	default y
 	depends on SOC_EXYNOS9810 && ARM_EXYNOS_ACME && HOTPLUG_CPU
 	help
 	  Enforce the Exynos9810 online-core electrical limits inside ACME
-	  and before secondary CPU startup.
+	  and before secondary CPU startup. Disabling this removes the
+	  core-count guard. It leaves ACME OPP validation and Samsung
+	  thermal controls in place. All-online operation at the higher
+	  OPPs without this guard requires separate electrical qualification.
 
 config CADENZA_POWER_ENVELOPE_EXPERIMENTAL
 	bool "Experimental Exynos9810 electrical envelope"

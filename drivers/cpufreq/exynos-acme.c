@@ -301,7 +301,7 @@ static int update_freq(struct exynos_cpufreq_domain *domain,
 	 * For an M3 maximum, do not let the generic policy minimum or a
 	 * static governor short-circuit the reduction. Keep DM in the path.
 	 */
-	if (qos_max && cadenza_pe_ceiling(policy->cpu) != UINT_MAX) {
+	if (qos_max && domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX) {
 		ret = exynos_cpufreq_target(policy, freq, CPUFREQ_RELATION_H);
 		/* DM may report a target even if its scaler failed. */
 		if (!ret && !exynos_cpufreq_check_hardware_max(policy->cpu, freq))
@@ -395,13 +395,11 @@ static int exynos_cpufreq_verify(struct cpufreq_policy *policy)
 	if (!domain)
 		return -EINVAL;
 
-	ceiling = cadenza_pe_ceiling(policy->cpu);
-	if (ceiling != UINT_MAX) {
-		/*
-		 * Generic verification can round max up if no OPP fits the
-		 * range. Give it a valid maximum below both legitimate caps.
-		 */
-		max_opp = exynos_cpufreq_opp_floor(domain->freq_table, min(policy->max, ceiling));
+	if (domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX) {
+		/* Generic verification can round an unavailable maximum up. */
+		ceiling = min(domain->policy_max_freq, cadenza_pe_ceiling(policy->cpu));
+		max_opp = exynos_cpufreq_opp_floor(domain->freq_table,
+						  min(policy->max, ceiling));
 		if (!max_opp)
 			return -ERANGE;
 		cpufreq_verify_within_limits(policy, 0, max_opp);
@@ -445,7 +443,7 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 	target_freq = index_to_freq(domain->freq_table, index);
 
 	/* A concurrent QoS maximum or rounding in DM can supersede the target. */
-	if (cadenza_pe_ceiling(policy->cpu) != UINT_MAX) {
+	if (domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX) {
 		target_freq = exynos_cpufreq_limit_target(domain->freq_table, target_freq,
 				READ_ONCE(policy->max), pm_qos_request(domain->pm_qos_max_class));
 		if (!target_freq) {
@@ -508,7 +506,8 @@ static int exynos_cpufreq_target(struct cpufreq_policy *policy,
 	 * Keep workload demand within the bound passed to DM and its firmware
 	 * policy channel. The final scaler rechecks the live constraints.
 	 */
-	freq = electrical_max == UINT_MAX ? target_freq : min(target_freq, policy_max);
+	freq = domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX ?
+		min(target_freq, policy_max) : target_freq;
 	return policy_update_with_DM_CALL(domain->dm_type, max(policy_min, pm_qos_min),
 					 policy_max, &freq);
 }
@@ -921,8 +920,8 @@ static __init void set_policy(struct exynos_cpufreq_domain *domain)
 	u32 max;
 
 	policy = cpufreq_cpu_get_raw(cpumask_first(&domain->cpus));
-	/* The protected policy was already verified and published at registration. */
-	if (!policy || cadenza_pe_ceiling(policy->cpu) != UINT_MAX)
+	/* CL1 applies its DT policy maximum through the normal verifier. */
+	if (!policy || domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX)
 		return;
 	if (!of_property_read_u32(domain->dn, "policy-max", &max))
 		policy->max = max;
@@ -1431,6 +1430,12 @@ static __init int init_domain(struct exynos_cpufreq_domain *domain,
 	ret = init_table(domain, cl1);
 	if (ret)
 		return ret;
+
+	if (cl1) {
+		domain->policy_max_freq = domain->max_freq;
+		if (!of_property_read_u32(dn, "policy-max", &val))
+			domain->policy_max_freq = min(domain->policy_max_freq, val);
+	}
 
 	domain->old = get_freq(domain);
 
