@@ -203,18 +203,14 @@ static unsigned int pragmatica_find_rate(const unsigned int *rates,
 	return lo ? rates[lo - 1] : 0;
 }
 
-unsigned int pragmatica_resolve_freq(struct cpufreq_policy *policy,
-				     const struct pragmatica_freq_table *table,
-				     unsigned int target)
+static unsigned int pragmatica_round_freq(struct cpufreq_policy *policy,
+					 const struct pragmatica_freq_table *table,
+					 unsigned int target, unsigned int upper)
 {
 	const struct cpufreq_frequency_table *entry;
-	unsigned int lower, upper, pick = UINT_MAX, floor = 0;
+	unsigned int pick = UINT_MAX, floor = 0;
 	bool boost = cpufreq_boost_enabled();
 
-	cpufreq_driver_get_freq_limits(policy, &lower, &upper);
-	if (!upper)
-		return 0;
-	target = clamp(target, lower, upper);
 	if (!policy->freq_table) {
 		unsigned int freq = cpufreq_driver_resolve_freq(policy, target);
 
@@ -240,6 +236,37 @@ unsigned int pragmatica_resolve_freq(struct cpufreq_policy *policy,
 	}
 
 	return pick == UINT_MAX ? floor : pick;
+}
+
+static void pragmatica_freq_limits(struct cpufreq_policy *policy,
+				  const struct pragmatica_freq_table *table,
+				  unsigned int ceiling, unsigned int *lower,
+				  unsigned int *upper)
+{
+	unsigned int floor;
+
+	cpufreq_driver_get_freq_limits(policy, lower, upper);
+	if (!ceiling || ceiling >= *upper)
+		return;
+
+	/* A driver/QoS floor may require a higher OPP than our own ceiling. */
+	floor = pragmatica_round_freq(policy, table, *lower, *upper);
+	if (!floor && !policy->freq_table)
+		floor = *lower;
+	*upper = max(ceiling, floor);
+	*lower = min(*lower, *upper);
+}
+
+unsigned int pragmatica_resolve_freq(struct cpufreq_policy *policy,
+				     const struct pragmatica_freq_table *table,
+				     unsigned int target, unsigned int ceiling)
+{
+	unsigned int lower, upper;
+
+	pragmatica_freq_limits(policy, table, ceiling, &lower, &upper);
+	if (!upper)
+		return 0;
+	return pragmatica_round_freq(policy, table, clamp(target, lower, upper), upper);
 }
 
 static u32 pragmatica_ratio_scale(unsigned int ref)
@@ -412,7 +439,7 @@ static int pragmatica_score(const struct pragmatica_load *load,
 
 unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
 				   const struct pragmatica_freq_table *table,
-				   const struct pragmatica_load *load)
+				   const struct pragmatica_load *load, unsigned int ceiling)
 {
 	unsigned int lower, upper, first, last, i, best = 0, highest = 0;
 	unsigned int best_duration = UINT_MAX, duration;
@@ -421,7 +448,7 @@ unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
 	if (!load->energy || table->source != policy->freq_table ||
 	    !arch_scale_freq_invariant())
 		return 0;
-	cpufreq_driver_get_freq_limits(policy, &lower, &upper);
+	pragmatica_freq_limits(policy, table, ceiling, &lower, &upper);
 	if (cpufreq_boost_enabled()) {
 		first = 0;
 		last = table->nr_all;

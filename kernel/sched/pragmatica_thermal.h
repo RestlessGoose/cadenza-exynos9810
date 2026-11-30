@@ -4,6 +4,8 @@
 
 #include <linux/types.h>
 
+struct cpufreq_policy;
+
 struct pragmatica_thermal_state {
 	u64 updated_ns, soc_sample_ns;
 	u64 soc_uj, chassis_uj;
@@ -13,6 +15,11 @@ struct pragmatica_thermal_state {
 	bool soc_fresh, battery_available, power_covered, overflow, ready;
 };
 
+bool pragmatica_thermal_enabled(void);
+bool pragmatica_thermal_paused(void);
+unsigned int pragmatica_thermal_epoch(void);
+void pragmatica_thermal_watch(struct cpufreq_policy *policy, unsigned int sustainable,
+			      unsigned int ceiling);
 void pragmatica_thermal_start(void);
 void pragmatica_thermal_stop(void);
 void pragmatica_thermal_snapshot(struct pragmatica_thermal_state *state);

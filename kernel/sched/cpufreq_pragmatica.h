@@ -94,10 +94,10 @@ void pragmatica_add_work(struct pragmatica_load *load,
 			const struct pragmatica_workload *workload, bool burst);
 unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
 				   const struct pragmatica_freq_table *table,
-				   const struct pragmatica_load *load);
+				   const struct pragmatica_load *load, unsigned int ceiling);
 
 unsigned int pragmatica_resolve_freq(struct cpufreq_policy *policy,
 				     const struct pragmatica_freq_table *table,
-				     unsigned int target);
+				     unsigned int target, unsigned int ceiling);
 
 #endif

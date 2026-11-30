@@ -22,6 +22,7 @@
 #include "tune.h"
 #include "cpufreq_pragmatica.h"
 #include "pragmatica_thermal.h"
+#include "pragmatica_budget.h"
 #include "ems/model.h"
 
 unsigned long boosted_cpu_util(int cpu);
@@ -67,6 +68,9 @@ struct sugov_policy {
 	struct pragmatica_freq_table *pragmatica_freqs;
 	struct pragmatica_demand demand;
 	struct pragmatica_load load;
+	atomic64_t thermal_vote;
+	unsigned long turbo_expires;
+	unsigned int thermal_epoch;
 #endif
 };
 
@@ -161,6 +165,21 @@ static bool sugov_up_down_rate_limit(struct sugov_policy *sg_policy, u64 time,
 	return false;
 }
 
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+static unsigned int pragmatica_policy_ceiling(struct sugov_policy *sg_policy)
+{
+	unsigned long expires = smp_load_acquire(&sg_policy->turbo_expires);
+	u64 vote = atomic64_read(&sg_policy->thermal_vote);
+
+	if (pragmatica_thermal_enabled() &&
+	    (!vote || READ_ONCE(sg_policy->thermal_epoch) != pragmatica_thermal_epoch()))
+		return READ_ONCE(sg_policy->policy->min);
+	if (pragmatica_thermal_paused() || time_after_eq(jiffies, expires))
+		return vote >> 32;
+	return (u32)vote;
+}
+#endif
+
 static void sugov_update_commit(struct sugov_policy *sg_policy, u64 time,
 				unsigned int next_freq)
 {
@@ -168,20 +187,22 @@ static void sugov_update_commit(struct sugov_policy *sg_policy, u64 time,
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	if (sg_policy->pragmatica) {
-		unsigned int current_freq = READ_ONCE(policy->cur);
+		unsigned int current_freq, ceiling = pragmatica_policy_ceiling(sg_policy);
 
 		if (!sg_policy->demand.deadline) {
 			unsigned int energy_freq;
 
 			energy_freq = pragmatica_energy_freq(policy, sg_policy->pragmatica_freqs,
-							    &sg_policy->load);
+							    &sg_policy->load, ceiling);
 			if (energy_freq)
 				next_freq = energy_freq;
 		}
 		WRITE_ONCE(sg_policy->raw_target, next_freq);
-		next_freq = pragmatica_resolve_freq(policy, sg_policy->pragmatica_freqs, next_freq);
+		next_freq = pragmatica_resolve_freq(policy, sg_policy->pragmatica_freqs,
+						  next_freq, ceiling);
 		if (!next_freq)
 			return;
+		current_freq = READ_ONCE(policy->cur);
 		if (next_freq == current_freq) {
 			WRITE_ONCE(sg_policy->next_freq, next_freq);
 			return;
@@ -521,11 +542,19 @@ static void sugov_work(struct work_struct *work)
 {
 	struct sugov_policy *sg_policy = container_of(work, struct sugov_policy, work);
 	struct cpufreq_policy *policy = sg_policy->policy;
+	unsigned int target = READ_ONCE(sg_policy->next_freq);
 	int ret;
 
 	mutex_lock(&sg_policy->work_lock);
-	ret = __cpufreq_driver_target(policy, sg_policy->next_freq,
-				      CPUFREQ_RELATION_L);
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (sg_policy->pragmatica)
+		target = pragmatica_resolve_freq(policy, sg_policy->pragmatica_freqs,
+					       target, pragmatica_policy_ceiling(sg_policy));
+	if (sg_policy->pragmatica && target == READ_ONCE(policy->cur))
+		ret = 0;
+	else
+#endif
+		ret = target ? __cpufreq_driver_target(policy, target, CPUFREQ_RELATION_L) : -ERANGE;
 	if (ret) {
 		/*
 		 * Retry under the normal rate limits. Compare direction with
@@ -877,6 +906,8 @@ static int sugov_start(struct cpufreq_policy *policy)
 		sg_policy->pragmatica_freqs = pragmatica_prepare_freqs(policy);
 		pragmatica_prepare_energy(policy, sg_policy->pragmatica_freqs);
 		sg_policy->demand = (struct pragmatica_demand) {};
+		atomic64_set(&sg_policy->thermal_vote, 0);
+		sg_policy->turbo_expires = jiffies;
 	}
 #endif
 
@@ -919,8 +950,10 @@ static void sugov_stop(struct cpufreq_policy *policy)
 	irq_work_sync(&sg_policy->irq_work);
 	cancel_work_sync(&sg_policy->work);
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	if (sg_policy->pragmatica)
+	if (sg_policy->pragmatica) {
+		pragmatica_thermal_watch(policy, 0, 0);
 		pragmatica_thermal_stop();
+	}
 #endif
 	ems_cl1_budget_governor_changed(policy->cpu);
 }
@@ -969,6 +1002,44 @@ static struct cpufreq_governor pragmatica_gov = {
 	.stop = sugov_stop,
 	.limits = sugov_limits,
 };
+#endif
+
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+bool pragmatica_budget_active(struct cpufreq_policy *policy)
+{
+	return policy->governor == &pragmatica_gov && policy->governor_data;
+}
+
+void pragmatica_budget_apply(struct cpufreq_policy *policy, unsigned int sustainable,
+			     unsigned int ceiling, unsigned int epoch, bool idle)
+{
+	struct sugov_policy *sg_policy = policy->governor_data;
+	unsigned int limit = idle ? sustainable : ceiling;
+	u64 vote = ((u64)sustainable << 32) | ceiling;
+	unsigned int target;
+
+	if (pragmatica_thermal_paused() || epoch != pragmatica_thermal_epoch())
+		return;
+	smp_store_release(&sg_policy->turbo_expires, jiffies);
+	if (atomic64_read(&sg_policy->thermal_vote) != vote) {
+		atomic64_set(&sg_policy->thermal_vote, vote);
+		WRITE_ONCE(sg_policy->need_freq_update, true);
+	}
+	WRITE_ONCE(sg_policy->thermal_epoch, epoch);
+	smp_store_release(&sg_policy->turbo_expires, jiffies + 2 * HZ);
+
+	if (limit && READ_ONCE(policy->cur) > limit) {
+		mutex_lock(&sg_policy->work_lock);
+		target = pragmatica_resolve_freq(policy, sg_policy->pragmatica_freqs, limit, limit);
+		if (target && READ_ONCE(policy->cur) > target) {
+			__cpufreq_driver_target(policy, target, CPUFREQ_RELATION_L);
+			WRITE_ONCE(sg_policy->need_freq_update, true);
+		}
+		mutex_unlock(&sg_policy->work_lock);
+	}
+
+	pragmatica_thermal_watch(policy, sustainable, ceiling);
+}
 #endif
 
 #ifdef CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL
@@ -1130,11 +1201,15 @@ static int sugov_pm_qos_callback(struct notifier_block *nb,
 	if (!sg_policy || sg_policy->policy != policy)
 		goto no_target;
 	next_freq = READ_ONCE(sg_policy->next_freq);
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	if (sg_policy->pragmatica)
-		next_freq = READ_ONCE(sg_policy->raw_target);
+		next_freq = pragmatica_resolve_freq(policy, sg_policy->pragmatica_freqs,
+						  READ_ONCE(sg_policy->raw_target),
+						  pragmatica_policy_ceiling(sg_policy));
+#endif
 	rcu_read_unlock_sched();
 
-	if (val >= policy->cur)
+	if (!next_freq || val >= policy->cur)
 		goto put_policy;
 
 	__cpufreq_driver_target(policy, next_freq, CPUFREQ_RELATION_L);
