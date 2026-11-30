@@ -209,21 +209,22 @@ bool ems_part_configured(int cpu)
 	return READ_ONCE(per_cpu(part_config, cpu)) != 0;
 }
 
-static void part_demand(const struct ems_part *part, unsigned int policy,
+static bool part_demand(const struct ems_part *part, unsigned int policy,
 			unsigned int limit, unsigned int boost,
 			unsigned long *util, unsigned long *max)
 {
 	unsigned int demand, ratio;
 
 	if (!*max)
-		return;
+		return false;
 	ratio = div64_ul((u64)*util * SCHED_CAPACITY_SCALE, *max);
 	if (part->boosted && ratio < boost) {
-		demand = boost;
-		goto apply;
+		*util = boost;
+		*max = SCHED_CAPACITY_SCALE;
+		return true;
 	}
 	if (ratio > limit)
-		return;
+		return false;
 	if (!part->running && (part->average < READ_ONCE(high_patten_thres) ||
 			       part->deviation > READ_ONCE(high_patten_stdev))) {
 		demand = 0;
@@ -250,31 +251,32 @@ static void part_demand(const struct ems_part *part, unsigned int policy,
 		demand = max(part->recent, part->average);
 		break;
 	default:
-		return;
+		return false;
 	}
 	demand = min(max(demand, part->estimate), limit);
 	if (ratio > demand)
-		return;
+		return false;
 
 apply:
 	*util = demand;
 	*max = SCHED_CAPACITY_SCALE;
+	return false;
 }
 
-void ems_part_apply(struct rq *rq, unsigned long *util, unsigned long *max)
+bool ems_part_apply(struct rq *rq, unsigned long *util, unsigned long *max)
 {
 	struct ems_part *part = &rq->part;
 	unsigned int config = READ_ONCE(per_cpu(part_config, cpu_of(rq)));
 
 	if (!config || part->offline)
-		return;
+		return false;
 
 	lockdep_assert_held(&rq->lock);
 	ems_part_start(rq);
 	/* Expire a fork boost and age NO_HZ history before using either. */
 	part_account(part, ktime_get_ns());
-	part_demand(part, READ_ONCE(part_policy),
-		    PART_LIMIT(config), PART_BOOST(config), util, max);
+	return part_demand(part, READ_ONCE(part_policy),
+			   PART_LIMIT(config), PART_BOOST(config), util, max);
 }
 
 /*

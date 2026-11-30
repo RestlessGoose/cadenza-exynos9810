@@ -61,7 +61,6 @@ struct pragmatica_load {
 	struct pragmatica_energy *energy;
 	u64 total[PRAGMATICA_NR_CLASSES];
 	unsigned int count;
-	bool burst;
 };
 
 struct pragmatica_activity {
@@ -91,11 +90,11 @@ void pragmatica_free_freqs(struct pragmatica_freq_table *table);
 void pragmatica_begin_load(const struct pragmatica_freq_table *table,
 			  struct pragmatica_load *load);
 void pragmatica_add_work(struct pragmatica_load *load,
-			const struct pragmatica_workload *workload, bool burst);
+			const struct pragmatica_workload *workload);
 unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
 				   const struct pragmatica_freq_table *table,
 				   const struct pragmatica_load *load, unsigned int ceiling,
-				   unsigned int floor);
+				   unsigned int floor, unsigned int *fit);
 
 unsigned int pragmatica_weight_freq(struct cpufreq_policy *policy,
 				    const struct pragmatica_freq_table *table,

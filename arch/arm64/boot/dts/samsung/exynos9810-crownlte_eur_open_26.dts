@@ -19,7 +19,6 @@
 		sustainable-power-pct = <100>;
 		thermal-sample-ms = <1000>;
 		sensor-max-age-ms = <6000>;
-		turbo-lease-ms = <2000>;
 		turbo-full-headroom-pct = <38>;
 		turbo-recovery-pct = <6>;
 		soc-capacity-mj-per-k = <1800>;

@@ -19,7 +19,7 @@ static bool thermal_params_valid;
 
 static bool pragmatica_params_valid(const struct pragmatica_params *p, bool thermal)
 {
-	if (p->sensor_age_ms < p->sample_ms || p->lease_ms < p->sample_ms ||
+	if (p->sensor_age_ms < p->sample_ms ||
 	    p->turbo_pct + p->recovery_pct > 100)
 		return false;
 

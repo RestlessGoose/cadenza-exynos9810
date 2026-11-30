@@ -27,14 +27,14 @@ void ems_part_transition(struct rq *rq, bool running);
 void ems_part_fork(struct rq *rq);
 bool ems_part_configured(int cpu);
 unsigned long ems_part_pelt_util(int cpu);
-void ems_part_apply(struct rq *rq, unsigned long *util, unsigned long *max);
+bool ems_part_apply(struct rq *rq, unsigned long *util, unsigned long *max);
 #else
 static inline void ems_part_start(struct rq *rq) {}
 static inline void ems_part_stop(struct rq *rq) {}
 static inline void ems_part_restart(struct rq *rq) {}
 static inline void ems_part_transition(struct rq *rq, bool running) {}
 static inline void ems_part_fork(struct rq *rq) {}
-static inline void ems_part_apply(struct rq *rq, unsigned long *util,
-				  unsigned long *max) {}
+static inline bool ems_part_apply(struct rq *rq, unsigned long *util,
+				  unsigned long *max) { return false; }
 #endif
 #endif

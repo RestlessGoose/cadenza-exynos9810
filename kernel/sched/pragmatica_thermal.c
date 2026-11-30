@@ -521,12 +521,6 @@ static void thermal_workfn(struct work_struct *work)
 	spin_unlock(&sample_lock);
 }
 
-void pragmatica_thermal_request_refresh(void)
-{
-	if (READ_ONCE(started) && !READ_ONCE(suspended))
-		mod_delayed_work(system_freezable_wq, &thermal_work, 0);
-}
-
 void pragmatica_thermal_params_changed(void)
 {
 	spin_lock(&sample_lock);
@@ -674,7 +668,10 @@ static int thermal_show(struct seq_file *m, void *unused)
 		spin_lock(&sample_lock);
 		slot = per_cpu(thermal_policies, cpu);
 		spin_unlock(&sample_lock);
-		if (slot.sustainable_khz)
+		if (slot.sustainable_khz && slot.ceiling_khz == UINT_MAX)
+			seq_printf(m, "policy_cpu=%u sustainable_khz=%u turbo_budget=live applied_khz=%u\n",
+				   cpu, slot.sustainable_khz, slot.applied_khz);
+		else if (slot.sustainable_khz)
 			seq_printf(m, "policy_cpu=%u sustainable_khz=%u turbo_budget_khz=%u applied_khz=%u\n",
 				   cpu, slot.sustainable_khz, slot.ceiling_khz, slot.applied_khz);
 	}

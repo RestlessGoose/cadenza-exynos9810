@@ -7,7 +7,6 @@
 
 #include "sched.h"
 #include "cpufreq_pragmatica.h"
-#include "pragmatica_config.h"
 
 struct pragmatica_freq_table {
 	const struct cpufreq_frequency_table *source;
@@ -102,7 +101,8 @@ void pragmatica_read_demand(struct rq *rq, unsigned long *util, unsigned long *c
 	unsigned long orig = capacity_orig_of(cpu);
 	unsigned int rt_ratio = READ_ONCE(sched_rt_remove_ratio_for_freq);
 	unsigned long fair = READ_ONCE(rq->cfs.avg.util_avg);
-	unsigned long base, capacity_base, deduction = 0;
+	unsigned long base, part_util, part_cap, forecast = 0, deduction = 0;
+	bool fork_boost;
 
 	lockdep_assert_held(&rq->lock);
 	if (workload)
@@ -118,13 +118,26 @@ void pragmatica_read_demand(struct rq *rq, unsigned long *util, unsigned long *c
 		deduction = min_t(u64, *util, div_u64((u64)rt * rt_ratio, 100));
 		*util -= deduction;
 	}
-	base = *util = min(*util, *capacity);
-	capacity_base = *capacity;
-	ems_part_apply(rq, util, capacity);
-	if (workload && *capacity) {
+	base = min(*util, *capacity);
+	part_util = base;
+	part_cap = *capacity;
+	fork_boost = ems_part_apply(rq, &part_util, &part_cap);
+
+	if (part_cap && (part_util != base || part_cap != *capacity)) {
+		unsigned long delivered = *capacity;
+
+		/* Occupancy describes time at the applied OPP. */
+		if (!fork_boost && arch_scale_freq_invariant())
+			delivered = DIV_ROUND_UP_ULL((u64)delivered *
+				min_t(unsigned long, arch_scale_freq_capacity(NULL, cpu),
+				      SCHED_CAPACITY_SCALE), SCHED_CAPACITY_SCALE);
+		forecast = DIV_ROUND_UP_ULL((u64)part_util * delivered, part_cap);
+	}
+	*util = max(base, forecast);
+	if (workload) {
 		workload->rt -= min(rt, deduction);
-		workload->demand = DIV_ROUND_UP_ULL((u64)*util * capacity_base, *capacity);
-		workload->burst = (u64)*util * capacity_base > (u64)base * *capacity;
+		workload->demand = *util;
+		workload->burst = forecast > base;
 	}
 }
 
@@ -374,7 +387,7 @@ static unsigned int pragmatica_work_ratio(unsigned long util, unsigned int ref, 
 }
 
 void pragmatica_add_work(struct pragmatica_load *load,
-			const struct pragmatica_workload *workload, bool burst)
+			const struct pragmatica_workload *workload)
 {
 	struct pragmatica_energy *energy = load->energy;
 	const struct pragmatica_domain *domain;
@@ -413,15 +426,13 @@ void pragmatica_add_work(struct pragmatica_load *load,
 	};
 	load->total[PRAGMATICA_NATIVE] += demand - compat;
 	load->total[PRAGMATICA_COMPAT] += compat;
-	load->burst |= burst;
 }
 
 static int pragmatica_score(const struct pragmatica_load *load,
-			   const struct pragmatica_opp_cost *cost, unsigned int race_pct,
-			   u64 *score, unsigned int *duration)
+			   const struct pragmatica_opp_cost *cost, u64 *score)
 {
 	u64 time, peak = 0, energy, component;
-	unsigned int i, class, weight;
+	unsigned int i, class;
 
 	for (i = 0; i < load->count; i++) {
 		const struct pragmatica_work *work = &load->energy->work[i];
@@ -433,35 +444,28 @@ static int pragmatica_score(const struct pragmatica_load *load,
 		peak = max(peak, time);
 	}
 
-	/* Shared active cost lasts until the busiest CPU finishes its work. */
-	*duration = DIV_ROUND_UP_ULL(peak, 1U << PRAGMATICA_TIME_SHIFT);
-	energy = (u64)*duration * cost->shared;
+	/* Keep Q22 duration precision through the energy calculation. */
+	energy = peak * cost->shared;
 	for (class = 0; class < PRAGMATICA_NR_CLASSES; class++) {
 		time = load->total[class] * cost->time[class];
-		time = DIV_ROUND_UP_ULL(time, 1U << PRAGMATICA_TIME_SHIFT);
 		if (check_mul_overflow(time, (u64)cost->core[class], &component) ||
 		    check_add_overflow(energy, component, &energy))
 			return -EOVERFLOW;
 	}
-
-	if (!race_pct) {
-		*score = energy;
-		return 0;
-	}
-	weight = SCHED_CAPACITY_SCALE - (SCHED_CAPACITY_SCALE - *duration) * race_pct / 100;
-	return check_mul_overflow(energy, (u64)weight, score) ? -EOVERFLOW : 0;
+	*score = energy;
+	return 0;
 }
 
 unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
 				   const struct pragmatica_freq_table *table,
 				   const struct pragmatica_load *load, unsigned int ceiling,
-				   unsigned int floor)
+				   unsigned int floor, unsigned int *fit)
 {
 	unsigned int lower, upper, first, last, i, best = 0, highest = 0;
-	unsigned int best_duration = UINT_MAX, duration;
-	unsigned int race_pct = load->burst ? READ_ONCE(pragmatica_params.race_pct) : 0;
 	u64 best_score = U64_MAX, score;
+	bool demand_fits;
 
+	*fit = 0;
 	if (!load->energy || table->source != policy->freq_table ||
 	    !arch_scale_freq_invariant())
 		return 0;
@@ -486,20 +490,26 @@ unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
 			continue;
 		if (!load->count)
 			return freq;
+		demand_fits = !highest;
 		highest = freq;
 		if (!cost->time[0])
 			return 0;
-		ret = pragmatica_score(load, cost, race_pct, &score, &duration);
+		ret = pragmatica_score(load, cost, &score);
 		if (ret == -ENOSPC)
 			continue;
 		if (ret)
 			return 0;
-		if (!best || score < best_score ||
-		    (race_pct && score == best_score && duration < best_duration)) {
+		if (!*fit)
+			*fit = freq;
+		/* A fitting demand OPP needs no speculative promotion. */
+		if (demand_fits)
+			return freq;
+		if (!best || score < best_score) {
 			best = freq;
 			best_score = score;
-			best_duration = duration;
 		}
 	}
+	if (!best)
+		*fit = highest;
 	return best ?: highest;
 }

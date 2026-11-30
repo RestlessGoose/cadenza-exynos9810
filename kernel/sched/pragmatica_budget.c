@@ -262,8 +262,9 @@ void pragmatica_budget_update(const struct pragmatica_budget_sample *sample)
 		if (sample->ready && budget_initialized)
 			cap = budget_turbo(base, profile.count - 1, soc_band, chassis_band);
 		idle = budget_idle(policy);
-		pragmatica_budget_apply(policy, rows[base].khz, rows[cap].khz,
-					sample->epoch, idle);
+		pragmatica_budget_apply(policy, rows[base].khz,
+					sample->ready && !soc_band && !chassis_band ?
+					UINT_MAX : rows[cap].khz, sample->epoch, idle);
 put:
 		up_read(&policy->rwsem);
 		cpufreq_cpu_put(policy);

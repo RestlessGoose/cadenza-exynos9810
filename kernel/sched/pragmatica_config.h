@@ -15,7 +15,6 @@
 	X(budget_pct, sustainable_power_pct, "sustainable-power-pct", 100, 1, 100, false) \
 	X(sample_ms, thermal_sample_ms, "thermal-sample-ms", 1000, 250, 5000, false) \
 	X(sensor_age_ms, sensor_max_age_ms, "sensor-max-age-ms", 6000, 500, 30000, false) \
-	X(lease_ms, turbo_lease_ms, "turbo-lease-ms", 2000, 250, 15000, false) \
 	X(turbo_pct, turbo_full_headroom_pct, "turbo-full-headroom-pct", 38, 1, 100, false) \
 	X(recovery_pct, turbo_recovery_pct, "turbo-recovery-pct", 6, 0, 25, false) \
 	X(soc_cap, soc_capacity_mj_per_k, "soc-capacity-mj-per-k", 0, 100, PRAGMATICA_MAX_CAPACITY, true) \
