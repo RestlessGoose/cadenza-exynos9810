@@ -570,6 +570,21 @@ static void sugov_update_shared(struct update_util_data *hook, u64 time,
 }
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+void pragmatica_util_est_update(struct rq *rq)
+{
+	struct update_util_data *data;
+
+	if (cpu_of(rq) != smp_processor_id())
+		return;
+
+	data = rcu_dereference_sched(*this_cpu_ptr(&cpufreq_update_util_data));
+	if (data && (data->func == sugov_update_single || data->func == sugov_update_shared) &&
+	    container_of(data, struct sugov_cpu, update_util)->sg_policy->pragmatica)
+		data->func(data, rq_clock(rq), 0);
+}
+#endif
+
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 static void pragmatica_work_done(struct sugov_policy *sg_policy, unsigned int requested,
 				int ret)
 {

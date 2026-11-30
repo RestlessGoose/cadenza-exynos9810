@@ -5357,6 +5357,8 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 		 */
 		if (task_new || task_wakeup)
 			update_capacity_of(cpu_of(rq));
+		if (task_wakeup && p->se.util_est_enqueued && sched_feat(UTIL_EST))
+			pragmatica_util_est_update(rq);
 		if (ems_native_enabled())
 			ems_pressure_update_cpu(rq);
 	}
@@ -5379,6 +5381,8 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	int task_sleep = flags & DEQUEUE_SLEEP;
 
 #ifdef CONFIG_SMP
+	bool estimated = p->se.util_est_enqueued != 0;
+
 	util_est_account(p, false);
 #endif
 
@@ -5459,6 +5463,8 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 				update_capacity_of(cpu_of(rq));
 			else if (sched_freq())
 				set_cfs_cpu_capacity(cpu_of(rq), false, 0);
+			if (estimated && sched_feat(UTIL_EST))
+				pragmatica_util_est_update(rq);
 		}
 	}
 

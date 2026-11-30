@@ -7,6 +7,7 @@
 
 #include "sched.h"
 #include "cpufreq_pragmatica.h"
+#include "util_est.h"
 
 struct pragmatica_freq_table {
 	const struct cpufreq_frequency_table *source;
@@ -100,7 +101,7 @@ void pragmatica_read_demand(struct rq *rq, unsigned long *util, unsigned long *c
 	unsigned long rt = READ_ONCE(rq->rt.avg.util_avg);
 	unsigned long orig = capacity_orig_of(cpu);
 	unsigned int rt_ratio = READ_ONCE(sched_rt_remove_ratio_for_freq);
-	unsigned long fair = READ_ONCE(rq->cfs.avg.util_avg);
+	unsigned long fair = max(READ_ONCE(rq->cfs.avg.util_avg), cfs_util_est(rq, NULL));
 	unsigned long base, part_util, part_cap, forecast = 0, deduction = 0;
 	bool fork_boost;
 

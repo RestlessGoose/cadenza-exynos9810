@@ -88,7 +88,7 @@ static unsigned long ems_pragmatica_fair_util(struct rq *rq,
 		workload->provider_data = group;
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	if (ems_group_calibrated(group)) {
-		struct ems_class_util classes = ems_cfs_class_util(cpu, NULL);
+		struct ems_class_util classes = ems_cfs_class_demand(group, cpu, NULL);
 		unsigned int reference = ems_max_capacity(group);
 		unsigned int util = min(ems_uss_util(classes, group->class_max), reference);
 

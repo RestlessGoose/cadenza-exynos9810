@@ -84,8 +84,16 @@ static bool ems_native_sample(struct task_struct *p, struct sched_domain *sd,
 	if (!cpu_active(cpu) || !cpu_online(cpu) || !ems_cpu_eligible(p, sd, rd, cpu))
 		return false;
 	trial->fair = ems_cpu_budget(trial->group, rq, &trial->limits.range, 0).fair;
-	cfs = ems_cfs_util(trial->group, cpu, p, task, accounted, &trial->limits.range);
-	task = ems_reachable_task_util(trial->group, &trial->limits.range, p, task);
+	/* Stopper callers assess measured load; ttwu marks tasks before selection. */
+	if (READ_ONCE(p->state) == TASK_WAKING) {
+		struct task_struct *attached = accounted && cpu == task_cpu(p) ? p : NULL;
+
+		cfs = ems_wake_cfs_util(trial->group, cpu, attached, &trial->limits.range);
+		task = ems_reachable_wake_util(trial->group, &trial->limits.range, p);
+	} else {
+		cfs = ems_cfs_util(trial->group, cpu, p, task, accounted, &trial->limits.range);
+		task = ems_reachable_task_util(trial->group, &trial->limits.range, p, task);
+	}
 	if (!ems_native_fit(task, cfs, trial->fair))
 		return false;
 	trial->idle = idle_cpu(cpu);
@@ -260,7 +268,7 @@ static int ems_native_energy(const struct ems_model *model, struct sched_domain 
 	    READ_ONCE(cpu_rq(prev)->rd->overutilized))
 		return -1;
 	if (sync && READ_ONCE(sysctl_sched_sync_hint_enable)) {
-		int cpu = ems_native_pick_cpu(model, sd, p, prev, ems_task_util(p), accounted,
+		int cpu = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
 					      EMS_PICK_PROPER, 0, cpumask_of(smp_processor_id()));
 
 		if (cpu >= 0 && !ems_domain_busy(sd) &&
@@ -323,14 +331,19 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 			     const char **policy)
 {
 	int source = task_cpu(p), target = -1;
-	unsigned int task = ems_task_util(p);
+	unsigned int task = ems_wake_task_util(p);
 	const struct ems_group *group = ems_group_for_cpu(model, source);
-	unsigned int known_task = ems_task_util_group(group, p, task);
+	unsigned int known_task = task;
 	bool accounted = READ_ONCE(p->se.avg.last_update_time) && cpu_active(source);
 	long boost = schedtune_task_boost(p);
 	int pref = 0;
 	bool idle = false;
 	bool efficiency = boost < 0 || sched_feat(EMS_NATIVE_EFF);
+
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group))
+		known_task = ems_uss_util_ceil(ems_task_class_demand(group, p), group->class_max);
+#endif
 
 	if (accounted && ems_cpu_throttled(p, source))
 		return -1;

@@ -7,6 +7,7 @@
 #include <linux/exynos_sched_boost.h>
 #include "native-policy.h"
 #include "../tune.h"
+#include "../util_est.h"
 
 /*
  * Keep one CFS accounting owner. This is the single-signal counterpart of
@@ -23,6 +24,11 @@ static inline unsigned int ems_task_util(struct task_struct *p)
 {
 	return min_t(unsigned long, READ_ONCE(p->se.avg.util_avg),
 		     SCHED_CAPACITY_SCALE);
+}
+
+static inline unsigned int ems_wake_task_util(struct task_struct *p)
+{
+	return max(ems_task_util(p), task_util_est(p));
 }
 
 /*
@@ -128,18 +134,61 @@ ems_cfs_class_util(int cpu, const struct ems_class_util *attached)
 	}
 	return util;
 }
-#endif
-
-static inline unsigned int ems_task_util_group(const struct ems_group *group,
-					       struct task_struct *p, unsigned int legacy)
+/* Compare total work in reference USS units and keep one coherent class mix. */
+static inline struct ems_class_util
+ems_class_demand_max(const struct ems_group *group, struct ems_class_util measured,
+		     struct ems_class_util estimated)
 {
-#ifdef CONFIG_SCHED_EMS_USS_SSE
-	if (ems_group_calibrated(group))
-		return ems_uss_util_ceil(ems_read_class_util(&p->se.avg.ems_running),
-					 group->class_max);
-#endif
-	return legacy;
+	const unsigned int *cap = group->class_max;
+	u64 actual = (u64)measured.value[EMS_USS] * cap[EMS_SSE] +
+		     (u64)measured.value[EMS_SSE] * cap[EMS_USS];
+	u64 prediction = (u64)estimated.value[EMS_USS] * cap[EMS_SSE] +
+			 (u64)estimated.value[EMS_SSE] * cap[EMS_USS];
+
+	return prediction > actual ? estimated : measured;
 }
+
+static inline struct ems_class_util
+ems_task_class_demand(const struct ems_group *group, struct task_struct *p)
+{
+	struct ems_class_util measured = ems_read_class_util(&p->se.avg.ems_running);
+	struct ems_class_util estimated = {};
+
+	if (!sched_feat(UTIL_EST) || !ems_group_calibrated(group))
+		return measured;
+	estimated.value[READ_ONCE(p->se.ems_class)] =
+		task_util_est_value(READ_ONCE(p->se.class_util_est));
+	return ems_class_demand_max(group, measured, estimated);
+}
+
+static inline struct ems_class_util
+ems_cfs_class_demand(const struct ems_group *group, int cpu, struct task_struct *p)
+{
+	struct ems_class_util actual, attached, estimated;
+	const struct ems_class_util *remove = NULL;
+	u64 pair;
+
+	if (p) {
+		attached = ems_read_class_util(&p->se.avg.ems_running);
+		remove = &attached;
+	}
+	actual = ems_cfs_class_util(cpu, remove);
+	if (!sched_feat(UTIL_EST))
+		return actual;
+
+	pair = READ_ONCE(cpu_rq(cpu)->cfs.class_util_est);
+	estimated = (struct ems_class_util) { .value = {
+		[EMS_USS] = ems_pelt_uss(pair), [EMS_SSE] = ems_pelt_sse(pair),
+	} };
+	if (p) {
+		unsigned int class = READ_ONCE(p->se.ems_class);
+
+		estimated.value[class] = ems_remove_util(estimated.value[class],
+					      READ_ONCE(p->se.util_est_enqueued) >> 16);
+	}
+	return ems_class_demand_max(group, actual, estimated);
+}
+#endif
 
 static inline unsigned int ems_task_runnable_group(const struct ems_group *group,
 						   const struct ems_state_range *range,
@@ -171,7 +220,7 @@ static inline unsigned int ems_service_demand(const struct ems_group *group,
 {
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	if (ems_group_calibrated(group)) {
-		struct ems_class_util util = ems_read_class_util(&p->se.avg.ems_running);
+		struct ems_class_util util = ems_task_class_demand(group, p);
 
 		if (ems_task_class(group, p) == EMS_SSE)
 			return util.value[EMS_SSE] +
@@ -301,6 +350,36 @@ static inline unsigned long ems_cfs_util(const struct ems_group *group, int cpu,
 	if (accounted && cpu == task_cpu(p))
 		fair = ems_remove_util(fair, task_util);
 	return min_t(unsigned long, fair, ems_max_capacity(group));
+}
+
+static inline unsigned long
+ems_wake_cfs_util(const struct ems_group *group, int cpu, struct task_struct *attached,
+		  const struct ems_state_range *range)
+{
+	unsigned long measured;
+
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group))
+		return min(ems_opp_uss_util(group, range,
+					   ems_cfs_class_demand(group, cpu, attached)),
+			   ems_max_capacity(group));
+#endif
+	measured = READ_ONCE(cpu_rq(cpu)->cfs.avg.util_avg);
+	if (attached)
+		measured = ems_remove_util(measured, ems_task_util(attached));
+	return min_t(unsigned long, max(measured, cfs_util_est(cpu_rq(cpu), attached)),
+		     ems_max_capacity(group));
+}
+
+static inline unsigned int
+ems_reachable_wake_util(const struct ems_group *group, const struct ems_state_range *range,
+		       struct task_struct *p)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group))
+		return ems_opp_uss_util(group, range, ems_task_class_demand(group, p));
+#endif
+	return ems_wake_task_util(p);
 }
 
 #endif
