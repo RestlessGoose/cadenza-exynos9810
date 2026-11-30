@@ -22,6 +22,7 @@ static bool ems_pragmatica_domain(struct pragmatica_domain *domain)
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	if (ems_group_calibrated(group)) {
 		domain->nr_classes = PRAGMATICA_NR_CLASSES;
+		domain->power_uw = true;
 		domain->reference_capacity[PRAGMATICA_NATIVE] = group->class_max[EMS_USS];
 		domain->reference_capacity[PRAGMATICA_COMPAT] = group->class_max[EMS_SSE];
 	}

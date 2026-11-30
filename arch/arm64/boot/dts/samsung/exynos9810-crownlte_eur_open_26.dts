@@ -10,6 +10,21 @@
 	model_info-hw_rev = <0x1a>;
 	model_info-hw_rev_end = <0xff>;
 
+	/* Initial thermal estimates for observation only. */
+	pragmatica-thermal {
+		compatible = "cadenza,pragmatica-thermal";
+		soc-capacity-mj-per-k = <1800>;
+		chassis-capacity-mj-per-k = <45000>;
+		soc-chassis-mw-per-k = <160>;
+		soc-chassis-slope-mw-per-k2 = <1>;
+		chassis-ambient-mw-per-k = <80>;
+		ambient-millicelsius = <25000>;
+		soc-limit-millicelsius = <80000>;
+		chassis-limit-millicelsius = <45000>;
+		soc-thermal-zones = "BIG", "LITTLE";
+		battery-power-supply = "battery";
+	};
+
 	reserved-memory {
 		#address-cells = <0x2>;
 		#size-cells = <0x1>;

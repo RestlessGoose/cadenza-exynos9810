@@ -35,6 +35,7 @@
 #include <linux/sched_ems.h>
 #endif
 #include <linux/ologk.h>
+#include <linux/pragmatica.h>
 #include <trace/events/power.h>
 
 static LIST_HEAD(cpufreq_policy_list);
@@ -481,6 +482,7 @@ EXPORT_SYMBOL_GPL(cpufreq_freq_transition_begin);
 void cpufreq_freq_transition_end(struct cpufreq_policy *policy,
 		struct cpufreq_freqs *freqs, int transition_failed)
 {
+	unsigned int applied = transition_failed ? freqs->old : freqs->new;
 #ifdef CONFIG_SMP
 	int cpu;
 #endif
@@ -489,13 +491,15 @@ void cpufreq_freq_transition_end(struct cpufreq_policy *policy,
 		return;
 
 	/* Never use an uncommitted target for scheduler accounting. */
-	scale_freq_capacity(policy, transition_failed ? freqs->old : freqs->new,
-			    false);
+	scale_freq_capacity(policy, applied, false);
 #ifdef CONFIG_SMP
 	for_each_cpu(cpu, policy->cpus)
 		trace_cpu_capacity(capacity_curr_of(cpu), cpu);
 #endif
 	cpufreq_notify_post_transition(policy, freqs, transition_failed);
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	pragmatica_thermal_transition(policy, applied);
+#endif
 
 	policy->transition_ongoing = false;
 	policy->transition_task = NULL;

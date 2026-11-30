@@ -3,6 +3,7 @@
 #include <linux/slab.h>
 #include <linux/overflow.h>
 #include <linux/sort.h>
+#include <linux/tick.h>
 
 #include "sched.h"
 #include "cpufreq_pragmatica.h"
@@ -70,11 +71,24 @@ bool pragmatica_read_opp(const struct pragmatica_domain *domain, unsigned int kh
 
 bool pragmatica_read_activity(unsigned int cpu, struct pragmatica_activity *activity)
 {
+	u64 start, idle, iowait;
+
 	if (cpu >= nr_cpu_ids || !cpu_online(cpu))
 		return false;
 
-	/* Sample scheduler idle accounting independently of demand and boosts. */
-	activity->idle_us = get_cpu_idle_time(cpu, &activity->wall_us, 0);
+	start = ktime_to_us(ktime_get());
+	idle = get_cpu_idle_time_us(cpu, NULL);
+	if (idle == U64_MAX) {
+		activity->idle_us = get_cpu_idle_time(cpu, &activity->wall_us, 0);
+		activity->read_us = 0;
+	} else {
+		/* NULL keeps remote tick accounting read-only. */
+		iowait = get_cpu_iowait_time_us(cpu, NULL);
+		activity->wall_us = ktime_to_us(ktime_get());
+		activity->read_us = activity->wall_us - start;
+		if (check_add_overflow(idle, iowait, &activity->idle_us))
+			return false;
+	}
 	return activity->idle_us <= activity->wall_us;
 }
 

@@ -21,6 +21,7 @@
 #include "sched.h"
 #include "tune.h"
 #include "cpufreq_pragmatica.h"
+#include "pragmatica_thermal.h"
 #include "ems/model.h"
 
 unsigned long boosted_cpu_util(int cpu);
@@ -894,6 +895,10 @@ static int sugov_start(struct cpufreq_policy *policy)
 							sugov_update_single);
 	}
 
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (sg_policy->pragmatica)
+		pragmatica_thermal_start();
+#endif
 	ems_cl1_budget_governor_changed(policy->cpu);
 	return 0;
 }
@@ -913,6 +918,10 @@ static void sugov_stop(struct cpufreq_policy *policy)
 
 	irq_work_sync(&sg_policy->irq_work);
 	cancel_work_sync(&sg_policy->work);
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (sg_policy->pragmatica)
+		pragmatica_thermal_stop();
+#endif
 	ems_cl1_budget_governor_changed(policy->cpu);
 }
 

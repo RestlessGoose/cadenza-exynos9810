@@ -22,6 +22,7 @@ struct pragmatica_domain {
 	unsigned int nr_classes, legacy_capacity;
 	unsigned int reference_capacity[PRAGMATICA_NR_CLASSES];
 	const void *provider_data;
+	bool power_uw;
 };
 
 struct pragmatica_opp {
@@ -66,6 +67,7 @@ struct pragmatica_load {
 struct pragmatica_activity {
 	u64 wall_us;
 	u64 idle_us;
+	u64 read_us;
 };
 
 #ifdef CONFIG_SCHED_EMS
