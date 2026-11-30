@@ -41,7 +41,9 @@ struct list_head;
 extern struct pragmatica_params pragmatica_params;
 void pragmatica_params_snapshot(struct pragmatica_params *params, unsigned int *generation);
 bool pragmatica_params_read_dt(struct device_node *node);
-struct gov_attr_set *pragmatica_attrs_get(struct cpufreq_policy *policy, struct list_head *hook);
+unsigned int pragmatica_policy_energy_weight(struct cpufreq_policy *policy);
+struct gov_attr_set *pragmatica_attrs_get(struct cpufreq_policy *policy, struct list_head *hook,
+					const unsigned int **energy_weight);
 void pragmatica_attrs_put(struct gov_attr_set *attrs, struct list_head *hook);
 
 #endif

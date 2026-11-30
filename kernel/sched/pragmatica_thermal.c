@@ -521,6 +521,12 @@ static void thermal_workfn(struct work_struct *work)
 	spin_unlock(&sample_lock);
 }
 
+void pragmatica_thermal_request_refresh(void)
+{
+	if (READ_ONCE(started) && !READ_ONCE(suspended))
+		mod_delayed_work(system_freezable_wq, &thermal_work, 0);
+}
+
 void pragmatica_thermal_params_changed(void)
 {
 	spin_lock(&sample_lock);

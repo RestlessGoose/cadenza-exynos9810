@@ -270,6 +270,21 @@ unsigned int pragmatica_resolve_freq(struct cpufreq_policy *policy,
 	return pragmatica_round_freq(policy, table, clamp(target, lower, upper), upper);
 }
 
+unsigned int pragmatica_weight_freq(struct cpufreq_policy *policy,
+				    const struct pragmatica_freq_table *table,
+				    unsigned int demand, unsigned int energy, unsigned int weight)
+{
+	unsigned int target, freq;
+
+	if (!weight || energy <= demand)
+		return demand;
+	if (weight == 100)
+		return energy;
+	target = demand + div_u64((u64)(energy - demand) * weight, 100);
+	freq = pragmatica_resolve_freq(policy, table, target, target);
+	return freq ?: demand;
+}
+
 static u32 pragmatica_ratio_scale(unsigned int ref)
 {
 	return DIV_ROUND_UP(SCHED_CAPACITY_SCALE << PRAGMATICA_RATIO_SHIFT, ref);
@@ -439,7 +454,8 @@ static int pragmatica_score(const struct pragmatica_load *load,
 
 unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
 				   const struct pragmatica_freq_table *table,
-				   const struct pragmatica_load *load, unsigned int ceiling)
+				   const struct pragmatica_load *load, unsigned int ceiling,
+				   unsigned int floor)
 {
 	unsigned int lower, upper, first, last, i, best = 0, highest = 0;
 	unsigned int best_duration = UINT_MAX, duration;
@@ -450,6 +466,7 @@ unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
 	    !arch_scale_freq_invariant())
 		return 0;
 	pragmatica_freq_limits(policy, table, ceiling, &lower, &upper);
+	lower = max(lower, floor);
 	if (cpufreq_boost_enabled()) {
 		first = 0;
 		last = table->nr_all;

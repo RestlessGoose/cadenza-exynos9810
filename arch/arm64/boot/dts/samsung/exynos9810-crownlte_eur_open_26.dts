@@ -6698,6 +6698,7 @@
 / {
 	cpufreq {
 		domain@0 {
+			cadenza,pragmatica-energy-weight-pct = <0>;
 			cadenza,extra-low-opp-khz = <208000 299000>;
 			cadenza,extra-high-opp-khz = <1950000 2002000>;
 		};

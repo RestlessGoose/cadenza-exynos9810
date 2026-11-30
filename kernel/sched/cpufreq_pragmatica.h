@@ -54,7 +54,7 @@ struct pragmatica_demand {
 	unsigned long peak_util, peak_capacity;
 	/* Sum of per-CPU demand ratios in Q10. May exceed one CPU. */
 	u64 total;
-	bool deadline;
+	bool deadline, burst;
 };
 
 struct pragmatica_load {
@@ -94,8 +94,12 @@ void pragmatica_add_work(struct pragmatica_load *load,
 			const struct pragmatica_workload *workload, bool burst);
 unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
 				   const struct pragmatica_freq_table *table,
-				   const struct pragmatica_load *load, unsigned int ceiling);
+				   const struct pragmatica_load *load, unsigned int ceiling,
+				   unsigned int floor);
 
+unsigned int pragmatica_weight_freq(struct cpufreq_policy *policy,
+				    const struct pragmatica_freq_table *table,
+				    unsigned int demand, unsigned int energy, unsigned int weight);
 unsigned int pragmatica_resolve_freq(struct cpufreq_policy *policy,
 				     const struct pragmatica_freq_table *table,
 				     unsigned int target, unsigned int ceiling);
