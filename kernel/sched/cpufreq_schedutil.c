@@ -47,7 +47,7 @@ struct sugov_policy {
 	struct sugov_tunables *tunables;
 	struct list_head tunables_hook;
 
-	raw_spinlock_t update_lock;  /* For shared policies */
+	raw_spinlock_t update_lock;
 	u64 last_freq_update_time;
 	s64 min_rate_limit_ns;
 	s64 up_rate_delay_ns;
@@ -67,8 +67,7 @@ struct sugov_policy {
 	unsigned int applied_freq;
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	struct gov_attr_set *pragmatica_attrs;
-	const unsigned int *energy_weight;
-	unsigned int energy_weight_default;
+	const struct pragmatica_policy_params *pragmatica_params;
 	struct pragmatica_freq_table *pragmatica_freqs;
 	struct pragmatica_demand demand;
 	struct pragmatica_load load;
@@ -91,6 +90,7 @@ struct sugov_cpu {
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	struct pragmatica_workload workload;
+	u64 iowait_until;
 #endif
 
 	/* The field below is for single-CPU policies only. */
@@ -126,13 +126,13 @@ static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time)
 {
 	s64 delta_ns;
 
-	if (smp_load_acquire(&sg_policy->work_in_progress))
-		return false;
-
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	if (sg_policy->pragmatica)
 		return true;
 #endif
+	if (smp_load_acquire(&sg_policy->work_in_progress))
+		return false;
+
 	if (unlikely(sg_policy->need_freq_update)) {
 		sg_policy->need_freq_update = false;
 		/*
@@ -185,7 +185,7 @@ static void sugov_update_commit(struct sugov_policy *sg_policy, u64 time,
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	if (sg_policy->pragmatica) {
 		unsigned int current_freq, ceiling = pragmatica_policy_ceiling(sg_policy);
-		unsigned int weight = READ_ONCE(*sg_policy->energy_weight);
+		unsigned int weight = READ_ONCE(sg_policy->pragmatica_params->energy_weight);
 
 		next_freq = pragmatica_resolve_freq(policy, sg_policy->pragmatica_freqs,
 						  next_freq, ceiling);
@@ -204,6 +204,11 @@ static void sugov_update_commit(struct sugov_policy *sg_policy, u64 time,
 								  max(next_freq, fit), energy_freq, weight);
 		}
 		WRITE_ONCE(sg_policy->raw_target, next_freq);
+		/* Replace a pending request, including a return to the current OPP. */
+		if (sg_policy->work_in_progress) {
+			WRITE_ONCE(sg_policy->next_freq, next_freq);
+			return;
+		}
 		current_freq = READ_ONCE(policy->cur);
 		if (next_freq == current_freq) {
 			WRITE_ONCE(sg_policy->next_freq, next_freq);
@@ -283,10 +288,11 @@ static unsigned int get_next_freq(struct sugov_policy *sg_policy,
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	if (sg_policy->pragmatica) {
-		unsigned int headroom = READ_ONCE(pragmatica_params.demand_pct);
+		const struct pragmatica_policy_params *params = sg_policy->pragmatica_params;
+		unsigned int headroom = READ_ONCE(params->demand_pct);
 
 		if (sg_policy->demand.burst)
-			headroom += headroom * READ_ONCE(pragmatica_params.race_pct) / 100;
+			headroom += headroom * READ_ONCE(params->race_pct) / 100;
 		return max ? min_t(u64, UINT_MAX, div64_ul((u64)freq * util * (100 + headroom),
 							 max * 100)) : 0;
 	}
@@ -336,6 +342,14 @@ static void sugov_get_util(unsigned long *util, unsigned long *max, u64 time)
 static void sugov_set_iowait_boost(struct sugov_cpu *sg_cpu, u64 time,
 				   unsigned int flags)
 {
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (sg_cpu->sg_policy->pragmatica) {
+		/* Enqueue can publish demand just after the I/O-wait hint. */
+		if (flags & SCHED_CPUFREQ_IOWAIT)
+			sg_cpu->iowait_until = time + TICK_NSEC;
+		return;
+	}
+#endif
 	if (flags & SCHED_CPUFREQ_IOWAIT) {
 		sg_cpu->iowait_boost = sg_cpu->iowait_boost_max;
 	} else if (sg_cpu->iowait_boost) {
@@ -365,6 +379,14 @@ static void sugov_iowait_boost(struct sugov_cpu *sg_cpu, unsigned long *util,
 	}
 	sg_cpu->iowait_boost >>= 1;
 }
+
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+static bool pragmatica_burst(const struct sugov_cpu *sg_cpu,
+			    const struct pragmatica_workload *workload, u64 time)
+{
+	return workload->burst || (s64)(sg_cpu->iowait_until - time) > 0;
+}
+#endif
 
 #ifdef CONFIG_NO_HZ_COMMON
 static bool sugov_cpu_is_busy(struct sugov_cpu *sg_cpu)
@@ -400,6 +422,7 @@ static void sugov_update_single(struct update_util_data *hook, u64 time,
 		struct pragmatica_workload workload;
 		bool deadline = flags & SCHED_CPUFREQ_DL;
 
+		raw_spin_lock(&sg_policy->update_lock);
 		sg_policy->demand = (struct pragmatica_demand) {};
 		pragmatica_begin_load(sg_policy->pragmatica_freqs, &sg_policy->load);
 		if (deadline) {
@@ -407,14 +430,14 @@ static void sugov_update_single(struct update_util_data *hook, u64 time,
 			next_f = policy->cpuinfo.max_freq;
 		} else {
 			pragmatica_read_demand(cpu_rq(smp_processor_id()), &util, &max, &workload);
-			sugov_iowait_boost(sg_cpu, &util, &max);
 			pragmatica_add_demand(&sg_policy->demand, util, max, false);
 			sg_policy->demand.burst = util &&
-				(workload.burst || (flags & SCHED_CPUFREQ_IOWAIT));
+				pragmatica_burst(sg_cpu, &workload, time);
 			pragmatica_add_work(&sg_policy->load, &workload);
 			next_f = get_next_freq(sg_policy, util, max);
 		}
 		sugov_update_commit(sg_policy, time, next_f);
+		raw_spin_unlock(&sg_policy->update_lock);
 		return;
 	}
 #endif
@@ -465,13 +488,12 @@ static unsigned int sugov_next_freq_shared(struct sugov_cpu *sg_cpu, u64 time)
 		if (sg_policy->pragmatica) {
 			j_util = j_sg_cpu->util;
 			j_max = j_sg_cpu->max;
-			sugov_iowait_boost(j_sg_cpu, &j_util, &j_max);
 			pragmatica_add_demand(&demand, j_util, j_max,
 					      j_sg_cpu->flags & SCHED_CPUFREQ_DL);
 			if (j_max) {
 				bool burst = j_util && delta_ns <= TICK_NSEC &&
-					     (j_sg_cpu->workload.burst ||
-					      (j_sg_cpu->flags & SCHED_CPUFREQ_IOWAIT));
+					     pragmatica_burst(j_sg_cpu, &j_sg_cpu->workload,
+							      time);
 
 				demand.burst |= burst;
 				pragmatica_add_work(&sg_policy->load, &j_sg_cpu->workload);
@@ -547,23 +569,59 @@ static void sugov_update_shared(struct update_util_data *hook, u64 time,
 	raw_spin_unlock(&sg_policy->update_lock);
 }
 
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+static void pragmatica_work_done(struct sugov_policy *sg_policy, unsigned int requested,
+				int ret)
+{
+	unsigned long flags;
+	bool changed;
+
+	raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
+	changed = requested != sg_policy->next_freq;
+	if (!changed) {
+		if (ret)
+			WRITE_ONCE(sg_policy->next_freq, READ_ONCE(sg_policy->policy->cur));
+		sg_policy->work_in_progress = false;
+	}
+	raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
+
+	if (changed)
+		queue_work(system_highpri_wq, &sg_policy->work);
+}
+#endif
+
 static void sugov_work(struct work_struct *work)
 {
 	struct sugov_policy *sg_policy = container_of(work, struct sugov_policy, work);
 	struct cpufreq_policy *policy = sg_policy->policy;
 	unsigned int target = READ_ONCE(sg_policy->next_freq);
 	int ret;
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	unsigned int requested = 0;
+#endif
 
 	mutex_lock(&sg_policy->work_lock);
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	if (sg_policy->pragmatica)
+	if (sg_policy->pragmatica) {
+		requested = READ_ONCE(sg_policy->next_freq);
 		target = pragmatica_resolve_freq(policy, sg_policy->pragmatica_freqs,
-					       target, pragmatica_policy_ceiling(sg_policy));
+					       requested, pragmatica_policy_ceiling(sg_policy));
+	}
 	if (sg_policy->pragmatica && target == READ_ONCE(policy->cur))
 		ret = 0;
 	else
 #endif
 		ret = target ? __cpufreq_driver_target(policy, target, CPUFREQ_RELATION_L) : -ERANGE;
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (sg_policy->pragmatica) {
+		if (!ret)
+			sg_policy->applied_freq = READ_ONCE(policy->cur);
+		pragmatica_prepare_energy(policy, sg_policy->pragmatica_freqs);
+		mutex_unlock(&sg_policy->work_lock);
+		pragmatica_work_done(sg_policy, requested, ret);
+		return;
+	}
+#endif
 	if (ret) {
 		/*
 		 * Retry under the normal rate limits. Compare direction with
@@ -572,13 +630,6 @@ static void sugov_work(struct work_struct *work)
 		WRITE_ONCE(sg_policy->next_freq, READ_ONCE(policy->cur));
 		sg_policy->cached_raw_freq = UINT_MAX;
 	}
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	if (sg_policy->pragmatica) {
-		if (!ret)
-			sg_policy->applied_freq = READ_ONCE(policy->cur);
-		pragmatica_prepare_energy(policy, sg_policy->pragmatica_freqs);
-	}
-#endif
 	mutex_unlock(&sg_policy->work_lock);
 
 	smp_store_release(&sg_policy->work_in_progress, false);
@@ -589,6 +640,12 @@ static void sugov_irq_work(struct irq_work *irq_work)
 	struct sugov_policy *sg_policy;
 
 	sg_policy = container_of(irq_work, struct sugov_policy, irq_work);
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (sg_policy->pragmatica) {
+		queue_work(system_highpri_wq, &sg_policy->work);
+		return;
+	}
+#endif
 	schedule_work(&sg_policy->work);
 }
 
@@ -814,10 +871,8 @@ static int sugov_init(struct cpufreq_policy *policy)
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	if (policy->governor == &pragmatica_gov) {
-		sg_policy->energy_weight_default = pragmatica_policy_energy_weight(policy);
-		sg_policy->energy_weight = &sg_policy->energy_weight_default;
 		sg_policy->pragmatica_attrs = pragmatica_attrs_get(policy, &sg_policy->tunables_hook,
-								  &sg_policy->energy_weight);
+								  &sg_policy->pragmatica_params);
 		if (IS_ERR(sg_policy->pragmatica_attrs)) {
 			ret = PTR_ERR(sg_policy->pragmatica_attrs);
 			sugov_policy_free(sg_policy);

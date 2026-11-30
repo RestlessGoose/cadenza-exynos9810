@@ -116,21 +116,64 @@ static struct governor_attr name##_attr = __ATTR_RW(name);
 PRAGMATICA_PARAMS(PRAGMATICA_ATTR)
 #undef PRAGMATICA_ATTR
 
+struct pragmatica_attr_set {
+	struct gov_attr_set attrs;
+	struct pragmatica_policy_params params;
+};
+
+static struct pragmatica_attr_set *pragmatica_attr_set(struct gov_attr_set *attrs)
+{
+	return container_of(attrs, struct pragmatica_attr_set, attrs);
+}
+
+static ssize_t pragmatica_policy_store(u32 *slot, const char *buf, size_t count)
+{
+	u32 value;
+	int ret = kstrtou32(buf, 10, &value);
+
+	if (ret)
+		return ret;
+	if (value > 100)
+		return -ERANGE;
+	WRITE_ONCE(*slot, value);
+	return count;
+}
+
+#define PRAGMATICA_POLICY_ATTR(field, name, dt, def)				\
+static ssize_t name##_show(struct gov_attr_set *attrs, char *buf)			\
+{										\
+	return sprintf(buf, "%u\n", READ_ONCE(pragmatica_attr_set(attrs)->params.field)); \
+}										\
+static ssize_t name##_store(struct gov_attr_set *attrs, const char *buf, size_t n)	\
+{										\
+	return pragmatica_policy_store(&pragmatica_attr_set(attrs)->params.field, buf, n); \
+}										\
+static struct governor_attr name##_attr = __ATTR_RW(name);
+PRAGMATICA_POLICY_PARAMS(PRAGMATICA_POLICY_ATTR)
+#undef PRAGMATICA_POLICY_ATTR
+
 #define PRAGMATICA_ATTR_PTR(field, name, dt, def, lo, hi, required) &name##_attr.attr,
+#define PRAGMATICA_POLICY_ATTR_PTR(field, name, dt, def) &name##_attr.attr,
 static struct attribute *pragmatica_attrs[] = {
 	PRAGMATICA_PARAMS(PRAGMATICA_ATTR_PTR)
+	PRAGMATICA_POLICY_PARAMS(PRAGMATICA_POLICY_ATTR_PTR)
 	NULL,
 };
 #undef PRAGMATICA_ATTR_PTR
+#undef PRAGMATICA_POLICY_ATTR_PTR
 
-unsigned int pragmatica_policy_energy_weight(struct cpufreq_policy *policy)
+static void pragmatica_policy_read_dt(struct cpufreq_policy *policy,
+				    struct pragmatica_policy_params *params)
 {
 	struct device_node *node;
 	cpumask_var_t cpus;
-	unsigned int weight = 100;
+
+#define PRAGMATICA_POLICY_DEFAULT(field, name, dt, def) params->field = def;
+	PRAGMATICA_POLICY_PARAMS(PRAGMATICA_POLICY_DEFAULT)
+#undef PRAGMATICA_POLICY_DEFAULT
 
 	if (!zalloc_cpumask_var(&cpus, GFP_KERNEL))
-		return weight;
+		return;
 
 	for_each_node_by_type(node, "cpufreq-domain") {
 		const char *siblings;
@@ -141,49 +184,17 @@ unsigned int pragmatica_policy_energy_weight(struct cpufreq_policy *policy)
 		    cpulist_parse(siblings, cpus) ||
 		    !cpumask_equal(cpus, policy->related_cpus))
 			continue;
-		if (of_property_count_u32_elems(node, "cadenza,pragmatica-energy-weight-pct") == 1 &&
-		    !of_property_read_u32(node, "cadenza,pragmatica-energy-weight-pct", &value) &&
-		    value <= 100)
-			weight = value;
+#define PRAGMATICA_POLICY_READ(field, name, dt, def)			\
+		if (of_property_count_u32_elems(node, dt) == 1 &&		\
+		    !of_property_read_u32(node, dt, &value) && value <= 100)	\
+			params->field = value;
+		PRAGMATICA_POLICY_PARAMS(PRAGMATICA_POLICY_READ)
+#undef PRAGMATICA_POLICY_READ
 		of_node_put(node);
 		break;
 	}
 	free_cpumask_var(cpus);
-	return weight;
 }
-
-struct pragmatica_attr_set {
-	struct gov_attr_set attrs;
-	unsigned int energy_weight;
-};
-
-static struct pragmatica_attr_set *pragmatica_attr_set(struct gov_attr_set *attrs)
-{
-	return container_of(attrs, struct pragmatica_attr_set, attrs);
-}
-
-static ssize_t energy_weight_pct_show(struct gov_attr_set *attrs, char *buf)
-{
-	return sprintf(buf, "%u\n", READ_ONCE(pragmatica_attr_set(attrs)->energy_weight));
-}
-
-static ssize_t energy_weight_pct_store(struct gov_attr_set *attrs, const char *buf, size_t count)
-{
-	u32 value;
-	int ret = kstrtou32(buf, 10, &value);
-
-	if (ret)
-		return ret;
-	if (value > 100)
-		return -ERANGE;
-	WRITE_ONCE(pragmatica_attr_set(attrs)->energy_weight, value);
-	return count;
-}
-
-static struct governor_attr energy_weight_pct_attr = __ATTR_RW(energy_weight_pct);
-
-static DEFINE_MUTEX(attrs_lock);
-static struct gov_attr_set *shared_attrs;
 
 static void pragmatica_attrs_release(struct kobject *kobj)
 {
@@ -197,48 +208,30 @@ static struct kobj_type pragmatica_attr_type = {
 };
 
 struct gov_attr_set *pragmatica_attrs_get(struct cpufreq_policy *policy, struct list_head *hook,
-					const unsigned int **energy_weight)
+					const struct pragmatica_policy_params **params)
 {
 	struct pragmatica_attr_set *options;
 	struct gov_attr_set *attrs;
 	int ret;
 
-	mutex_lock(&attrs_lock);
-	if (shared_attrs) {
-		attrs = shared_attrs;
-		gov_attr_set_get(attrs, hook);
-		goto out;
-	}
-
 	options = kzalloc(sizeof(*options), GFP_KERNEL);
-	if (!options) {
-		attrs = ERR_PTR(-ENOMEM);
-		goto out;
-	}
+	if (!options)
+		return ERR_PTR(-ENOMEM);
+
 	attrs = &options->attrs;
-	options->energy_weight = **energy_weight;
+	pragmatica_policy_read_dt(policy, &options->params);
 	gov_attr_set_init(attrs, hook);
 	ret = kobject_init_and_add(&attrs->kobj, &pragmatica_attr_type,
-				   get_governor_parent_kobj(policy), "pragmatica");
-	if (!ret && have_governor_per_policy())
-		ret = sysfs_create_file(&attrs->kobj, &energy_weight_pct_attr.attr);
+				   &policy->kobj, "pragmatica");
 	if (ret) {
 		gov_attr_set_put(attrs, hook);
-		attrs = ERR_PTR(ret);
-	} else if (have_governor_per_policy()) {
-		*energy_weight = &options->energy_weight;
-	} else {
-		shared_attrs = attrs;
+		return ERR_PTR(ret);
 	}
-out:
-	mutex_unlock(&attrs_lock);
+	*params = &options->params;
 	return attrs;
 }
 
 void pragmatica_attrs_put(struct gov_attr_set *attrs, struct list_head *hook)
 {
-	mutex_lock(&attrs_lock);
-	if (!gov_attr_set_put(attrs, hook) && shared_attrs == attrs)
-		shared_attrs = NULL;
-	mutex_unlock(&attrs_lock);
+	gov_attr_set_put(attrs, hook);
 }

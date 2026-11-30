@@ -9,8 +9,6 @@
 
 /* Field, sysfs name, DT name, default, minimum, maximum, required in DT. */
 #define PRAGMATICA_PARAMS(X) \
-	X(demand_pct, demand_headroom_pct, "demand-headroom-pct", 25, 0, 100, false) \
-	X(race_pct, race_to_idle_pct, "race-to-idle-pct", 100, 0, 100, false) \
 	X(budget_ms, sustainable_update_ms, "sustainable-update-ms", 5000, 1000, 60000, false) \
 	X(budget_pct, sustainable_power_pct, "sustainable-power-pct", 100, 1, 100, false) \
 	X(sample_ms, thermal_sample_ms, "thermal-sample-ms", 1000, 250, 5000, false) \
@@ -32,6 +30,18 @@ struct pragmatica_params {
 };
 #undef PRAGMATICA_FIELD
 
+/* Field, sysfs name, CPUFreq domain DT name, default percentage. */
+#define PRAGMATICA_POLICY_PARAMS(X) \
+	X(demand_pct, demand_headroom_pct, "cadenza,pragmatica-demand-headroom-pct", 25) \
+	X(race_pct, race_to_idle_pct, "cadenza,pragmatica-race-to-idle-pct", 100) \
+	X(energy_weight, energy_weight_pct, "cadenza,pragmatica-energy-weight-pct", 100)
+
+#define PRAGMATICA_POLICY_FIELD(field, name, dt, def) u32 field;
+struct pragmatica_policy_params {
+	PRAGMATICA_POLICY_PARAMS(PRAGMATICA_POLICY_FIELD)
+};
+#undef PRAGMATICA_POLICY_FIELD
+
 struct cpufreq_policy;
 struct device_node;
 struct gov_attr_set;
@@ -40,9 +50,8 @@ struct list_head;
 extern struct pragmatica_params pragmatica_params;
 void pragmatica_params_snapshot(struct pragmatica_params *params, unsigned int *generation);
 bool pragmatica_params_read_dt(struct device_node *node);
-unsigned int pragmatica_policy_energy_weight(struct cpufreq_policy *policy);
 struct gov_attr_set *pragmatica_attrs_get(struct cpufreq_policy *policy, struct list_head *hook,
-					const unsigned int **energy_weight);
+					const struct pragmatica_policy_params **params);
 void pragmatica_attrs_put(struct gov_attr_set *attrs, struct list_head *hook);
 
 #endif
