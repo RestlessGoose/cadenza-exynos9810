@@ -22,10 +22,10 @@
 static struct cpumask pe_cpus, pe_reserved;
 static DEFINE_RAW_SPINLOCK(pe_lock);
 static unsigned int pe_limits[CADENZA_PE_MAX_CPUS + 1];
-static unsigned int pe_board_max, pe_safe_limit, pe_cal_id;
+static const unsigned int pe_safe_limit = 1794000;
+static unsigned int pe_cal_id;
 static unsigned int pe_dt_max, pe_dt_policy_max, pe_cal_max;
-static unsigned int pe_opp_max, pe_table_max;
-static int pe_opp_max_status;
+static unsigned int pe_table_max;
 static unsigned int pe_dt_ceilings[CADENZA_PE_MAX_CPUS];
 static unsigned int pe_count;
 static bool pe_ready, pe_attempted, pe_suspended, pe_uncertain;
@@ -50,7 +50,6 @@ static void pe_notify(void)
 enum pe_admission {
 	PE_NOT_REQUESTED,
 	PE_UNSUPPORTED_BOARD,
-	PE_STATIC_POLICY_MISMATCH,
 	PE_MISSING_DT,
 	PE_INVALID_DT,
 	PE_MISSING_OPP,
@@ -62,10 +61,9 @@ static unsigned int pe_missing_opp;
 static const char * const pe_admission_name[] = {
 	[PE_NOT_REQUESTED] = "not_requested",
 	[PE_UNSUPPORTED_BOARD] = "unsupported_board",
-	[PE_STATIC_POLICY_MISMATCH] = "static_policy_mismatch",
 	[PE_MISSING_DT] = "missing_dt",
 	[PE_INVALID_DT] = "invalid_dt",
-	[PE_MISSING_OPP] = "missing_cal_opp",
+	[PE_MISSING_OPP] = "missing_admitted_opp",
 	[PE_ADMITTED] = "admitted",
 };
 
@@ -80,14 +78,13 @@ static unsigned int pe_nominal_limit(void)
 {
 	return cadenza_pe_limit(pe_limits, smp_load_acquire(&pe_count),
 				pe_safe_limit,
-				READ_ONCE(pe_uncertain) || READ_ONCE(pe_suspended));
+				pe_admission != PE_ADMITTED || READ_ONCE(pe_uncertain) ||
+				READ_ONCE(pe_suspended));
 }
 
 static unsigned int pe_applicable_max(void)
 {
-	if (pe_admission == PE_ADMITTED)
-		return pe_table_max;
-	return min(pe_table_max, pe_board_max);
+	return min(pe_table_max, pe_dt_policy_max);
 }
 
 unsigned int cadenza_pe_ceiling(unsigned int cpu)
@@ -143,7 +140,7 @@ void cadenza_pe_uncertain_cpu(unsigned int cpu)
 	WRITE_ONCE(pe_uncertain, true);
 	pe_notify();
 	atomic_inc(&pe_rejected);
-	pr_warn("cadenza-pe: CPU%u power state uncertain, holding quad ceiling\n", cpu);
+	pr_warn("cadenza-pe: CPU%u power state uncertain, holding safe ceiling\n", cpu);
 }
 
 void cadenza_pe_update_capacity(unsigned int cpu)
@@ -163,20 +160,6 @@ void cadenza_pe_update_capacity(unsigned int cpu)
 	rcu_read_unlock();
 }
 
-static int pe_policy(struct notifier_block *nb, unsigned long event, void *data)
-{
-	struct cpufreq_policy *policy = data;
-
-	if (event == CPUFREQ_ADJUST && cpumask_test_cpu(policy->cpu, &pe_cpus))
-		cpufreq_verify_within_limits(policy, 0, cadenza_pe_ceiling(policy->cpu));
-	return NOTIFY_OK;
-}
-
-static struct notifier_block pe_policy_nb = {
-	.notifier_call = pe_policy,
-};
-
-/* Fast hotplug can reserve a batch before any secondary starts. */
 static void pe_track(int cpu, bool reserve)
 {
 	struct cpumask count;
@@ -325,7 +308,7 @@ static bool pe_has_opp(const struct cpufreq_frequency_table *table,
 
 static enum pe_admission pe_select_profile(bool requested, bool crown_v06,
 					   unsigned int revision,
-					   int opp_max_status, int ceiling_count,
+					   int ceiling_count,
 					   const struct cpufreq_frequency_table *table)
 {
 	unsigned int candidate[CADENZA_PE_MAX_CPUS + 1];
@@ -336,23 +319,14 @@ static enum pe_admission pe_select_profile(bool requested, bool crown_v06,
 		return PE_NOT_REQUESTED;
 	if (!crown_v06 || revision != 26)
 		return PE_UNSUPPORTED_BOARD;
-	/* Replace only the known rev-26 static policy, preserving other DT limits. */
-	if (pe_dt_max != 1924000 || pe_dt_policy_max != 1924000 ||
-	    pe_safe_limit != min(pe_cal_max, 1794000U))
-		return PE_STATIC_POLICY_MISMATCH;
-	if (opp_max_status == -ENOENT || ceiling_count == -ENOENT)
+	if (ceiling_count == -ENOENT)
 		return PE_MISSING_DT;
-	if ((opp_max_status && opp_max_status != -ENODATA) ||
-	    ceiling_count != CADENZA_PE_MAX_CPUS)
+	if (ceiling_count != CADENZA_PE_MAX_CPUS)
 		return PE_INVALID_DT;
 	candidate[0] = pe_dt_ceilings[CADENZA_PE_MAX_CPUS - 1];
 	memcpy(candidate + 1, pe_dt_ceilings, sizeof(pe_dt_ceilings));
-	if (!cadenza_pe_limits_valid(candidate) || candidate[1] > pe_opp_max)
+	if (!cadenza_pe_limits_valid(candidate) || candidate[1] > pe_dt_max)
 		return PE_INVALID_DT;
-	if (opp_max_status == -ENODATA) {
-		pe_missing_opp = pe_opp_max;
-		return PE_MISSING_OPP;
-	}
 	if (!table || !pe_has_opp(table, pe_safe_limit)) {
 		pe_missing_opp = pe_safe_limit;
 		return PE_MISSING_OPP;
@@ -364,21 +338,18 @@ static enum pe_admission pe_select_profile(bool requested, bool crown_v06,
 		}
 	}
 
-	/* On this DT, the dynamic count policy replaces the static ACME policy. */
 	memcpy(pe_limits, candidate, sizeof(pe_limits));
 	return PE_ADMITTED;
 }
 
-int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id, struct device_node *domain,
-			  unsigned int opp_max, int opp_max_status,
+int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
+			  struct device_node *domain,
 			  const struct cpufreq_frequency_table *table)
 {
-	static const char * const props[] = { "dual_freq", "triple_freq", "quad_freq" };
 	const struct cpufreq_frequency_table *entry;
-	struct device_node *node;
-	unsigned long maximum;
-	u32 value, revision = 0;
-	int ceiling_count = -ENOENT, i, ret = -EINVAL;
+	unsigned int revision = 0;
+	bool safe_opp = false;
+	int ceiling_count = -ENOENT, i, ret;
 
 	WRITE_ONCE(pe_attempted, true);
 	if (!cpus || !table ||
@@ -388,34 +359,22 @@ int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id, stru
 	    !cpumask_subset(cpus, cpu_possible_mask) ||
 	    cpumask_intersects(cpus, cpu_coregroup_mask(0)))
 		return -EINVAL;
-	cpufreq_for_each_valid_entry(entry, table)
+
+	pe_cal_max = cal_dfs_get_max_freq(cal_id);
+	if (!pe_cal_max || pe_cal_max > INT_MAX)
+		return -EINVAL;
+
+	cpufreq_for_each_valid_entry(entry, table) {
 		pe_table_max = max(pe_table_max, entry->frequency);
-	if (!pe_table_max)
+		if (entry->frequency <= min(pe_dt_policy_max, pe_safe_limit))
+			safe_opp = true;
+	}
+	if (!safe_opp)
 		return -ENODATA;
 
-	node = of_find_node_by_name(NULL, "hotplug_governor");
-	if (!node)
-		return -ENODEV;
-	if (of_property_read_u32(node, "cal-id", &value) || value != cal_id)
-		goto put_node;
-	maximum = cal_dfs_get_max_freq(cal_id);
-	if (!maximum || maximum > INT_MAX)
-		goto put_node;
-	pe_limits[1] = maximum;
-	for (i = 0; i < ARRAY_SIZE(props); i++) {
-		if (of_property_read_u32(node, props[i], &value) || !value)
-			goto put_node;
-		pe_limits[i + 2] = min_t(unsigned long, value, maximum);
-	}
-	pe_limits[0] = pe_limits[4];
-	if (!cadenza_pe_limits_valid(pe_limits))
-		goto put_node;
+	for (i = 0; i < ARRAY_SIZE(pe_limits); i++)
+		pe_limits[i] = pe_safe_limit;
 
-	pe_safe_limit = pe_limits[4];
-	pe_cal_max = maximum;
-	pe_board_max = min(pe_dt_max, pe_dt_policy_max);
-	pe_opp_max = opp_max;
-	pe_opp_max_status = opp_max_status;
 	if (of_find_property(domain, "cadenza,protected-m3-ceilings-khz", NULL)) {
 		ceiling_count = of_property_count_u32_elems(domain, "cadenza,protected-m3-ceilings-khz");
 		if (ceiling_count == CADENZA_PE_MAX_CPUS &&
@@ -426,18 +385,15 @@ int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id, stru
 	of_property_read_u32(of_root, "model_info-hw_rev", &revision);
 	pe_admission = pe_select_profile(IS_ENABLED(CONFIG_CADENZA_POWER_ENVELOPE_EXPERIMENTAL),
 					 of_machine_is_compatible("Samsung, Crown rev0.6"),
-					 revision, opp_max_status, ceiling_count, table);
+					 revision, ceiling_count, table);
 	if (pe_admission != PE_NOT_REQUESTED && pe_admission != PE_ADMITTED)
 		pr_warn("cadenza-pe: conservative fallback (%s, revision %u, missing OPP %u kHz)\n",
 			pe_admission_name[pe_admission], revision, pe_missing_opp);
 	pe_cal_id = cal_id;
 	cpumask_copy(&pe_cpus, cpus);
-	ret = cpufreq_register_notifier(&pe_policy_nb, CPUFREQ_POLICY_NOTIFIER);
-	if (ret)
-		goto put_node;
 	ret = register_pm_notifier(&pe_pm_nb);
 	if (ret)
-		goto unregister_policy;
+		return ret;
 
 	cpu_maps_update_begin();
 	pe_track(-1, false);
@@ -451,34 +407,14 @@ int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id, stru
 	pr_info("cadenza-pe: ready, %s ceilings %u/%u/%u/%u kHz, applicable max %u kHz\n",
 		pe_admission == PE_ADMITTED ? "experimental" : "conservative",
 		pe_limits[1], pe_limits[2], pe_limits[3], pe_limits[4], pe_applicable_max());
-	goto put_node;
+	return 0;
 
 unregister_pm:
 	unregister_pm_notifier(&pe_pm_nb);
-unregister_policy:
-	cpufreq_unregister_notifier(&pe_policy_nb, CPUFREQ_POLICY_NOTIFIER);
-put_node:
-	of_node_put(node);
 	return ret;
 }
 
 #ifdef CONFIG_DEBUG_FS
-static const char *pe_opp_status_name(void)
-{
-	switch (pe_opp_max_status) {
-	case 0:
-		return "applied";
-	case -ENOENT:
-		return "missing_dt";
-	case -ENODATA:
-		return "missing_cal_opp";
-	case -ERANGE:
-		return "no_opp_at_or_below_cap";
-	default:
-		return "invalid_dt";
-	}
-}
-
 static int pe_show(struct seq_file *m, void *unused)
 {
 	unsigned int nominal, online, ceiling, policy_max, runtime_bound;
@@ -504,19 +440,18 @@ static int pe_show(struct seq_file *m, void *unused)
 		   cpumask_pr_args(&mask), cpumask_weight(&mask), READ_ONCE(pe_count),
 		   cpumask_pr_args(&pe_reserved), READ_ONCE(pe_suspended),
 		   READ_ONCE(pe_uncertain), atomic_read(&pe_rejected));
-	seq_printf(m, "profile=%s nominal_khz=%u/%u/%u/%u applicable_nominal_khz=%u safe_limit_khz=%u board_max_khz=%u ceiling_khz=%u policy_max_khz=%u\n",
+	seq_printf(m, "profile=%s nominal_khz=%u/%u/%u/%u applicable_nominal_khz=%u safe_limit_khz=%u static_max_khz=%u ceiling_khz=%u policy_max_khz=%u\n",
 		   pe_admission == PE_ADMITTED ? "experimental" : "conservative",
 		   pe_limits[1], pe_limits[2], pe_limits[3], pe_limits[4],
-		   nominal, pe_safe_limit, pe_admission == PE_ADMITTED ? 0 : pe_board_max,
+		   nominal, pe_safe_limit, pe_applicable_max(),
 		   ceiling, policy_max);
-	seq_printf(m, "dt_max_freq_khz=%u dt_policy_max_khz=%u board_guard=%s cal_max_khz=%u qos_max_khz=%d runtime_upper_bound_khz=%u experimental_requested=%d admission=%s missing_opp_khz=%u\n",
+	seq_printf(m, "dt_max_freq_khz=%u dt_policy_max_khz=%u cal_max_khz=%u qos_max_khz=%d runtime_upper_bound_khz=%u experimental_requested=%d admission=%s missing_opp_khz=%u\n",
 		   pe_dt_max, pe_dt_policy_max,
-		   pe_admission == PE_ADMITTED ? "dynamic_policy" : "retained_dt",
 		   pe_cal_max, qos_max, runtime_bound,
 		   IS_ENABLED(CONFIG_CADENZA_POWER_ENVELOPE_EXPERIMENTAL),
 		   pe_admission_name[pe_admission], pe_missing_opp);
-	seq_printf(m, "opp_max_khz=%u enumerated_max_khz=%u opp_max_status=%s dt_nominal_khz=%u/%u/%u/%u\n",
-		   pe_opp_max, pe_table_max, pe_opp_status_name(),
+	seq_printf(m, "enumerated_max_khz=%u dt_nominal_khz=%u/%u/%u/%u\n",
+		   pe_table_max,
 		   pe_dt_ceilings[0], pe_dt_ceilings[1],
 		   pe_dt_ceilings[2], pe_dt_ceilings[3]);
 	put_online_cpus();

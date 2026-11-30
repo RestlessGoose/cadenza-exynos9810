@@ -47,13 +47,8 @@ struct exynos_cpufreq_domain {
 	unsigned int			max_freq;
 	unsigned int			base_max_freq;
 	unsigned int			capacity_ref_freq;
-	unsigned int			opp_max_freq;
-	int				opp_max_status;
 	unsigned int			base_min_freq;
 	unsigned int			min_freq;
-#ifdef CONFIG_SEC_PM
-	unsigned int			max_usable_freq;
-#endif
 	unsigned int			boot_freq;
 	unsigned int			resume_freq;
 	unsigned int			old;
@@ -93,6 +88,7 @@ struct exynos_cpufreq_domain {
 extern struct exynos_cpufreq_domain
 		*find_domain_cpumask(const struct cpumask *mask);
 extern struct list_head *get_domain_list(void);
+unsigned int exynos_cpufreq_effective_max(struct exynos_cpufreq_domain *domain);
 extern struct exynos_cpufreq_domain *first_domain(void);
 extern struct exynos_cpufreq_domain *last_domain(void);
 extern int exynos_cpufreq_domain_count(void);

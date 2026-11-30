@@ -10,8 +10,8 @@ struct device_node;
 struct notifier_block;
 
 #ifdef CONFIG_CADENZA_POWER_ENVELOPE
-int cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id, struct device_node *domain,
-		    unsigned int opp_max, int opp_max_status,
+int cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
+		    struct device_node *domain,
 		    const struct cpufreq_frequency_table *table);
 unsigned int cadenza_pe_ceiling(unsigned int cpu);
 /* Ceiling observers run in atomic context. */

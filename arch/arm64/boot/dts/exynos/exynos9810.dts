@@ -7337,14 +7337,6 @@
 		fast_hp_cpus = "5-7";
 	};
 
-	hotplug_governor {
-		compatible = "exynos, hotplug_governor";
-		dual_freq = <0x234f10>;
-		triple_freq = <0x1b5fd0>;
-		quad_freq = <0x1b5fd0>;
-		cal-id = <0xb040003>;
-	};
-
 	schedutil_gov {
 
 		domain@0 {

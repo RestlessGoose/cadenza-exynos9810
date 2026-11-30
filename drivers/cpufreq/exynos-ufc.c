@@ -49,11 +49,6 @@ static ssize_t show_cpufreq_table(struct kobject *kobj,
 
 			if (freq == CPUFREQ_ENTRY_INVALID)
 				continue;
-#ifdef CONFIG_SEC_PM
-			if (domain == last_domain() && domain->max_usable_freq)
-				if (freq > domain->max_usable_freq)
-					continue;
-#endif
 
 			count += snprintf(&buf[count], 10, "%d ",
 					freq >> (scale * SCALE_SIZE));
@@ -346,17 +341,8 @@ static ssize_t show_cpufreq_max_limit(struct kobject *kobj,
 	list_for_each_entry_reverse(domain, domains, list) {
 		scale++;
 
-		/* get value of minimum PM QoS */
-		pm_qos_max = pm_qos_request(domain->pm_qos_max_class);
+		pm_qos_max = exynos_cpufreq_effective_max(domain);
 		if (pm_qos_max > 0) {
-			pm_qos_max = min(pm_qos_max, domain->max_freq);
-#ifdef CONFIG_SEC_PM
-			if (domain == last_domain() && domain->max_usable_freq)
-				pm_qos_max = min(pm_qos_max,
-						domain->max_usable_freq);
-#endif
-			pm_qos_max = max(pm_qos_max, domain->min_freq);
-
 			/*
 			 * To manage frequencies of all domains at once,
 			 * scale down frequency as multiple of 4.
