@@ -15,20 +15,15 @@
 #include "cpufreq_pragmatica.h"
 #include "pragmatica_thermal.h"
 #include "pragmatica_budget.h"
+#include "pragmatica_config.h"
 
 #define THERMAL_MAX_UJ		(1ULL << 40)
-#define THERMAL_MAX_G		20000
-#define THERMAL_MAX_CAP		1000000
-#define THERMAL_SENSOR_AGE	(6ULL * NSEC_PER_SEC)
 #define THERMAL_MAX_ZONES	8
 #define THERMAL_STEP_MS		1000
 #define THERMAL_MAX_STEPS	16
 #define THERMAL_RELAX_SHIFT	16
 
-struct thermal_config {
-	u32 soc_cap, chassis_cap;
-	u32 soc_g, soc_slope, ambient_g;
-	u32 ambient_mc, soc_limit_mc, chassis_limit_mc;
+struct thermal_sensors {
 	char zones[THERMAL_MAX_ZONES][THERMAL_NAME_LENGTH];
 	char battery[32];
 	int nr_zones;
@@ -57,7 +52,9 @@ struct thermal_policy {
 	bool turbo;
 };
 
-static struct thermal_config config;
+static struct thermal_sensors sensors;
+static struct pragmatica_params config;
+static unsigned int config_generation;
 static struct thermal_heat heat;
 static struct thermal_input input;
 static struct pragmatica_thermal_state state;
@@ -88,7 +85,8 @@ static void thermal_track_turbo(struct thermal_policy *slot)
 	if (!turbo_users)
 		cancel_delayed_work(&thermal_turbo);
 	else if (!suspended)
-		queue_delayed_work(system_freezable_wq, &thermal_turbo, HZ);
+		queue_delayed_work(system_freezable_wq, &thermal_turbo,
+				   msecs_to_jiffies(READ_ONCE(pragmatica_params.sample_ms)));
 }
 
 bool pragmatica_thermal_enabled(void)
@@ -131,14 +129,14 @@ static u64 thermal_relax(u64 energy, u32 g, u64 elapsed_ms, u64 cap)
 	return (energy * weight) >> THERMAL_RELAX_SHIFT;
 }
 
-static void thermal_exchange(const struct thermal_config *cfg, struct thermal_heat *h,
+static void thermal_exchange(const struct pragmatica_params *cfg, struct thermal_heat *h,
 			     u64 elapsed_ms)
 {
 	u64 soc_mc = div_u64(h->soc, cfg->soc_cap);
 	u64 chassis_mc = div_u64(h->chassis, cfg->chassis_cap);
 	u64 eq_cap = div_u64((u64)cfg->soc_cap * cfg->chassis_cap,
 			     cfg->soc_cap + cfg->chassis_cap);
-	u32 conductance = min_t(u64, THERMAL_MAX_G, cfg->soc_g +
+	u32 conductance = min_t(u64, PRAGMATICA_MAX_G, cfg->soc_g +
 			       div_u64(max(soc_mc, chassis_mc) * cfg->soc_slope, 1000));
 	u64 *hot = &h->soc, *cold = &h->chassis;
 	u64 delta, moved;
@@ -157,7 +155,7 @@ static void thermal_exchange(const struct thermal_config *cfg, struct thermal_he
 				    cfg->chassis_cap);
 }
 
-static void thermal_cool(const struct thermal_config *cfg, struct thermal_heat *h,
+static void thermal_cool(const struct pragmatica_params *cfg, struct thermal_heat *h,
 			 u64 elapsed_ms)
 {
 	unsigned int count = min_t(u64, THERMAL_MAX_STEPS,
@@ -181,7 +179,7 @@ static u64 thermal_add(u64 a, u64 b, bool *overflow)
 	return a + b;
 }
 
-static void thermal_integrate(const struct thermal_config *cfg, struct thermal_heat *h,
+static void thermal_integrate(const struct pragmatica_params *cfg, struct thermal_heat *h,
 			      u64 elapsed_ms, const struct thermal_input *in)
 {
 	u64 before = elapsed_ms / 2;
@@ -333,12 +331,12 @@ static bool thermal_soc_sample(u64 now, int *soc, u64 *sample_ns)
 	bool valid = false;
 	int i;
 
-	for (i = 0; i < config.nr_zones; i++) {
+	for (i = 0; i < sensors.nr_zones; i++) {
 		int temp;
 		u64 time;
 
-		if (thermal_zone_read_cached(config.zones[i], &temp, &time) ||
-		    time < resumed_ns || time > now || now - time > THERMAL_SENSOR_AGE ||
+		if (thermal_zone_read_cached(sensors.zones[i], &temp, &time) ||
+		    time < resumed_ns || time > now || now - time > ((u64)config.sensor_age_ms * NSEC_PER_MSEC) ||
 		    temp < -40000 || temp > 150000)
 			continue;
 
@@ -361,9 +359,9 @@ static bool thermal_battery_sample(int *battery_mc)
 	struct power_supply *battery;
 	int ret;
 
-	if (!config.battery[0])
+	if (!sensors.battery[0])
 		return false;
-	battery = power_supply_get_by_name(config.battery);
+	battery = power_supply_get_by_name(sensors.battery);
 	if (!battery)
 		return false;
 	ret = power_supply_get_property(battery, POWER_SUPPLY_PROP_TEMP, &value);
@@ -388,12 +386,13 @@ static u64 thermal_headroom(u64 energy, u64 limit)
 	return energy < limit ? limit - energy : 0;
 }
 
-static void thermal_update(bool read_sensors)
+static void thermal_update(bool read_sensors, const struct pragmatica_params *next,
+			   unsigned int generation)
 {
 	struct thermal_input pending;
 	u64 now, elapsed_ms, soc_sample_ns = 0;
 	bool found = thermal_collect();
-	bool soc_fresh, battery_available;
+	bool soc_fresh, battery_available, reconfigured;
 	int soc = 0, battery = 0;
 
 	spin_lock(&sample_lock);
@@ -405,16 +404,21 @@ static void thermal_update(bool read_sensors)
 	elapsed_ms = last_model_ns ? div_u64(now - last_model_ns, NSEC_PER_MSEC) : 0;
 	thermal_integrate(&config, &heat, elapsed_ms, &pending);
 	last_model_ns = last_model_ns ? last_model_ns + elapsed_ms * NSEC_PER_MSEC : now;
+	reconfigured = next && generation != config_generation;
+	if (reconfigured) {
+		config = *next;
+		config_generation = generation;
+	}
 	if (pending.missing || !found || !read_sensors)
 		coverage_gap_ns = now;
 
 	soc_fresh = read_sensors && thermal_soc_sample(now, &soc, &soc_sample_ns);
 	battery_available = read_sensors && thermal_battery_sample(&battery);
-	if (soc_fresh && soc_sample_ns > soc_feedback_ns) {
+	if (!reconfigured && soc_fresh && soc_sample_ns > soc_feedback_ns) {
 		heat.soc = max(heat.soc, thermal_at_temp(config.soc_cap, config.ambient_mc, soc));
 		soc_feedback_ns = soc_sample_ns;
 	}
-	if (battery_available)
+	if (!reconfigured && battery_available)
 		heat.chassis = max(heat.chassis, thermal_at_temp(config.chassis_cap,
 								config.ambient_mc, battery));
 
@@ -430,7 +434,7 @@ static void thermal_update(bool read_sensors)
 		.battery_mc = battery,
 		.soc_fresh = soc_fresh,
 		.battery_available = battery_available,
-		.power_covered = found && !pending.missing && elapsed_ms,
+		.power_covered = found && !pending.missing && (elapsed_ms || state.power_covered),
 		.overflow = heat.overflow,
 	};
 
@@ -446,8 +450,21 @@ static void thermal_update(bool read_sensors)
 
 static struct pragmatica_budget_sample thermal_budget(void)
 {
-	struct pragmatica_budget_sample sample = { .ready = state.ready };
+	struct pragmatica_budget_sample sample = {
+		.ready = state.ready,
+		.power_covered = state.power_covered,
+		.period_ms = config.budget_ms,
+		.full_pct = config.turbo_pct,
+		.recovery_pct = config.recovery_pct,
+		.generation = config_generation,
+	};
 	u64 soc_limit, chassis_limit, steady, rejected, soc_credit, chassis_credit;
+
+	/* Cap budget by steady dissipation and the weaker reservoir's RC credit. */
+	steady = div_u64((u64)(config.soc_limit_mc - config.ambient_mc) *
+			 config.soc_g * config.ambient_g, config.soc_g + config.ambient_g);
+	steady = min(steady, (u64)(config.chassis_limit_mc - config.ambient_mc) * config.ambient_g);
+	sample.steady_uw = div_u64(steady * config.budget_pct, 100);
 
 	if (!state.ready)
 		return sample;
@@ -460,14 +477,11 @@ static struct pragmatica_budget_sample thermal_budget(void)
 	sample.chassis_headroom = div64_u64(state.chassis_headroom_uj * PRAGMATICA_HEADROOM_SCALE,
 					    chassis_limit);
 
-	/* Cap budget by steady dissipation and the weaker reservoir's RC credit. */
-	steady = div_u64((u64)(config.soc_limit_mc - config.ambient_mc) *
-			 config.soc_g * config.ambient_g, config.soc_g + config.ambient_g);
-	steady = min(steady, (u64)(config.chassis_limit_mc - config.ambient_mc) * config.ambient_g);
 	rejected = div_u64(heat.chassis, config.chassis_cap) * config.ambient_g;
 	soc_credit = div_u64(state.soc_headroom_uj, config.soc_cap) * config.soc_g;
 	chassis_credit = div_u64(state.chassis_headroom_uj, config.chassis_cap) * config.ambient_g;
-	sample.available_uw = min(steady, rejected + min(soc_credit, chassis_credit));
+	sample.available_uw = div_u64(min(steady, rejected + min(soc_credit, chassis_credit)) *
+				      config.budget_pct, 100);
 	return sample;
 }
 
@@ -482,13 +496,16 @@ static void thermal_turbofn(struct work_struct *work)
 static void thermal_workfn(struct work_struct *work)
 {
 	struct pragmatica_budget_sample sample = {};
-	unsigned int epoch = pragmatica_thermal_epoch();
+	unsigned int epoch = pragmatica_thermal_epoch(), generation;
+	struct pragmatica_params next;
 
+	pragmatica_params_snapshot(&next, &generation);
 	mutex_lock(&model_lock);
 	if (!READ_ONCE(suspended)) {
 		if (!state.updated_ns || resumed_ns > state.updated_ns ||
+		    generation != config_generation ||
 		    ktime_get_boot_ns() - state.updated_ns >= NSEC_PER_MSEC)
-			thermal_update(true);
+			thermal_update(true, &next, generation);
 		sample = thermal_budget();
 	}
 	mutex_unlock(&model_lock);
@@ -499,7 +516,21 @@ static void thermal_workfn(struct work_struct *work)
 
 	spin_lock(&sample_lock);
 	if (!suspended)
-		queue_delayed_work(system_freezable_wq, &thermal_work, users ? HZ : 5 * HZ);
+		queue_delayed_work(system_freezable_wq, &thermal_work,
+				   msecs_to_jiffies((users ? 1 : 5) * next.sample_ms));
+	spin_unlock(&sample_lock);
+}
+
+void pragmatica_thermal_params_changed(void)
+{
+	spin_lock(&sample_lock);
+	smp_store_release(&thermal_epoch, thermal_epoch + 1);
+	if (started && !suspended) {
+		mod_delayed_work(system_freezable_wq, &thermal_work, 0);
+		if (turbo_users)
+			mod_delayed_work(system_freezable_wq, &thermal_turbo,
+					 msecs_to_jiffies(READ_ONCE(pragmatica_params.sample_ms)));
+	}
 	spin_unlock(&sample_lock);
 }
 
@@ -532,9 +563,9 @@ void pragmatica_thermal_snapshot(struct pragmatica_thermal_state *snapshot)
 	mutex_lock(&model_lock);
 	*snapshot = state;
 	now = ktime_get_boot_ns();
-	if (now - state.soc_sample_ns > THERMAL_SENSOR_AGE)
+	if (now - state.soc_sample_ns > ((u64)config.sensor_age_ms * NSEC_PER_MSEC))
 		snapshot->soc_fresh = false;
-	if (now - state.updated_ns > THERMAL_SENSOR_AGE)
+	if (now - state.updated_ns > ((u64)config.sensor_age_ms * NSEC_PER_MSEC))
 		snapshot->battery_available = snapshot->power_covered = false;
 	if (READ_ONCE(suspended))
 		snapshot->power_covered = false;
@@ -587,7 +618,7 @@ static int thermal_pm_event(struct notifier_block *nb, unsigned long action, voi
 		cancel_delayed_work_sync(&thermal_work);
 		mutex_lock(&model_lock);
 		if (READ_ONCE(started))
-			thermal_update(false);
+			thermal_update(false, NULL, 0);
 		mutex_unlock(&model_lock);
 		break;
 	case PM_POST_SUSPEND:
@@ -656,28 +687,10 @@ static const struct file_operations thermal_fops = {
 	.release = single_release,
 };
 
-static bool thermal_read_config(struct device_node *node, struct thermal_config *cfg)
+static bool thermal_read_sensors(struct device_node *node, struct thermal_sensors *cfg)
 {
 	const char *name;
 	int i;
-
-	if (of_property_read_u32(node, "soc-capacity-mj-per-k", &cfg->soc_cap) ||
-	    of_property_read_u32(node, "chassis-capacity-mj-per-k", &cfg->chassis_cap) ||
-	    of_property_read_u32(node, "soc-chassis-mw-per-k", &cfg->soc_g) ||
-	    of_property_read_u32(node, "chassis-ambient-mw-per-k", &cfg->ambient_g) ||
-	    of_property_read_u32(node, "ambient-millicelsius", &cfg->ambient_mc) ||
-	    of_property_read_u32(node, "soc-limit-millicelsius", &cfg->soc_limit_mc) ||
-	    of_property_read_u32(node, "chassis-limit-millicelsius", &cfg->chassis_limit_mc))
-		return false;
-
-	of_property_read_u32(node, "soc-chassis-slope-mw-per-k2", &cfg->soc_slope);
-	if (cfg->soc_cap < 100 || cfg->soc_cap > cfg->chassis_cap ||
-	    cfg->chassis_cap > THERMAL_MAX_CAP ||
-	    !cfg->soc_g || cfg->soc_g > THERMAL_MAX_G || cfg->soc_slope > THERMAL_MAX_G ||
-	    !cfg->ambient_g || cfg->ambient_g > THERMAL_MAX_G ||
-	    cfg->ambient_mc >= cfg->soc_limit_mc || cfg->soc_limit_mc > 150000 ||
-	    cfg->ambient_mc >= cfg->chassis_limit_mc || cfg->chassis_limit_mc > 150000)
-		return false;
 
 	cfg->nr_zones = of_property_count_strings(node, "soc-thermal-zones");
 	if (cfg->nr_zones == -EINVAL)
@@ -703,10 +716,12 @@ static int __init pragmatica_thermal_init(void)
 	node = of_find_compatible_node(NULL, NULL, "cadenza,pragmatica-thermal");
 	if (!node)
 		return 0;
-	valid = of_device_is_available(node) && thermal_read_config(node, &config);
+	valid = of_device_is_available(node) && thermal_read_sensors(node, &sensors) &&
+		pragmatica_params_read_dt(node);
 	of_node_put(node);
 	if (!valid)
 		return 0;
+	pragmatica_params_snapshot(&config, &config_generation);
 
 	ret = register_cpu_notifier(&thermal_cpu_nb);
 	if (ret)

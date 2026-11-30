@@ -138,6 +138,14 @@ config CPU_FREQ_DEFAULT_GOV_SCHEDUTIL
 	  have a look at the help section of that governor. The fallback
 	  governor will be 'performance'.
 
+config CPU_FREQ_DEFAULT_GOV_PRAGMATICA
+	bool "pragmatica"
+	depends on SMP && !SCHED_HMP
+	select CPU_FREQ_GOV_SCHEDUTIL
+	select CPU_FREQ_GOV_PRAGMATICA
+	help
+	  Use Pragmatica by default. Schedutil remains selectable.
+
 endchoice
 
 config CPU_FREQ_GOV_PERFORMANCE

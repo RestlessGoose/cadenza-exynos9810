@@ -7,6 +7,7 @@
 
 #include "sched.h"
 #include "cpufreq_pragmatica.h"
+#include "pragmatica_config.h"
 
 struct pragmatica_freq_table {
 	const struct cpufreq_frequency_table *source;
@@ -401,11 +402,11 @@ void pragmatica_add_work(struct pragmatica_load *load,
 }
 
 static int pragmatica_score(const struct pragmatica_load *load,
-			   const struct pragmatica_opp_cost *cost, u64 *score,
-			   unsigned int *duration)
+			   const struct pragmatica_opp_cost *cost, unsigned int race_pct,
+			   u64 *score, unsigned int *duration)
 {
 	u64 time, peak = 0, energy, component;
-	unsigned int i, class;
+	unsigned int i, class, weight;
 
 	for (i = 0; i < load->count; i++) {
 		const struct pragmatica_work *work = &load->energy->work[i];
@@ -428,13 +429,12 @@ static int pragmatica_score(const struct pragmatica_load *load,
 			return -EOVERFLOW;
 	}
 
-	if (!load->burst) {
+	if (!race_pct) {
 		*score = energy;
 		return 0;
 	}
-
-	/* For a latency hint, minimize the same work's energy-delay product. */
-	return check_mul_overflow(energy, (u64)*duration, score) ? -EOVERFLOW : 0;
+	weight = SCHED_CAPACITY_SCALE - (SCHED_CAPACITY_SCALE - *duration) * race_pct / 100;
+	return check_mul_overflow(energy, (u64)weight, score) ? -EOVERFLOW : 0;
 }
 
 unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
@@ -443,6 +443,7 @@ unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
 {
 	unsigned int lower, upper, first, last, i, best = 0, highest = 0;
 	unsigned int best_duration = UINT_MAX, duration;
+	unsigned int race_pct = load->burst ? READ_ONCE(pragmatica_params.race_pct) : 0;
 	u64 best_score = U64_MAX, score;
 
 	if (!load->energy || table->source != policy->freq_table ||
@@ -471,13 +472,13 @@ unsigned int pragmatica_energy_freq(struct cpufreq_policy *policy,
 		highest = freq;
 		if (!cost->time[0])
 			return 0;
-		ret = pragmatica_score(load, cost, &score, &duration);
+		ret = pragmatica_score(load, cost, race_pct, &score, &duration);
 		if (ret == -ENOSPC)
 			continue;
 		if (ret)
 			return 0;
 		if (!best || score < best_score ||
-		    (load->burst && score == best_score && duration < best_duration)) {
+		    (race_pct && score == best_score && duration < best_duration)) {
 			best = freq;
 			best_score = score;
 			best_duration = duration;

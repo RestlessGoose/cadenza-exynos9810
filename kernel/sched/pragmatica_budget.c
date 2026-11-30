@@ -11,7 +11,6 @@
 #include "cpufreq_pragmatica.h"
 #include "pragmatica_budget.h"
 
-#define BUDGET_PERIOD	(5 * HZ)
 #define HEADROOM_BANDS	4
 
 struct budget_opp {
@@ -30,25 +29,29 @@ static struct budget_opp *rows;
 static unsigned int rows_size;
 static u64 sustainable_uw;
 static unsigned long budget_next;
+static unsigned int budget_generation;
 static bool budget_initialized;
 static unsigned int soc_band, chassis_band;
 
-static unsigned int budget_band(unsigned int headroom)
+static unsigned int budget_band(unsigned int headroom, unsigned int full)
 {
 	if (!headroom)
 		return HEADROOM_BANDS;
-	return HEADROOM_BANDS - min_t(unsigned int, HEADROOM_BANDS,
-		DIV_ROUND_UP(headroom * 2 * HEADROOM_BANDS, PRAGMATICA_HEADROOM_SCALE));
+	if (headroom >= full)
+		return 0;
+	return HEADROOM_BANDS - 1 - headroom * (HEADROOM_BANDS - 1) / full;
 }
 
-static unsigned int budget_hysteresis(unsigned int old, unsigned int headroom)
+static unsigned int budget_hysteresis(unsigned int old, unsigned int headroom,
+				      unsigned int full_pct, unsigned int recovery_pct)
 {
-	unsigned int band = budget_band(headroom);
-	unsigned int margin = PRAGMATICA_HEADROOM_SCALE / (4 * HEADROOM_BANDS);
+	unsigned int full = DIV_ROUND_UP(PRAGMATICA_HEADROOM_SCALE * full_pct, 100);
+	unsigned int margin = PRAGMATICA_HEADROOM_SCALE * recovery_pct / 100;
+	unsigned int band = budget_band(headroom, full);
 
 	if (band >= old)
 		return band;
-	return min(old, budget_band(headroom - min(headroom, margin)));
+	return min(old, budget_band(headroom - min(headroom, margin), full));
 }
 
 static u64 budget_opp_power(const struct pragmatica_opp *opp, unsigned int cpus)
@@ -171,15 +174,20 @@ void pragmatica_budget_update(const struct pragmatica_budget_sample *sample)
 	bool covered = true;
 
 	if (sample->ready) {
-		soc_band = budget_hysteresis(soc_band, sample->soc_headroom);
-		chassis_band = budget_hysteresis(chassis_band, sample->chassis_headroom);
-		if (!budget_initialized || time_after_eq(jiffies, budget_next)) {
+		soc_band = budget_hysteresis(soc_band, sample->soc_headroom,
+					     sample->full_pct, sample->recovery_pct);
+		chassis_band = budget_hysteresis(chassis_band, sample->chassis_headroom,
+						 sample->full_pct, sample->recovery_pct);
+		if (!budget_initialized || budget_generation != sample->generation ||
+		    time_after_eq(jiffies, budget_next)) {
 			sustainable_uw = min_t(u64, sample->available_uw, U32_MAX);
-			budget_next = jiffies + BUDGET_PERIOD;
+			budget_next = jiffies + msecs_to_jiffies(sample->period_ms);
+			budget_generation = sample->generation;
 			budget_initialized = true;
 		}
 	} else {
 		soc_band = chassis_band = HEADROOM_BANDS;
+		sustainable_uw = min(sustainable_uw, sample->steady_uw);
 	}
 
 	get_online_cpus();
@@ -226,7 +234,7 @@ void pragmatica_budget_update(const struct pragmatica_budget_sample *sample)
 		const struct budget_profile *old = &per_cpu(budget_profiles, cpu);
 		struct cpufreq_policy *policy = cpufreq_cpu_get(cpu);
 		struct budget_profile profile;
-		unsigned int base, cap, floor;
+		unsigned int base, cap;
 		bool modeled, idle;
 		u64 power;
 
@@ -237,12 +245,11 @@ void pragmatica_budget_update(const struct pragmatica_budget_sample *sample)
 		    !pragmatica_budget_active(policy))
 			goto put;
 		profile = budget_read_policy(policy, true);
-		modeled = covered && old->managed && profile.valid &&
-			  profile.floor == old->floor && profile.extra == old->extra &&
-			  profile.count && profile.count <= rows_size;
+		modeled = sample->power_covered && budget_initialized && covered &&
+			  old->managed && profile.valid && profile.floor == old->floor &&
+			  profile.extra == old->extra && profile.count && profile.count <= rows_size;
 		if (!modeled) {
-			floor = pragmatica_resolve_freq(policy, NULL, 0, 0);
-			pragmatica_budget_apply(policy, floor, floor, sample->epoch, false);
+			pragmatica_budget_apply(policy, 0, 0, sample->epoch, false);
 			goto put;
 		}
 

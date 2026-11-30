@@ -9,9 +9,10 @@
 struct cpufreq_policy;
 
 struct pragmatica_budget_sample {
-	u64 available_uw;
+	u64 available_uw, steady_uw;
 	unsigned int soc_headroom, chassis_headroom, epoch;
-	bool ready;
+	unsigned int period_ms, full_pct, recovery_pct, generation;
+	bool ready, power_covered;
 };
 
 void pragmatica_budget_update(const struct pragmatica_budget_sample *sample);

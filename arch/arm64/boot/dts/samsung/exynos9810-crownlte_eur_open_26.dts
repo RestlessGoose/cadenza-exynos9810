@@ -13,6 +13,15 @@
 	/* Initial thermal estimates for observation only. */
 	pragmatica-thermal {
 		compatible = "cadenza,pragmatica-thermal";
+		demand-headroom-pct = <25>;
+		race-to-idle-pct = <100>;
+		sustainable-update-ms = <5000>;
+		sustainable-power-pct = <100>;
+		thermal-sample-ms = <1000>;
+		sensor-max-age-ms = <6000>;
+		turbo-lease-ms = <2000>;
+		turbo-full-headroom-pct = <38>;
+		turbo-recovery-pct = <6>;
 		soc-capacity-mj-per-k = <1800>;
 		chassis-capacity-mj-per-k = <45000>;
 		soc-chassis-mw-per-k = <160>;
