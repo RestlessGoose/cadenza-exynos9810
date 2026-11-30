@@ -171,7 +171,8 @@ config EXYNOS_SDM
 
 config EXYNOS_OCP
 	bool "Exynos OCP Handler"
-	depends on CPU_FREQ
+	depends on SOC_EXYNOS9810 && ARM_EXYNOS_ACME && HOTPLUG_CPU
+	depends on REGULATOR_S2MPS18=y
 	default n
 	help
 	  Enable OCP handler for Exynos SoC.

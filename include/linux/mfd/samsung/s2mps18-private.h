@@ -475,7 +475,10 @@ extern int s2mps18_update_reg(struct i2c_client *i2c, u8 reg, u8 val, u8 mask);
 extern int s2m_ldo_set_mode(int ldo_num, unsigned int mode);
 
 #ifdef CONFIG_EXYNOS_OCP
-extern void get_s2mps18_i2c(struct i2c_client **i2c);
+bool s2mps18_ocp_ready(void);
+int s2mps18_ocp_set_warning(bool enable);
+int s2mps18_ocp_read_current(unsigned int *ua);
+int s2mps18_read_buck2_current(struct i2c_client *i2c, unsigned int *ua);
 #endif
 
 #endif /* __LINUX_MFD_S2MPS18_PRIV_H */

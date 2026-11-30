@@ -154,6 +154,54 @@ static void s2m_adc_read_data(struct device *dev, int channel)
 	mutex_unlock(&adc_meter->adc_lock);
 }
 
+#ifdef CONFIG_EXYNOS_OCP
+int s2mps18_read_buck2_current(struct i2c_client *i2c, unsigned int *ua)
+{
+	u8 ctrl, raw;
+	int channel, ret, restore;
+
+	if (!adc_meter || adc_meter->i2c != i2c || !adc_meter->adc_reg)
+		return -ENODEV;
+
+	mutex_lock(&adc_meter->adc_lock);
+	for (channel = 0; channel < S2MPS18_MAX_ADC_CHANNEL; channel++)
+		if (adc_meter->adc_reg[channel] == 2)
+			break;
+	if (channel == S2MPS18_MAX_ADC_CHANNEL) {
+		ret = -ENODATA;
+		goto unlock;
+	}
+	ret = s2mps18_read_reg(i2c, S2MPS18_REG_ADC_CTRL3, &ctrl);
+	if (ret)
+		goto unlock;
+	if (!(ctrl & ADC_EN_MASK) || (ctrl & ADC_PGEN_MASK) == CHANNELSET_MODE) {
+		ret = -ENODATA;
+		goto unlock;
+	}
+
+	if (adc_meter->adc_sync_mode == ASYNC_MODE) {
+		ret = s2mps18_update_reg(i2c, S2MPS18_REG_ADC_CTRL2,
+					ADC_ASYNCRD_MASK, ADC_ASYNCRD_MASK);
+		if (ret)
+			goto unlock;
+		usleep_range(2000, 2100);
+	}
+	ret = s2mps18_update_reg(i2c, S2MPS18_REG_ADC_CTRL3,
+				CURRENT_MODE | channel, ADC_PGEN_MASK | ADC_PTR_MASK);
+	if (!ret)
+		ret = s2mps18_read_reg(i2c, S2MPS18_REG_ADC_DATA, &raw);
+	restore = s2mps18_update_reg(i2c, S2MPS18_REG_ADC_CTRL3, ctrl,
+				    ADC_PGEN_MASK | ADC_PTR_MASK);
+	if (!ret)
+		ret = restore;
+	if (!ret)
+		*ua = raw * CURRENT_BT;
+unlock:
+	mutex_unlock(&adc_meter->adc_lock);
+	return ret;
+}
+#endif
+
 static unsigned int get_coeff(struct device *dev, u8 adc_reg_num)
 {
 	unsigned int coeff;
@@ -374,8 +422,10 @@ static ssize_t adc_en_store(struct device *dev, struct device_attribute *attr,
 		}
 	}
 
+	mutex_lock(&adc_meter->adc_lock);
 	s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
 				val, ADC_EN_MASK);
+	mutex_unlock(&adc_meter->adc_lock);
 	return count;
 }
 
@@ -407,6 +457,7 @@ static ssize_t adc_mode_store(struct device *dev, struct device_attribute *attr,
 	if (ret)
 		return -EINVAL;
 	else {
+		mutex_lock(&adc_meter->adc_lock);
 		switch (temp) {
 		case CURRENT_METER :
 			adc_meter->adc_mode = 1;
@@ -429,6 +480,7 @@ static ssize_t adc_mode_store(struct device *dev, struct device_attribute *attr,
 		}
 		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
 				(ADC_EN_MASK | val), (ADC_EN_MASK | ADC_PGEN_MASK));
+		mutex_unlock(&adc_meter->adc_lock);
 		return count;
 	}
 }
@@ -456,6 +508,7 @@ static ssize_t adc_sync_mode_store(struct device *dev, struct device_attribute *
 	if (ret)
 		return -EINVAL;
 
+	mutex_lock(&adc_meter->adc_lock);
 	switch (temp) {
 	case SYNC_MODE:
 		adc_meter->adc_sync_mode = 1;
@@ -467,6 +520,7 @@ static ssize_t adc_sync_mode_store(struct device *dev, struct device_attribute *
 		adc_meter->adc_sync_mode = 1;
 		break;
 	}
+	mutex_unlock(&adc_meter->adc_lock);
 	return count;
 }
 
@@ -644,8 +698,10 @@ static ssize_t adc_reg_0_store(struct device *dev, struct device_attribute *attr
 	if (!adc_reg_num)
 		return -EINVAL;
 	else {
+		mutex_lock(&adc_meter->adc_lock);
 		adc_meter->adc_reg[0] = adc_reg_num;
 		adc_reg_update(dev);
+		mutex_unlock(&adc_meter->adc_lock);
 		return count;
 	}
 }
@@ -657,8 +713,10 @@ static ssize_t adc_reg_1_store(struct device *dev, struct device_attribute *attr
 	if (!adc_reg_num)
 		return -EINVAL;
 	else {
+		mutex_lock(&adc_meter->adc_lock);
 		adc_meter->adc_reg[1] = adc_reg_num;
 		adc_reg_update(dev);
+		mutex_unlock(&adc_meter->adc_lock);
 		return count;
 	}
 }
@@ -670,8 +728,10 @@ static ssize_t adc_reg_2_store(struct device *dev, struct device_attribute *attr
 	if (!adc_reg_num)
 		return -EINVAL;
 	else {
+		mutex_lock(&adc_meter->adc_lock);
 		adc_meter->adc_reg[2] = adc_reg_num;
 		adc_reg_update(dev);
+		mutex_unlock(&adc_meter->adc_lock);
 		return count;
 	}
 }
@@ -683,8 +743,10 @@ static ssize_t adc_reg_3_store(struct device *dev, struct device_attribute *attr
 	if (!adc_reg_num)
 		return -EINVAL;
 	else {
+		mutex_lock(&adc_meter->adc_lock);
 		adc_meter->adc_reg[3] = adc_reg_num;
 		adc_reg_update(dev);
+		mutex_unlock(&adc_meter->adc_lock);
 		return count;
 	}
 }
@@ -696,8 +758,10 @@ static ssize_t adc_reg_4_store(struct device *dev, struct device_attribute *attr
 	if (!adc_reg_num)
 		return -EINVAL;
 	else {
+		mutex_lock(&adc_meter->adc_lock);
 		adc_meter->adc_reg[4] = adc_reg_num;
 		adc_reg_update(dev);
+		mutex_unlock(&adc_meter->adc_lock);
 		return count;
 	}
 }
@@ -708,8 +772,10 @@ static ssize_t adc_reg_5_store(struct device *dev, struct device_attribute *attr
 	if (!adc_reg_num)
 		return -EINVAL;
 	else {
+		mutex_lock(&adc_meter->adc_lock);
 		adc_meter->adc_reg[5] = adc_reg_num;
 		adc_reg_update(dev);
+		mutex_unlock(&adc_meter->adc_lock);
 		return count;
 	}
 }
@@ -720,8 +786,10 @@ static ssize_t adc_reg_6_store(struct device *dev, struct device_attribute *attr
 	if (!adc_reg_num)
 		return -EINVAL;
 	else {
+		mutex_lock(&adc_meter->adc_lock);
 		adc_meter->adc_reg[6] = adc_reg_num;
 		adc_reg_update(dev);
+		mutex_unlock(&adc_meter->adc_lock);
 		return count;
 	}
 }
@@ -732,8 +800,10 @@ static ssize_t adc_reg_7_store(struct device *dev, struct device_attribute *attr
 	if (!adc_reg_num)
 		return -EINVAL;
 	else {
+		mutex_lock(&adc_meter->adc_lock);
 		adc_meter->adc_reg[7] = adc_reg_num;
 		adc_reg_update(dev);
+		mutex_unlock(&adc_meter->adc_lock);
 		return count;
 	}
 }
@@ -765,10 +835,12 @@ static ssize_t adc_ctrl1_store(struct device *dev, struct device_attribute *attr
 	if (ret)
 		return -EINVAL;
 	else {
+		mutex_lock(&adc_meter->adc_lock);
 		temp &= 0x0f;
 		adc_meter->adc_ctrl1 &= 0xf0;
 		adc_meter->adc_ctrl1 |= temp;
 		adc_ctrl1_update(dev);
+		mutex_unlock(&adc_meter->adc_lock);
 		return count;
 	}
 }
@@ -1023,6 +1095,7 @@ remove_adc_en:
 err_free:
 	kfree(adc_meter->adc_val);
 	kfree(adc_meter->adc_reg);
+	adc_meter->adc_reg = NULL;
 	dev_info(s2mps18->dev, "%s : fail to create sysfs\n",__func__);
 	return ;
 }

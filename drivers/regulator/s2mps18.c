@@ -821,9 +821,37 @@ void s2mps18_get_pwr_onoffsrc(u8 *onsrc, u8 *offsrc)
 #endif /* CONFIG_SEC_PM_DEBUG */
 
 #ifdef CONFIG_EXYNOS_OCP
-void get_s2mps18_i2c(struct i2c_client **i2c)
+static DEFINE_MUTEX(s2mps18_ocp_lock);
+static struct s2mps18_info *s2mps18_ocp_pmic;
+
+bool s2mps18_ocp_ready(void)
 {
-	*i2c = static_info->i2c;
+	return READ_ONCE(s2mps18_ocp_pmic) != NULL;
+}
+
+int s2mps18_ocp_set_warning(bool enable)
+{
+	int ret = -ENODEV;
+
+	mutex_lock(&s2mps18_ocp_lock);
+	if (s2mps18_ocp_pmic)
+		ret = s2mps18_update_reg(s2mps18_ocp_pmic->i2c,
+					S2MPS18_PMIC_REG_OCP_WARN1,
+					enable << S2MPS18_OCP_WARN_EN_SHIFT,
+					BIT(S2MPS18_OCP_WARN_EN_SHIFT));
+	mutex_unlock(&s2mps18_ocp_lock);
+	return ret;
+}
+
+int s2mps18_ocp_read_current(unsigned int *ua)
+{
+	int ret = -ENODEV;
+
+	mutex_lock(&s2mps18_ocp_lock);
+	if (s2mps18_ocp_pmic)
+		ret = s2mps18_read_buck2_current(s2mps18_ocp_pmic->i2c, ua);
+	mutex_unlock(&s2mps18_ocp_lock);
+	return ret;
 }
 #endif
 
@@ -1349,6 +1377,12 @@ static int s2mps18_pmic_probe(struct platform_device *pdev)
 	iodev->adc_sync_mode = pdata->adc_sync_mode;
 	if (iodev->adc_mode > 0)
 		s2mps18_powermeter_init(iodev);
+
+#ifdef CONFIG_EXYNOS_OCP
+	mutex_lock(&s2mps18_ocp_lock);
+	WRITE_ONCE(s2mps18_ocp_pmic, s2mps18);
+	mutex_unlock(&s2mps18_ocp_lock);
+#endif
 	return 0;
 err:
 	for (i = 0; i < S2MPS18_REGULATOR_MAX; i++)
@@ -1361,6 +1395,12 @@ static int s2mps18_pmic_remove(struct platform_device *pdev)
 {
 	struct s2mps18_info *s2mps18 = platform_get_drvdata(pdev);
 	int i;
+
+#ifdef CONFIG_EXYNOS_OCP
+	mutex_lock(&s2mps18_ocp_lock);
+	WRITE_ONCE(s2mps18_ocp_pmic, NULL);
+	mutex_unlock(&s2mps18_ocp_lock);
+#endif
 
 #ifdef CONFIG_DEBUG_FS
 	debugfs_remove_recursive(s2mps18_i2cdata);
@@ -1382,11 +1422,17 @@ static int s2mps18_pmic_suspend(struct device *dev)
 	struct platform_device *pdev = container_of(dev, struct platform_device, dev);
 	struct s2mps18_info *s2mps18 = platform_get_drvdata(pdev);
 	pr_info("%s adc_mode : %d\n", __func__, s2mps18->iodev->adc_mode);
+#ifdef CONFIG_EXYNOS_OCP
+	mutex_lock(&s2mps18_ocp_lock);
+#endif
 	if (s2mps18->iodev->adc_mode > 0) {
 		s2mps18_read_reg(s2mps18->i2c, S2MPS18_REG_ADC_CTRL3, &s2mps18->adc_en_val);
 		if (s2mps18->adc_en_val & 0x80)
 			s2mps18_update_reg(s2mps18->i2c, S2MPS18_REG_ADC_CTRL3, 0, ADC_EN_MASK);
 	}
+#ifdef CONFIG_EXYNOS_OCP
+	mutex_unlock(&s2mps18_ocp_lock);
+#endif
 	return 0;
 }
 
@@ -1396,9 +1442,15 @@ static int s2mps18_pmic_resume(struct device *dev)
 	struct s2mps18_info *s2mps18 = platform_get_drvdata(pdev);
 	pr_info("%s adc_mode : %d\n", __func__, s2mps18->iodev->adc_mode);
 
+#ifdef CONFIG_EXYNOS_OCP
+	mutex_lock(&s2mps18_ocp_lock);
+#endif
 	if (s2mps18->iodev->adc_mode > 0)
 		s2mps18_update_reg(s2mps18->i2c, S2MPS18_REG_ADC_CTRL3,
 				s2mps18->adc_en_val & 0x80, ADC_EN_MASK);
+#ifdef CONFIG_EXYNOS_OCP
+	mutex_unlock(&s2mps18_ocp_lock);
+#endif
 	return 0;
 }
 #else

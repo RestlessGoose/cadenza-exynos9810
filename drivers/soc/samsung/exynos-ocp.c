@@ -9,7 +9,9 @@
  * published by the Free Software Foundation.
  */
 
+#include <linux/cpu.h>
 #include <linux/cpufreq.h>
+#include <linux/sort.h>
 #include <linux/cpumask.h>
 #include <linux/regmap.h>
 #include <linux/interrupt.h>
@@ -23,6 +25,8 @@
 #include <linux/mfd/samsung/s2mps18-private.h>
 #include <trace/events/power.h>
 #include <linux/exynos-ss.h>
+#include <linux/exynos-cpufreq.h>
+#include <asm/cputype.h>
 
 #include "../../../kernel/sched/sched.h"
 
@@ -67,7 +71,7 @@
 
 struct ocp_stats {
 	unsigned int		max_state;
-	unsigned int		last_index;
+	int			last_index;
 	unsigned long long	last_time;
 	unsigned long long	total_trans;
 	unsigned int		*freq_table;
@@ -75,20 +79,27 @@ struct ocp_stats {
 };
 
 struct exynos_ocp_data {
+	bool			ready;
 	bool			enabled;
 	bool			flag;
+	atomic_t		event_pending;
+	struct mutex		lock;
+	raw_spinlock_t		cpu_lock;
+	struct notifier_block	policy_nb;
+	struct notifier_block	transition_nb;
+	struct notifier_block	hotplug_nb;
+	unsigned long		release_at;
 
 	int			irq;
 	struct work_struct	work;
 	struct delayed_work 	delayed_work;
 	struct irq_work		irq_work;
 
-	struct i2c_client	*i2c;
 
 	struct ocp_stats	*stats;
 
 	struct cpumask		cpus;
-	unsigned int		cpu;
+	struct cpumask		online;
 
 	unsigned int		clipped_freq;
 	unsigned int		max_freq;
@@ -101,7 +112,6 @@ struct exynos_ocp_data {
 	unsigned int		release_threshold;
 	unsigned int		release_duration;
 };
-struct exynos_ocp_data *data;
 
 /****************************************************************/
 /*			HELPER FUNCTION				*/
@@ -109,178 +119,139 @@ struct exynos_ocp_data *data;
 
 #define SYS_READ(reg, val)	asm volatile("mrs %0, " reg : "=r" (val))
 #define SYS_WRITE(reg, val)	asm volatile("msr " reg ", %0" :: "r" (val))
-#define CONTROL_OCP_WARN(enable)	s2mps18_update_reg(data->i2c, S2MPS18_PMIC_REG_OCP_WARN1,\
-		((enable) << S2MPS18_OCP_WARN_EN_SHIFT), (1 << S2MPS18_OCP_WARN_EN_SHIFT));
-
-static int get_ocp_freq_index(struct ocp_stats *stats, unsigned int freq)
+static int ocp_freq_index(const struct ocp_stats *stats, unsigned int freq)
 {
-	int index;
+	unsigned int i;
 
-	for (index = 0; index < stats->max_state; index++)
-		if (stats->freq_table[index] == freq)
-			return index;
+	for (i = 0; i < stats->max_state; i++)
+		if (stats->freq_table[i] <= freq)
+			return i;
 
-	return -1;
+	return -ERANGE;
 }
 
-static void update_ocp_stats(struct ocp_stats *stats)
-{
-	unsigned long long cur_time = get_jiffies_64();
-
-	/* If OCP operation is disabled, do not update OCP stats */
-	if (data->enabled == false)
-		return;
-
-	stats->time_in_state[stats->last_index] += cur_time - stats->last_time;
-	stats->last_time = cur_time;
-}
-
-static unsigned int get_ocp_target_max_limit(unsigned int down_step)
+static void update_ocp_stats(struct exynos_ocp_data *data)
 {
 	struct ocp_stats *stats = data->stats;
-	unsigned int index, ret_freq;
+	unsigned long long now = get_jiffies_64();
 
-	/* Find the position of the current frequency in the frequency table. */
-	index = get_ocp_freq_index(stats, data->clipped_freq);
-
-	/* Find target max limit that lower by "down_step" than current max limit */
-	index += down_step;
-	if (index > stats->max_state)
-		index = stats->max_state;
-	ret_freq = stats->freq_table[index];
-
-	return ret_freq;
+	if (data->enabled && stats->last_index >= 0 &&
+	    stats->last_index < stats->max_state)
+		stats->time_in_state[stats->last_index] += now - stats->last_time;
+	stats->last_time = now;
 }
 
-static void set_ocp_max_limit(unsigned int down_step)
+static unsigned int ocp_step_limit(const struct ocp_stats *stats,
+				   unsigned int current_limit, unsigned int step)
 {
-	unsigned int target_max;
+	int index = ocp_freq_index(stats, current_limit);
 
-	/*
-	 * If the down step is greater than 0,
-	 * the target max limit is set to a frequency
-	 * that is lower than the current frequency by a down step.
-	 * Otherwise release the target max limit to max frequency.
-	 */
-	if (down_step) {
-		target_max = get_ocp_target_max_limit(down_step);
-		if (target_max) {
-			data->clipped_freq = target_max;
-			pr_debug("OCP max limit is set to %u kHz\n", data->clipped_freq);
-		} else
-			return;
-	} else {
-		data->clipped_freq = data->max_freq;
-		pr_debug("OCP max limit is released\n");
-	}
+	if (index < 0)
+		return 0;
+	return stats->freq_table[index + min(step, stats->max_state - 1 - index)];
+}
+
+static unsigned int ocp_irp(unsigned int freq, unsigned int minimum)
+{
+	u64 ratio = minimum ? div_u64(2ULL * freq, minimum) : 0;
+
+	return ratio > 2 ? min_t(u64, ratio - 2, IRP_MASK) : 0;
+}
+
+static int ocp_apply_limit(struct exynos_ocp_data *data, unsigned int cpu,
+			   unsigned int limit)
+{
+	struct ocp_stats *stats = data->stats;
+	unsigned int previous = data->clipped_freq;
+	int index = ocp_freq_index(stats, limit);
+	int ret;
+
+	if (index < 0)
+		return index;
+
+	update_ocp_stats(data);
+	WRITE_ONCE(data->clipped_freq, stats->freq_table[index]);
 
 	exynos_ss_printk("OCP_enter:%ukHz\n", data->clipped_freq);
 	trace_ocp_max_limit(data->clipped_freq, 1);
-	cpufreq_update_policy(data->cpu);
+	ret = cpufreq_update_policy(cpu);
 	exynos_ss_printk("OCP_exit:%ukHz\n", data->clipped_freq);
 	trace_ocp_max_limit(data->clipped_freq, 0);
-
-	/* Whenever ocp max limit is changed, ocp stats should be updated. */
-	update_ocp_stats(data->stats);
-	data->stats->last_index = get_ocp_freq_index(data->stats, data->clipped_freq);
-	data->stats->total_trans++;
-}
-
-#define CURRENT_METER_MODE		(0)
-#define CPU_UTIL_MODE			(1)
-#define BUCK2_COEFF			(46875)
-#define ONE_HUNDRED			(100)
-
-/*
- * Check BPC condition based on currentmeter information.
- * If current value of big cluster is lower than configured current value,
- * BPC condition is true.
- */
-static bool is_currentmeter_condition(void)
-{
-	unsigned int val;
-	unsigned char temp;
-
-	s2mps18_update_reg(data->i2c, S2MPS18_REG_ADC_CTRL3, 1, ADC_PTR_MASK);
-	s2mps18_read_reg(data->i2c, S2MPS18_REG_ADC_DATA, &temp);
-	val = temp * BUCK2_COEFF;
-
-	return val < data->release_threshold;
-}
-
-/*
- * Check BPC condition based on cpu load information.
- * If sum util_avg of each core is lower than configured ratio of capacity,
- * BPC condition is true.
- */
-static bool is_cpuutil_condition(void)
-{
-	unsigned int cpu, count = 0;
-	unsigned long util = 0;
-	unsigned long capacity = capacity_orig_of(data->cpu);
-
-	for_each_cpu(cpu, &data->cpus) {
-		util += cpu_util(cpu);
-		count++;
-	}
-
-	capacity *= count;
-
-	/* If util < capacity * release_threshold(%), return true */
-	return (util * ONE_HUNDRED) < (capacity * data->release_threshold);
-}
-
-static bool is_bpc_condition(void)
-{
-	switch (data->release_mode) {
-		case CURRENT_METER_MODE :
-			return is_currentmeter_condition();
-		case CPU_UTIL_MODE :
-			return is_cpuutil_condition();
-		default :
-			return 1;
-	}
-}
-
-static void control_ocp_operation(bool enable)
-{
-	if (data->enabled == enable)
-		return;
-
-	/*
-	 * When enabling OCP operation, first enable OCP_WARN and release OCP max limit.
-	 * Conversely, when disabling OCP operation, first press OCP max limit and disable OCP_WARN.
-	 */
-	if (enable) {
-		unsigned long long cur_time = get_jiffies_64();
-
-		CONTROL_OCP_WARN(1);
-
-		/* Release OCP max limit */
-		data->clipped_freq = data->max_freq;
-		cpufreq_update_policy(data->cpu);
-
-		/* Re-init OCP stats */
-		data->stats->last_index = get_ocp_freq_index(data->stats, data->clipped_freq);
-		data->stats->last_time = cur_time;
+	if (ret && data->clipped_freq > previous) {
+		WRITE_ONCE(data->clipped_freq, previous);
 	} else {
-		cancel_delayed_work_sync(&data->delayed_work);
-		data->flag = false;
-
-		/* Update OCP stats before disabling OCP operation */
-		update_ocp_stats(data->stats);
-
-		/* Press OCP max limit to max frequency without OCP */
-		data->clipped_freq = data->max_freq_wo_ocp;
-		cpufreq_update_policy(data->cpu);
-
-		CONTROL_OCP_WARN(0);
+		if (index != stats->last_index)
+			stats->total_trans++;
+		stats->last_index = index;
 	}
 
-	data->enabled = enable;
+	return ret;
+}
 
-	pr_info("OCP operation is %s\n", (enable)?"enabled":"disabled");
-	exynos_ss_printk("OCP_%s\n", (enable)?"enabled":"disabled");
+#define CURRENT_METER_MODE	0
+#define CPU_UTIL_MODE		1
+
+static bool is_bpc_condition(struct exynos_ocp_data *data)
+{
+	unsigned long util = 0, capacity = 0;
+	unsigned int sibling, current_ua;
+
+	if (data->release_mode == CURRENT_METER_MODE)
+		return !s2mps18_ocp_read_current(&current_ua) &&
+			current_ua < data->release_threshold;
+
+	for_each_cpu_and(sibling, cpu_online_mask, &data->cpus) {
+		util += cpu_util(sibling);
+		capacity += capacity_orig_of(sibling);
+	}
+	return 100 * (u64)util < (u64)capacity * data->release_threshold;
+}
+
+static int control_ocp_operation(struct exynos_ocp_data *data, bool enable)
+{
+	unsigned int cpu;
+	int ret = 0;
+
+	get_online_cpus();
+	mutex_lock(&data->lock);
+	if (!data->ready) {
+		ret = -ENODEV;
+		goto unlock;
+	}
+	if (data->enabled == enable)
+		goto unlock;
+	cpu = cpumask_first_and(&data->cpus, cpu_online_mask);
+	if (cpu >= nr_cpu_ids) {
+		ret = -ENODEV;
+		goto unlock;
+	}
+
+	if (enable) {
+		ret = s2mps18_ocp_set_warning(true);
+		if (ret)
+			goto unlock;
+		update_ocp_stats(data);
+		WRITE_ONCE(data->enabled, true);
+		ret = ocp_apply_limit(data, cpu, data->max_freq);
+	} else {
+		ret = ocp_apply_limit(data, cpu, data->max_freq_wo_ocp);
+		if (ret)
+			goto unlock;
+		if (!exynos_cpufreq_check_hardware_max(cpu, data->clipped_freq)) {
+			ret = -EBUSY;
+			goto unlock;
+		}
+		ret = s2mps18_ocp_set_warning(false);
+		if (ret)
+			goto unlock;
+		WRITE_ONCE(data->enabled, false);
+		WRITE_ONCE(data->flag, false);
+		cancel_delayed_work(&data->delayed_work);
+	}
+unlock:
+	mutex_unlock(&data->lock);
+	put_online_cpus();
+	return ret;
 }
 
 /****************************************************************/
@@ -289,21 +260,21 @@ static void control_ocp_operation(bool enable)
 
 static void control_ocp_interrupt(int enable)
 {
-	int val;
+	u64 val;
 
 	SYS_READ(GCUCTL, val);
 
 	if (enable)
 		val |= (OCPTHROTTERRAEN_MASK << OCPTHROTTERRAEN_SHIFT);
 	else
-		val &= ~(OCPTHROTTERRAEN_MASK << OCPTHROTTERRAEN_SHIFT);
+		val &= ~((u64)OCPTHROTTERRAEN_MASK << OCPTHROTTERRAEN_SHIFT);
 
 	SYS_WRITE(GCUCTL, val);
 }
 
 static int check_ocp_interrupt(void)
 {
-	int val;
+	u64 val;
 
 	SYS_READ(OCPTHROTTCTL, val);
 	val = (val >> OCPTHROTTERRA_SHIFT) & OCPTHROTTERRA_MASK;
@@ -313,120 +284,209 @@ static int check_ocp_interrupt(void)
 
 static void clear_ocp_interrupt(void)
 {
-	int val;
+	u64 val;
 
 	SYS_READ(OCPTHROTTCTL, val);
-	val &= ~(OCPTHROTTERRA_MASK << OCPTHROTTERRA_SHIFT);
+	val &= ~((u64)OCPTHROTTERRA_MASK << OCPTHROTTERRA_SHIFT);
 	SYS_WRITE(OCPTHROTTCTL, val);
 }
 
-#define SWI_ENABLE			(1)
-#define SWI_DISABLE			(0)
+static void ocp_ack_event(void *arg)
+{
+	bool *pending = arg;
+
+	if (read_cpuid_implementor() != ARM_CPU_IMP_SEC)
+		return;
+
+	control_ocp_interrupt(0);
+	*pending = check_ocp_interrupt();
+	if (*pending)
+		clear_ocp_interrupt();
+}
+
+static void ocp_rearm_event(void *unused)
+{
+	if (read_cpuid_implementor() == ARM_CPU_IMP_SEC)
+		control_ocp_interrupt(1);
+}
+
+static void ocp_schedule_release(struct exynos_ocp_data *data)
+{
+	unsigned long delay = msecs_to_jiffies(data->release_duration);
+
+	data->release_at = jiffies + delay;
+	mod_delayed_work(system_wq, &data->delayed_work, delay);
+}
 
 static void exynos_ocp_work(struct work_struct *work)
 {
-	/* Before start interrupt handling, disable OCP/BPC interrupt. */
-	control_ocp_interrupt(SWI_DISABLE);
+	struct exynos_ocp_data *data = container_of(work, struct exynos_ocp_data, work);
+	unsigned int cpu, limit;
+	bool pending = false, handled;
 
-	/*
-	 * Check the source of interrupt
-	 * and call corresponding handler function.
-	 */
-	if (check_ocp_interrupt()) {
-		data->flag = true;
-		clear_ocp_interrupt();
-		set_ocp_max_limit(data->down_step);
+	get_online_cpus();
+	mutex_lock(&data->lock);
+	if (!data->ready)
+		goto unlock;
+	cpu = cpumask_first_and(&data->cpus, cpu_online_mask);
+	if (cpu >= nr_cpu_ids)
+		goto unlock;
+	handled = atomic_xchg(&data->event_pending, 0);
+	if (handled) {
+		if (smp_call_function_single(cpu, ocp_ack_event, &pending, 1)) {
+			atomic_set(&data->event_pending, 1);
+			goto unlock;
+		}
 	}
-
-	/* After finish interrupt handling, enable OCP interrupt. */
-	control_ocp_interrupt(SWI_ENABLE);
-
-	cancel_delayed_work_sync(&data->delayed_work);
-	schedule_delayed_work(&data->delayed_work, msecs_to_jiffies(data->release_duration));
+	if (pending && data->enabled) {
+		WRITE_ONCE(data->flag, true);
+		limit = ocp_step_limit(data->stats, data->clipped_freq, data->down_step);
+		if (limit)
+			ocp_apply_limit(data, cpu, limit);
+	}
+	if (handled)
+		smp_call_function_single(cpu, ocp_rearm_event, NULL, 1);
+	if (data->flag)
+		ocp_schedule_release(data);
+unlock:
+	mutex_unlock(&data->lock);
+	put_online_cpus();
 }
 
 static void exynos_ocp_work_release(struct work_struct *work)
 {
-	/*
-	 * If BPC condition is true, release ocp max limit.
-	 * Otherwise extend ocp max limit as release duration.
-	 */
-	if (is_bpc_condition()) {
-		data->flag = false;
-		set_ocp_max_limit(0);
+	struct exynos_ocp_data *data = container_of(to_delayed_work(work),
+						   struct exynos_ocp_data, delayed_work);
+	unsigned long now;
+	unsigned int cpu;
+
+	get_online_cpus();
+	mutex_lock(&data->lock);
+	if (!data->ready || !data->enabled || !data->flag)
+		goto unlock;
+	if (atomic_read(&data->event_pending))
+		goto unlock;
+	now = jiffies;
+	if (time_before(now, data->release_at)) {
+		mod_delayed_work(system_wq, &data->delayed_work, data->release_at - now);
+		goto unlock;
 	}
-	else
-		schedule_delayed_work(&data->delayed_work, msecs_to_jiffies(data->release_duration));
+	cpu = cpumask_first_and(&data->cpus, cpu_online_mask);
+	if (cpu >= nr_cpu_ids)
+		goto unlock;
+	if (!exynos_cpufreq_check_hardware_max(cpu, data->clipped_freq))
+		ocp_apply_limit(data, cpu, data->clipped_freq);
+	else if (is_bpc_condition(data) &&
+		 !ocp_apply_limit(data, cpu, data->max_freq))
+		WRITE_ONCE(data->flag, false);
+	if (data->flag)
+		ocp_schedule_release(data);
+unlock:
+	mutex_unlock(&data->lock);
+	put_online_cpus();
 }
 
 static irqreturn_t exynos_ocp_irq_handler(int irq, void *id)
 {
-	schedule_work_on(data->cpu, &data->work);
+	struct exynos_ocp_data *data = id;
 
+	if (READ_ONCE(data->ready)) {
+		atomic_set(&data->event_pending, 1);
+		schedule_work(&data->work);
+	}
 	return IRQ_HANDLED;
 }
 
-/****************************************************************/
-/*			EXTERNAL EVENT HANDLER			*/
-/****************************************************************/
-
 static int exynos_ocp_policy_callback(struct notifier_block *nb,
-				unsigned long event, void *info)
+				      unsigned long event, void *info)
 {
+	struct exynos_ocp_data *data = container_of(nb, struct exynos_ocp_data, policy_nb);
 	struct cpufreq_policy *policy = info;
 
-	if (policy->cpu != data->cpu)
+	if (event != CPUFREQ_ADJUST || !READ_ONCE(data->ready) ||
+	    !cpumask_test_cpu(policy->cpu, &data->cpus))
 		return NOTIFY_DONE;
 
-	if (event != CPUFREQ_ADJUST)
-		return NOTIFY_DONE;
-
-	if (policy->max > data->clipped_freq)
-		cpufreq_verify_within_limits(policy, 0, data->clipped_freq);
-
+	cpufreq_verify_within_limits(policy, 0, READ_ONCE(data->clipped_freq));
 	return NOTIFY_OK;
 }
 
-static struct notifier_block exynos_ocp_policy_notifier = {
-	.notifier_call = exynos_ocp_policy_callback,
-};
-
-static void exynos_ocp_irq_work(struct irq_work *irq_work)
+static void exynos_ocp_irq_work(struct irq_work *work)
 {
-	int irp, val;
+	struct exynos_ocp_data *data = container_of(work, struct exynos_ocp_data, irq_work);
+	unsigned long flags;
+	u64 val;
 
-	/* Set IRP for current DVFS level to OCP controller */
-	irp = (data->cur_freq * 2)/data->min_freq - 2;
-	if (irp > IRP_MASK)
-		irp = IRP_MASK;
+	raw_spin_lock_irqsave(&data->cpu_lock, flags);
+	if (data->ready && cpumask_test_cpu(smp_processor_id(), &data->online) &&
+	    read_cpuid_implementor() == ARM_CPU_IMP_SEC) {
+		SYS_READ(OCPINTCTL, val);
+		val &= ~((u64)IRP_MASK << IRP_SHIFT);
+		val |= ocp_irp(data->cur_freq, data->min_freq) << IRP_SHIFT;
+		SYS_WRITE(OCPINTCTL, val);
+	}
+	raw_spin_unlock_irqrestore(&data->cpu_lock, flags);
+}
 
-	SYS_READ(OCPINTCTL, val);
-	val &= ~(IRP_MASK << IRP_SHIFT);
-	val |= (irp << IRP_SHIFT);
-	SYS_WRITE(OCPINTCTL, val);
+/* CPU_DOWN_PREPARE removes the target before the hotplug IRQ-work drain. */
+static void ocp_queue_irp(struct exynos_ocp_data *data)
+{
+	unsigned int cpu = cpumask_first(&data->online);
+
+	if (data->ready && cpu < nr_cpu_ids)
+		irq_work_queue_on(&data->irq_work, cpu);
 }
 
 static int exynos_ocp_cpufreq_callback(struct notifier_block *nb,
-				unsigned long event, void *info)
+				       unsigned long event, void *info)
 {
+	struct exynos_ocp_data *data =
+		container_of(nb, struct exynos_ocp_data, transition_nb);
 	struct cpufreq_freqs *freq = info;
-	int cpu = freq->cpu;
+	unsigned long flags;
 
-	if (!cpumask_test_cpu(cpu, &data->cpus))
+	if (event != CPUFREQ_PRECHANGE || !cpumask_test_cpu(freq->cpu, &data->cpus))
 		return NOTIFY_DONE;
 
-	if (event != CPUFREQ_PRECHANGE)
-		return NOTIFY_DONE;
-
+	raw_spin_lock_irqsave(&data->cpu_lock, flags);
 	data->cur_freq = freq->new;
-	irq_work_queue_on(&data->irq_work, data->cpu);
-
+	ocp_queue_irp(data);
+	raw_spin_unlock_irqrestore(&data->cpu_lock, flags);
 	return NOTIFY_OK;
 }
 
-static struct notifier_block exynos_ocp_cpufreq_notifier = {
-	.notifier_call = exynos_ocp_cpufreq_callback,
-};
+static int exynos_ocp_hotplug(struct notifier_block *nb, unsigned long event, void *info)
+{
+	struct exynos_ocp_data *data = container_of(nb, struct exynos_ocp_data, hotplug_nb);
+	unsigned int cpu = (unsigned long)info;
+	unsigned long flags;
+	bool resume_event = false;
+
+	if (!cpumask_test_cpu(cpu, &data->cpus))
+		return NOTIFY_OK;
+
+	raw_spin_lock_irqsave(&data->cpu_lock, flags);
+	switch (event & ~CPU_TASKS_FROZEN) {
+	case CPU_DOWN_PREPARE:
+		cpumask_clear_cpu(cpu, &data->online);
+		break;
+	case CPU_DEAD:
+		/* An IRP queued on the outgoing CPU has drained by now. */
+		ocp_queue_irp(data);
+		break;
+	case CPU_DOWN_FAILED:
+	case CPU_ONLINE:
+		cpumask_set_cpu(cpu, &data->online);
+		ocp_queue_irp(data);
+		resume_event = data->ready &&
+			(READ_ONCE(data->flag) || atomic_read(&data->event_pending));
+		break;
+	}
+	raw_spin_unlock_irqrestore(&data->cpu_lock, flags);
+	if (resume_event)
+		schedule_work(&data->work);
+	return NOTIFY_OK;
+}
 
 /****************************************************************/
 /*			SYSFS INTERFACE				*/
@@ -436,46 +496,53 @@ static ssize_t
 ocp_enable_show(struct device *dev, struct device_attribute *devattr,
 		       char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%d\n", data->enabled);
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
+	return snprintf(buf, PAGE_SIZE, "%d\n", READ_ONCE(data->enabled));
 }
 
 static ssize_t
 ocp_enable_store(struct device *dev, struct device_attribute *devattr,
 			const char *buf, size_t count)
 {
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
 	unsigned int input;
+	int ret;
 
-	if (kstrtos32(buf, 10, &input))
+	if (kstrtouint(buf, 10, &input) || input > 1)
 		return -EINVAL;
 
-	control_ocp_operation(!!input);
-
-	return count;
+	ret = control_ocp_operation(data, input);
+	return ret ? ret : count;
 }
 
 static ssize_t
 ocp_flag_show(struct device *dev, struct device_attribute *devattr,
 		char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%d\n", data->flag);
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
+	return snprintf(buf, PAGE_SIZE, "%d\n", READ_ONCE(data->flag));
 }
 
 static ssize_t
 down_step_show(struct device *dev, struct device_attribute *devattr,
 		       char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%d\n", data->down_step);
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
+	return snprintf(buf, PAGE_SIZE, "%d\n", READ_ONCE(data->down_step));
 }
 
 static ssize_t
 down_step_store(struct device *dev, struct device_attribute *devattr,
 			const char *buf, size_t count)
 {
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
 	unsigned int val;
 
-	if (kstrtos32(buf, 10, &val))
+	if (kstrtouint(buf, 10, &val) || !val)
 		return -EINVAL;
+	mutex_lock(&data->lock);
 	data->down_step = val;
+	mutex_unlock(&data->lock);
 
 	return count;
 }
@@ -484,6 +551,7 @@ static ssize_t
 release_mode_show(struct device *dev, struct device_attribute *devattr,
 		       char *buf)
 {
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
 	switch (data->release_mode) {
 		case CURRENT_METER_MODE :
 			return snprintf(buf, PAGE_SIZE, "CURRENT METER MODE (%d)\n", CURRENT_METER_MODE);
@@ -498,18 +566,22 @@ static ssize_t
 release_threshold_show(struct device *dev, struct device_attribute *devattr,
 		       char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%d\n", data->release_threshold);
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
+	return snprintf(buf, PAGE_SIZE, "%d\n", READ_ONCE(data->release_threshold));
 }
 
 static ssize_t
 release_threshold_store(struct device *dev, struct device_attribute *devattr,
 			const char *buf, size_t count)
 {
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
 	unsigned int val;
 
-	if (kstrtos32(buf, 10, &val))
+	if (kstrtouint(buf, 10, &val))
 		return -EINVAL;
+	mutex_lock(&data->lock);
 	data->release_threshold = val;
+	mutex_unlock(&data->lock);
 
 	return count;
 }
@@ -518,18 +590,22 @@ static ssize_t
 release_duration_show(struct device *dev, struct device_attribute *devattr,
 		       char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%d\n", data->release_duration);
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
+	return snprintf(buf, PAGE_SIZE, "%d\n", READ_ONCE(data->release_duration));
 }
 
 static ssize_t
 release_duration_store(struct device *dev, struct device_attribute *devattr,
 			const char *buf, size_t count)
 {
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
 	unsigned int val;
 
-	if (kstrtos32(buf, 10, &val))
+	if (kstrtouint(buf, 10, &val) || !val)
 		return -EINVAL;
+	mutex_lock(&data->lock);
 	data->release_duration = val;
+	mutex_unlock(&data->lock);
 
 	return count;
 }
@@ -538,30 +614,40 @@ static ssize_t
 clipped_freq_show(struct device *dev, struct device_attribute *devattr,
 		       char *buf)
 {
-	return sprintf(buf, "%d\n", data->clipped_freq);
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
+	return sprintf(buf, "%d\n", READ_ONCE(data->clipped_freq));
 }
 
 static ssize_t
 total_trans_show(struct device *dev, struct device_attribute *devattr,
 		       char *buf)
 {
-	return sprintf(buf, "%llu\n", data->stats->total_trans);
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
+	ssize_t len;
+
+	mutex_lock(&data->lock);
+	len = sprintf(buf, "%llu\n", data->stats->total_trans);
+	mutex_unlock(&data->lock);
+	return len;
 }
 
 static ssize_t
 time_in_state_show(struct device *dev, struct device_attribute *devattr,
 		       char *buf)
 {
+	struct exynos_ocp_data *data = dev_get_drvdata(dev);
 	struct ocp_stats *stats = data->stats;
 	ssize_t len = 0;
 	int i;
 
-	update_ocp_stats(stats);
+	mutex_lock(&data->lock);
+	update_ocp_stats(data);
 
-	for (i = 0; i < stats->max_state; i++) {
-		len += sprintf(buf + len, "%u %llu\n", stats->freq_table[i],
+	for (i = 0; i < stats->max_state && len < PAGE_SIZE - 1; i++) {
+		len += scnprintf(buf + len, PAGE_SIZE - len, "%u %llu\n", stats->freq_table[i],
 			(unsigned long long)jiffies_64_to_clock_t(stats->time_in_state[i]));
 	}
+	mutex_unlock(&data->lock);
 
 	return len;
 }
@@ -598,134 +684,197 @@ static struct attribute_group exynos_ocp_attr_group = {
 /*		INITIALIZE EXYNOS OCP DRIVER			*/
 /****************************************************************/
 
-static int ocp_dt_parsing(struct device_node *dn)
+static int ocp_dt_parsing(struct exynos_ocp_data *data, struct device_node *dn)
 {
 	const char *buf;
-	int ret = 0;
 
-	ret |= of_property_read_u32(dn, "down-step", &data->down_step);
-	ret |= of_property_read_u32(dn, "max-freq-wo-ocp", &data->max_freq_wo_ocp);
-	ret |= of_property_read_u32(dn, "release-mode", &data->release_mode);
-	ret |= of_property_read_u32(dn, "release-threshold", &data->release_threshold);
-	ret |= of_property_read_u32(dn, "release-duration", &data->release_duration);
-
-	ret |= of_property_read_string(dn, "sibling-cpus", &buf);
-	if (ret)
-		return ret;
-
-	cpulist_parse(buf, &data->cpus);
-	cpumask_and(&data->cpus, &data->cpus, cpu_possible_mask);
-	if (cpumask_weight(&data->cpus) == 0)
-		return -ENODEV;
-
-	data->cpu = cpumask_first(&data->cpus);
+	if (of_property_read_u32(dn, "down-step", &data->down_step) ||
+	    of_property_read_u32(dn, "max-freq-wo-ocp", &data->max_freq_wo_ocp) ||
+	    of_property_read_u32(dn, "release-mode", &data->release_mode) ||
+	    of_property_read_u32(dn, "release-threshold", &data->release_threshold) ||
+	    of_property_read_u32(dn, "release-duration", &data->release_duration) ||
+	    of_property_read_string(dn, "sibling-cpus", &buf) ||
+	    cpulist_parse(buf, &data->cpus) || cpumask_empty(&data->cpus) ||
+	    !cpumask_subset(&data->cpus, cpu_possible_mask) ||
+	    cpumask_intersects(&data->cpus, cpu_coregroup_mask(0)) ||
+	    data->release_mode > CPU_UTIL_MODE || !data->release_duration ||
+	    !data->down_step)
+		return -EINVAL;
 
 	return 0;
 }
 
-static void ocp_stats_create_table(struct cpufreq_policy *policy)
+static int ocp_freq_desc(const void *a, const void *b)
 {
-	unsigned int i = 0, count = 0, alloc_size;
+	unsigned int lhs = *(const unsigned int *)a, rhs = *(const unsigned int *)b;
+
+	return (lhs < rhs) - (lhs > rhs);
+}
+
+static int ocp_stats_create_table(struct device *dev, struct exynos_ocp_data *data,
+				  struct cpufreq_policy *policy)
+{
 	struct ocp_stats *stats;
-	struct cpufreq_frequency_table *pos, *table;
+	struct cpufreq_frequency_table *pos;
+	unsigned int i = 0, count = 0;
 
-	table = policy->freq_table;
-	if (unlikely(!table))
-		return;
+	if (!policy->freq_table || !policy->cpuinfo.min_freq)
+		return -EPROBE_DEFER;
 
-	stats = kzalloc(sizeof(*stats), GFP_KERNEL);
-	if (!stats)
-		return;
-
-	cpufreq_for_each_valid_entry(pos, table)
+	cpufreq_for_each_valid_entry(pos, policy->freq_table)
 		count++;
+	if (!count)
+		return -EINVAL;
 
-	alloc_size = count * sizeof(int) + count * sizeof(u64);
+	stats = devm_kzalloc(dev, sizeof(*stats), GFP_KERNEL);
+	if (!stats)
+		return -ENOMEM;
+	stats->freq_table = devm_kcalloc(dev, count, sizeof(*stats->freq_table), GFP_KERNEL);
+	stats->time_in_state = devm_kcalloc(dev, count, sizeof(*stats->time_in_state), GFP_KERNEL);
+	if (!stats->freq_table || !stats->time_in_state)
+		return -ENOMEM;
 
-	stats->time_in_state = kzalloc(alloc_size, GFP_KERNEL);
-	if (!stats->time_in_state)
-		goto free_stat;
-
-	stats->freq_table = (unsigned int *)(stats->time_in_state + count);
-
-	stats->max_state = count;
-
-	cpufreq_for_each_valid_entry(pos, table)
+	cpufreq_for_each_valid_entry(pos, policy->freq_table)
 		stats->freq_table[i++] = pos->frequency;
+	sort(stats->freq_table, count, sizeof(*stats->freq_table), ocp_freq_desc, NULL);
+	stats->max_state = 1;
+	for (i = 1; i < count; i++) {
+		if (stats->freq_table[i] != stats->freq_table[stats->max_state - 1])
+			stats->freq_table[stats->max_state++] = stats->freq_table[i];
+	}
+	stats->last_index = ocp_freq_index(stats, policy->user_policy.max);
+	if (stats->last_index < 0 || ocp_freq_index(stats, data->max_freq_wo_ocp) < 0)
+		return -EINVAL;
 
+	data->min_freq = max(policy->cpuinfo.min_freq, policy->user_policy.min);
+	data->max_freq = stats->freq_table[stats->last_index];
+	data->clipped_freq = data->max_freq;
+	data->cur_freq = policy->cur;
 	stats->last_time = get_jiffies_64();
-	stats->last_index = get_ocp_freq_index(stats, data->clipped_freq);
-
 	data->stats = stats;
-	return;
-free_stat:
-	kfree(stats);
+	return 0;
+}
+
+static void ocp_set_ready(struct exynos_ocp_data *data, bool ready)
+{
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(&data->cpu_lock, flags);
+	WRITE_ONCE(data->ready, ready);
+	raw_spin_unlock_irqrestore(&data->cpu_lock, flags);
+}
+
+static void ocp_cancel_work(struct exynos_ocp_data *data)
+{
+	irq_work_sync(&data->irq_work);
+	cancel_work_sync(&data->work);
+	cancel_delayed_work_sync(&data->delayed_work);
 }
 
 static int exynos_ocp_probe(struct platform_device *pdev)
 {
-	struct device_node *dn = pdev->dev.of_node;
+	struct device *dev = &pdev->dev;
+	struct exynos_ocp_data *data;
 	struct cpufreq_policy *policy;
+	unsigned int cpu;
 	int ret;
 
-	data = kzalloc(sizeof(struct exynos_ocp_data), GFP_KERNEL);
+	if (!s2mps18_ocp_ready())
+		return -EPROBE_DEFER;
+	data = devm_kzalloc(dev, sizeof(*data), GFP_KERNEL);
 	if (!data)
 		return -ENOMEM;
 
-	platform_set_drvdata(pdev, data);
-
-	ret = ocp_dt_parsing(dn);
-	if (ret) {
-		dev_err(&pdev->dev, "Failed to parse OCP data\n");
-		return -ENODEV;
-	}
-
-	policy = cpufreq_cpu_get(data->cpu);
+	ret = ocp_dt_parsing(data, dev->of_node);
+	if (ret)
+		return ret;
+	get_online_cpus();
+	cpu = cpumask_first_and(&data->cpus, cpu_online_mask);
+	policy = cpu < nr_cpu_ids ? cpufreq_cpu_get(cpu) : NULL;
 	if (!policy) {
-		dev_err(&pdev->dev, "Failed to get CPUFreq policy\n");
-		return -ENODEV;
+		put_online_cpus();
+		return -EPROBE_DEFER;
 	}
-
-	data->enabled = true;
-	data->flag = false;
-	data->min_freq = policy->user_policy.min;
-	data->max_freq = policy->user_policy.max;
-	data->clipped_freq = data->max_freq;
-	ocp_stats_create_table(policy);
-
+	down_read(&policy->rwsem);
+	ret = cpumask_subset(&data->cpus, policy->related_cpus) ?
+		ocp_stats_create_table(dev, data, policy) : -EINVAL;
+	up_read(&policy->rwsem);
 	cpufreq_cpu_put(policy);
+	put_online_cpus();
+	if (ret)
+		return ret;
 
-	cpufreq_register_notifier(&exynos_ocp_policy_notifier, CPUFREQ_POLICY_NOTIFIER);
-	cpufreq_register_notifier(&exynos_ocp_cpufreq_notifier, CPUFREQ_TRANSITION_NOTIFIER);
+	data->irq = of_irq_get(dev->of_node, 0);
+	if (data->irq <= 0)
+		return data->irq ?: -EINVAL;
 
-	data->irq = irq_of_parse_and_map(dn, 0);
-	if (data->irq <= 0) {
-		dev_err(&pdev->dev, "Failed to get IRQ\n");
-		return -ENODEV;
-	}
-
-	ret = devm_request_irq(&pdev->dev, data->irq, exynos_ocp_irq_handler,
-			IRQF_TRIGGER_RISING, dev_name(&pdev->dev), data);
-	if (ret) {
-		dev_err(&pdev->dev, "Failed to request IRQ handler: %d\n", data->irq);
-		return -ENODEV;
-	}
-
+	mutex_init(&data->lock);
+	raw_spin_lock_init(&data->cpu_lock);
+	atomic_set(&data->event_pending, 0);
 	INIT_WORK(&data->work, exynos_ocp_work);
 	INIT_DELAYED_WORK(&data->delayed_work, exynos_ocp_work_release);
 	init_irq_work(&data->irq_work, exynos_ocp_irq_work);
+	data->enabled = true;
+	data->policy_nb.notifier_call = exynos_ocp_policy_callback;
+	data->transition_nb.notifier_call = exynos_ocp_cpufreq_callback;
+	data->hotplug_nb.notifier_call = exynos_ocp_hotplug;
+	platform_set_drvdata(pdev, data);
 
-	get_s2mps18_i2c(&data->i2c);
-	if (data->i2c == NULL) {
-		dev_err(&pdev->dev, "Failed to get s2mps18 i2c_client\n");
-		return -ENODEV;
-	}
-
-	ret = sysfs_create_group(&pdev->dev.kobj, &exynos_ocp_attr_group);
+	cpu_notifier_register_begin();
+	cpumask_and(&data->online, &data->cpus, cpu_online_mask);
+	ret = __register_hotcpu_notifier(&data->hotplug_nb);
+	cpu_notifier_register_done();
 	if (ret)
-		dev_err(&pdev->dev, "Failed to create Exynos OCP attr group");
+		goto clear_drvdata;
+	ret = cpufreq_register_notifier(&data->policy_nb, CPUFREQ_POLICY_NOTIFIER);
+	if (ret)
+		goto unregister_hotplug;
+	ret = cpufreq_register_notifier(&data->transition_nb, CPUFREQ_TRANSITION_NOTIFIER);
+	if (ret)
+		goto unregister_policy;
 
-	dev_info(&pdev->dev, "Complete OCP Handler initialization\n");
+	ocp_set_ready(data, true);
+	ret = devm_request_irq(dev, data->irq, exynos_ocp_irq_handler,
+			       IRQF_TRIGGER_RISING, dev_name(dev), data);
+	if (ret)
+		goto stop;
+	ret = sysfs_create_group(&dev->kobj, &exynos_ocp_attr_group);
+	if (ret)
+		goto free_irq;
+
+	dev_info(dev, "Complete OCP Handler initialization\n");
+	return 0;
+
+free_irq:
+	ocp_set_ready(data, false);
+	devm_free_irq(dev, data->irq, data);
+	goto unregister_transition;
+stop:
+	ocp_set_ready(data, false);
+unregister_transition:
+	cpufreq_unregister_notifier(&data->transition_nb, CPUFREQ_TRANSITION_NOTIFIER);
+unregister_policy:
+	cpufreq_unregister_notifier(&data->policy_nb, CPUFREQ_POLICY_NOTIFIER);
+unregister_hotplug:
+	unregister_hotcpu_notifier(&data->hotplug_nb);
+	ocp_cancel_work(data);
+clear_drvdata:
+	platform_set_drvdata(pdev, NULL);
+	return ret;
+}
+
+static int exynos_ocp_remove(struct platform_device *pdev)
+{
+	struct exynos_ocp_data *data = platform_get_drvdata(pdev);
+
+	sysfs_remove_group(&pdev->dev.kobj, &exynos_ocp_attr_group);
+	ocp_set_ready(data, false);
+	devm_free_irq(&pdev->dev, data->irq, data);
+	cpufreq_unregister_notifier(&data->transition_nb, CPUFREQ_TRANSITION_NOTIFIER);
+	cpufreq_unregister_notifier(&data->policy_nb, CPUFREQ_POLICY_NOTIFIER);
+	unregister_hotcpu_notifier(&data->hotplug_nb);
+	ocp_cancel_work(data);
+	platform_set_drvdata(pdev, NULL);
 	return 0;
 }
 
@@ -746,6 +895,7 @@ static struct platform_driver exynos_ocp_driver = {
 		.of_match_table = of_exynos_ocp_match,
 	},
 	.probe		= exynos_ocp_probe,
+	.remove		= exynos_ocp_remove,
 	.id_table	= exynos_ocp_ids,
 };
 
