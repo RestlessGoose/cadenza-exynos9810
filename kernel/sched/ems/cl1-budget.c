@@ -43,7 +43,7 @@ static cpumask_t cl1_busy;
 static struct cl1_history cl1_history = { .tier = CL1_QUAD };
 static DEFINE_MUTEX(cl1_lock);
 static unsigned long cl1_events;
-static bool cl1_enabled, cl1_sampling, cl1_suspended;
+static bool cl1_enabled, cl1_sampling, cl1_suspended, cl1_voting;
 static bool cl1_refresh_policy;
 
 static bool cl1_util_busy(struct ems_class_util util, const unsigned int *cap,
@@ -127,28 +127,42 @@ static int cl1_sample(const struct cpumask *online)
 
 static void cl1_vote(enum cl1_tier tier)
 {
-	if (tier == cl1_history.tier)
+	if (cl1_voting && tier == cl1_history.tier)
 		return;
 	pm_qos_update_request(&cl1_request, cl1_limits[tier]);
 	cl1_history.tier = tier;
+	cl1_voting = true;
 }
 
-static void cl1_reset(enum cl1_tier tier)
+static void cl1_reset(void)
 {
 	cl1_history.last_sample = 0;
 	cl1_history.quiet_since = 0;
 	cpumask_copy(&cl1_busy, &cl1_group->possible_cpus);
-	cl1_vote(tier);
 }
 
-static void cl1_park(enum cl1_tier tier)
+static void cl1_park(void)
 {
 	if (cl1_sampling) {
 		hrtimer_cancel(&cl1_timer);
 		clear_bit(CL1_SAMPLE, &cl1_events);
 		cl1_sampling = false;
 	}
-	cl1_reset(tier);
+	cl1_reset();
+}
+
+static bool cl1_uses_schedutil(unsigned int cpu)
+{
+	struct cpufreq_policy *policy = cpufreq_cpu_get(cpu);
+	bool schedutil;
+
+	if (!policy)
+		return false;
+	down_read(&policy->rwsem);
+	schedutil = policy->governor && !strcmp(policy->governor->name, "schedutil");
+	up_read(&policy->rwsem);
+	cpufreq_cpu_put(policy);
+	return schedutil;
 }
 
 static void cl1_sample_at(const struct cpumask *online, u64 now)
@@ -178,12 +192,21 @@ static void cl1_update_work(struct work_struct *work)
 	cpu = cpumask_first(&online);
 	reachable = cl1_count_tier(cpumask_weight(&online));
 
-	if (cpu >= nr_cpu_ids || !cpumask_subset(&online, cpu_active_mask)) {
-		cl1_park(CL1_QUAD);
+	if (cpu >= nr_cpu_ids || !cl1_uses_schedutil(cpu)) {
+		cl1_park();
+		if (cl1_voting) {
+			pm_qos_update_request(&cl1_request, PM_QOS_DEFAULT_VALUE);
+			cl1_voting = false;
+		}
+	} else if (!cpumask_subset(&online, cpu_active_mask)) {
+		cl1_park();
+		cl1_vote(CL1_QUAD);
 	} else if (!cl1_sampling_useful(cpu, reachable)) {
-		cl1_park(reachable);
+		cl1_park();
+		cl1_vote(reachable);
 	} else if (!cl1_sampling || (events & BIT(CL1_ENVELOPE))) {
-		cl1_reset(CL1_QUAD);
+		cl1_reset();
+		cl1_vote(CL1_QUAD);
 		if (!cl1_sampling) {
 			cl1_sampling = true;
 			hrtimer_start(&cl1_timer, ns_to_ktime(CL1_SAMPLE_NS), HRTIMER_MODE_REL);
@@ -208,6 +231,12 @@ static void cl1_queue(enum cl1_event event)
 {
 	set_bit(event, &cl1_events);
 	queue_work(system_unbound_wq, &cl1_work);
+}
+
+void ems_cl1_budget_governor_changed(unsigned int cpu)
+{
+	if (smp_load_acquire(&cl1_enabled) && cpumask_test_cpu(cpu, &cl1_group->possible_cpus))
+		cl1_queue(CL1_ENVELOPE);
 }
 
 static enum hrtimer_restart cl1_tick(struct hrtimer *timer)
@@ -242,7 +271,9 @@ static int cl1_pm_event(struct notifier_block *nb, unsigned long action, void *d
 	case PM_HIBERNATION_PREPARE:
 	case PM_RESTORE_PREPARE:
 		cl1_suspended = true;
-		cl1_park(CL1_QUAD);
+		cl1_park();
+		if (cl1_voting)
+			cl1_vote(CL1_QUAD);
 		break;
 	case PM_POST_SUSPEND:
 	case PM_POST_HIBERNATION:
@@ -325,8 +356,8 @@ void ems_cl1_budget_start(const struct ems_model *model)
 	ret = register_pm_notifier(&cl1_pm_nb);
 	if (ret)
 		goto remove_pe;
-	pm_qos_add_request(&cl1_request, PM_QOS_CLUSTER1_FREQ_MAX, cl1_limits[CL1_QUAD]);
-	cl1_enabled = true;
+	pm_qos_add_request(&cl1_request, PM_QOS_CLUSTER1_FREQ_MAX, PM_QOS_DEFAULT_VALUE);
+	smp_store_release(&cl1_enabled, true);
 	cl1_queue(CL1_QOS);
 	goto unlock;
 

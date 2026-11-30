@@ -148,10 +148,12 @@ static inline unsigned int ems_opp_capacity(const struct ems_group *group,
 /* The complete model and its boot-time tables live for the kernel lifetime. */
 const struct ems_model *ems_model_get(void);
 const struct ems_group *ems_group_for_cpu(const struct ems_model *model, int cpu);
-#if defined(CONFIG_CADENZA_POWER_ENVELOPE) && defined(CONFIG_SCHED_EMS_USS_SSE)
+#ifdef CONFIG_SCHED_EMS_CL1_BUDGET
 void ems_cl1_budget_start(const struct ems_model *model);
+void ems_cl1_budget_governor_changed(unsigned int cpu);
 #else
 static inline void ems_cl1_budget_start(const struct ems_model *model) {}
+static inline void ems_cl1_budget_governor_changed(unsigned int cpu) {}
 #endif
 void ems_read_services(struct ems_model *model);
 void ems_read_lbt(struct ems_model *model);
