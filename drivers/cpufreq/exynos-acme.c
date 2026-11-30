@@ -928,12 +928,14 @@ static unsigned int exynos_cpufreq_compact_dm_table(struct exynos_dm_freq *rows,
 static int exynos_cpufreq_extra_low_index(const unsigned long *rates,
 					 unsigned int count, unsigned int rate,
 					 unsigned int cal_min, unsigned int min,
-					 unsigned int max)
+					 unsigned int max, bool extend_cal_min)
 {
 	int index = -ENODATA;
 	unsigned int i;
 
-	if (!rate || !cal_min || rate < cal_min || rate >= min || rate > max)
+	if (!rate || !cal_min || cal_min > max || min > max ||
+	    (!extend_cal_min && rate < cal_min) ||
+	    rate >= min || rate > max)
 		return -ERANGE;
 
 	for (i = 0; i < count; i++) {
@@ -947,61 +949,88 @@ static int exynos_cpufreq_extra_low_index(const unsigned long *rates,
 	return index;
 }
 
-static __init int init_extra_low_opp(struct exynos_cpufreq_domain *domain,
-				     const unsigned long *rates, struct device *dev)
+static __init void init_extra_low_opps(struct exynos_cpufreq_domain *domain,
+				      const unsigned long *rates, struct device *dev)
 {
-	const char *prop = "cadenza,extra-low-opp-khz";
-	unsigned int rate = 0, voltage, qos_class;
-	int index, ret = -EINVAL;
+	const struct property *prop;
+	const __be32 *allowlist;
+	unsigned int qos_class, cal_min, prev = 0;
+	bool extend_cal_min;
+	int bytes, count, i;
 
-	if (!of_find_property(domain->dn, prop, NULL))
-		return -ENOENT;
+	prop = of_find_property(domain->dn, "cadenza,extra-low-opp-khz", NULL);
+	if (!prop)
+		return;
 
-	if (of_property_count_u32_elems(domain->dn, prop) != 1 ||
-	    of_property_read_u32(domain->dn, prop, &rate) ||
-	    of_property_read_u32(domain->dn, "pm_qos-max-class", &qos_class) ||
-	    qos_class != PM_QOS_CLUSTER1_FREQ_MAX)
-		goto reject;
+	allowlist = prop->value;
+	bytes = prop->length;
+	if (of_property_read_u32(domain->dn, "pm_qos-max-class", &qos_class) ||
+	    (qos_class != PM_QOS_CLUSTER0_FREQ_MAX &&
+	     qos_class != PM_QOS_CLUSTER1_FREQ_MAX) ||
+	    !allowlist || bytes <= 0 || bytes % sizeof(*allowlist))
+		goto malformed;
 
-	index = exynos_cpufreq_extra_low_index(rates, domain->table_size, rate,
-				cal_dfs_get_min_freq(domain->cal_id),
-				domain->min_freq, domain->max_freq);
-	if (index < 0) {
-		ret = index;
-		goto reject;
+	count = bytes / sizeof(*allowlist);
+	if (count > domain->table_size)
+		goto malformed;
+	for (i = 0; i < count; i++) {
+		unsigned int rate = be32_to_cpu(allowlist[i]);
+
+		if (rate <= prev)
+			goto malformed;
+		prev = rate;
 	}
 
-	ret = cal_dfs_get_opp_voltage(domain->cal_id, rate, &voltage);
-	if (ret) {
-		pr_warn("domain%d: no valid FVMAP pair for %u kHz: %d\n",
-			domain->id, rate, ret);
-		goto reject;
+	/* CL0 board exceptions extend only ACME's enumeration, leaving CAL intact. */
+	extend_cal_min = qos_class == PM_QOS_CLUSTER0_FREQ_MAX;
+	cal_min = cal_dfs_get_min_freq(domain->cal_id);
+	for (i = 0; i < count; i++) {
+		unsigned int rate = be32_to_cpu(allowlist[i]);
+		unsigned int voltage;
+		int index, ret;
+
+		index = exynos_cpufreq_extra_low_index(rates, domain->table_size, rate,
+				cal_min, domain->base_min_freq, domain->max_freq, extend_cal_min);
+		if (index < 0) {
+			pr_warn("domain%d: rejected extra OPP %u kHz: %d\n",
+				domain->id, rate, index);
+			continue;
+		}
+
+		ret = cal_dfs_get_opp_voltage(domain->cal_id, rate, &voltage);
+		if (ret) {
+			pr_warn("domain%d: no valid FVMAP pair for %u kHz: %d\n",
+				domain->id, rate, ret);
+			continue;
+		}
+
+		ret = dev ? dev_pm_opp_add(dev, rate * 1000UL, voltage) : -ENODEV;
+		if (ret) {
+			pr_warn("domain%d: failed to register extra OPP %u kHz: %d\n",
+				domain->id, rate, ret);
+			continue;
+		}
+
+		domain->freq_table[index].frequency = rate;
+		domain->min_freq = min(domain->min_freq, rate);
+		pr_info("domain%d: admitted extra OPP %u kHz at %u uV\n",
+			domain->id, rate, voltage);
 	}
+	return;
 
-	ret = dev ? dev_pm_opp_add(dev, rate * 1000UL, voltage) : -ENODEV;
-	if (ret)
-		goto reject;
-
-	domain->min_freq = rate;
-	pr_info("domain%d: admitted extra OPP %u kHz at %u uV\n",
-		domain->id, rate, voltage);
-	return index;
-
-reject:
-	pr_warn("domain%d: rejected extra OPP %u kHz: %d\n",
-		domain->id, rate, ret);
-	return ret;
+malformed:
+	pr_warn("domain%d: invalid extra-low OPP allowlist\n", domain->id);
 }
 
 static __init int init_table(struct exynos_cpufreq_domain *domain)
 {
-	unsigned int index, base_min = domain->min_freq;
+	unsigned int index;
 	unsigned long *table;
 	unsigned int *volt_table;
 	struct exynos_cpufreq_dm *dm;
 	struct exynos_ufc *ufc;
 	struct device *dev;
-	int extra_index, ret = 0;
+	int ret = 0;
 
 	/*
 	 * Initialize frequency and voltage table of domain.
@@ -1037,18 +1066,16 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 	}
 
 	dev = get_cpu_device(cpumask_first_and(&domain->cpus, cpu_online_mask));
-	extra_index = init_extra_low_opp(domain, table, dev);
+	init_extra_low_opps(domain, table, dev);
 	for (index = 0; index < domain->table_size; index++) {
 		domain->freq_table[index].driver_data = index;
 
-		if ((int)index == extra_index) {
-			domain->freq_table[index].frequency = table[index];
-		} else if (exynos_cpufreq_rate_valid(table[index], base_min,
+		if (exynos_cpufreq_rate_valid(table[index], domain->base_min_freq,
 						   domain->max_freq)) {
 			domain->freq_table[index].frequency = table[index];
 			if (dev)
 				dev_pm_opp_add(dev, table[index] * 1000, volt_table[index]);
-		} else {
+		} else if (!domain->freq_table[index].frequency) {
 			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
 		}
 
@@ -1135,6 +1162,7 @@ static int init_constraint_table_ect(struct exynos_cpufreq_domain *domain,
 	struct ect_minlock_domain *ect_domain;
 	const char *ect_name;
 	unsigned int index, c_index;
+	unsigned int base_vote = 0;
 	bool valid_row = false;
 	int ret;
 
@@ -1150,7 +1178,7 @@ static int init_constraint_table_ect(struct exynos_cpufreq_domain *domain,
 		return -ENODEV;
 
 	ect_domain = ect_minlock_get_domain(block, (char *)ect_name);
-	if (!ect_domain)
+	if (!ect_domain || !ect_domain->num_of_level)
 		return -ENODEV;
 
 	for (index = 0; index < domain->table_size; index++) {
@@ -1174,6 +1202,14 @@ static int init_constraint_table_ect(struct exynos_cpufreq_domain *domain,
 		if (!valid_row)
 			dm->c.freq_table[index].constraint_freq
 				= ect_domain->level[0].sub_frequencies;
+
+		if (freq == domain->base_min_freq)
+			base_vote = dm->c.freq_table[index].constraint_freq;
+		/* Preserve the old CL0 floor vote when ECT lacks a new row. */
+		if (domain->pm_qos_max_class == PM_QOS_CLUSTER0_FREQ_MAX &&
+		    freq < domain->base_min_freq &&
+		    c_index == ect_domain->num_of_level)
+			dm->c.freq_table[index].constraint_freq = base_vote;
 	}
 
 	return 0;
@@ -1267,7 +1303,7 @@ static int init_dm(struct exynos_cpufreq_domain *domain,
 
 		dm->c.table_length = domain->table_size;
 		/* Keep DM master/slave rows paired, excluding filtered OPPs. */
-		if (domain->capacity_ref_freq)
+		if (domain->capacity_ref_freq || domain->min_freq < domain->base_min_freq)
 			dm->c.table_length = exynos_cpufreq_compact_dm_table(dm->c.freq_table,
 						domain->freq_table, domain->table_size);
 
@@ -1317,6 +1353,7 @@ static __init int init_domain(struct exynos_cpufreq_domain *domain,
 #endif
 	if (!of_property_read_u32(dn, "min-freq", &val))
 		domain->min_freq = max(domain->min_freq, val);
+	domain->base_min_freq = domain->min_freq;
 #ifdef CONFIG_SEC_PM
 	if (!of_property_read_u32(dn, "max-freq", &val))
 		domain->max_usable_freq = min(domain->max_freq, val);
