@@ -1807,6 +1807,8 @@ static inline unsigned long __cpu_util(int cpu, int delta)
 	return (delta >= capacity) ? capacity : delta;
 }
 
+unsigned long boost_cpu_util(int cpu, unsigned long util);
+
 static inline unsigned long cpu_util(int cpu)
 {
 	return __cpu_util(cpu, 0);
