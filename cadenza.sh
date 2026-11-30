@@ -257,7 +257,7 @@ configure() {
     fi
     local option
     for option in SCHED_EMS SCHED_USE_FLUID_RT CGROUP_SCHEDTUNE ARM_EXYNOS_ACME \
-                  CADENZA_POWER_ENVELOPE DEBUG_FS DM_VERITY SECURITY_SELINUX \
+                  DEBUG_FS DM_VERITY SECURITY_SELINUX \
                   CRYPTO_FIPS EXYNOS_FMP_FIPS TRUSTONIC_TEE \
                   F2FS_FS F2FS_FS_XATTR F2FS_FS_SECURITY F2FS_FS_ENCRYPTION FS_ENCRYPTION; do
         grep -Fxq "CONFIG_$option=y" "$config" || die "CONFIG_$option must be enabled in $config"
