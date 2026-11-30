@@ -604,6 +604,16 @@ unsigned int cpufreq_driver_resolve_freq(struct cpufreq_policy *policy,
 }
 EXPORT_SYMBOL_GPL(cpufreq_driver_resolve_freq);
 
+void cpufreq_driver_get_freq_limits(struct cpufreq_policy *policy,
+				    unsigned int *min_freq, unsigned int *max_freq)
+{
+	*min_freq = READ_ONCE(policy->min);
+	*max_freq = READ_ONCE(policy->max);
+	if (cpufreq_driver->get_freq_limits)
+		cpufreq_driver->get_freq_limits(policy, min_freq, max_freq);
+	*min_freq = min(*min_freq, *max_freq);
+}
+
 /*********************************************************************
  *                          SYSFS INTERFACE                          *
  *********************************************************************/

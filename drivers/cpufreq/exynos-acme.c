@@ -588,12 +588,31 @@ static struct notifier_block exynos_cpufreq_pm = {
 	.notifier_call = exynos_cpufreq_pm_notifier,
 };
 
+static void exynos_cpufreq_get_freq_limits(struct cpufreq_policy *policy,
+					   unsigned int *min_freq,
+					   unsigned int *max_freq)
+{
+	struct exynos_cpufreq_domain *domain = find_domain(policy->cpu);
+	int qos_min, qos_max;
+
+	if (!domain)
+		return;
+
+	qos_min = pm_qos_request(domain->pm_qos_min_class);
+	qos_max = pm_qos_request(domain->pm_qos_max_class);
+	if (qos_min >= 0)
+		*min_freq = max(*min_freq, (unsigned int)qos_min);
+	*max_freq = min(*max_freq, cadenza_pe_ceiling(policy->cpu));
+	*max_freq = exynos_cpufreq_qos_max(*max_freq, qos_max);
+}
+
 static struct cpufreq_driver exynos_driver = {
 	.name		= "exynos_cpufreq",
 	.flags		= CPUFREQ_STICKY | CPUFREQ_HAVE_GOVERNOR_PER_POLICY,
 	.init		= exynos_cpufreq_driver_init,
 	.verify		= exynos_cpufreq_verify,
 	.target		= exynos_cpufreq_target,
+	.get_freq_limits = exynos_cpufreq_get_freq_limits,
 	.get		= exynos_cpufreq_get,
 	.suspend	= exynos_cpufreq_suspend,
 	.resume		= exynos_cpufreq_resume,

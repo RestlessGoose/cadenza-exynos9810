@@ -37,6 +37,7 @@
 #include <soc/samsung/exynos-cpu_hotplug.h>
 
 #include "sched.h"
+#include "cpufreq_pragmatica.h"
 #include "tune.h"
 #include "walt.h"
 
@@ -6447,14 +6448,20 @@ unsigned long boosted_cpu_util(int cpu)
 	return boost_cpu_util(cpu, cpu_util(cpu));
 }
 
-#ifdef CONFIG_SCHED_EMS_PART
+#if defined(CONFIG_SCHED_EMS_PART) || defined(CONFIG_CPU_FREQ_GOV_PRAGMATICA)
 unsigned long ems_part_pelt_util(int cpu)
 {
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	const struct ems_model *model = ems_model_get();
 	const struct ems_group *group;
 
-	if (model && ems_native_enabled() && ems_part_configured(cpu)) {
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	bool use_classes = pragmatica_uses_split_util(cpu);
+#else
+	bool use_classes = ems_part_configured(cpu);
+#endif
+
+	if (model && ems_native_enabled() && use_classes) {
 		group = ems_group_for_cpu(model, cpu);
 		if (ems_group_calibrated(group)) {
 			unsigned long util;

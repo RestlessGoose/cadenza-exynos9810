@@ -270,6 +270,13 @@ config CPU_FREQ_GOV_SCHEDUTIL
 
 	  If in doubt, say N.
 
+config CPU_FREQ_GOV_PRAGMATICA
+	bool "'pragmatica' cpufreq policy governor"
+	depends on CPU_FREQ_GOV_SCHEDUTIL && !SCHED_HMP
+	help
+	  Use the scheduler's demand signal and serialized frequency updates
+	  without governor-imposed up and down rate limits.
+
 config FREQVAR_TUNE
 	bool "CPU frequency variant tuner"
 	depends on CPU_FREQ_GOV_SCHEDUTIL

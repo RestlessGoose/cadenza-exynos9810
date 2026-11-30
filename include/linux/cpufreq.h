@@ -282,6 +282,9 @@ struct cpufreq_driver {
 	 */
 	unsigned int	(*resolve_freq)(struct cpufreq_policy *policy,
 					unsigned int target_freq);
+	/* Optional live limits read by governors from scheduler context. */
+	void		(*get_freq_limits)(struct cpufreq_policy *policy,
+					   unsigned int *min, unsigned int *max);
 
 	/*
 	 * Only for drivers with target_index() and CPUFREQ_ASYNC_NOTIFICATION
@@ -525,6 +528,8 @@ int __cpufreq_driver_target(struct cpufreq_policy *policy,
 				   unsigned int relation);
 unsigned int cpufreq_driver_resolve_freq(struct cpufreq_policy *policy,
 					 unsigned int target_freq);
+void cpufreq_driver_get_freq_limits(struct cpufreq_policy *policy,
+				    unsigned int *min, unsigned int *max);
 int cpufreq_register_governor(struct cpufreq_governor *governor);
 void cpufreq_unregister_governor(struct cpufreq_governor *governor);
 

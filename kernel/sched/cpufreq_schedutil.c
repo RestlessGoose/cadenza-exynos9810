@@ -20,6 +20,7 @@
 
 #include "sched.h"
 #include "tune.h"
+#include "cpufreq_pragmatica.h"
 
 unsigned long boosted_cpu_util(int cpu);
 
@@ -57,6 +58,9 @@ struct sugov_policy {
 	bool work_in_progress;
 
 	bool need_freq_update;
+	bool pragmatica;
+	unsigned int raw_target;
+	unsigned int applied_freq;
 };
 
 struct sugov_cpu {
@@ -92,6 +96,7 @@ struct sugov_exynos {
 
 	/* pm_qos_class */
 	int qos_min_class;
+	struct sugov_policy __rcu *qos_policy;
 };
 static DEFINE_PER_CPU(struct sugov_exynos, sugov_exynos);
 static void sugov_stop_slack(int cpu);
@@ -107,6 +112,10 @@ static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time)
 	if (smp_load_acquire(&sg_policy->work_in_progress))
 		return false;
 
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (sg_policy->pragmatica)
+		return true;
+#endif
 	if (unlikely(sg_policy->need_freq_update)) {
 		sg_policy->need_freq_update = false;
 		/*
@@ -146,13 +155,33 @@ static void sugov_update_commit(struct sugov_policy *sg_policy, u64 time,
 {
 	struct cpufreq_policy *policy = sg_policy->policy;
 
-	if (sugov_up_down_rate_limit(sg_policy, time, next_freq))
-		return;
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (sg_policy->pragmatica) {
+		unsigned int current_freq = READ_ONCE(policy->cur);
 
-	if (sg_policy->next_freq == next_freq)
-		return;
+		WRITE_ONCE(sg_policy->raw_target, next_freq);
+		next_freq = pragmatica_resolve_freq(policy, next_freq);
+		if (!next_freq)
+			return;
+		if (next_freq == current_freq) {
+			WRITE_ONCE(sg_policy->next_freq, next_freq);
+			return;
+		}
+		if (next_freq == sg_policy->next_freq &&
+		    current_freq == sg_policy->applied_freq &&
+		    !READ_ONCE(sg_policy->need_freq_update))
+			return;
+		WRITE_ONCE(sg_policy->need_freq_update, false);
+	} else
+#endif
+	{
+		if (sugov_up_down_rate_limit(sg_policy, time, next_freq))
+			return;
+		if (sg_policy->next_freq == next_freq)
+			return;
+	}
 
-	sg_policy->next_freq = next_freq;
+	WRITE_ONCE(sg_policy->next_freq, next_freq);
 	sg_policy->last_freq_update_time = time;
 
 	if (policy->fast_switch_enabled) {
@@ -212,6 +241,10 @@ static unsigned int get_next_freq(struct sugov_policy *sg_policy,
 
 	freq = freqvar_tipping_point(policy->cpu, freq) * util / max;
 
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (sg_policy->pragmatica)
+		return freq;
+#endif
 	if (freq == sg_policy->cached_raw_freq && sg_policy->next_freq != UINT_MAX)
 		return sg_policy->next_freq;
 	sg_policy->cached_raw_freq = freq;
@@ -229,6 +262,19 @@ static inline bool use_pelt(void)
 
 extern unsigned int sched_rt_remove_ratio_for_freq;
 
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+bool pragmatica_uses_split_util(int cpu)
+{
+	if (per_cpu(sugov_cpu, cpu).sg_policy->pragmatica)
+		return true;
+#ifdef CONFIG_SCHED_EMS_PART
+	return ems_part_configured(cpu);
+#else
+	return false;
+#endif
+}
+#endif
+
 static void sugov_get_util(unsigned long *util, unsigned long *max, u64 time)
 {
 	int cpu = smp_processor_id();
@@ -238,7 +284,7 @@ static void sugov_get_util(unsigned long *util, unsigned long *max, u64 time)
 
 	max_cap = arch_scale_cpu_capacity(NULL, cpu);
 
-#ifdef CONFIG_SCHED_EMS_PART
+#if defined(CONFIG_SCHED_EMS_PART) || defined(CONFIG_CPU_FREQ_GOV_PRAGMATICA)
 	*util = ems_part_pelt_util(cpu);
 #else
 	*util = boosted_cpu_util(cpu);
@@ -326,7 +372,7 @@ static void sugov_update_single(struct update_util_data *hook, u64 time,
 		 * Do not reduce the frequency if the CPU has not been idle
 		 * recently, as the reduction is likely to be premature then.
 		 */
-		if (busy && next_f < sg_policy->next_freq)
+		if (!sg_policy->pragmatica && busy && next_f < sg_policy->next_freq)
 			next_f = sg_policy->next_freq;
 	}
 	sugov_update_commit(sg_policy, time, next_f);
@@ -414,6 +460,10 @@ static void sugov_work(struct work_struct *work)
 		WRITE_ONCE(sg_policy->next_freq, READ_ONCE(policy->cur));
 		sg_policy->cached_raw_freq = UINT_MAX;
 	}
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	else if (sg_policy->pragmatica)
+		sg_policy->applied_freq = READ_ONCE(policy->cur);
+#endif
 	mutex_unlock(&sg_policy->work_lock);
 
 	smp_store_release(&sg_policy->work_in_progress, false);
@@ -574,6 +624,9 @@ static struct kobj_type sugov_tunables_ktype = {
 /********************** cpufreq governor interface *********************/
 
 static struct cpufreq_governor schedutil_gov;
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+static struct cpufreq_governor pragmatica_gov;
+#endif
 
 static struct sugov_policy *sugov_policy_alloc(struct cpufreq_policy *policy)
 {
@@ -635,6 +688,13 @@ static int sugov_init(struct cpufreq_policy *policy)
 		goto disable_fast_switch;
 	}
 
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (policy->governor == &pragmatica_gov) {
+		sg_policy->pragmatica = true;
+		policy->governor_data = sg_policy;
+		return 0;
+	}
+#endif
 	mutex_lock(&global_tunables_lock);
 
 	if (global_tunables) {
@@ -701,10 +761,12 @@ static void sugov_exit(struct cpufreq_policy *policy)
 
 	mutex_lock(&global_tunables_lock);
 
-	count = gov_attr_set_put(&tunables->attr_set, &sg_policy->tunables_hook);
 	policy->governor_data = NULL;
-	if (!count)
-		sugov_clear_global_tunables();
+	if (tunables) {
+		count = gov_attr_set_put(&tunables->attr_set, &sg_policy->tunables_hook);
+		if (!count)
+			sugov_clear_global_tunables();
+	}
 
 	sugov_policy_free(sg_policy);
 	mutex_unlock(&global_tunables_lock);
@@ -715,16 +777,20 @@ static int sugov_start(struct cpufreq_policy *policy)
 	struct sugov_policy *sg_policy = policy->governor_data;
 	unsigned int cpu;
 
-	sg_policy->up_rate_delay_ns =
-		sg_policy->tunables->up_rate_limit_us * NSEC_PER_USEC;
-	sg_policy->down_rate_delay_ns =
-		sg_policy->tunables->down_rate_limit_us * NSEC_PER_USEC;
-	update_min_rate_limit_us(sg_policy);
+	if (sg_policy->tunables) {
+		sg_policy->up_rate_delay_ns =
+			sg_policy->tunables->up_rate_limit_us * NSEC_PER_USEC;
+		sg_policy->down_rate_delay_ns =
+			sg_policy->tunables->down_rate_limit_us * NSEC_PER_USEC;
+		update_min_rate_limit_us(sg_policy);
+	}
 	sg_policy->last_freq_update_time = 0;
 	sg_policy->next_freq = UINT_MAX;
 	sg_policy->work_in_progress = false;
 	sg_policy->need_freq_update = false;
 	sg_policy->cached_raw_freq = 0;
+	sg_policy->raw_target = policy->cur;
+	sg_policy->applied_freq = 0;
 
 	for_each_cpu(cpu, policy->cpus) {
 		struct sugov_cpu *sg_cpu = &per_cpu(sugov_cpu, cpu);
@@ -734,6 +800,7 @@ static int sugov_start(struct cpufreq_policy *policy)
 		sg_cpu->flags = 0;
 		sugov_start_slack(cpu);
 		sg_cpu->iowait_boost_max = policy->cpuinfo.max_freq;
+		rcu_assign_pointer(per_cpu(sugov_exynos, cpu).qos_policy, sg_policy);
 		cpufreq_add_update_util_hook(cpu, &sg_cpu->update_util,
 					     policy_is_shared(policy) ?
 							sugov_update_shared :
@@ -751,6 +818,7 @@ static void sugov_stop(struct cpufreq_policy *policy)
 	for_each_cpu(cpu, policy->cpus) {
 		sugov_stop_slack(cpu);
 		cpufreq_remove_update_util_hook(cpu);
+		rcu_assign_pointer(per_cpu(sugov_exynos, cpu).qos_policy, NULL);
 	}
 
 	synchronize_sched();
@@ -778,7 +846,7 @@ static void sugov_limits(struct cpufreq_policy *policy)
 
 	sugov_update_min(policy);
 
-	sg_policy->need_freq_update = true;
+	WRITE_ONCE(sg_policy->need_freq_update, true);
 
 	mutex_unlock(&global_tunables_lock);
 }
@@ -792,6 +860,18 @@ static struct cpufreq_governor schedutil_gov = {
 	.stop = sugov_stop,
 	.limits = sugov_limits,
 };
+
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+static struct cpufreq_governor pragmatica_gov = {
+	.name = "pragmatica",
+	.owner = THIS_MODULE,
+	.init = sugov_init,
+	.exit = sugov_exit,
+	.start = sugov_start,
+	.stop = sugov_stop,
+	.limits = sugov_limits,
+};
+#endif
 
 #ifdef CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL
 struct cpufreq_governor *cpufreq_default_governor(void)
@@ -933,7 +1013,7 @@ static int find_cpu_pm_qos_class(int pm_qos_class)
 static int sugov_pm_qos_callback(struct notifier_block *nb,
 					unsigned long val, void *v)
 {
-	struct sugov_cpu *sg_cpu;
+	struct sugov_policy *sg_policy;
 	struct cpufreq_policy *policy;
 	int pm_qos_class = *((int *)v);
 	unsigned int next_freq;
@@ -943,26 +1023,33 @@ static int sugov_pm_qos_callback(struct notifier_block *nb,
 	if (cpu < 0)
 		return NOTIFY_BAD;
 
-	sg_cpu = &per_cpu(sugov_cpu, cpu);
-	if (!sg_cpu || !sg_cpu->sg_policy || !sg_cpu->sg_policy->policy)
-		return NOTIFY_BAD;
-
-	next_freq = READ_ONCE(sg_cpu->sg_policy->next_freq);
-
 	policy = cpufreq_cpu_get(cpu);
 	if (!policy)
 		return NOTIFY_BAD;
 
-	if (val >= policy->cur) {
-		cpufreq_cpu_put(policy);
-		return NOTIFY_BAD;
-	}
+	rcu_read_lock_sched();
+	sg_policy = rcu_dereference_sched(per_cpu(sugov_exynos, cpu).qos_policy);
+	if (!sg_policy || sg_policy->policy != policy)
+		goto no_target;
+	next_freq = READ_ONCE(sg_policy->next_freq);
+	if (sg_policy->pragmatica)
+		next_freq = READ_ONCE(sg_policy->raw_target);
+	rcu_read_unlock_sched();
+
+	if (val >= policy->cur)
+		goto put_policy;
 
 	__cpufreq_driver_target(policy, next_freq, CPUFREQ_RELATION_L);
 
 	cpufreq_cpu_put(policy);
 
 	return NOTIFY_OK;
+
+no_target:
+	rcu_read_unlock_sched();
+put_policy:
+	cpufreq_cpu_put(policy);
+	return NOTIFY_BAD;
 }
 
 static struct notifier_block sugov_min_qos_notifier = {
@@ -1029,8 +1116,15 @@ exit:
 
 static int __init sugov_register(void)
 {
+	int ret;
+
 	sugov_exynos_init();
 
-	return cpufreq_register_governor(&schedutil_gov);
+	ret = cpufreq_register_governor(&schedutil_gov);
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	if (!ret && cpufreq_register_governor(&pragmatica_gov))
+		pr_warn("failed to register Pragmatica\n");
+#endif
+	return ret;
 }
 fs_initcall(sugov_register);
