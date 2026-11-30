@@ -583,6 +583,16 @@ static void sugov_irq_work(struct irq_work *irq_work)
 	schedule_work(&sg_policy->work);
 }
 
+static struct cpufreq_governor schedutil_gov;
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+static struct cpufreq_governor pragmatica_gov;
+#endif
+
+#ifdef CONFIG_FREQVAR_TUNE
+void freqvar_tune_attach(struct cpufreq_policy *policy);
+void freqvar_tune_start(struct cpufreq_policy *policy);
+#endif
+
 /************************ Governor externals ***********************/
 static void update_min_rate_limit_us(struct sugov_policy *sg_policy);
 void sugov_update_rate_limit_us(struct cpufreq_policy *policy,
@@ -590,22 +600,21 @@ void sugov_update_rate_limit_us(struct cpufreq_policy *policy,
 {
 	struct sugov_policy *sg_policy;
 	struct sugov_tunables *tunables;
+	unsigned int cpu = READ_ONCE(policy->cpu);
+	s64 up = (s64)up_rate_limit_ms * NSEC_PER_MSEC;
+	s64 down = (s64)down_rate_limit_ms * NSEC_PER_MSEC;
 
-	sg_policy = policy->governor_data;
-	if (!sg_policy)
-		return;
-
-	tunables = sg_policy->tunables;
-	if (!tunables)
-		return;
-
-	tunables->up_rate_limit_us = (unsigned int)(up_rate_limit_ms * USEC_PER_MSEC);
-	tunables->down_rate_limit_us = (unsigned int)(down_rate_limit_ms * USEC_PER_MSEC);
-
-	sg_policy->up_rate_delay_ns = up_rate_limit_ms * NSEC_PER_MSEC;
-	sg_policy->down_rate_delay_ns = down_rate_limit_ms * NSEC_PER_MSEC;
-
-	update_min_rate_limit_us(sg_policy);
+	rcu_read_lock_sched();
+	sg_policy = rcu_dereference_sched(per_cpu(sugov_exynos, cpu).qos_policy);
+	if (sg_policy && sg_policy->policy == policy && sg_policy->tunables) {
+		tunables = sg_policy->tunables;
+		WRITE_ONCE(tunables->up_rate_limit_us, up_rate_limit_ms * USEC_PER_MSEC);
+		WRITE_ONCE(tunables->down_rate_limit_us, down_rate_limit_ms * USEC_PER_MSEC);
+		WRITE_ONCE(sg_policy->up_rate_delay_ns, up);
+		WRITE_ONCE(sg_policy->down_rate_delay_ns, down);
+		WRITE_ONCE(sg_policy->min_rate_limit_ns, min(up, down));
+	}
+	rcu_read_unlock_sched();
 }
 
 int sugov_sysfs_add_attr(struct cpufreq_policy *policy, const struct attribute *attr)
@@ -613,6 +622,8 @@ int sugov_sysfs_add_attr(struct cpufreq_policy *policy, const struct attribute *
 	struct sugov_policy *sg_policy;
 	struct sugov_tunables *tunables;
 
+	if (policy->governor != &schedutil_gov)
+		return -ENODEV;
 	sg_policy = policy->governor_data;
 	if (!sg_policy)
 		return -ENODEV;
@@ -729,11 +740,6 @@ static struct kobj_type sugov_tunables_ktype = {
 
 /********************** cpufreq governor interface *********************/
 
-static struct cpufreq_governor schedutil_gov;
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-static struct cpufreq_governor pragmatica_gov;
-#endif
-
 static struct sugov_policy *sugov_policy_alloc(struct cpufreq_policy *policy)
 {
 	struct sugov_policy *sg_policy;
@@ -841,6 +847,9 @@ static int sugov_init(struct cpufreq_policy *policy)
 	if (ret)
 		goto fail;
 
+#ifdef CONFIG_FREQVAR_TUNE
+	freqvar_tune_attach(policy);
+#endif
 out:
 	mutex_unlock(&global_tunables_lock);
 	return 0;
@@ -929,6 +938,10 @@ static int sugov_start(struct cpufreq_policy *policy)
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	if (sg_policy->pragmatica)
 		pragmatica_thermal_start();
+#endif
+#ifdef CONFIG_FREQVAR_TUNE
+	if (!sg_policy->pragmatica)
+		freqvar_tune_start(policy);
 #endif
 	ems_cl1_budget_governor_changed(policy->cpu);
 	return 0;

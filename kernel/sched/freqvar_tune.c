@@ -318,15 +318,10 @@ static int freqvar_boost_init(struct device_node *dn, const struct cpumask *mask
 	if (ret)
 		goto fail_init;
 
+	boost->ratio = freqvar_get_value(policy->cur, boost->table);
 	for_each_cpu(cpu, mask)
 		per_cpu(freqvar_boost, cpu) = boost;
-
-	freqvar_boost_update(policy->cpu, policy->cur);
-
-	ret = sugov_sysfs_add_attr(policy, &freqvar_boost_attr.attr);
-	if (ret)
-		goto fail_init;
-
+	cpufreq_cpu_put(policy);
 	return 0;
 
 fail_init:
@@ -447,19 +442,10 @@ static int freqvar_rate_limit_init(struct device_node *dn, const struct cpumask 
 	if (ret)
 		goto fail_init;
 
-	ret = sugov_sysfs_add_attr(policy, &freqvar_up_rate_limit.attr);
-	if (ret)
-		goto fail_init;
-
-	ret = sugov_sysfs_add_attr(policy, &freqvar_down_rate_limit.attr);
-	if (ret)
-		goto fail_init;
-
 	for_each_cpu(cpu, mask)
 		per_cpu(freqvar_rate_limit, cpu) = rate_limit;
-
 	freqvar_rate_limit_update(policy->cpu, policy->cur);
-
+	cpufreq_cpu_put(policy);
 	return 0;
 
 fail_init:
@@ -559,15 +545,10 @@ static int freqvar_upscale_ratio_init(struct device_node *dn, const struct cpuma
 	if (ret)
 		goto fail_init;
 
+	upscale->ratio = freqvar_get_value(policy->cur, upscale->table);
 	for_each_cpu(cpu, mask)
 		per_cpu(freqvar_upscale_ratio, cpu) = upscale;
-
-	freqvar_upscale_ratio_update(policy->cpu, policy->cur);
-
-	ret = sugov_sysfs_add_attr(policy, &freqvar_upscale_ratio_attr.attr);
-	if (ret)
-		goto fail_init;
-
+	cpufreq_cpu_put(policy);
 	return 0;
 
 fail_init:
@@ -580,6 +561,25 @@ fail_init:
 /**********************************************************************
  * cpufreq notifier callback                                          *
  **********************************************************************/
+void freqvar_tune_attach(struct cpufreq_policy *policy)
+{
+	unsigned int cpu = policy->cpu;
+
+	if (per_cpu(freqvar_boost, cpu))
+		sugov_sysfs_add_attr(policy, &freqvar_boost_attr.attr);
+	if (per_cpu(freqvar_rate_limit, cpu)) {
+		sugov_sysfs_add_attr(policy, &freqvar_up_rate_limit.attr);
+		sugov_sysfs_add_attr(policy, &freqvar_down_rate_limit.attr);
+	}
+	if (per_cpu(freqvar_upscale_ratio, cpu))
+		sugov_sysfs_add_attr(policy, &freqvar_upscale_ratio_attr.attr);
+}
+
+void freqvar_tune_start(struct cpufreq_policy *policy)
+{
+	freqvar_rate_limit_update(policy->cpu, policy->cur);
+}
+
 static int freqvar_cpufreq_callback(struct notifier_block *nb,
 					unsigned long val, void *data)
 {
@@ -609,6 +609,7 @@ static int __init freqvar_tune_init(void)
 {
 	struct device_node *dn = NULL;
 	struct cpumask shared_mask;
+	struct cpufreq_policy *policy;
 	const char *buf;
 
 	while ((dn = of_find_node_by_type(dn, "freqvar-tune"))) {
@@ -629,6 +630,13 @@ static int __init freqvar_tune_init(void)
 		freqvar_boost_init(dn, &shared_mask);
 		freqvar_rate_limit_init(dn, &shared_mask);
 		freqvar_upscale_ratio_init(dn, &shared_mask);
+		policy = cpufreq_cpu_get(cpumask_first(&shared_mask));
+		if (policy) {
+			down_read(&policy->rwsem);
+			freqvar_tune_attach(policy);
+			up_read(&policy->rwsem);
+			cpufreq_cpu_put(policy);
+		}
 	}
 
 	cpufreq_register_notifier(&freqvar_cpufreq_notifier,
