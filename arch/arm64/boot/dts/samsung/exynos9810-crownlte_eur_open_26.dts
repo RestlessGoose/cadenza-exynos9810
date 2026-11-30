@@ -6673,6 +6673,10 @@
 
 / {
 	cpufreq {
+		domain@0 {
+			cadenza,extra-low-opp-khz = <208000 299000>;
+		};
+
 		domain@1 {
 			max-freq = <1924000>;
 			policy-max = <1924000>;

@@ -4,6 +4,7 @@
 
 import csv
 from collections import defaultdict
+from fractions import Fraction
 import os
 from pathlib import Path
 import re
@@ -37,6 +38,7 @@ static void check_limits(void)
 {
 	struct ems_opp a55[] = { { .freq = 455000 }, { .freq = 1690000 }, { .freq = 1794000 } };
 	struct ems_opp low_m3 = { .freq = 598000 };
+	struct ems_opp low_a55[] = { { .freq = 208000 }, { .freq = 299000 } };
 	struct ems_opp m3[] = { { .freq = 650000 }, { .freq = 1690000 }, { .freq = 1794000 },
 			      { .freq = 1924000 }, { .freq = 2106000 }, { .freq = 2314000 },
 			      { .freq = 2496000 }, { .freq = 2704000 } };
@@ -70,6 +72,10 @@ static void check_limits(void)
 	assert(a55[2].capacity == 198 && a55[2].core_power == 250 && a55[2].shared_power == 58);
 	ems_map_opp(&groups[1], &low_m3);
 	assert(low_m3.capacity == 226 && low_m3.core_power && low_m3.shared_power);
+	ems_map_opp(&groups[0], &low_a55[0]);
+	ems_map_opp(&groups[0], &low_a55[1]);
+	assert(low_a55[0].capacity == 22 && low_a55[0].core_power == 10 && low_a55[0].shared_power == 1);
+	assert(low_a55[1].capacity == 33 && low_a55[1].core_power == 14 && low_a55[1].shared_power == 1);
 
 	limits.policy_max = 1924000;
 	limits.qos_min = 650000;
@@ -373,6 +379,18 @@ def main():
                       re.findall(r"<(\d+) (\d+) (\d+)>", table)]
             rows = model_rows[cluster]
             archived_values = values
+            if cluster == "A55":
+                v455 = (662500, 656250, 650000, 643750, 637500, 631250, 625000, 618750,
+                        612500, 606250, 600000, 593750, 587500, 581250, 581250, 581250)
+                vlow = (612500, 606250, 600000, 593750, 587500) + (581250,) * 11
+                voltage_ratio = sum(Fraction(low, high) ** 2 for low, high in zip(vlow, v455)) / len(v455)
+                anchor, anchor_uss, anchor_sse = values[2]
+                assert [row[0] for row in values[:3]] == [208000, 299000, 455000]
+                for rate, uss, sse in values[:2]:
+                    scale = Fraction(rate, anchor) * voltage_ratio
+                    assert (uss, sse) == tuple(int(cost * scale + Fraction(1, 2))
+                                               for cost in (anchor_uss, anchor_sse))
+                archived_values = values[2:]
             if cluster == "M3":
                 rate, uss, sse = values[0]
                 anchor, anchor_uss, anchor_sse = values[1]

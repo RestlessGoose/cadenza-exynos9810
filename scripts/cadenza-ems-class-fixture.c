@@ -302,6 +302,10 @@ static void check_model(void)
 			       .shared_power = 58 };
 	struct ems_opp m3 = { .freq = 2002000, .capacity = 758, .core_power = 1900,
 			      .shared_power = 700 };
+	struct ems_opp a55_floor[] = {
+		{ .freq = 208000, .capacity = 22, .core_power = 10, .shared_power = 1 },
+		{ .freq = 299000, .capacity = 33, .core_power = 14, .shared_power = 1 },
+	};
 	unsigned int cpu;
 
 	assert(model);
@@ -355,6 +359,18 @@ static void check_model(void)
 	assert(m3.class_capacity[EMS_SSE] == 219);
 	assert(m3.class_core_power[EMS_USS] + m3.class_shared_power == 137275);
 	assert(m3.class_core_power[EMS_SSE] + m3.class_shared_power == 124912);
+
+	model->groups[0].opps = a55_floor;
+	model->groups[0].nr_opps = 2;
+	ems_calibrate_model(model);
+	assert(model->split_status == EMS_SPLIT_READY);
+	assert(model->groups[0].calibrated_opps == 2);
+	assert(a55_floor[0].class_capacity[EMS_USS] == 43 && a55_floor[0].class_capacity[EMS_SSE] == 43);
+	assert(a55_floor[1].class_capacity[EMS_USS] == 62 && a55_floor[1].class_capacity[EMS_SSE] == 62);
+	assert(a55_floor[0].class_core_power[EMS_USS] + a55_floor[0].class_shared_power == 5655);
+	assert(a55_floor[0].class_core_power[EMS_SSE] + a55_floor[0].class_shared_power == 5997);
+	assert(a55_floor[1].class_core_power[EMS_USS] + a55_floor[1].class_shared_power == 8129);
+	assert(a55_floor[1].class_core_power[EMS_SSE] + a55_floor[1].class_shared_power == 8620);
 	free(model);
 }
 

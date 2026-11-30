@@ -1,8 +1,8 @@
 ## Crownlte rev26 M3 598 MHz
 
-`cadenza,extra-low-opp-khz` in the board's `/cpufreq/domain@1` takes
-one frequency in kHz. The inherited 650 MHz minimum remains the
-default. ACME accepts the extra row only for CL1, within the selected
+`cadenza,extra-low-opp-khz` in the board's `/cpufreq/domain@1` lists
+598000 kHz. The inherited 650 MHz minimum remains the
+default. On CL1, ACME requires the extra row to be within the selected
 CAL range and below the inherited minimum. It requires one exact CAL
 rate, one exact nonzero rate/voltage pair in the live ACPM FVMAP snapshot,
 and successful PM OPP registration. A missing property keeps the default.
@@ -67,3 +67,5 @@ validation. It avoids sending an ACPM `FREQ_GET` IPC request, whose
 polling timeout may panic on this kernel.
 CPUFreq `stats/time_in_state` can show Linux-tracked residency when
 available. Review the kernel log for ACPM or ACME transition errors.
+
+See [OPP-2](opp-2.md) for the A55 allowlist and voltage-aware estimates.

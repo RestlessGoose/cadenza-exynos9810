@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
                   "static int exynos_cpufreq_extra_low_index")
     )
     source = (root / "arch/arm64/boot/dts/samsung/exynos9810-crownlte_eur_open_26.dts").read_text()
-    domain = re.search(r"\bcpufreq \{\s*domain@1 \{([^}]+)", source)[1]
+    domain = re.search(r"\bdomain@1 \{([^}]*cadenza,opp-max-khz[^}]+)", source)[1]
     values = [int(re.search(rf"\b{key} = <(\w+)>;", domain)[1], 0)
               for key in ("max-freq", "policy-max", "cadenza,opp-max-khz")]
     revision = int(re.search(r"model_info-hw_rev = <(\w+)>;", source)[1], 0)
