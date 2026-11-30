@@ -898,7 +898,7 @@ static irqreturn_t s2mps18_buck_ocp_irq(int irq, void *data)
 	}
 	mutex_unlock(&s2mps18->lock);
 	desc = irq_to_desc(irq);
-	if (desc && desc->action && desc->action->name)
+	if (i < NUM_OCP_IRQS && desc && desc->action && desc->action->name)
 		pr_info("BUCK OCP IRQ %d, %s, count: (%d)\n", irq, desc->action->name,
 			buck_ocp_cnt[i]);
 
@@ -1111,6 +1111,16 @@ static const struct attribute_group ap_pmic_attr_group = {
 
 static char buck_ocp_irqname[NUM_OCP_IRQS][32];
 
+#ifdef CONFIG_SEC_PM_BIGDATA
+static void s2mps18_cancel_hqm(void *arg)
+{
+	struct s2mps18_info *info = arg;
+
+	cancel_delayed_work_sync(&info->hqm_pmtp_work);
+	cancel_delayed_work_sync(&info->hqm_bocp_work);
+}
+#endif
+
 static int s2mps18_pmic_probe(struct platform_device *pdev)
 {
 	struct s2mps18_dev *iodev = dev_get_drvdata(pdev->dev.parent);
@@ -1282,6 +1292,15 @@ static int s2mps18_pmic_probe(struct platform_device *pdev)
 //	s2mps18_write_reg(s2mps18->i2c, S2MPS18_PMIC_REG_PWREN_SEL1, 0xff);
 	s2mps18_write_reg(s2mps18->i2c, S2MPS18_PMIC_REG_PWREN_SEL2, 0xff);
 
+#ifdef CONFIG_SEC_PM_BIGDATA
+	INIT_DELAYED_WORK(&s2mps18->hqm_pmtp_work, send_hqm_pmtp_work);
+	INIT_DELAYED_WORK(&s2mps18->hqm_bocp_work, send_hqm_bocp_work);
+	/* The later IRQ devres entries are freed before this action. */
+	ret = devm_add_action_or_reset(&pdev->dev, s2mps18_cancel_hqm, s2mps18);
+	if (ret)
+		goto err;
+#endif
+
 	ret = devm_request_threaded_irq(&pdev->dev, s2mps18->th120C_irq, NULL,
 			s2mps18_th120C_irq, 0, "th120C-irq", s2mps18);
 	if (ret < 0) {
@@ -1295,6 +1314,8 @@ static int s2mps18_pmic_probe(struct platform_device *pdev)
 			s2mps18->th140C_irq, ret);
 	}
 
+	for (i = 0; i < NUM_OCP_IRQS; i++)
+		buck_ocp_irqs[i] = buck_ocp_irq + i;
 	for (i = 0; i < NUM_OCP_IRQS; i++) {
 		sprintf(buck_ocp_irqname[i], "B%d-OCP-irq", i + 1);
 
@@ -1307,7 +1328,6 @@ static int s2mps18_pmic_probe(struct platform_device *pdev)
 			dev_err(&pdev->dev, "Failed to request BUCK OCP: %d: %d\n",
 					i + 1, ret);
 
-		buck_ocp_irqs[i] = buck_ocp_irq + i;
 	}
 
 #ifdef CONFIG_SEC_PM
@@ -1329,11 +1349,6 @@ static int s2mps18_pmic_probe(struct platform_device *pdev)
 	iodev->adc_sync_mode = pdata->adc_sync_mode;
 	if (iodev->adc_mode > 0)
 		s2mps18_powermeter_init(iodev);
-
-#ifdef CONFIG_SEC_PM_BIGDATA
-	INIT_DELAYED_WORK(&s2mps18->hqm_pmtp_work, send_hqm_pmtp_work);
-	INIT_DELAYED_WORK(&s2mps18->hqm_bocp_work, send_hqm_bocp_work);
-#endif
 	return 0;
 err:
 	for (i = 0; i < S2MPS18_REGULATOR_MAX; i++)
@@ -1358,10 +1373,6 @@ static int s2mps18_pmic_remove(struct platform_device *pdev)
 
 	s2mps18_powermeter_deinit(s2mps18->iodev);
 
-#ifdef CONFIG_SEC_PM_BIGDATA
-	cancel_delayed_work(&s2mps18->hqm_pmtp_work);
-	cancel_delayed_work(&s2mps18->hqm_bocp_work);
-#endif	
 	return 0;
 }
 
