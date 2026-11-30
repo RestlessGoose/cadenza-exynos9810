@@ -459,6 +459,8 @@ extern void s2mps18_irq_exit(struct s2mps18_dev *s2mps18);
 
 extern void s2mps18_powermeter_init(struct s2mps18_dev *s2mps18);
 extern void s2mps18_powermeter_deinit(struct s2mps18_dev *s2mps18);
+int s2mps18_powermeter_suspend(struct s2mps18_dev *s2mps18);
+int s2mps18_powermeter_resume(struct s2mps18_dev *s2mps18);
 
 /* S2MPS18 shared i2c API function */
 extern int s2mps18_read_reg(struct i2c_client *i2c, u8 reg, u8 *dest);

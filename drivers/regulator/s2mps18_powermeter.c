@@ -16,6 +16,8 @@
 #include <linux/mfd/samsung/s2mps18.h>
 #include <linux/mfd/samsung/s2mps18-private.h>
 #include <linux/platform_device.h>
+#include <linux/ktime.h>
+#include <linux/timekeeping.h>
 
 #define CURRENT_METER		1
 #define POWER_METER 		2
@@ -24,21 +26,38 @@
 #define SYNC_MODE	1
 #define ASYNC_MODE	2
 
-struct adc_info *adc_meter;
-struct device *s2mps18_adc_dev;
-struct class *s2mps18_adc_class;
+#define ADC_CHANNELS		S2MPS18_MAX_ADC_CHANNEL
+/* Samsung's high-accuracy CTRL1 setting differs by bit 6. */
+#define ADC_CURRENT_12BIT	BIT(6)
+#define ADC_BANK_MASK		(ADC_PGEN_MASK | ADC_PTR_MASK)
 
-struct adc_info {
+struct adc_sample {
+	u64 timestamp_ns;
+	u8 sync_mode;
+	u8 current_bits;
+	u8 rail[ADC_CHANNELS];
+	u16 current_raw[ADC_CHANNELS];
+	u16 power_raw[ADC_CHANNELS];
+};
+
+static struct adc_info {
 	struct i2c_client *i2c;
 	struct mutex adc_lock;
 	u8 adc_mode;
 	u8 adc_sync_mode;
-	u8 *adc_reg;
-	u16 *adc_val;
+	u8 adc_reg[ADC_CHANNELS];
 	u8 adc_ctrl1;
-	u8 *current_val;
-	u16 *power_val;
-};
+	bool map_valid;
+	bool suspended;
+	bool resume_enabled;
+	bool restore_pending;
+	u8 restore_ctrl;
+	u8 restore_mask;
+	struct adc_sample cache;
+} *adc_meter;
+
+static struct device *s2mps18_adc_dev;
+static struct class *s2mps18_adc_class;
 
 static const unsigned int current_buck_coeffs[14] = {CURRENT_BS, CURRENT_BT, CURRENT_BS,
 	CURRENT_BS, CURRENT_BD, CURRENT_BD, CURRENT_BS, CURRENT_BS, CURRENT_BS, CURRENT_BS,
@@ -84,415 +103,360 @@ static const unsigned int current_12bit_ldo_coeffs[45] = {HIGH_ACC_CURRENT_L450,
 	HIGH_ACC_CURRENT_L300, HIGH_ACC_CURRENT_L150, HIGH_ACC_CURRENT_L450, HIGH_ACC_CURRENT_L300,
 	HIGH_ACC_CURRENT_L450, HIGH_ACC_CURRENT_L150, HIGH_ACC_CURRENT_L300};
 
-static void s2m_adc_read_data2(struct device *dev, int channel);
-
-static void s2m_adc_read_data(struct device *dev, int channel)
+static bool adc_valid_rail(unsigned int rail)
 {
-	int i;
-	u8 data_l, data_h;
+	return (rail >= S2MPS18_BUCK_START && rail <= S2MPS18_BUCK_END) ||
+	       (rail >= S2MPS18_LDO_START && rail <= S2MPS18_LDO_END);
+}
 
-	mutex_lock(&adc_meter->adc_lock);
+static unsigned int adc_current_ua(const struct adc_sample *sample, int ch)
+{
+	unsigned int rail = sample->rail[ch];
+	bool wide = sample->current_bits == 12;
+	const unsigned int *coeff;
 
-	/* ASYNCRD bit '1' --> 2ms delay --> read  in case of ADC Async mode */
-	if (adc_meter->adc_sync_mode == ASYNC_MODE) {
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL2, ADC_ASYNCRD_MASK, ADC_ASYNCRD_MASK);
+	if (rail >= S2MPS18_LDO_START) {
+		coeff = wide ? current_12bit_ldo_coeffs : current_ldo_coeffs;
+		rail -= S2MPS18_LDO_START;
+	} else {
+		coeff = wide ? current_12bit_buck_coeffs : current_buck_coeffs;
+		rail -= S2MPS18_BUCK_START;
+	}
+	return sample->current_raw[ch] * coeff[rail];
+}
+
+static unsigned int adc_power_uw(const struct adc_sample *sample, int ch)
+{
+	unsigned int rail = sample->rail[ch];
+	unsigned int coeff;
+
+	if (rail >= S2MPS18_LDO_START)
+		coeff = power_ldo_coeffs[rail - S2MPS18_LDO_START];
+	else
+		coeff = power_buck_coeffs[rail - S2MPS18_BUCK_START];
+	return sample->power_raw[ch] * coeff / 10;
+}
+
+/* ACPM can return a positive firmware error code. */
+static int adc_read_reg(struct i2c_client *i2c, u8 reg, u8 *val)
+{
+	int ret = s2mps18_read_reg(i2c, reg, val);
+
+	return ret > 0 ? -EIO : ret;
+}
+
+static int adc_write_reg(struct i2c_client *i2c, u8 reg, u8 val)
+{
+	int ret = s2mps18_write_reg(i2c, reg, val);
+
+	return ret > 0 ? -EIO : ret;
+}
+
+static int adc_update_reg(struct i2c_client *i2c, u8 reg, u8 val, u8 mask)
+{
+	int ret = s2mps18_update_reg(i2c, reg, val, mask);
+
+	return ret > 0 ? -EIO : ret;
+}
+
+static int adc_restore_ctrl(void)
+{
+	int ret;
+
+	if (!adc_meter->restore_pending)
+		return 0;
+
+	ret = adc_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
+				adc_meter->restore_ctrl, adc_meter->restore_mask);
+	if (!ret)
+		adc_meter->restore_pending = false;
+	return ret;
+}
+
+static int adc_read_byte(u8 bank, u8 ptr, u8 *value)
+{
+	struct i2c_client *i2c = adc_meter->i2c;
+	int ret;
+
+	ret = adc_update_reg(i2c, S2MPS18_REG_ADC_CTRL3,
+				bank | ptr, ADC_BANK_MASK);
+	if (ret)
+		return ret;
+	return adc_read_reg(i2c, S2MPS18_REG_ADC_DATA, value);
+}
+
+static int adc_read_code(u8 bank, int ch, int bits, u16 *value)
+{
+	u8 lo, hi = 0;
+	int ptr = bits == 8 ? ch : 2 * ch;
+	int ret;
+
+	ret = adc_read_byte(bank, ptr, &lo);
+	if (ret)
+		return ret;
+	if (bits != 8) {
+		ret = adc_read_byte(bank, ptr + 1, &hi);
+		if (ret)
+			return ret;
+	}
+	*value = ((hi << 8) | lo) & (BIT(bits) - 1);
+	return 0;
+}
+
+/* adc_lock covers the latch, both banks and the channel map. */
+static int adc_collect(struct adc_sample *sample, int first, int end, bool power)
+{
+	struct i2c_client *i2c = adc_meter->i2c;
+	u8 ctrl, ctrl1;
+	int ch, ret, restore;
+
+	if (adc_meter->suspended)
+		return -EAGAIN;
+	if (!adc_meter->map_valid)
+		return -EIO;
+	ret = adc_restore_ctrl();
+	if (ret)
+		return ret;
+	ret = adc_read_reg(i2c, S2MPS18_REG_ADC_CTRL3, &ctrl);
+	if (ret)
+		return ret;
+	if (!(ctrl & ADC_EN_MASK) || (ctrl & ADC_PGEN_MASK) == CHANNELSET_MODE)
+		return -ENODATA;
+	ret = adc_read_reg(i2c, S2MPS18_REG_ADC_CTRL1, &ctrl1);
+	if (ret)
+		return ret;
+
+	sample->current_bits = ctrl1 & ADC_CURRENT_12BIT ? 12 : 8;
+	sample->sync_mode = adc_meter->adc_sync_mode;
+	memcpy(sample->rail, adc_meter->adc_reg, sizeof(sample->rail));
+	if (sample->sync_mode == ASYNC_MODE) {
+		ret = adc_update_reg(i2c, S2MPS18_REG_ADC_CTRL2,
+					ADC_ASYNCRD_MASK, ADC_ASYNCRD_MASK);
+		if (ret)
+			return ret;
 		usleep_range(2000, 2100);
 	}
+	sample->timestamp_ns = ktime_get_ns();
 
-	s2m_adc_read_data2(dev, channel);
-
-	if (adc_meter->adc_mode == CURRENT_METER) {
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-				CURRENT_MODE, ADC_PGEN_MASK);
-		if(channel < 0) {
-			for (i = 0; i < 8; i++)
-				adc_meter->adc_val[i] = adc_meter->current_val[i];
-		} else {
-			adc_meter->adc_val[channel] = adc_meter->current_val[channel];
+	adc_meter->restore_ctrl = ctrl;
+	adc_meter->restore_mask = ADC_BANK_MASK;
+	adc_meter->restore_pending = true;
+	for (ch = first; ch < end; ch++) {
+		ret = adc_read_code(CURRENT_MODE, ch, sample->current_bits,
+				    &sample->current_raw[ch]);
+		if (ret)
+			goto restore_bank;
+	}
+	if (power) {
+		for (ch = first; ch < end; ch++) {
+			ret = adc_read_code(POWER_MODE, ch, 16, &sample->power_raw[ch]);
+			if (ret)
+				break;
 		}
-	} else if (adc_meter->adc_mode == POWER_METER) {
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-				 POWER_MODE, ADC_PGEN_MASK);
-		if(channel < 0) {
-			for (i = 0; i < 8; i++)
-				adc_meter->adc_val[i] = adc_meter->power_val[i];
-		} else {
-			adc_meter->adc_val[channel] = adc_meter->power_val[channel];
-		}
-	} else if (adc_meter->adc_mode == HIGH_ACC_CURRENT_METER) {
-		if(channel < 0) {
-			for(i = 0; i < 8; i++) {
-				s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-							2*i, ADC_PTR_MASK);
-				s2mps18_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_DATA,
-							&data_l);
-
-				s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-							2*i+1, ADC_PTR_MASK);
-				s2mps18_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_DATA,
-							&data_h);
-
-				adc_meter->adc_val[i] = ((data_h & 0xf) << 8) | (data_l & 0xff);
-			}
-		} else {
-			s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-						2*channel, ADC_PTR_MASK);
-			s2mps18_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_DATA,
-						&data_l);
-
-			s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-						2*channel+1, ADC_PTR_MASK);
-			s2mps18_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_DATA,
-						&data_h);
-
-			adc_meter->adc_val[channel] = ((data_h & 0xf) << 8) | (data_l & 0xff);
-		}
-	} else {
-		dev_err(dev, "%s: invalid adc mode(%d)\n", __func__, adc_meter->adc_mode);
 	}
 
-	mutex_unlock(&adc_meter->adc_lock);
+restore_bank:
+	restore = adc_restore_ctrl();
+	return ret ? ret : restore;
 }
 
 #ifdef CONFIG_EXYNOS_OCP
 int s2mps18_read_buck2_current(struct i2c_client *i2c, unsigned int *ua)
 {
-	u8 ctrl, raw;
-	int channel, ret, restore;
+	struct adc_sample sample;
+	int ch, ret = -ENODATA;
 
-	if (!adc_meter || adc_meter->i2c != i2c || !adc_meter->adc_reg)
+	if (!adc_meter || adc_meter->i2c != i2c)
 		return -ENODEV;
 
 	mutex_lock(&adc_meter->adc_lock);
-	for (channel = 0; channel < S2MPS18_MAX_ADC_CHANNEL; channel++)
-		if (adc_meter->adc_reg[channel] == 2)
-			break;
-	if (channel == S2MPS18_MAX_ADC_CHANNEL) {
-		ret = -ENODATA;
-		goto unlock;
+	for (ch = 0; ch < ADC_CHANNELS; ch++) {
+		if (adc_meter->adc_reg[ch] != 2)
+			continue;
+		ret = adc_collect(&sample, ch, ch + 1, false);
+		if (!ret)
+			*ua = adc_current_ua(&sample, ch);
+		break;
 	}
-	ret = s2mps18_read_reg(i2c, S2MPS18_REG_ADC_CTRL3, &ctrl);
-	if (ret)
-		goto unlock;
-	if (!(ctrl & ADC_EN_MASK) || (ctrl & ADC_PGEN_MASK) == CHANNELSET_MODE) {
-		ret = -ENODATA;
-		goto unlock;
-	}
-
-	if (adc_meter->adc_sync_mode == ASYNC_MODE) {
-		ret = s2mps18_update_reg(i2c, S2MPS18_REG_ADC_CTRL2,
-					ADC_ASYNCRD_MASK, ADC_ASYNCRD_MASK);
-		if (ret)
-			goto unlock;
-		usleep_range(2000, 2100);
-	}
-	ret = s2mps18_update_reg(i2c, S2MPS18_REG_ADC_CTRL3,
-				CURRENT_MODE | channel, ADC_PGEN_MASK | ADC_PTR_MASK);
-	if (!ret)
-		ret = s2mps18_read_reg(i2c, S2MPS18_REG_ADC_DATA, &raw);
-	restore = s2mps18_update_reg(i2c, S2MPS18_REG_ADC_CTRL3, ctrl,
-				    ADC_PGEN_MASK | ADC_PTR_MASK);
-	if (!ret)
-		ret = restore;
-	if (!ret)
-		*ua = raw * CURRENT_BT;
-unlock:
 	mutex_unlock(&adc_meter->adc_lock);
 	return ret;
 }
 #endif
 
-static unsigned int get_coeff(struct device *dev, u8 adc_reg_num)
-{
-	unsigned int coeff;
-
-	if (adc_meter->adc_mode == CURRENT_METER) {
-		/* if the regulator is LDO */
-		if (adc_reg_num >= S2MPS18_LDO_START && adc_reg_num <= S2MPS18_LDO_END)
-			coeff = current_ldo_coeffs[adc_reg_num - S2MPS18_LDO_START];
-		/* if the regulator is BUCK */
-		else if (adc_reg_num >= S2MPS18_BUCK_START && adc_reg_num <= S2MPS18_BUCK_END)
-			coeff = current_buck_coeffs[adc_reg_num - S2MPS18_BUCK_START];
-		else {
-			dev_err(dev, "%s: invalid adc regulator number(%d)\n", __func__, adc_reg_num);
-			coeff = 0;
-		}
-	} else if (adc_meter->adc_mode == POWER_METER) {
-		/* if the regulator is LDO */
-		if (adc_reg_num >= S2MPS18_LDO_START && adc_reg_num <= S2MPS18_LDO_END)
-			coeff = power_ldo_coeffs[adc_reg_num - S2MPS18_LDO_START];
-		/* if the regulator is BUCK */
-		else if (adc_reg_num >= S2MPS18_BUCK_START && adc_reg_num <= S2MPS18_BUCK_END)
-			coeff = power_buck_coeffs[adc_reg_num - S2MPS18_BUCK_START];
-		else {
-			dev_err(dev, "%s: invalid adc regulator number(%d)\n", __func__, adc_reg_num);
-			coeff = 0;
-		}
-	} else if (adc_meter->adc_mode == HIGH_ACC_CURRENT_METER)  {
-		/* if the regulator is LDO */
-		if(adc_reg_num >= S2MPS18_LDO_START && adc_reg_num <= S2MPS18_LDO_END) 
-			coeff = current_12bit_ldo_coeffs[adc_reg_num - S2MPS18_LDO_START];
-		/* if the regulator is BUCK */
-		else if (adc_reg_num >= S2MPS18_BUCK_START && adc_reg_num <= S2MPS18_BUCK_END)
-			coeff = current_12bit_buck_coeffs[adc_reg_num - S2MPS18_BUCK_START];
-		else {
-			dev_err(dev, "%s: invalid adc regulator number(%d)\n", __func__, adc_reg_num);
-			coeff = 0;
-		}
-	} else {
-		dev_err(dev, "%s: invalid adc mode(%d)\n", __func__, adc_meter->adc_mode);
-		coeff = 0;
-	}
-	return coeff;
-}
-
-static unsigned int get_coeff_c(struct device *dev, u8 adc_reg_num)
-{
-	unsigned int coeff;
-
-		/* if the regulator is LDO */
-		if (adc_reg_num >= S2MPS18_LDO_START && adc_reg_num <= S2MPS18_LDO_END)
-			coeff = current_ldo_coeffs[adc_reg_num - S2MPS18_LDO_START];
-		/* if the regulator is BUCK */
-		else if (adc_reg_num >= S2MPS18_BUCK_START && adc_reg_num <= S2MPS18_BUCK_END)
-			coeff = current_buck_coeffs[adc_reg_num - S2MPS18_BUCK_START];
-		else {
-			dev_err(dev, "%s: invalid adc regulator number(%d)\n", __func__, adc_reg_num);
-			coeff = 0;
-		}
-	return coeff;
-}
-static unsigned int get_coeff_p(struct device *dev, u8 adc_reg_num)
-{
-	unsigned int coeff;
-		/* if the regulator is LDO */
-		if (adc_reg_num >= S2MPS18_LDO_START && adc_reg_num <= S2MPS18_LDO_END)
-			coeff = power_ldo_coeffs[adc_reg_num - S2MPS18_LDO_START];
-		/* if the regulator is BUCK */
-		else if (adc_reg_num >= S2MPS18_BUCK_START && adc_reg_num <= S2MPS18_BUCK_END)
-			coeff = power_buck_coeffs[adc_reg_num - S2MPS18_BUCK_START];
-		else {
-			dev_err(dev, "%s: invalid adc regulator number(%d)\n", __func__, adc_reg_num);
-			coeff = 0;
-		}
-
-	return coeff;
-}
-
-static void s2m_adc_read_data2(struct device *dev, int channel)
-{
-	int i;
-	u8 data_l, data_h;
-
-	if (channel < 0) {
-		/* current */
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-				CURRENT_MODE, ADC_PGEN_MASK);
-		for (i = 0; i < 8; i++) {
-			s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-						i, ADC_PTR_MASK);
-			s2mps18_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_DATA,
-						&data_l);
-			adc_meter->current_val[i] = data_l;
-		}
-		/* power */
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-				 POWER_MODE, ADC_PGEN_MASK);
-		for (i = 0; i < 8; i++) {
-			s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-						2*i, ADC_PTR_MASK);
-			s2mps18_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_DATA,
-						&data_l);
-			s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-						2*i+1, ADC_PTR_MASK);
-			s2mps18_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_DATA,
-						&data_h);
-			adc_meter->power_val[i] = ((data_h & 0xff) << 8) | (data_l & 0xff);
-		}
-	} else {
-		/* current */
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-				CURRENT_MODE, ADC_PGEN_MASK);
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-					channel, ADC_PTR_MASK);
-		s2mps18_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_DATA,
-					&data_l);
-		adc_meter->current_val[channel] = data_l;
-		/* power */
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-				 POWER_MODE, ADC_PGEN_MASK);
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-					2*channel, ADC_PTR_MASK);
-		s2mps18_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_DATA,
-					&data_l);
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-					2*channel+1, ADC_PTR_MASK);
-		s2mps18_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_DATA,
-					&data_h);
-
-		adc_meter->power_val[channel] = ((data_h & 0xff) << 8) | (data_l & 0xff);
-	}
-}
-
 #ifdef CONFIG_SEC_PM_DEBUG
 void s2mps18_print_adc_val_power(void) { }
 #endif
 
+static ssize_t adc_format_all(char *buf, const struct adc_sample *sample,
+			      bool power)
+{
+	int ch, len = 0;
+
+	for (ch = 0; ch < ADC_CHANNELS; ch++)
+		len += scnprintf(buf + len, PAGE_SIZE - len,
+				 "CH%d[%x]:%u %s (%u)%s", ch, sample->rail[ch],
+				 power ? adc_power_uw(sample, ch) : adc_current_ua(sample, ch),
+				 power ? "uW" : "uA",
+				 power ? sample->power_raw[ch] : sample->current_raw[ch],
+				 ch == 3 || ch == ADC_CHANNELS - 1 ? "\n" : ", ");
+	return len;
+}
+
+static ssize_t adc_cached_show(char *buf, bool power)
+{
+	ssize_t len;
+
+	mutex_lock(&adc_meter->adc_lock);
+	len = adc_meter->map_valid ? adc_format_all(buf, &adc_meter->cache, power) : -EIO;
+	mutex_unlock(&adc_meter->adc_lock);
+	return len;
+}
+
 static ssize_t adc_val_power_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-		return snprintf(buf, PAGE_SIZE, "CH0[%x]:%d uW (%d), CH1[%x]:%d uW (%d), CH2[%x]:%d uW (%d), CH3[%x]:%d uW (%d)\nCH4[%x]:%d uW (%d), CH5[%x]:%d uW (%d), CH6[%x]:%d uW (%d), CH7[%x]:%d uW (%d)\n",
-			adc_meter->adc_reg[0], (adc_meter->power_val[0] * get_coeff_p(dev, adc_meter->adc_reg[0]))/10, adc_meter->power_val[0],
-			adc_meter->adc_reg[1], (adc_meter->power_val[1] * get_coeff_p(dev, adc_meter->adc_reg[1]))/10, adc_meter->power_val[1],
-			adc_meter->adc_reg[2], (adc_meter->power_val[2] * get_coeff_p(dev, adc_meter->adc_reg[2]))/10, adc_meter->power_val[2],
-			adc_meter->adc_reg[3], (adc_meter->power_val[3] * get_coeff_p(dev, adc_meter->adc_reg[3]))/10, adc_meter->power_val[3],
-			adc_meter->adc_reg[4], (adc_meter->power_val[4] * get_coeff_p(dev, adc_meter->adc_reg[4]))/10, adc_meter->power_val[4],
-			adc_meter->adc_reg[5], (adc_meter->power_val[5] * get_coeff_p(dev, adc_meter->adc_reg[5]))/10, adc_meter->power_val[5],
-			adc_meter->adc_reg[6], (adc_meter->power_val[6] * get_coeff_p(dev, adc_meter->adc_reg[6]))/10, adc_meter->power_val[6],
-			adc_meter->adc_reg[7], (adc_meter->power_val[7] * get_coeff_p(dev, adc_meter->adc_reg[7]))/10, adc_meter->power_val[7]);
+	return adc_cached_show(buf, true);
 }
+
 static ssize_t adc_val_current_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-		return snprintf(buf, PAGE_SIZE, "CH0[%x]:%d uA (%d), CH1[%x]:%d uA (%d), CH2[%x]:%d uA (%d), CH3[%x]:%d uA (%d)\nCH4[%x]:%d uA (%d), CH5[%x]:%d uA (%d), CH6[%x]:%d uA (%d), CH7[%x]:%d uA (%d)\n",
-			adc_meter->adc_reg[0], adc_meter->current_val[0] * get_coeff_c(dev, adc_meter->adc_reg[0]), adc_meter->current_val[0],
-			adc_meter->adc_reg[1], adc_meter->current_val[1] * get_coeff_c(dev, adc_meter->adc_reg[1]), adc_meter->current_val[1],
-			adc_meter->adc_reg[2], adc_meter->current_val[2] * get_coeff_c(dev, adc_meter->adc_reg[2]), adc_meter->current_val[2],
-			adc_meter->adc_reg[3], adc_meter->current_val[3] * get_coeff_c(dev, adc_meter->adc_reg[3]), adc_meter->current_val[3],
-			adc_meter->adc_reg[4], adc_meter->current_val[4] * get_coeff_c(dev, adc_meter->adc_reg[4]), adc_meter->current_val[4],
-			adc_meter->adc_reg[5], adc_meter->current_val[5] * get_coeff_c(dev, adc_meter->adc_reg[5]), adc_meter->current_val[5],
-			adc_meter->adc_reg[6], adc_meter->current_val[6] * get_coeff_c(dev, adc_meter->adc_reg[6]), adc_meter->current_val[6],
-			adc_meter->adc_reg[7], adc_meter->current_val[7] * get_coeff_c(dev, adc_meter->adc_reg[7]), adc_meter->current_val[7]);
+	return adc_cached_show(buf, false);
 }
 
 static ssize_t adc_val_all_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	s2m_adc_read_data(dev, -1);
-	if (adc_meter->adc_mode == POWER_METER) {
-		return snprintf(buf, PAGE_SIZE, "CH0[%x]:%d uW (%d), CH1[%x]:%d uW (%d), CH2[%x]:%d uW (%d), CH3[%x]:%d uW (%d)\nCH4[%x]:%d uW (%d), CH5[%x]:%d uW (%d), CH6[%x]:%d uW (%d), CH7[%x]:%d uW (%d)\n",
-			adc_meter->adc_reg[0], (adc_meter->adc_val[0] * get_coeff(dev, adc_meter->adc_reg[0]))/10, adc_meter->adc_val[0],
-			adc_meter->adc_reg[1], (adc_meter->adc_val[1] * get_coeff(dev, adc_meter->adc_reg[1]))/10, adc_meter->adc_val[1],
-			adc_meter->adc_reg[2], (adc_meter->adc_val[2] * get_coeff(dev, adc_meter->adc_reg[2]))/10, adc_meter->adc_val[2],
-			adc_meter->adc_reg[3], (adc_meter->adc_val[3] * get_coeff(dev, adc_meter->adc_reg[3]))/10, adc_meter->adc_val[3],
-			adc_meter->adc_reg[4], (adc_meter->adc_val[4] * get_coeff(dev, adc_meter->adc_reg[4]))/10, adc_meter->adc_val[4],
-			adc_meter->adc_reg[5], (adc_meter->adc_val[5] * get_coeff(dev, adc_meter->adc_reg[5]))/10, adc_meter->adc_val[5],
-			adc_meter->adc_reg[6], (adc_meter->adc_val[6] * get_coeff(dev, adc_meter->adc_reg[6]))/10, adc_meter->adc_val[6],
-			adc_meter->adc_reg[7], (adc_meter->adc_val[7] * get_coeff(dev, adc_meter->adc_reg[7]))/10, adc_meter->adc_val[7]);
-	} else {
-		return snprintf(buf, PAGE_SIZE, "CH0[%x]:%d uA (%d), CH1[%x]:%d uA (%d), CH2[%x]:%d uA (%d), CH3[%x]:%d uA (%d)\nCH4[%x]:%d uA (%d), CH5[%x]:%d uA (%d), CH6[%x]:%d uA (%d), CH7[%x]:%d uA (%d)\n",
-			adc_meter->adc_reg[0], adc_meter->adc_val[0] * get_coeff(dev, adc_meter->adc_reg[0]), adc_meter->adc_val[0],
-			adc_meter->adc_reg[1], adc_meter->adc_val[1] * get_coeff(dev, adc_meter->adc_reg[1]), adc_meter->adc_val[1],
-			adc_meter->adc_reg[2], adc_meter->adc_val[2] * get_coeff(dev, adc_meter->adc_reg[2]), adc_meter->adc_val[2],
-			adc_meter->adc_reg[3], adc_meter->adc_val[3] * get_coeff(dev, adc_meter->adc_reg[3]), adc_meter->adc_val[3],
-			adc_meter->adc_reg[4], adc_meter->adc_val[4] * get_coeff(dev, adc_meter->adc_reg[4]), adc_meter->adc_val[4],
-			adc_meter->adc_reg[5], adc_meter->adc_val[5] * get_coeff(dev, adc_meter->adc_reg[5]), adc_meter->adc_val[5],
-			adc_meter->adc_reg[6], adc_meter->adc_val[6] * get_coeff(dev, adc_meter->adc_reg[6]), adc_meter->adc_val[6],
-			adc_meter->adc_reg[7], adc_meter->adc_val[7] * get_coeff(dev, adc_meter->adc_reg[7]), adc_meter->adc_val[7]);
+	struct adc_sample sample;
+	ssize_t ret;
+
+	mutex_lock(&adc_meter->adc_lock);
+	ret = adc_collect(&sample, 0, ADC_CHANNELS, true);
+	if (!ret) {
+		adc_meter->cache = sample;
+		ret = adc_format_all(buf, &sample, adc_meter->adc_mode == POWER_METER);
 	}
+	mutex_unlock(&adc_meter->adc_lock);
+	return ret;
+}
+
+static ssize_t snapshot_show(struct device *dev, struct device_attribute *attr,
+			     char *buf)
+{
+	struct adc_sample sample;
+	int ch, len, ret;
+
+	mutex_lock(&adc_meter->adc_lock);
+	ret = adc_collect(&sample, 0, ADC_CHANNELS, true);
+	mutex_unlock(&adc_meter->adc_lock);
+	if (ret)
+		return ret;
+
+	len = scnprintf(buf, PAGE_SIZE,
+			"monotonic_ns=%llu sync_mode=%u current_bits=%u\n",
+			sample.timestamp_ns, sample.sync_mode, sample.current_bits);
+	for (ch = 0; ch < ADC_CHANNELS; ch++)
+		len += scnprintf(buf + len, PAGE_SIZE - len,
+				"ch=%d id=0x%02x current_raw=%u current_ua=%u current_full_scale=%u "
+				"power_raw=%u power_uw=%u power_full_scale=%u\n",
+				ch, sample.rail[ch], sample.current_raw[ch],
+				adc_current_ua(&sample, ch),
+				sample.current_raw[ch] == BIT(sample.current_bits) - 1,
+				sample.power_raw[ch], adc_power_uw(&sample, ch),
+				sample.power_raw[ch] == U16_MAX);
+	return len;
+}
+
+static int adc_get_ctrl(u8 *ctrl)
+{
+	int ret;
+
+	mutex_lock(&adc_meter->adc_lock);
+	ret = adc_meter->suspended ? -EAGAIN : adc_restore_ctrl();
+	if (!ret)
+		ret = adc_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3, ctrl);
+	mutex_unlock(&adc_meter->adc_lock);
+	return ret;
 }
 
 static ssize_t adc_en_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	u8 adc_ctrl3;
-	s2mps18_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3, &adc_ctrl3);
-	if ((adc_ctrl3 & 0x80) == 0x80)
-		return snprintf(buf, PAGE_SIZE, "ADC enable (%x)\n", adc_ctrl3);
-	else
-		return snprintf(buf, PAGE_SIZE, "ADC disable (%x)\n", adc_ctrl3);
+	u8 ctrl;
+	int ret = adc_get_ctrl(&ctrl);
+
+	if (ret)
+		return ret;
+	return scnprintf(buf, PAGE_SIZE, "ADC %s (%x)\n",
+			 ctrl & ADC_EN_MASK ? "enable" : "disable", ctrl);
 }
 
 static ssize_t adc_en_store(struct device *dev, struct device_attribute *attr,
-				const char *buf, size_t count)
+			    const char *buf, size_t count)
 {
 	int ret;
-	u8 temp, val;
+	u8 val;
 
-	ret = kstrtou8(buf, 16, &temp);
-	if (ret)
+	if (kstrtou8(buf, 16, &val))
 		return -EINVAL;
-	else {
-		switch (temp) {
-		case 0 :
-			val = 0x00;
-			break;
-		case 1 :
-			val = 0x80;
-			break;
-		default :
-			val = 0x00;
-			break;
-		}
-	}
 
 	mutex_lock(&adc_meter->adc_lock);
-	s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-				val, ADC_EN_MASK);
+	ret = adc_meter->suspended ? -EAGAIN : adc_restore_ctrl();
+	if (!ret)
+		ret = adc_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
+				     val == 1 ? ADC_EN_MASK : 0, ADC_EN_MASK);
 	mutex_unlock(&adc_meter->adc_lock);
-	return count;
+	return ret ? ret : count;
 }
 
 static ssize_t adc_mode_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	u8 adc_ctrl3;
-	s2mps18_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3, &adc_ctrl3);
+	u8 ctrl;
+	int ret = adc_get_ctrl(&ctrl);
 
-	adc_ctrl3 = adc_ctrl3 & 0x30;
-	switch (adc_ctrl3) {
-	case CURRENT_MODE :
-		return snprintf(buf, PAGE_SIZE, "CURRENT MODE (%d)\n", CURRENT_METER);
-	case POWER_MODE :
-		return snprintf(buf, PAGE_SIZE, "POWER MODE (%d)\n", POWER_METER);
-	case RAWCURRENT_MODE :
-		return snprintf(buf, PAGE_SIZE, "RAW CURRENT MODE (%x)\n", RAWCURRENT_METER);
-	default :
-		return snprintf(buf, PAGE_SIZE, "error (%x)\n", adc_ctrl3);
+	if (ret)
+		return ret;
+	ctrl &= ADC_PGEN_MASK;
+	switch (ctrl) {
+	case CURRENT_MODE:
+		return scnprintf(buf, PAGE_SIZE, "CURRENT MODE (%d)\n", CURRENT_METER);
+	case POWER_MODE:
+		return scnprintf(buf, PAGE_SIZE, "POWER MODE (%d)\n", POWER_METER);
+	case RAWCURRENT_MODE:
+		return scnprintf(buf, PAGE_SIZE, "RAW CURRENT MODE (%x)\n", RAWCURRENT_METER);
+	default:
+		return scnprintf(buf, PAGE_SIZE, "error (%x)\n", ctrl);
 	}
 }
 
 static ssize_t adc_mode_store(struct device *dev, struct device_attribute *attr,
-				const char *buf, size_t count)
+			      const char *buf, size_t count)
 {
 	int ret;
-	u8 temp, val;
+	u8 mode, bank = CURRENT_MODE;
 
-	ret = kstrtou8(buf, 16, &temp);
-	if (ret)
+	if (kstrtou8(buf, 16, &mode))
 		return -EINVAL;
-	else {
-		mutex_lock(&adc_meter->adc_lock);
-		switch (temp) {
-		case CURRENT_METER :
-			adc_meter->adc_mode = 1;
-		/*	s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL1, 0x00, SMPNUM_MASK); */
-			val = CURRENT_MODE;
-			break;
-		case POWER_METER :
-			adc_meter->adc_mode = 2;
-		/*	s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL1, 0x08, SMPNUM_MASK); */
-			val = POWER_MODE;
-			break;
-		case RAWCURRENT_METER :
-			adc_meter->adc_mode = 3;
-		/*	s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL1, 0x00, SMPNUM_MASK); */
-			val = RAWCURRENT_MODE;
-			break;
-		default :
-			val = CURRENT_MODE;
-			break;
-		}
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-				(ADC_EN_MASK | val), (ADC_EN_MASK | ADC_PGEN_MASK));
-		mutex_unlock(&adc_meter->adc_lock);
-		return count;
-	}
+	if (mode == POWER_METER)
+		bank = POWER_MODE;
+	else if (mode == RAWCURRENT_METER)
+		bank = RAWCURRENT_MODE;
+
+	mutex_lock(&adc_meter->adc_lock);
+	ret = adc_meter->suspended ? -EAGAIN : adc_restore_ctrl();
+	if (!ret)
+		ret = adc_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
+				     ADC_EN_MASK | bank, ADC_EN_MASK | ADC_PGEN_MASK);
+	if (!ret && mode >= CURRENT_METER && mode <= RAWCURRENT_METER)
+		adc_meter->adc_mode = mode;
+	mutex_unlock(&adc_meter->adc_lock);
+	return ret ? ret : count;
 }
 
 static ssize_t adc_sync_mode_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 
-	switch (adc_meter->adc_sync_mode) {
+	switch (READ_ONCE(adc_meter->adc_sync_mode)) {
 	case SYNC_MODE:
-		return snprintf(buf, PAGE_SIZE, "SYNC_MODE (%d)\n", adc_meter->adc_sync_mode);
+		return snprintf(buf, PAGE_SIZE, "SYNC_MODE (%d)\n", SYNC_MODE);
 	case ASYNC_MODE:
-		return snprintf(buf, PAGE_SIZE, "ASYNC_MODE (%d)\n", adc_meter->adc_sync_mode);
+		return snprintf(buf, PAGE_SIZE, "ASYNC_MODE (%d)\n", ASYNC_MODE);
 	default:
 		return snprintf(buf, PAGE_SIZE, "error (%x)\n", adc_meter->adc_sync_mode);
 	}
@@ -524,76 +488,69 @@ static ssize_t adc_sync_mode_store(struct device *dev, struct device_attribute *
 	return count;
 }
 
+static ssize_t adc_val_show(char *buf, int ch)
+{
+	struct adc_sample sample;
+	ssize_t ret;
+
+	mutex_lock(&adc_meter->adc_lock);
+	ret = adc_collect(&sample, ch, ch + 1, true);
+	if (!ret) {
+		struct adc_sample *cache = &adc_meter->cache;
+		bool power = adc_meter->adc_mode == POWER_METER;
+
+		if (cache->current_bits != sample.current_bits)
+			memset(cache->current_raw, 0, sizeof(cache->current_raw));
+		cache->current_bits = sample.current_bits;
+		cache->rail[ch] = sample.rail[ch];
+		cache->current_raw[ch] = sample.current_raw[ch];
+		cache->power_raw[ch] = sample.power_raw[ch];
+		ret = scnprintf(buf, PAGE_SIZE, "%u %s\n",
+				power ? adc_power_uw(&sample, ch) : adc_current_ua(&sample, ch),
+				power ? "uW" : "uA");
+	}
+	mutex_unlock(&adc_meter->adc_lock);
+	return ret;
+}
+
 static ssize_t adc_val_0_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	s2m_adc_read_data(dev, 0);
-	if (adc_meter->adc_mode == POWER_METER)
-		return snprintf(buf, PAGE_SIZE, "%d uW\n", (adc_meter->adc_val[0] * get_coeff(dev, adc_meter->adc_reg[0]))/10);
-	else
-		return snprintf(buf, PAGE_SIZE, "%d uA\n", adc_meter->adc_val[0] * get_coeff(dev, adc_meter->adc_reg[0]));
+	return adc_val_show(buf, 0);
 }
 
 static ssize_t adc_val_1_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	s2m_adc_read_data(dev, 1);
-	if (adc_meter->adc_mode == POWER_METER)
-		return snprintf(buf, PAGE_SIZE, "%d uW\n", (adc_meter->adc_val[1] * get_coeff(dev, adc_meter->adc_reg[1]))/10);
-	else
-		return snprintf(buf, PAGE_SIZE, "%d uA\n", adc_meter->adc_val[1] * get_coeff(dev, adc_meter->adc_reg[1]));
+	return adc_val_show(buf, 1);
 }
 
 static ssize_t adc_val_2_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	s2m_adc_read_data(dev, 2);
-	if (adc_meter->adc_mode == POWER_METER)
-		return snprintf(buf, PAGE_SIZE, "%d uW\n", (adc_meter->adc_val[2] * get_coeff(dev, adc_meter->adc_reg[2]))/10);
-	else
-		return snprintf(buf, PAGE_SIZE, "%d uA\n", adc_meter->adc_val[2] * get_coeff(dev, adc_meter->adc_reg[2]));
+	return adc_val_show(buf, 2);
 }
 
 static ssize_t adc_val_3_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	s2m_adc_read_data(dev, 3);
-	if (adc_meter->adc_mode == POWER_METER)
-		return snprintf(buf, PAGE_SIZE, "%d uW\n", (adc_meter->adc_val[3] * get_coeff(dev, adc_meter->adc_reg[3]))/10);
-	else
-		return snprintf(buf, PAGE_SIZE, "%d uA\n", adc_meter->adc_val[3] * get_coeff(dev, adc_meter->adc_reg[3]));
+	return adc_val_show(buf, 3);
 }
 
 static ssize_t adc_val_4_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	s2m_adc_read_data(dev, 4);
-	if (adc_meter->adc_mode == POWER_METER)
-		return snprintf(buf, PAGE_SIZE, "%d uW\n", (adc_meter->adc_val[4] * get_coeff(dev, adc_meter->adc_reg[4]))/10);
-	else
-		return snprintf(buf, PAGE_SIZE, "%d uA\n", adc_meter->adc_val[4] * get_coeff(dev, adc_meter->adc_reg[4]));
+	return adc_val_show(buf, 4);
 }
 
 static ssize_t adc_val_5_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	s2m_adc_read_data(dev, 5);
-	if (adc_meter->adc_mode == POWER_METER)
-		return snprintf(buf, PAGE_SIZE, "%d uW\n", (adc_meter->adc_val[5] * get_coeff(dev, adc_meter->adc_reg[5]))/10);
-	else
-		return snprintf(buf, PAGE_SIZE, "%d uA\n", adc_meter->adc_val[5] * get_coeff(dev, adc_meter->adc_reg[5]));
+	return adc_val_show(buf, 5);
 }
 
 static ssize_t adc_val_6_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	s2m_adc_read_data(dev, 6);
-	if (adc_meter->adc_mode == POWER_METER)
-		return snprintf(buf, PAGE_SIZE, "%d uW\n", (adc_meter->adc_val[6] * get_coeff(dev, adc_meter->adc_reg[6]))/10);
-	else
-		return snprintf(buf, PAGE_SIZE, "%d uA\n", adc_meter->adc_val[6] * get_coeff(dev, adc_meter->adc_reg[6]));
+	return adc_val_show(buf, 6);
 }
 
 static ssize_t adc_val_7_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	s2m_adc_read_data(dev, 7);
-	if (adc_meter->adc_mode == POWER_METER)
-		return snprintf(buf, PAGE_SIZE, "%d uW\n", (adc_meter->adc_val[7] * get_coeff(dev, adc_meter->adc_reg[7]))/10);
-	else
-		return snprintf(buf, PAGE_SIZE, "%d uA\n", adc_meter->adc_val[7] * get_coeff(dev, adc_meter->adc_reg[7]));
+	return adc_val_show(buf, 7);
 }
 
 static ssize_t adc_reg_0_show(struct device *dev, struct device_attribute *attr, char *buf)
@@ -636,215 +593,156 @@ static ssize_t adc_reg_7_show(struct device *dev, struct device_attribute *attr,
 	return snprintf(buf, PAGE_SIZE, "0x%2x\n", adc_meter->adc_reg[7]);
 }
 
-static void adc_reg_update(struct device *dev)
+static int adc_program_map(const u8 *map, u8 state)
 {
-	int i = 0;
+	struct i2c_client *i2c = adc_meter->i2c;
+	int ch, ret, restore;
 
-	/* ADC OFF */
-	s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-				0x00, ADC_EN_MASK);
-	/* CHANNEL setting */
-	s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-					 CHANNELSET_MODE, ADC_PGEN_MASK);
-
-	for (i = 0; i < 8; i++) {
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-					i, ADC_PTR_MASK);
-		s2mps18_write_reg(adc_meter->i2c, S2MPS18_REG_ADC_DATA,
-					adc_meter->adc_reg[i]);
+	ret = adc_update_reg(i2c, S2MPS18_REG_ADC_CTRL3, CHANNELSET_MODE,
+				 ADC_EN_MASK | ADC_BANK_MASK);
+	if (ret)
+		goto restore_ctrl;
+	for (ch = 0; ch < ADC_CHANNELS; ch++) {
+		ret = adc_update_reg(i2c, S2MPS18_REG_ADC_CTRL3, ch, ADC_PTR_MASK);
+		if (ret)
+			break;
+		ret = adc_write_reg(i2c, S2MPS18_REG_ADC_DATA, map[ch]);
+		if (ret)
+			break;
 	}
 
-	/* ADC EN */
-	switch (adc_meter->adc_mode) {
-	case CURRENT_METER :
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-				(ADC_EN_MASK | CURRENT_MODE), (ADC_EN_MASK | ADC_PGEN_MASK));
-		pr_info("%s: current mode enable (0x%2x)\n",
-				 __func__,(ADC_EN_MASK | CURRENT_MODE));
-		break;
-	case POWER_METER:
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-				(ADC_EN_MASK | POWER_MODE), (ADC_EN_MASK | ADC_PGEN_MASK));
-		pr_info("%s: power mode enable (0x%2x)\n",
-				 __func__,(ADC_EN_MASK | POWER_MODE));
-		break;
-	default :
-		s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3,
-				(0x00 | CURRENT_MODE), (ADC_EN_MASK | ADC_PGEN_MASK));
-		pr_info("%s: current mode enable (0x%2x)\n",
-				 __func__,(ADC_EN_MASK | CURRENT_MODE));
-
-	}
+restore_ctrl:
+	adc_meter->restore_ctrl = state;
+	adc_meter->restore_mask = ADC_EN_MASK | ADC_BANK_MASK;
+	adc_meter->restore_pending = true;
+	restore = adc_restore_ctrl();
+	return ret ? ret : restore;
 }
 
-static u8 buf_to_adc_reg(const char *buf)
+static ssize_t adc_reg_store(const char *buf, size_t count, int ch)
 {
-	u8 adc_reg_num;
+	u8 rail, ctrl, map[ADC_CHANNELS];
+	int ret;
 
-	if (kstrtou8(buf, 16, &adc_reg_num))
-		return 0;
+	if (kstrtou8(buf, 16, &rail) || !adc_valid_rail(rail))
+		return -EINVAL;
 
-	if ((adc_reg_num >= S2MPS18_BUCK_START && adc_reg_num <= S2MPS18_BUCK_END) ||
-		(adc_reg_num >= S2MPS18_LDO_START && adc_reg_num <= S2MPS18_LDO_END))
-		return adc_reg_num;
-	else
-		return 0;
+	mutex_lock(&adc_meter->adc_lock);
+	ret = adc_meter->suspended ? -EAGAIN : adc_restore_ctrl();
+	if (ret)
+		goto unlock;
+	ret = adc_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3, &ctrl);
+	if (ret)
+		goto unlock;
+
+	memcpy(map, adc_meter->adc_reg, sizeof(map));
+	map[ch] = rail;
+	ret = adc_program_map(map, ctrl);
+	if (ret) {
+		adc_meter->map_valid = !adc_program_map(adc_meter->adc_reg, ctrl);
+	} else {
+		memcpy(adc_meter->adc_reg, map, sizeof(map));
+		adc_meter->map_valid = true;
+	}
+
+	/* Cached codes must never be labelled with a previous channel map. */
+	memset(&adc_meter->cache, 0, sizeof(adc_meter->cache));
+	memcpy(adc_meter->cache.rail, adc_meter->adc_reg, sizeof(map));
+	adc_meter->cache.current_bits = 8;
+unlock:
+	mutex_unlock(&adc_meter->adc_lock);
+	return ret ? ret : count;
 }
 
 static ssize_t adc_reg_0_store(struct device *dev, struct device_attribute *attr,
 				const char *buf, size_t count)
 {
-	u8 adc_reg_num = buf_to_adc_reg(buf);
-	if (!adc_reg_num)
-		return -EINVAL;
-	else {
-		mutex_lock(&adc_meter->adc_lock);
-		adc_meter->adc_reg[0] = adc_reg_num;
-		adc_reg_update(dev);
-		mutex_unlock(&adc_meter->adc_lock);
-		return count;
-	}
+	return adc_reg_store(buf, count, 0);
 }
 
 static ssize_t adc_reg_1_store(struct device *dev, struct device_attribute *attr,
 				const char *buf, size_t count)
 {
-	u8 adc_reg_num = buf_to_adc_reg(buf);
-	if (!adc_reg_num)
-		return -EINVAL;
-	else {
-		mutex_lock(&adc_meter->adc_lock);
-		adc_meter->adc_reg[1] = adc_reg_num;
-		adc_reg_update(dev);
-		mutex_unlock(&adc_meter->adc_lock);
-		return count;
-	}
+	return adc_reg_store(buf, count, 1);
 }
 
 static ssize_t adc_reg_2_store(struct device *dev, struct device_attribute *attr,
 				const char *buf, size_t count)
 {
-	u8 adc_reg_num = buf_to_adc_reg(buf);
-	if (!adc_reg_num)
-		return -EINVAL;
-	else {
-		mutex_lock(&adc_meter->adc_lock);
-		adc_meter->adc_reg[2] = adc_reg_num;
-		adc_reg_update(dev);
-		mutex_unlock(&adc_meter->adc_lock);
-		return count;
-	}
+	return adc_reg_store(buf, count, 2);
 }
 
 static ssize_t adc_reg_3_store(struct device *dev, struct device_attribute *attr,
 				const char *buf, size_t count)
 {
-	u8 adc_reg_num = buf_to_adc_reg(buf);
-	if (!adc_reg_num)
-		return -EINVAL;
-	else {
-		mutex_lock(&adc_meter->adc_lock);
-		adc_meter->adc_reg[3] = adc_reg_num;
-		adc_reg_update(dev);
-		mutex_unlock(&adc_meter->adc_lock);
-		return count;
-	}
+	return adc_reg_store(buf, count, 3);
 }
 
 static ssize_t adc_reg_4_store(struct device *dev, struct device_attribute *attr,
 				const char *buf, size_t count)
 {
-	u8 adc_reg_num = buf_to_adc_reg(buf);
-	if (!adc_reg_num)
-		return -EINVAL;
-	else {
-		mutex_lock(&adc_meter->adc_lock);
-		adc_meter->adc_reg[4] = adc_reg_num;
-		adc_reg_update(dev);
-		mutex_unlock(&adc_meter->adc_lock);
-		return count;
-	}
+	return adc_reg_store(buf, count, 4);
 }
+
 static ssize_t adc_reg_5_store(struct device *dev, struct device_attribute *attr,
 				const char *buf, size_t count)
 {
-	u8 adc_reg_num = buf_to_adc_reg(buf);
-	if (!adc_reg_num)
-		return -EINVAL;
-	else {
-		mutex_lock(&adc_meter->adc_lock);
-		adc_meter->adc_reg[5] = adc_reg_num;
-		adc_reg_update(dev);
-		mutex_unlock(&adc_meter->adc_lock);
-		return count;
-	}
+	return adc_reg_store(buf, count, 5);
 }
+
 static ssize_t adc_reg_6_store(struct device *dev, struct device_attribute *attr,
 				const char *buf, size_t count)
 {
-	u8 adc_reg_num = buf_to_adc_reg(buf);
-	if (!adc_reg_num)
-		return -EINVAL;
-	else {
-		mutex_lock(&adc_meter->adc_lock);
-		adc_meter->adc_reg[6] = adc_reg_num;
-		adc_reg_update(dev);
-		mutex_unlock(&adc_meter->adc_lock);
-		return count;
-	}
+	return adc_reg_store(buf, count, 6);
 }
+
 static ssize_t adc_reg_7_store(struct device *dev, struct device_attribute *attr,
 				const char *buf, size_t count)
 {
-	u8 adc_reg_num = buf_to_adc_reg(buf);
-	if (!adc_reg_num)
-		return -EINVAL;
-	else {
-		mutex_lock(&adc_meter->adc_lock);
-		adc_meter->adc_reg[7] = adc_reg_num;
-		adc_reg_update(dev);
-		mutex_unlock(&adc_meter->adc_lock);
-		return count;
-	}
-}
-
-static void adc_ctrl1_update(struct device *dev)
-{
-	/* ADC temporarily off */
-	s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3, 0x00, ADC_EN_MASK);
-
-	/* update ADC_CTRL1 register */
-	s2mps18_write_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL1, adc_meter->adc_ctrl1);
-
-	/* ADC Continuous ON */
-	s2mps18_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3, ADC_EN_MASK, ADC_EN_MASK);
+	return adc_reg_store(buf, count, 7);
 }
 
 static ssize_t adc_ctrl1_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "0x%2x\n", adc_meter->adc_ctrl1);
+	return scnprintf(buf, PAGE_SIZE, "0x%2x\n", READ_ONCE(adc_meter->adc_ctrl1));
 }
 
 static ssize_t adc_ctrl1_store(struct device *dev, struct device_attribute *attr,
-				const char *buf, size_t count)
+			       const char *buf, size_t count)
 {
-	int ret;
-	u8 temp;
+	int ret, restore;
+	u8 val, ctrl;
 
-	ret = kstrtou8(buf, 16, &temp);
-	if (ret)
+	if (kstrtou8(buf, 16, &val))
 		return -EINVAL;
-	else {
-		mutex_lock(&adc_meter->adc_lock);
-		temp &= 0x0f;
-		adc_meter->adc_ctrl1 &= 0xf0;
-		adc_meter->adc_ctrl1 |= temp;
-		adc_ctrl1_update(dev);
-		mutex_unlock(&adc_meter->adc_lock);
-		return count;
+
+	mutex_lock(&adc_meter->adc_lock);
+	ret = adc_meter->suspended ? -EAGAIN : adc_restore_ctrl();
+	if (ret)
+		goto unlock;
+	ret = adc_read_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3, &ctrl);
+	if (ret)
+		goto unlock;
+
+	val = (adc_meter->adc_ctrl1 & 0xf0) | (val & SMPNUM_MASK);
+	ret = adc_update_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL3, 0, ADC_EN_MASK);
+	if (!ret) {
+		ret = adc_write_reg(adc_meter->i2c, S2MPS18_REG_ADC_CTRL1, val);
+		if (!ret)
+			adc_meter->adc_ctrl1 = val;
 	}
+	adc_meter->restore_ctrl = ret ? ctrl : ADC_EN_MASK;
+	adc_meter->restore_mask = ADC_EN_MASK;
+	adc_meter->restore_pending = true;
+	restore = adc_restore_ctrl();
+	if (!ret)
+		ret = restore;
+unlock:
+	mutex_unlock(&adc_meter->adc_lock);
+	return ret ? ret : count;
 }
 
+static DEVICE_ATTR_RO(snapshot);
 static DEVICE_ATTR(adc_val_all, 0444, adc_val_all_show, NULL);
 static DEVICE_ATTR(power_val_all, 0444, adc_val_power_show, NULL);
 static DEVICE_ATTR(current_val_all, 0444, adc_val_current_show, NULL);
@@ -869,266 +767,167 @@ static DEVICE_ATTR(adc_reg_6, 0644, adc_reg_6_show, adc_reg_6_store);
 static DEVICE_ATTR(adc_reg_7, 0644, adc_reg_7_show, adc_reg_7_store);
 static DEVICE_ATTR(adc_ctrl1, 0644, adc_ctrl1_show, adc_ctrl1_store);
 
-void s2mps18_powermeter_init(struct s2mps18_dev *s2mps18)
+static struct attribute *adc_attrs[] = {
+	&dev_attr_snapshot.attr,
+	&dev_attr_adc_en.attr,
+	&dev_attr_adc_mode.attr,
+	&dev_attr_adc_sync_mode.attr,
+	&dev_attr_adc_val_all.attr,
+	&dev_attr_power_val_all.attr,
+	&dev_attr_current_val_all.attr,
+	&dev_attr_adc_val_0.attr, &dev_attr_adc_val_1.attr,
+	&dev_attr_adc_val_2.attr, &dev_attr_adc_val_3.attr,
+	&dev_attr_adc_val_4.attr, &dev_attr_adc_val_5.attr,
+	&dev_attr_adc_val_6.attr, &dev_attr_adc_val_7.attr,
+	&dev_attr_adc_reg_0.attr, &dev_attr_adc_reg_1.attr,
+	&dev_attr_adc_reg_2.attr, &dev_attr_adc_reg_3.attr,
+	&dev_attr_adc_reg_4.attr, &dev_attr_adc_reg_5.attr,
+	&dev_attr_adc_reg_6.attr, &dev_attr_adc_reg_7.attr,
+	&dev_attr_adc_ctrl1.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(adc);
+
+void s2mps18_powermeter_init(struct s2mps18_dev *pmic)
 {
-	int i, ret;
+	static const u8 defaults[ADC_CHANNELS] = { 1, 2, 3, 4, 5, 6, 8, 14 };
+	u8 ctrl;
+	int ret;
 
-	adc_meter = kzalloc(sizeof(struct adc_info), GFP_KERNEL);
-	if (!adc_meter) {
-		pr_err("%s: adc_meter alloc fail.\n", __func__);
+	if (adc_meter)
 		return;
-	}
+	adc_meter = kzalloc(sizeof(*adc_meter), GFP_KERNEL);
+	if (!adc_meter)
+		return;
 
-	adc_meter->adc_val = kzalloc(sizeof(u16)*S2MPS18_MAX_ADC_CHANNEL, GFP_KERNEL);
-	adc_meter->current_val = kzalloc(sizeof(u16)*S2MPS18_MAX_ADC_CHANNEL, GFP_KERNEL);
-	adc_meter->power_val = kzalloc(sizeof(u16)*S2MPS18_MAX_ADC_CHANNEL, GFP_KERNEL);
-	adc_meter->adc_reg = kzalloc(sizeof(u8)*S2MPS18_MAX_ADC_CHANNEL, GFP_KERNEL);
-
-	pr_info("%s: s2mps18 power meter init start\n", __func__);
-
-	/* initial regulators : BUCK 1,2,3,4,5,6,8,14 */
-	adc_meter->adc_reg[0] = 0x1;
-	adc_meter->adc_reg[1] = 0x2;
-	adc_meter->adc_reg[2] = 0x3;
-	adc_meter->adc_reg[3] = 0x4;
-	adc_meter->adc_reg[4] = 0x5;
-	adc_meter->adc_reg[5] = 0x6;
-	adc_meter->adc_reg[6] = 0x8;
-	adc_meter->adc_reg[7] = 0xE;
-
-	adc_meter->adc_mode = s2mps18->adc_mode;
-	adc_meter->adc_sync_mode = s2mps18->adc_sync_mode;
+	adc_meter->i2c = pmic->pmic;
+	adc_meter->adc_mode = pmic->adc_mode;
+	adc_meter->adc_sync_mode = pmic->adc_sync_mode;
 	mutex_init(&adc_meter->adc_lock);
+	memcpy(adc_meter->adc_reg, defaults, sizeof(defaults));
+	memcpy(adc_meter->cache.rail, adc_meter->adc_reg, sizeof(adc_meter->adc_reg));
+	adc_meter->cache.current_bits = 8;
 
-	/* POWER_METER mode needs bigger SMP_NUM to get stable value */
 	switch (adc_meter->adc_mode) {
-	case CURRENT_METER :
+	case CURRENT_METER:
 		adc_meter->adc_ctrl1 = 0xA0;
-		break;
-	case POWER_METER :
-		adc_meter->adc_ctrl1 = 0xA8;
-		break;
-	case HIGH_ACC_CURRENT_METER :
-		adc_meter->adc_ctrl1 = 0xE0;
-		break;
-	default :
-		adc_meter->adc_ctrl1 = 0xA0;
-		break;
-	}
-
-	/*  SMP_NUM = 1011(16384) ~16s in case of aync mode */
-	if (adc_meter->adc_sync_mode == ASYNC_MODE)
-		adc_meter->adc_ctrl1 = 0xAB;
-
-	if (s2mps18->pmic_rev == 0x00) {
-		pr_info("%s: EVT0 sample ADC_CTRL1[4] = 1\n", __func__);
-		adc_meter->adc_ctrl1 |= 0x10;
-	}
-
-	/* clear ADC_CTRL1[7] in order to improve calculation accuracy */
-	adc_meter->adc_ctrl1 &= ~(1 << 7);
-
-	s2mps18_write_reg(s2mps18->pmic, S2MPS18_REG_ADC_CTRL1, adc_meter->adc_ctrl1);
-
-	/* CHANNEL setting */
-	s2mps18_update_reg(s2mps18->pmic, S2MPS18_REG_ADC_CTRL3,
-					 CHANNELSET_MODE, ADC_PGEN_MASK);
-
-	for (i = 0; i < 8; i++) {
-		s2mps18_update_reg(s2mps18->pmic, S2MPS18_REG_ADC_CTRL3,
-					i, ADC_PTR_MASK);
-		s2mps18_write_reg(s2mps18->pmic, S2MPS18_REG_ADC_DATA,
-					adc_meter->adc_reg[i]);
-	}
-
-	/* ADC EN */
-	switch (adc_meter->adc_mode) {
-	case CURRENT_METER :
-		s2mps18_update_reg(s2mps18->pmic, S2MPS18_REG_ADC_CTRL3,
-				(ADC_EN_MASK | CURRENT_MODE), (ADC_EN_MASK | ADC_PGEN_MASK));
-		pr_info("%s: current mode enable (0x%2x)\n",
-				 __func__,(ADC_EN_MASK | CURRENT_MODE));
+		ctrl = ADC_EN_MASK | CURRENT_MODE;
 		break;
 	case POWER_METER:
-		s2mps18_update_reg(s2mps18->pmic, S2MPS18_REG_ADC_CTRL3,
-				(ADC_EN_MASK | POWER_MODE), (ADC_EN_MASK | ADC_PGEN_MASK));
-		pr_info("%s: power mode enable (0x%2x)\n",
-				 __func__,(ADC_EN_MASK | POWER_MODE));
+		adc_meter->adc_ctrl1 = 0xA8;
+		ctrl = ADC_EN_MASK | POWER_MODE;
 		break;
-	case HIGH_ACC_CURRENT_METER :
-		s2mps18_update_reg(s2mps18->pmic, S2MPS18_REG_ADC_CTRL3,
-				(ADC_EN_MASK | CURRENT_MODE), (ADC_EN_MASK | ADC_PGEN_MASK));
-		pr_info("%s : high accuracy current mode enable (0x%2x)\n",
-				__func__,(ADC_EN_MASK | CURRENT_MODE));
+	case HIGH_ACC_CURRENT_METER:
+		adc_meter->adc_ctrl1 = 0xE0;
+		ctrl = ADC_EN_MASK | CURRENT_MODE;
 		break;
-	default :
-		s2mps18_update_reg(s2mps18->pmic, S2MPS18_REG_ADC_CTRL3,
-				(0x00 | CURRENT_MODE), (ADC_EN_MASK | ADC_PGEN_MASK));
-		pr_info("%s: current/power meter disable (0x%2x)\n",
-				 __func__,(ADC_EN_MASK | CURRENT_MODE));
-
+	default:
+		adc_meter->adc_ctrl1 = 0xA0;
+		ctrl = CURRENT_MODE;
+		break;
 	}
 
-	adc_meter->i2c = s2mps18->pmic;
+	/* Preserve the vendor sample count and revision settings. */
+	if (adc_meter->adc_sync_mode == ASYNC_MODE)
+		adc_meter->adc_ctrl1 = 0xAB;
+	if (pmic->pmic_rev == 0x00)
+		adc_meter->adc_ctrl1 |= 0x10;
+	adc_meter->adc_ctrl1 &= ~BIT(7);
+
+	ret = adc_write_reg(pmic->pmic, S2MPS18_REG_ADC_CTRL1, adc_meter->adc_ctrl1);
+	if (ret)
+		goto disable;
+	ret = adc_program_map(adc_meter->adc_reg, ctrl | (ADC_CHANNELS - 1));
+	if (ret)
+		goto disable;
+	adc_meter->map_valid = true;
 
 	s2mps18_adc_class = class_create(THIS_MODULE, "adc_meter");
-	s2mps18_adc_dev = device_create(s2mps18_adc_class, NULL, 0, NULL, "s2mps18_adc");
+	if (IS_ERR(s2mps18_adc_class)) {
+		ret = PTR_ERR(s2mps18_adc_class);
+		goto disable;
+	}
+	s2mps18_adc_dev = device_create_with_groups(s2mps18_adc_class, NULL, 0,
+						   NULL, adc_groups, "s2mps18_adc");
+	if (IS_ERR(s2mps18_adc_dev)) {
+		ret = PTR_ERR(s2mps18_adc_dev);
+		class_destroy(s2mps18_adc_class);
+		goto disable;
+	}
+	return;
 
-	/* create sysfs entries */
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_en);
-	if (ret)
-		goto err_free;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_mode);
-	if (ret)
-		goto remove_adc_en;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_sync_mode);
-	if (ret)
-		goto remove_adc_mode;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_val_all);
-	if (ret)
-		goto remove_adc_sync_mode;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_power_val_all);
-	if (ret)
-		goto remove_adc_val_all;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_current_val_all);
-	if (ret)
-		goto remove_power_val_all;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_val_0);
-	if (ret)
-		goto remove_current_val_all;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_val_1);
-	if (ret)
-		goto remove_adc_val_0;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_val_2);
-	if (ret)
-		goto remove_adc_val_1;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_val_3);
-	if (ret)
-		goto remove_adc_val_2;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_val_4);
-	if (ret)
-		goto remove_adc_val_3;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_val_5);
-	if (ret)
-		goto remove_adc_val_4;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_val_6);
-	if (ret)
-		goto remove_adc_val_5;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_val_7);
-	if (ret)
-		goto remove_adc_val_6;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_reg_0);
-	if (ret)
-		goto remove_adc_val_7;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_reg_1);
-	if (ret)
-		goto remove_adc_reg_0;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_reg_2);
-	if (ret)
-		goto remove_adc_reg_1;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_reg_3);
-	if (ret)
-		goto remove_adc_reg_2;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_reg_4);
-	if (ret)
-		goto remove_adc_reg_3;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_reg_5);
-	if (ret)
-		goto remove_adc_reg_4;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_reg_6);
-	if (ret)
-		goto remove_adc_reg_5;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_reg_7);
-	if (ret)
-		goto remove_adc_reg_6;
-	ret = device_create_file(s2mps18_adc_dev, &dev_attr_adc_ctrl1);
-	if (ret)
-		goto remove_adc_reg_7;
-
-	pr_info("%s: s2mps18 power meter init end\n", __func__);
-	return ;
-
-remove_adc_reg_7:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_7);
-remove_adc_reg_6:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_6);
-remove_adc_reg_5:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_5);
-remove_adc_reg_4:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_4);
-remove_adc_reg_3:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_3);
-remove_adc_reg_2:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_2);
-remove_adc_reg_1:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_1);
-remove_adc_reg_0:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_0);
-remove_adc_val_7:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_7);
-remove_adc_val_6:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_6);
-remove_adc_val_5:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_5);
-remove_adc_val_4:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_4);
-remove_adc_val_3:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_3);
-remove_adc_val_2:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_2);
-remove_adc_val_1:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_1);
-remove_adc_val_0:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_0);
-remove_current_val_all:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_current_val_all);
-remove_power_val_all:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_power_val_all);
-remove_adc_val_all:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_all);
-remove_adc_sync_mode:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_sync_mode);
-remove_adc_mode:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_mode);
-remove_adc_en:
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_en);
-err_free:
-	kfree(adc_meter->adc_val);
-	kfree(adc_meter->adc_reg);
-	adc_meter->adc_reg = NULL;
-	dev_info(s2mps18->dev, "%s : fail to create sysfs\n",__func__);
-	return ;
+disable:
+	adc_update_reg(pmic->pmic, S2MPS18_REG_ADC_CTRL3, 0, ADC_EN_MASK);
+	kfree(adc_meter);
+	adc_meter = NULL;
+	dev_warn(pmic->dev, "failed to initialize ADC telemetry: %d\n", ret);
 }
 
-void s2mps18_powermeter_deinit(struct s2mps18_dev *s2mps18)
+void s2mps18_powermeter_deinit(struct s2mps18_dev *pmic)
 {
-	/* remove sysfs entries */
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_en);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_all);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_power_val_all);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_current_val_all);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_mode);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_sync_mode);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_0);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_1);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_2);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_3);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_4);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_5);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_6);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_val_7);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_0);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_1);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_2);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_3);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_4);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_5);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_6);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_reg_7);
-	device_remove_file(s2mps18_adc_dev, &dev_attr_adc_ctrl1);
+	if (!adc_meter || adc_meter->i2c != pmic->pmic)
+		return;
 
-	/* ADC turned off */
-	s2mps18_write_reg(s2mps18->pmic, S2MPS18_REG_ADC_CTRL3, 0);
-	kfree(adc_meter->adc_val);
-	kfree(adc_meter->adc_reg);
+	device_unregister(s2mps18_adc_dev);
+	class_destroy(s2mps18_adc_class);
+	adc_update_reg(pmic->pmic, S2MPS18_REG_ADC_CTRL3, 0, ADC_EN_MASK);
+	kfree(adc_meter);
+	adc_meter = NULL;
 }
+
+#ifdef CONFIG_PM
+int s2mps18_powermeter_suspend(struct s2mps18_dev *pmic)
+{
+	u8 ctrl;
+	int ret;
+
+	if (!adc_meter || adc_meter->i2c != pmic->pmic)
+		return 0;
+
+	mutex_lock(&adc_meter->adc_lock);
+	if (adc_meter->suspended) {
+		ret = 0;
+		goto unlock;
+	}
+	ret = adc_restore_ctrl();
+	if (ret)
+		goto unlock;
+	ret = adc_read_reg(pmic->pmic, S2MPS18_REG_ADC_CTRL3, &ctrl);
+	if (ret)
+		goto unlock;
+	adc_meter->resume_enabled = ctrl & ADC_EN_MASK;
+	if (adc_meter->resume_enabled) {
+		ret = adc_update_reg(pmic->pmic, S2MPS18_REG_ADC_CTRL3, 0,
+					 ADC_EN_MASK);
+		if (ret) {
+			adc_meter->restore_ctrl = ctrl;
+			adc_meter->restore_mask = ADC_EN_MASK;
+			adc_meter->restore_pending = true;
+			adc_restore_ctrl();
+			goto unlock;
+		}
+	}
+	adc_meter->suspended = true;
+
+unlock:
+	mutex_unlock(&adc_meter->adc_lock);
+	return ret;
+}
+
+int s2mps18_powermeter_resume(struct s2mps18_dev *pmic)
+{
+	int ret = 0;
+
+	if (!adc_meter || adc_meter->i2c != pmic->pmic)
+		return 0;
+
+	mutex_lock(&adc_meter->adc_lock);
+	if (adc_meter->suspended && adc_meter->resume_enabled)
+		ret = adc_update_reg(pmic->pmic, S2MPS18_REG_ADC_CTRL3,
+					 ADC_EN_MASK, ADC_EN_MASK);
+	if (!ret)
+		adc_meter->suspended = false;
+	mutex_unlock(&adc_meter->adc_lock);
+	return ret;
+}
+#endif
