@@ -39,12 +39,13 @@ static void check_limits(void)
 	struct ems_opp a55[] = { { .freq = 455000 }, { .freq = 1690000 }, { .freq = 1794000 } };
 	struct ems_opp low_m3 = { .freq = 598000 };
 	struct ems_opp low_a55[] = { { .freq = 208000 }, { .freq = 299000 } };
+	struct ems_opp high_a55[] = { { .freq = 1950000 }, { .freq = 2002000 } };
 	struct ems_opp m3[] = { { .freq = 650000 }, { .freq = 1690000 }, { .freq = 1794000 },
 			      { .freq = 1924000 }, { .freq = 2106000 }, { .freq = 2314000 },
 			      { .freq = 2496000 }, { .freq = 2704000 } };
 	struct ems_group groups[] = {
 		{ .core = { COUNT(core_core1), core_core1 }, .shared = { COUNT(cluster_core1), cluster_core1 },
-		  .opps = a55, .nr_opps = COUNT(a55), .ref_freq = 1794000, .dm_ready = true },
+		  .opps = a55, .nr_opps = COUNT(a55), .ref_freq = 2002000, .dm_ready = true },
 		{ .core = { COUNT(core_core0), core_core0 }, .shared = { COUNT(cluster_core0), cluster_core0 },
 		  .opps = m3, .nr_opps = COUNT(m3), .ref_freq = 2704000, .dm_ready = true },
 	};
@@ -76,6 +77,10 @@ static void check_limits(void)
 	ems_map_opp(&groups[0], &low_a55[1]);
 	assert(low_a55[0].capacity == 22 && low_a55[0].core_power == 10 && low_a55[0].shared_power == 1);
 	assert(low_a55[1].capacity == 33 && low_a55[1].core_power == 14 && low_a55[1].shared_power == 1);
+	ems_map_opp(&groups[0], &high_a55[0]);
+	ems_map_opp(&groups[0], &high_a55[1]);
+	assert(high_a55[0].capacity == 215 && high_a55[0].core_power == 318 && high_a55[0].shared_power == 74);
+	assert(high_a55[1].capacity == 221 && high_a55[1].core_power == 348 && high_a55[1].shared_power == 81);
 
 	limits.policy_max = 1924000;
 	limits.qos_min = 650000;
@@ -358,8 +363,8 @@ def main():
         (tmp / "class-model.inc").write_text(class_source[
             class_source.index("#define EMS_CALIBRATION_GROUPS"):
             class_source.index("static bool __init ems_read_calibration_group")])
-        dt = (ROOT / "arch/arm64/boot/dts/exynos/exynos9810.dts").read_text()
-        dt = dt.split("calibration {", 1)[1]
+        soc = (ROOT / "arch/arm64/boot/dts/exynos/exynos9810.dts").read_text()
+        dt = soc.split("calibration {", 1)[1]
 
         def cells(text, name):
             return tuple(map(int, re.search(rf"\b{name} = <([0-9 ]+)>;", text)[1].split()))
@@ -390,7 +395,24 @@ def main():
                     scale = Fraction(rate, anchor) * voltage_ratio
                     assert (uss, sse) == tuple(int(cost * scale + Fraction(1, 2))
                                                for cost in (anchor_uss, anchor_sse))
-                archived_values = values[2:]
+                v1794 = (1093750, 1087500, 1081250, 1068750, 1056250, 1050000, 1037500, 1025000,
+                         1012500, 1006250, 993750, 981250, 975000, 962500, 950000, 943750)
+                upper_volts = {
+                    1950000: (1181250, 1175000, 1168750, 1156250, 1143750, 1125000, 1112500, 1100000,
+                              1087500, 1081250, 1075000, 1062500, 1050000, 1050000, 1037500, 1031250),
+                    2002000: (1218750, 1212500, 1200000, 1187500, 1175000, 1156250, 1143750, 1131250,
+                              1125000, 1118750, 1106250, 1106250, 1093750, 1087500, 1081250, 1068750)
+                }
+                anchor, anchor_uss, anchor_sse = values[-3]
+                assert [row[0] for row in values[-3:]] == [1794000, *upper_volts]
+                archived_values = values[2:-2]
+                assert ref == values[-1][0] == cells(soc, "cadenza,capacity-ref-khz")[0]
+                for rate, uss, sse in values[-2:]:
+                    ratio = sum(Fraction(uv, ref_uv) ** 2
+                                for uv, ref_uv in zip(upper_volts[rate], v1794)) / len(v1794)
+                    scale = Fraction(rate, anchor) * ratio
+                    assert (uss, sse) == tuple(int(cost * scale + Fraction(1, 2))
+                                               for cost in (anchor_uss, anchor_sse))
             if cluster == "M3":
                 rate, uss, sse = values[0]
                 anchor, anchor_uss, anchor_sse = values[1]
@@ -400,7 +422,7 @@ def main():
                     for cost in (anchor_uss, anchor_sse))
                 archived_values = values[1:]
             assert len(rows) == len(archived_values)
-            assert ref == int(rows[-1]["frequency_khz"])
+            assert ref == values[-1][0]
             for (freq, uss, sse), row in zip(archived_values, rows):
                 assert freq == int(row["frequency_khz"])
                 for cls, cost, speed in zip(("uss", "sse"), (uss, sse), indices):

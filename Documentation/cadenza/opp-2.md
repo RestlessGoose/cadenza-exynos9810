@@ -1,5 +1,9 @@
 ## Crownlte rev26 A55 208 and 299 MHz
 
+This records the OPP-2 configuration. [OPP-3](opp-3.md) extends the
+A55 range and updates the frequency reference without changing the
+208 or 299 MHz energy rows or absolute EMS capacities.
+
 The board's `/cpufreq/domain@0` opts into 208000 and 299000 kHz using
 `cadenza,extra-low-opp-khz`. This property takes a strictly increasing
 list of nonzero rates in kHz. Each rate must be below the normal ACME

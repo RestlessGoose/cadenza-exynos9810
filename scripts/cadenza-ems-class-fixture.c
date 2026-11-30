@@ -306,12 +306,16 @@ static void check_model(void)
 		{ .freq = 208000, .capacity = 22, .core_power = 10, .shared_power = 1 },
 		{ .freq = 299000, .capacity = 33, .core_power = 14, .shared_power = 1 },
 	};
+	struct ems_opp a55_top[] = {
+		{ .freq = 1950000, .capacity = 215, .core_power = 318, .shared_power = 74 },
+		{ .freq = 2002000, .capacity = 221, .core_power = 348, .shared_power = 81 },
+	};
 	unsigned int cpu;
 
 	assert(model);
 	model->nr_groups = 2;
 	model->groups[0] = (struct ems_group) {
-		.possible_cpus = { .bits = 0xf }, .ref_freq = 1794000,
+		.possible_cpus = { .bits = 0xf }, .ref_freq = 2002000,
 		.core = { .nr_cap_states = 1, .cap_states = a55_legacy },
 		.nr_opps = 1, .opps = &a55,
 	};
@@ -321,8 +325,8 @@ static void check_model(void)
 		.nr_opps = 1, .opps = &m3,
 	};
 	for (cpu = 0; cpu < 8; cpu++) {
-		fixture_class_capacity[cpu][EMS_USS] = cpu < 4 ? 373 : 1024;
-		fixture_class_capacity[cpu][EMS_SSE] = cpu < 4 ? 374 : 990;
+		fixture_class_capacity[cpu][EMS_USS] = cpu < 4 ? 416 : 1024;
+		fixture_class_capacity[cpu][EMS_SSE] = cpu < 4 ? 417 : 990;
 	}
 
 	ems_calibrate_model(model);
@@ -348,6 +352,7 @@ static void check_model(void)
 	assert(m3.class_capacity[EMS_SSE] == 733);
 	assert(a55.class_core_power[EMS_USS] + a55.class_shared_power == 135790);
 	assert(a55.class_core_power[EMS_SSE] + a55.class_shared_power == 124761);
+	assert(a55.class_capacity[EMS_USS] == 373 && a55.class_capacity[EMS_SSE] == 374);
 	assert(m3.class_core_power[EMS_USS] + m3.class_shared_power == 937696);
 	assert(m3.class_core_power[EMS_SSE] + m3.class_shared_power == 921164);
 
@@ -371,6 +376,25 @@ static void check_model(void)
 	assert(a55_floor[0].class_core_power[EMS_SSE] + a55_floor[0].class_shared_power == 5997);
 	assert(a55_floor[1].class_core_power[EMS_USS] + a55_floor[1].class_shared_power == 8129);
 	assert(a55_floor[1].class_core_power[EMS_SSE] + a55_floor[1].class_shared_power == 8620);
+
+	/* Either new row can be missing without invalidating the fixed reference. */
+	model->groups[0].opps = a55_top;
+	model->groups[0].nr_opps = 1;
+	ems_calibrate_model(model);
+	assert(model->split_status == EMS_SPLIT_READY && model->groups[0].calibrated_opps == 1);
+	assert(a55_top[0].class_capacity[EMS_USS] == 405 && a55_top[0].class_capacity[EMS_SSE] == 406);
+	model->groups[0].opps = &a55_top[1];
+	ems_calibrate_model(model);
+	assert(model->split_status == EMS_SPLIT_READY && model->groups[0].calibrated_opps == 1);
+	assert(a55_top[1].class_capacity[EMS_USS] == 416 && a55_top[1].class_capacity[EMS_SSE] == 417);
+	model->groups[0].opps = a55_top;
+	model->groups[0].nr_opps = 2;
+	ems_calibrate_model(model);
+	assert(model->split_status == EMS_SPLIT_READY && model->groups[0].calibrated_opps == 2);
+	assert(a55_top[0].class_core_power[EMS_USS] + a55_top[0].class_shared_power == 172340);
+	assert(a55_top[0].class_core_power[EMS_SSE] + a55_top[0].class_shared_power == 158342);
+	assert(a55_top[1].class_core_power[EMS_USS] + a55_top[1].class_shared_power == 188738);
+	assert(a55_top[1].class_core_power[EMS_SSE] + a55_top[1].class_shared_power == 173408);
 	free(model);
 }
 
