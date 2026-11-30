@@ -331,13 +331,10 @@ def scenario_rows(rows):
         ("M3_QoS_pinned", (80, 80, 80, 80, 220, 0, 0, 0),
          36, 0, (455000, 1690000), (1794000, 1690000)),
     ]
-    # Board's nominal hotplug ceilings, still subordinate to live policy/QoS.
-    # Single uses the observed CAL maximum; the driver uses the quad cap for
-    # three online cores. These are calculation bounds, not safety evidence.
-    ceiling = [legacy[1][-1][0],
-               dts_cells(board, "hotplug_governor", "dual_freq")[0],
-               dts_cells(board, "hotplug_governor", "quad_freq")[0],
-               dts_cells(board, "hotplug_governor", "quad_freq")[0]]
+    board = (Path(__file__).resolve().parents[1] / "arch/arm64/boot/dts/samsung"
+             / "exynos9810-crownlte_eur_open_26.dts").read_text()
+    # Model the current physical-count ceilings before lower runtime caps.
+    ceiling = dts_cells(board, "domain@1", "cadenza,protected-m3-ceilings-khz")
     for online, cap in enumerate(ceiling, 1):
         loads = (100,) * 4 + (190,) * online + (None,) * (4 - online)
         fixtures.append((f"M3_{online}_online", loads, 80, 0, floor, (1794000, cap)))
