@@ -283,7 +283,7 @@ def main():
         stop = stop.split("\n}\n", 1)[0]
         assert stop.index("p = detach_one_task(&env);") < stop.index(
             "observe_balance_stop(") < stop.index("busiest_rq->active_balance = 0;")
-        assert stop.index("busiest_rq->ems_ontime_epoch == ems_native_epoch()") < stop.index(
+        assert stop.index("busiest_rq->ems_balance_epoch == ems_native_epoch()") < stop.index(
             "can_migrate_task(ontime, &env)") < stop.index("detach_active_task(p, &env)")
         assert stop.index("busiest_rq->ems_ontime_task = NULL;") < stop.index(
             "raw_spin_unlock(&busiest_rq->lock)") < stop.index("put_task_struct(ontime)")

@@ -34,8 +34,16 @@ struct lb_env {
 	struct rq *src_rq;
 	bool ems;
 	int busiest_group_type;
+	bool ems_misfit_push;
 };
 
+enum ems_misfit_result {
+	EMS_MISFIT_UNKNOWN,
+	EMS_MISFIT_NO,
+	EMS_MISFIT_YES,
+};
+
+static enum ems_misfit_result misfit;
 static struct rq rqs[8];
 static bool pressure[8];
 static unsigned long inactive;
@@ -44,6 +52,10 @@ static unsigned long inactive;
 #define cpu_coregroup_mask(cpu) ((cpu) < 4 ? 0x0f : 0xf0)
 #define cpumask_test_cpu(cpu, mask) ((mask) & (1U << (cpu)))
 #define cpu_active(cpu) (!cpumask_test_cpu((cpu), inactive))
+static enum ems_misfit_result ems_balance_misfit(struct lb_env *env, struct rq *rq)
+{
+	return inactive ? EMS_MISFIT_NO : misfit;
+}
 
 #define SD_ASYM_PACKING 1
 #define unlikely(x) (x)
@@ -129,7 +141,7 @@ int main(void)
 		.src_rq = &rqs[0], .ems = true, .busiest_group_type = group_misfit_task,
 	};
 	sd.flags = sd.nr_balance_failed = 0;
-	rqs[0].misfit_task = true;
+	misfit = EMS_MISFIT_YES;
 	rqs[0].cfs.h_nr_running = 2;
 	assert(need_active_balance(&env) == ACTIVE_BALANCE_EMS_MISFIT);
 	inactive = 1U << 4;

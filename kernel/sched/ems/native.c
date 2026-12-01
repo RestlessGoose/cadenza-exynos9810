@@ -452,6 +452,51 @@ int ems_native_wakeup(struct task_struct *p, int prev, bool sync)
 	return cpu;
 }
 
+/* A negative destination asks only whether the task fits its source. */
+enum ems_misfit_result ems_native_misfit(struct task_struct *p, int src, int dst)
+{
+	const struct ems_model *model = ems_model_get();
+	const struct ems_group *from, *to = NULL;
+	struct ems_cpu_limits source, destination;
+	unsigned int src_task, dst_task, src_fair, dst_fair;
+	bool misfit;
+
+	if (!model)
+		return EMS_MISFIT_UNKNOWN;
+	from = ems_group_for_cpu(model, src);
+	if (!from || !ems_read_cpu_limits(from, src, &source))
+		return EMS_MISFIT_UNKNOWN;
+	if (dst >= 0) {
+		to = ems_group_for_cpu(model, dst);
+		if (!to || ems_group_calibrated(from) != ems_group_calibrated(to) ||
+		    !ems_read_cpu_limits(to, dst, &destination))
+			return EMS_MISFIT_UNKNOWN;
+	}
+
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(from)) {
+		struct ems_class_util task = ems_task_class_demand(from, p);
+
+		src_task = ems_opp_uss_util(from, &source.range, task);
+		dst_task = to ? ems_opp_uss_util(to, &destination.range, task) : 0;
+	} else
+#endif
+		src_task = dst_task = ems_wake_task_util(p);
+
+	src_fair = ems_cpu_budget(from, cpu_rq(src), &source.range, 0).fair;
+	misfit = src_task > src_fair;
+	if (misfit && to) {
+		dst_fair = ems_cpu_budget(to, cpu_rq(dst), &destination.range, 0).fair;
+		/* Compare the fraction of the same demand each CPU can serve. */
+		misfit = (u64)dst_fair * src_task > (u64)src_fair * dst_task;
+	}
+
+	if (!ems_cpu_limits_valid(from, src, &source) ||
+	    (to && !ems_cpu_limits_valid(to, dst, &destination)))
+		return EMS_MISFIT_UNKNOWN;
+	return misfit ? EMS_MISFIT_YES : EMS_MISFIT_NO;
+}
+
 /* Called only for optional fair balancing with the source rq already locked. */
 bool ems_native_can_migrate(struct task_struct *p, int src, int dst)
 {

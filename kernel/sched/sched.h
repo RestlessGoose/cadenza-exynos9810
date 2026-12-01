@@ -790,7 +790,8 @@ struct rq {
 	struct cpu_stop_work active_balance_work;
 #if defined(CONFIG_SCHED_EMS)
 	struct task_struct *ems_ontime_task;
-	unsigned int ems_ontime_epoch;
+	struct task_struct *ems_misfit_task;
+	unsigned int ems_balance_epoch;
 #endif
 	/* cpu of this runqueue: */
 	int cpu;

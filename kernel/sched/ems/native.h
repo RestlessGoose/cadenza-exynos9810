@@ -2,6 +2,12 @@
 #ifndef _SCHED_EMS_NATIVE_H
 #define _SCHED_EMS_NATIVE_H
 
+enum ems_misfit_result {
+	EMS_MISFIT_UNKNOWN,
+	EMS_MISFIT_NO,
+	EMS_MISFIT_YES,
+};
+
 #if defined(CONFIG_SCHED_EMS)
 #include <linux/sched/sysctl.h>
 #include "model.h"
@@ -22,6 +28,7 @@ unsigned int ems_native_epoch(void);
 void ems_native_advance_epoch(void);
 int ems_native_ontime_cpu(struct task_struct *p, int src, int dst);
 bool ems_native_can_migrate(struct task_struct *p, int src, int dst);
+enum ems_misfit_result ems_native_misfit(struct task_struct *p, int src, int dst);
 #else
 static inline bool ems_native_enabled(void) { return false; }
 static inline unsigned int ems_native_epoch(void) { return 0; }
@@ -32,6 +39,10 @@ static inline int ems_native_wakeup(struct task_struct *p, int prev_cpu, bool sy
 static inline bool ems_native_can_migrate(struct task_struct *p, int src, int dst)
 {
 	return true;
+}
+static inline enum ems_misfit_result ems_native_misfit(struct task_struct *p, int src, int dst)
+{
+	return EMS_MISFIT_UNKNOWN;
 }
 #endif
 

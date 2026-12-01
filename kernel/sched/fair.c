@@ -7968,8 +7968,45 @@ struct lb_env {
 
 	enum fbq_type		fbq_type;
 	enum group_type		busiest_group_type;
+	bool			ems_misfit;
+	bool			ems_misfit_push;
 	struct list_head	tasks;
 };
+
+static enum ems_misfit_result ems_misfit_target(const struct lb_env *env,
+					       struct rq *src, struct task_struct *p)
+{
+	int cpu = cpu_of(src), dst = env->dst_cpu;
+	struct rq *target = cpu_rq(dst);
+
+	if (!p || !READ_ONCE(src->cfs.h_nr_running) ||
+	    READ_ONCE(p->sched_class) != &fair_sched_class ||
+	    READ_ONCE(p->on_rq) != TASK_ON_RQ_QUEUED ||
+	    task_cpu(p) != cpu || (READ_ONCE(p->flags) & PF_EXITING) ||
+	    cpu == dst || !cpu_active(cpu) || !cpu_active(dst) ||
+	    READ_ONCE(src->rd) != READ_ONCE(target->rd) ||
+	    READ_ONCE(target->nr_running) || !llist_empty(&target->wake_list) ||
+	    !cpumask_test_cpu(dst, tsk_cpus_allowed(p)) ||
+	    throttled_lb_pair(task_group(p), cpu, dst))
+		return EMS_MISFIT_NO;
+
+	return ems_native_misfit(p, cpu, dst);
+}
+
+/* The scan is advisory. Queueing and detach both revalidate under src->lock. */
+static enum ems_misfit_result ems_balance_misfit(const struct lb_env *env,
+						struct rq *src)
+{
+	enum ems_misfit_result result;
+
+	if (!READ_ONCE(src->cfs.h_nr_running))
+		return EMS_MISFIT_NO;
+
+	rcu_read_lock();
+	result = ems_misfit_target(env, src, task_rcu_dereference(&src->curr));
+	rcu_read_unlock();
+	return result;
+}
 
 /*
  * Is this task likely cache-hot:
@@ -8142,7 +8179,7 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 		tsk_cache_hot = task_hot(p, env);
 
 	if (tsk_cache_hot <= 0 ||
-	    (env->ontime && sysctl_sched_migration_cost != -1) ||
+	    ((env->ontime || env->ems_misfit_push) && sysctl_sched_migration_cost != -1) ||
 	    env->sd->nr_balance_failed > env->sd->cache_nice_tries) {
 		if (tsk_cache_hot == 1) {
 			schedstat_inc(env->sd->lb_hot_gained[env->idle]);
@@ -8460,6 +8497,7 @@ struct sg_lb_stats {
 	unsigned long group_capacity;
 	unsigned long group_util; /* Total utilization of the group */
 	bool ems_pressure;
+	bool ems_misfit;
 	unsigned int sum_nr_running; /* Nr tasks running in the group */
 	unsigned int idle_cpus;
 	unsigned int group_weight;
@@ -8863,6 +8901,8 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 	for_each_cpu_and(i, sched_group_cpus(group), env->cpus) {
 		struct rq *rq = cpu_rq(i);
 		unsigned long util;
+		enum ems_misfit_result misfit = EMS_MISFIT_UNKNOWN;
+		bool over;
 
 		/* if we are entering idle and there are CPUs with
 		 * their tick stopped, do an update for them
@@ -8898,10 +8938,17 @@ static inline void update_sg_lb_stats(struct lb_env *env,
 		if (!nr_running && idle_cpu(i))
 			sgs->idle_cpus++;
 
-		if (cpu_overutilized(i)) {
+		over = cpu_overutilized(i);
+		if (over)
 			*overutilized = true;
-			if (!sgs->group_misfit_task && rq->misfit_task)
-				sgs->group_misfit_task = capacity_of(i);
+		if (env->ems && !local_group && !sgs->ems_misfit)
+			misfit = ems_balance_misfit(env, rq);
+		if (misfit == EMS_MISFIT_YES) {
+			sgs->ems_misfit = true;
+			sgs->group_misfit_task = capacity_of(i);
+		} else if (misfit == EMS_MISFIT_UNKNOWN && over &&
+			   !sgs->group_misfit_task && READ_ONCE(rq->misfit_task)) {
+			sgs->group_misfit_task = capacity_of(i);
 		}
 	}
 
@@ -8946,6 +8993,9 @@ static bool update_sd_pick_busiest(struct lb_env *env,
 	if (sgs->group_type < busiest->group_type)
 		return false;
 
+	if (sgs->group_type == group_misfit_task && sgs->ems_misfit != busiest->ems_misfit)
+		return sgs->ems_misfit;
+
 	/*
 	 * Candidate sg doesn't face any serious load-balance problems
 	 * so don't pick it if the local sg is already filled up.
@@ -8966,7 +9016,7 @@ static bool update_sd_pick_busiest(struct lb_env *env,
 	 * capable CPUs may harm throughput. Maximize throughput,
 	 * power/energy consequences are not considered.
 	 */
-	if (sgs->sum_nr_running <= sgs->group_weight &&
+	if (!sgs->ems_misfit && sgs->sum_nr_running <= sgs->group_weight &&
 	    group_smaller_cpu_capacity(sds->local, sg))
 		return false;
 
@@ -9091,7 +9141,7 @@ static inline void update_sd_lb_stats(struct lb_env *env, struct sd_lb_stats *sd
 		 * Ignore task groups with misfit tasks if local group has no
 		 * capacity or if per-cpu capacity isn't higher.
 		 */
-		if (sgs->group_type == group_misfit_task &&
+		if (sgs->group_type == group_misfit_task && !sgs->ems_misfit &&
 		    (!group_has_capacity(env, &sds->local_stat) ||
 		     !group_smaller_cpu_capacity(sg, sds->local)))
 			sgs->group_type = group_other;
@@ -9468,6 +9518,7 @@ static struct sched_group *find_busiest_group(struct lb_env *env)
 
 force_balance:
 	env->busiest_group_type = busiest->group_type;
+	env->ems_misfit = busiest->group_type == group_misfit_task && busiest->ems_misfit;
 	/* Looks like there is an imbalance. Compute it */
 	calculate_imbalance(env, &sds);
 	return sds.busiest;
@@ -9514,6 +9565,9 @@ static struct rq *find_busiest_queue(struct lb_env *env,
 		 * Both cases only affect the total convergence complexity.
 		 */
 		if (rt > env->fbq_type)
+			continue;
+
+		if (env->ems_misfit && ems_balance_misfit(env, rq) != EMS_MISFIT_YES)
 			continue;
 
 		capacity = capacity_of(i);
@@ -9568,6 +9622,7 @@ static enum active_balance_reason need_active_balance(struct lb_env *env)
 {
 	struct sched_domain *sd = env->sd;
 
+	env->ems_misfit_push = false;
 	if (env->idle == CPU_NEWLY_IDLE) {
 
 		/*
@@ -9577,6 +9632,17 @@ static enum active_balance_reason need_active_balance(struct lb_env *env)
 		 */
 		if ((sd->flags & SD_ASYM_PACKING) && env->src_cpu > env->dst_cpu)
 			return ACTIVE_BALANCE_ASYM_PACKING;
+	}
+
+	if (env->ems) {
+		enum ems_misfit_result misfit = ems_balance_misfit(env, env->src_rq);
+
+		if (misfit == EMS_MISFIT_YES) {
+			env->ems_misfit_push = true;
+			return ACTIVE_BALANCE_EMS_MISFIT;
+		}
+		if (misfit == EMS_MISFIT_NO)
+			goto passive_retry;
 	}
 
 	/*
@@ -9599,6 +9665,7 @@ static enum active_balance_reason need_active_balance(struct lb_env *env)
 			return ACTIVE_BALANCE_UPWARD_PRESSURE;
 	}
 
+	/* Keep the legacy multi-task escape when EMS cannot verify the limits. */
 	if (env->ems && env->busiest_group_type == group_misfit_task &&
 	    READ_ONCE(env->src_rq->misfit_task) &&
 	    !cpumask_test_cpu(env->dst_cpu, cpu_coregroup_mask(env->src_cpu)) &&
@@ -9606,6 +9673,7 @@ static enum active_balance_reason need_active_balance(struct lb_env *env)
 	    capacity_of(env->dst_cpu) > capacity_of(env->src_cpu))
 		return ACTIVE_BALANCE_EMS_MISFIT;
 
+passive_retry:
 	return unlikely(sd->nr_balance_failed > sd->cache_nice_tries+2) ?
 		ACTIVE_BALANCE_FAILED_PASSIVE : ACTIVE_BALANCE_NONE;
 }
@@ -9856,17 +9924,35 @@ more_balance:
 
 		reason = need_active_balance(&env);
 		if (reason != ACTIVE_BALANCE_NONE) {
+			struct task_struct *misfit = NULL;
+			int target = this_cpu;
+#ifdef CONFIG_SCHED_EMS
+			unsigned int epoch;
+#endif
+
 			raw_spin_lock_irqsave(&busiest->lock, flags);
 
+#ifdef CONFIG_SCHED_EMS
+			if (env.ems_misfit_push) {
+				target = env.dst_cpu;
+				epoch = ems_native_epoch();
+				if (!ems_native_enabled() ||
+				    ems_misfit_target(&env, busiest, busiest->curr) != EMS_MISFIT_YES ||
+				    epoch != ems_native_epoch()) {
+					raw_spin_unlock_irqrestore(&busiest->lock, flags);
+					goto out;
+				}
+			}
+#endif
 			/* don't kick the active_load_balance_cpu_stop,
 			 * if the curr task on busiest cpu can't be
 			 * moved to this_cpu
 			 */
-			if (!cpumask_test_cpu(this_cpu,
+			if (!cpumask_test_cpu(target,
 					tsk_cpus_allowed(busiest->curr))) {
 				raw_spin_unlock_irqrestore(&busiest->lock,
 							    flags);
-				observe_balance_initiation(&env, this_cpu, reason,
+				observe_balance_initiation(&env, target, reason,
 							   EMS_BALANCE_CURRENT_PINNED);
 				env.flags |= LBF_ALL_PINNED;
 				goto out_one_pinned;
@@ -9878,8 +9964,16 @@ more_balance:
 			 * only after active load balance is finished.
 			 */
 			if (!busiest->active_balance) {
+#ifdef CONFIG_SCHED_EMS
+				if (env.ems_misfit_push) {
+					misfit = busiest->curr;
+					get_task_struct(misfit);
+					busiest->ems_misfit_task = misfit;
+					busiest->ems_balance_epoch = epoch;
+				}
+#endif
 				busiest->active_balance = 1;
-				busiest->push_cpu = this_cpu;
+				busiest->push_cpu = target;
 				active_balance = 1;
 			}
 			raw_spin_unlock_irqrestore(&busiest->lock, flags);
@@ -9892,14 +9986,19 @@ more_balance:
 					&busiest->active_balance_work);
 				if (!queued) {
 					raw_spin_lock_irqsave(&busiest->lock, flags);
+#ifdef CONFIG_SCHED_EMS
+					busiest->ems_misfit_task = NULL;
+#endif
 					busiest->active_balance = 0;
 					raw_spin_unlock_irqrestore(&busiest->lock, flags);
+					if (misfit)
+						put_task_struct(misfit);
 					active_balance = 0;
 				}
-				observe_balance_initiation(&env, this_cpu, reason, queued ?
+				observe_balance_initiation(&env, target, reason, queued ?
 					EMS_BALANCE_QUEUED : EMS_BALANCE_QUEUE_FAILED);
 			} else {
-				observe_balance_initiation(&env, this_cpu, reason,
+				observe_balance_initiation(&env, target, reason,
 							   EMS_BALANCE_PENDING);
 			}
 
@@ -10129,13 +10228,14 @@ static int active_load_balance_cpu_stop(void *data)
 	struct rq *target_rq;
 	struct sched_domain *sd;
 	enum ems_balance_stop outcome = EMS_BALANCE_STOP_INVALID;
-	struct task_struct *p = NULL, *ontime = NULL;
+	struct task_struct *p = NULL, *ontime = NULL, *misfit = NULL;
 
 	raw_spin_lock_irq(&busiest_rq->lock);
 	target_cpu = busiest_rq->push_cpu;
 	target_rq = cpu_rq(target_cpu);
 #if defined(CONFIG_SCHED_EMS)
 	ontime = busiest_rq->ems_ontime_task;
+	misfit = busiest_rq->ems_misfit_task;
 #endif
 
 	/* Optional pushes require both runqueues to remain schedulable. */
@@ -10146,7 +10246,7 @@ static int active_load_balance_cpu_stop(void *data)
 
 	outcome = EMS_BALANCE_STOP_NO_RUNNABLE;
 	/* Is there any task to move? */
-	if (!ontime && busiest_rq->nr_running <= 1)
+	if (!ontime && !misfit && busiest_rq->nr_running <= 1)
 		goto out_unlock;
 
 	/*
@@ -10175,6 +10275,7 @@ static int active_load_balance_cpu_stop(void *data)
 			.idle		= CPU_IDLE,
 			.ems		= ems_native_enabled(),
 			.ontime		= ontime != NULL,
+			.ems_misfit_push = misfit != NULL,
 		};
 
 		schedstat_inc(sd->alb_count);
@@ -10182,14 +10283,25 @@ static int active_load_balance_cpu_stop(void *data)
 		outcome = EMS_BALANCE_STOP_NO_CANDIDATE;
 #if defined(CONFIG_SCHED_EMS)
 		if (ontime) {
-			if (env.ems && busiest_rq->ems_ontime_epoch == ems_native_epoch() &&
+			if (env.ems && busiest_rq->ems_balance_epoch == ems_native_epoch() &&
 			    task_rq(ontime) == busiest_rq && task_on_rq_queued(ontime) &&
 			    ontime->sched_class == &fair_sched_class &&
 			    !(ontime->flags & PF_EXITING) && ontime->se.ems_ontime_started &&
 			    ems_native_ontime_cpu(ontime, busiest_cpu, target_cpu) == target_cpu &&
 			    can_migrate_task(ontime, &env) && ems_native_enabled() &&
-			    busiest_rq->ems_ontime_epoch == ems_native_epoch()) {
+			    busiest_rq->ems_balance_epoch == ems_native_epoch()) {
 				p = ontime;
+				detach_active_task(p, &env);
+			}
+		} else if (misfit) {
+			if (env.ems && busiest_rq->ems_balance_epoch == ems_native_epoch() &&
+			    task_rq(misfit) == busiest_rq && task_on_rq_queued(misfit) &&
+			    READ_ONCE(misfit->sched_class) == &fair_sched_class &&
+			    can_migrate_task(misfit, &env) &&
+			    ems_misfit_target(&env, busiest_rq, misfit) == EMS_MISFIT_YES &&
+			    ems_native_enabled() &&
+			    busiest_rq->ems_balance_epoch == ems_native_epoch()) {
+				p = misfit;
 				detach_active_task(p, &env);
 			}
 		} else
@@ -10215,6 +10327,7 @@ out_unlock:
 	if (ontime)
 		trace_ems_native_ontime(ontime->pid, busiest_cpu, target_cpu, false, p != NULL);
 	busiest_rq->ems_ontime_task = NULL;
+	busiest_rq->ems_misfit_task = NULL;
 #endif
 	busiest_rq->active_balance = 0;
 	raw_spin_unlock(&busiest_rq->lock);
@@ -10225,6 +10338,8 @@ out_unlock:
 	local_irq_enable();
 	if (ontime)
 		put_task_struct(ontime);
+	if (misfit)
+		put_task_struct(misfit);
 
 	return 0;
 }
@@ -10582,6 +10697,15 @@ static inline bool nohz_kick_needed(struct rq *rq)
 		return true;
 
 	rcu_read_lock();
+	if (ems_native_enabled() && READ_ONCE(rq->cfs.h_nr_running) == 1) {
+		struct task_struct *p = task_rcu_dereference(&rq->curr);
+
+		if (p && READ_ONCE(p->sched_class) == &fair_sched_class &&
+		    ems_native_misfit(p, cpu, -1) == EMS_MISFIT_YES) {
+			kick = true;
+			goto unlock;
+		}
+	}
 	sds = rcu_dereference(per_cpu(sd_llc_shared, cpu));
 	if (sds && !energy_aware()) {
 		/*
@@ -10723,7 +10847,7 @@ static void ems_ontime_balance(struct rq *rq)
 	get_task_struct(p);
 	pid = p->pid;
 	rq->ems_ontime_task = p;
-	rq->ems_ontime_epoch = epoch;
+	rq->ems_balance_epoch = epoch;
 	rq->push_cpu = dst;
 	rq->active_balance = 1;
 	raw_spin_unlock_irq(&rq->lock);
