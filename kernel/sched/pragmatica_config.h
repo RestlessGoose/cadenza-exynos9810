@@ -16,7 +16,7 @@
 	X(turbo_pct, turbo_full_headroom_pct, "turbo-full-headroom-pct", 38, 1, 100, false) \
 	X(recovery_pct, turbo_recovery_pct, "turbo-recovery-pct", 6, 0, 25, false) \
 	X(soc_cap, soc_capacity_mj_per_k, "soc-capacity-mj-per-k", 0, 100, PRAGMATICA_MAX_CAPACITY, true) \
-	X(chassis_cap, chassis_capacity_mj_per_k, "chassis-capacity-mj-per-k", 0, 100, PRAGMATICA_MAX_CAPACITY, true) \
+	X(chassis_cap, chassis_capacity_mj_per_k, "chassis-capacity-mj-per-k", 45000, 100, PRAGMATICA_MAX_CAPACITY, false) \
 	X(soc_g, soc_chassis_mw_per_k, "soc-chassis-mw-per-k", 0, 1, PRAGMATICA_MAX_G, true) \
 	X(soc_slope, soc_chassis_slope_mw_per_k2, "soc-chassis-slope-mw-per-k2", 0, 0, PRAGMATICA_MAX_G, false) \
 	X(ambient_g, chassis_ambient_mw_per_k, "chassis-ambient-mw-per-k", 0, 1, PRAGMATICA_MAX_G, true) \

@@ -20,7 +20,7 @@
 		turbo-full-headroom-pct = <38>;
 		turbo-recovery-pct = <6>;
 		soc-capacity-mj-per-k = <350>;
-		chassis-capacity-mj-per-k = <45000>;
+		chassis-capacity-mj-per-k = <27000>;
 		soc-chassis-mw-per-k = <160>;
 		soc-chassis-slope-mw-per-k2 = <1>;
 		chassis-ambient-mw-per-k = <80>;
