@@ -383,7 +383,7 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 		return target;
 	}
 
-	if (boost > 0 || global_boost()) {
+	if (global_boost()) {
 		target = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
 					     EMS_PICK_PERFORMANCE, 0, NULL);
 		if (target >= 0) {
