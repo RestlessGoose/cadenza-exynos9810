@@ -8,7 +8,7 @@
 #include <linux/pm_qos.h>
 
 #include "../sched.h"
-#include "energy.h"
+#include "util.h"
 #include "migration.h"
 
 enum ems_balance_reason {
@@ -122,29 +122,6 @@ static const struct ems_group *ems_balance_group(const struct ems_model *model,
 	return NULL;
 }
 
-static void ems_balance_read_limits(const struct ems_group *group, int cpu,
-				    struct ems_limit_sample *limits)
-{
-	u64 policy = ems_policy_range(cpu);
-
-	*limits = (struct ems_limit_sample) {
-		.policy_min = (u32)policy,
-		.policy_max = policy >> 32,
-		.qos_min = pm_qos_request(group->qos_min_class),
-		.qos_max = pm_qos_request(group->qos_max_class),
-	};
-}
-
-static bool ems_balance_limits_changed(const struct ems_group *group, int cpu,
-				       const struct ems_limit_sample *limits)
-{
-	struct ems_limit_sample now;
-
-	ems_balance_read_limits(group, cpu, &now);
-	return now.policy_min != limits->policy_min || now.policy_max != limits->policy_max ||
-	       now.qos_min != limits->qos_min || now.qos_max != limits->qos_max;
-}
-
 static void ems_sample_balance_source(const struct ems_model *model,
 				      struct rq *src,
 				      struct ems_balance_sample *sample)
@@ -159,9 +136,9 @@ static void ems_sample_balance_source(const struct ems_model *model,
 	if (!group)
 		return;
 
-	ems_balance_read_limits(group, cpu, &limits);
+	ems_sample_limits(group, cpu, &limits);
 	if (ems_group_range(group, &limits, &range) != EMS_LIMIT_OK ||
-	    ems_balance_limits_changed(group, cpu, &limits))
+	    !ems_limit_sample_valid(group, cpu, &limits))
 		return;
 
 	sample->src_fair_capacity = ems_scale_fair_capacity(
@@ -199,7 +176,7 @@ static void ems_sample_balance(struct sched_domain *sd, struct task_struct *p,
 		return;
 	sample->same_group = cpumask_test_cpu(cpu_of(src), &group->possible_cpus);
 
-	ems_balance_read_limits(group, cpu, &limits);
+	ems_sample_limits(group, cpu, &limits);
 	sample->reason = EMS_BALANCE_NO_LIMITS;
 	if (ems_group_range(group, &limits, &range) == EMS_LIMIT_OK) {
 		sample->ceiling = range.ceiling;
@@ -216,7 +193,7 @@ static void ems_sample_balance(struct sched_domain *sd, struct task_struct *p,
 	}
 
 	sample->eligible = ems_balance_eligible(sd, p, src, dst);
-	if (!sample->eligible || ems_balance_limits_changed(group, cpu, &limits)) {
+	if (!sample->eligible || !ems_limit_sample_valid(group, cpu, &limits)) {
 		sample->reason = EMS_BALANCE_CHANGED;
 		sample->assessment = EMS_BALANCE_UNAVAILABLE;
 		sample->relief = EMS_BALANCE_RELIEF_UNAVAILABLE;

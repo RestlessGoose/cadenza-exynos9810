@@ -2,7 +2,7 @@
 #ifndef _SCHED_EMS_PLACEMENT_H
 #define _SCHED_EMS_PLACEMENT_H
 
-#include "energy.h"
+#include "util.h"
 
 enum ems_placement_reason {
 	EMS_PLACEMENT_SELECTED,
@@ -23,10 +23,7 @@ struct task_struct;
 struct ems_placement_guard {
 	const struct ems_group *group;
 	const struct root_domain *rd;
-	u64 policy;
-	int qos_min;
-	int qos_max;
-	struct ems_state_range range;
+	struct ems_cpu_limits limits;
 };
 
 struct ems_placement_result {

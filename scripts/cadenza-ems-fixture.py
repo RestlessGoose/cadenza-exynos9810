@@ -58,7 +58,8 @@ static void check_limits(void)
 		{ 1, 1690000, 1924000, 1, 2 },
 		{ 0, 1950000, 1794000, 2, 2 },
 	};
-	struct ems_limit_sample limits = { .policy_min = 650000, .policy_max = 1794000 };
+	struct ems_limit_sample limits = { .policy_min = 650000, .policy_max = 1794000,
+		.electrical_max = ~0U };
 	struct ems_state_range range;
 	unsigned int i, j;
 
@@ -132,13 +133,14 @@ static void check_limits(void)
 
 	limits.policy_min = 650000;
 	limits.qos_min = limits.qos_max = 1750000;
-	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_NO_OPP);
+	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_OK);
+	assert(range.first == range.last && m3[range.last].freq < 1750000);
 	limits.qos_min = limits.qos_max = 1924000;
 	groups[1].dm_ready = false;
 	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_CONFLICT);
 	groups[1].dm_ready = true;
 	limits.qos_min = limits.qos_max = 600000;
-	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_CONFLICT);
+	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_NO_OPP);
 	limits.qos_min = limits.qos_max = 650000;
 	m3[0].capacity = 0;
 	assert(ems_group_range(&groups[1], &limits, &range) == EMS_LIMIT_UNMODELED_OPP);
@@ -195,6 +197,7 @@ typedef int64_t s64;
 #define max_t(t, a, b) ((t)(a) > (t)(b) ? (t)(a) : (t)(b))
 #define max(a, b) ((a) > (b) ? (a) : (b))
 #define min(a, b) ((a) < (b) ? (a) : (b))
+#define min3(a, b, c) min(min(a, b), c)
 struct capacity_state { unsigned long cap, power; };
 struct idle_state { unsigned long power; };
 """,
@@ -206,6 +209,7 @@ struct idle_state { unsigned long power; };
     "sched_ems.h": (ROOT / "include/linux/sched_ems.h").read_text().split(
         "#ifdef CONFIG_SCHED_EMS_USS_SSE", 1)[0].replace(
         "#include <linux/types.h>", "") + "#endif\n",
+    "pm_qos.h": "#define PM_QOS_CLUSTER1_FREQ_MAX 10\n",
     "errno.h": "#define ENOENT 2\n#define ERANGE 34\n",
 }
 

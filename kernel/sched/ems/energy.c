@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #include <linux/math64.h>
-#include <linux/errno.h>
+#include <linux/pm_qos.h>
 
 #include "energy.h"
 
@@ -21,35 +21,15 @@ static unsigned int ems_opp_bound(const struct ems_group *group, unsigned int fr
 	return lo;
 }
 
-int ems_energy_range(const struct ems_group *group, unsigned int min_freq,
-		     unsigned int max_freq, struct ems_state_range *range)
-{
-	const struct ems_opp *opps = group->opps;
-	unsigned int i;
-
-	if (!max_freq || min_freq > max_freq || max_freq > group->ref_freq)
-		return -ERANGE;
-
-	range->first = ems_opp_bound(group, min_freq, false);
-	i = ems_opp_bound(group, max_freq, true);
-	if (i == range->first)
-		return -ENOENT;
-	range->last = i - 1;
-	/* All mappable OPPs form a contiguous interval in frequency order. */
-	if (!opps[range->first].capacity || !opps[range->last].capacity)
-		return -ERANGE;
-	range->ceiling = ems_opp_capacity(group, &opps[range->last]);
-	return 0;
-}
-
 enum ems_limit_issue ems_group_range(const struct ems_group *group,
 				     const struct ems_limit_sample *limits,
 				     struct ems_state_range *range)
 {
-	unsigned int min_freq, max_freq;
-	int ret;
+	const struct ems_opp *opps = group->opps;
+	bool final_floor = group->qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX;
+	unsigned int min_freq, max_freq, first, end;
 
-	if (!limits->policy_max)
+	if (!limits->policy_max || limits->policy_min > limits->policy_max)
 		return EMS_LIMIT_NO_POLICY;
 	if (limits->qos_min < 0)
 		return EMS_LIMIT_QOS_MIN;
@@ -57,22 +37,35 @@ enum ems_limit_issue ems_group_range(const struct ems_group *group,
 		return EMS_LIMIT_QOS_MAX;
 
 	min_freq = max_t(unsigned int, limits->policy_min, limits->qos_min);
-	max_freq = min_t(unsigned int, limits->policy_max, limits->qos_max);
-	if (max_freq < limits->policy_min)
-		return EMS_LIMIT_CONFLICT;
-	if (min_freq > max_freq) {
-		if (!group->dm_ready)
-			return EMS_LIMIT_CONFLICT;
-		/* Match __policy_update_call_to_DM() for a crossed minimum. */
-		min_freq = max_freq;
-	}
+	max_freq = min3(limits->policy_max, (unsigned int)limits->qos_max,
+			limits->electrical_max);
 	if (max_freq > group->ref_freq)
 		return EMS_LIMIT_ABOVE_REFERENCE;
-	ret = ems_energy_range(group, min_freq, max_freq, range);
-	if (ret == -ENOENT)
+
+	end = ems_opp_bound(group, max_freq, true);
+	if (!end)
 		return EMS_LIMIT_NO_OPP;
-	if (ret)
+	/*
+	 * DM selects RELATION_H at its maximum. ACME's CL1 scaler also
+	 * floors the live cap after CPUFreq table selection, even below
+	 * policy->min. Other domains still need a row inside the policy.
+	 */
+	if (opps[end - 1].freq < limits->policy_min &&
+	    (!final_floor || max_freq == limits->policy_max))
+		return EMS_LIMIT_CONFLICT;
+
+	first = ems_opp_bound(group, min_freq, false);
+	if (first >= end) {
+		if (!group->dm_ready && !final_floor)
+			return min_freq > max_freq ? EMS_LIMIT_CONFLICT : EMS_LIMIT_NO_OPP;
+		first = end - 1;
+	}
+	if (!opps[first].capacity || !opps[end - 1].capacity)
 		return EMS_LIMIT_UNMODELED_OPP;
+
+	range->first = first;
+	range->last = end - 1;
+	range->ceiling = ems_opp_capacity(group, &opps[range->last]);
 	return EMS_LIMIT_OK;
 }
 

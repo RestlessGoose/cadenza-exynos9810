@@ -249,6 +249,10 @@ static void check_energy(void)
 	};
 	struct ems_group group = { .opps = opps, .nr_opps = 3, .ref_freq = 2704000,
 				   .calibrated = true };
+	const struct ems_limit_sample limits = {
+		.policy_min = 650000, .policy_max = 2002000,
+		.qos_min = 650000, .qos_max = 2002000, .electrical_max = ~0U,
+	};
 	struct ems_state_range range;
 	struct ems_group_load load = { .active = 1 };
 	u64 mixed;
@@ -256,7 +260,7 @@ static void check_energy(void)
 	assert(ems_calibrated_capacity(1794000, 5496, 2704000ULL * 10000) == 373);
 	assert(ems_calibrated_capacity(2002000, 10000, 2704000ULL * 10000) == 758);
 	assert(ems_calibrated_capacity(2704000, 9671, 2704000ULL * 10000) == 990);
-	assert(!ems_energy_range(&group, 650000, 2002000, &range));
+	assert(ems_group_range(&group, &limits, &range) == EMS_LIMIT_OK);
 	assert(range.ceiling == 758 && range.last == 1);
 	assert(!ems_group_energy(&group, 0, &load));
 

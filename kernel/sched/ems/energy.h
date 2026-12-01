@@ -25,6 +25,7 @@ struct ems_limit_sample {
 	u32 policy_max;
 	s32 qos_min;
 	s32 qos_max;
+	u32 electrical_max;
 	u32 ref_freq;
 };
 
@@ -49,8 +50,6 @@ struct ems_group_load {
 enum ems_limit_issue ems_group_range(const struct ems_group *group,
 				     const struct ems_limit_sample *limits,
 				     struct ems_state_range *range);
-int ems_energy_range(const struct ems_group *group, unsigned int min_freq,
-		     unsigned int max_freq, struct ems_state_range *range);
 
 static inline unsigned int ems_convert_demand(unsigned long util, unsigned int from,
 					       unsigned int to)

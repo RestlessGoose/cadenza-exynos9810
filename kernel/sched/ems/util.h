@@ -5,6 +5,7 @@
 #include "energy.h"
 #include <linux/pm_qos.h>
 #include <linux/exynos_sched_boost.h>
+#include <soc/samsung/cadenza-power-envelope.h>
 #include "native-policy.h"
 #include "../tune.h"
 #include "../util_est.h"
@@ -60,33 +61,50 @@ static inline bool ems_cpu_eligible(struct task_struct *p, struct sched_domain *
 }
 
 struct ems_cpu_limits {
-	u64 policy;
-	int qos_min, qos_max;
+	struct ems_limit_sample sample;
 	struct ems_state_range range;
 };
+
+static inline u64 ems_limit_policy(const struct ems_limit_sample *sample)
+{
+	return ((u64)sample->policy_max << 32) | sample->policy_min;
+}
+
+static inline void ems_sample_limits(const struct ems_group *group, int cpu,
+				     struct ems_limit_sample *sample)
+{
+	u64 policy = ems_policy_range(cpu);
+
+	*sample = (struct ems_limit_sample) {
+		.cpu = cpu,
+		.policy_min = (u32)policy,
+		.policy_max = policy >> 32,
+		.qos_min = pm_qos_request(group->qos_min_class),
+		.qos_max = pm_qos_request(group->qos_max_class),
+		.electrical_max = cadenza_pe_ceiling(cpu),
+	};
+}
+
+static inline bool ems_limit_sample_valid(const struct ems_group *group, int cpu,
+					  const struct ems_limit_sample *sample)
+{
+	return cpu_online(cpu) && ems_limit_policy(sample) == ems_policy_range(cpu) &&
+	       sample->qos_min == pm_qos_request(group->qos_min_class) &&
+	       sample->qos_max == pm_qos_request(group->qos_max_class) &&
+	       sample->electrical_max == cadenza_pe_ceiling(cpu);
+}
 
 static inline bool ems_cpu_limits_valid(const struct ems_group *group, int cpu,
 					const struct ems_cpu_limits *limits)
 {
-	return limits->policy == ems_policy_range(cpu) &&
-	       limits->qos_min == pm_qos_request(group->qos_min_class) &&
-	       limits->qos_max == pm_qos_request(group->qos_max_class);
+	return ems_limit_sample_valid(group, cpu, &limits->sample);
 }
 
 static inline bool ems_read_cpu_limits(const struct ems_group *group, int cpu,
 				       struct ems_cpu_limits *limits)
 {
-	struct ems_limit_sample sample;
-
-	limits->policy = ems_policy_range(cpu);
-	limits->qos_min = pm_qos_request(group->qos_min_class);
-	limits->qos_max = pm_qos_request(group->qos_max_class);
-	sample = (struct ems_limit_sample) {
-		.policy_min = (u32)limits->policy, .policy_max = limits->policy >> 32,
-		.qos_min = limits->qos_min, .qos_max = limits->qos_max,
-	};
-
-	return ems_group_range(group, &sample, &limits->range) == EMS_LIMIT_OK &&
+	ems_sample_limits(group, cpu, &limits->sample);
+	return ems_group_range(group, &limits->sample, &limits->range) == EMS_LIMIT_OK &&
 	       ems_cpu_limits_valid(group, cpu, limits);
 }
 

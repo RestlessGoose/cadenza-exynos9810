@@ -103,19 +103,9 @@ static void ems_test_candidate(struct ems_wake *wake, const struct ems_group *gr
 		wake->best = *candidate;
 }
 
-static bool ems_limits_changed(const struct ems_group *group,
-			       const struct ems_limit_sample *limits, u64 policy)
-{
-	return !cpu_online(limits->cpu) || ems_policy_range(limits->cpu) != policy ||
-	       pm_qos_request(group->qos_min_class) != limits->qos_min ||
-	       pm_qos_request(group->qos_max_class) != limits->qos_max;
-}
-
 static bool ems_guard_changed(const struct ems_placement_guard *guard, int cpu)
 {
-	return ems_policy_range(cpu) != guard->policy ||
-	       pm_qos_request(guard->group->qos_min_class) != guard->qos_min ||
-	       pm_qos_request(guard->group->qos_max_class) != guard->qos_max;
+	return !ems_cpu_limits_valid(guard->group, cpu, &guard->limits);
 }
 
 static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
@@ -130,7 +120,7 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 	unsigned int original;
 	int cpu, first;
 	bool prev_here = false, eligible = false;
-	u64 policy, base;
+	u64 base;
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	struct ems_class_util task_classes = {};
 	bool calibrated = ems_group_calibrated(group);
@@ -140,21 +130,14 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 	if (first >= nr_cpu_ids)
 		return EMS_PLACEMENT_SELECTED;
 
-	policy = ems_policy_range(first);
-	limits = (struct ems_limit_sample) {
-		.cpu = first,
-		.policy_min = (u32)policy,
-		.policy_max = policy >> 32,
-		.qos_min = pm_qos_request(group->qos_min_class),
-		.qos_max = pm_qos_request(group->qos_max_class),
-	};
+	ems_sample_limits(group, first, &limits);
 	limits.issue = ems_group_range(group, &limits, &range);
 	if (limits.issue != EMS_LIMIT_OK) {
 		if (!ems_group_needed(wake, group)) {
 			wake->incomplete_cost = true;
 			return EMS_PLACEMENT_SELECTED;
 		}
-		if (ems_limits_changed(group, &limits, policy))
+		if (!ems_limit_sample_valid(group, first, &limits))
 			return EMS_PLACEMENT_SNAPSHOT_CHANGED;
 		return EMS_PLACEMENT_NO_LIMITS;
 	}
@@ -163,10 +146,7 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 	guard = (struct ems_placement_guard) {
 		.group = group,
 		.rd = wake->rd,
-		.policy = policy,
-		.qos_min = limits.qos_min,
-		.qos_max = limits.qos_max,
-		.range = range,
+		.limits = { .sample = limits, .range = range },
 	};
 
 #ifdef CONFIG_SCHED_EMS_USS_SSE
@@ -182,7 +162,7 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 		struct task_struct *attached =
 			accounted && cpu == task_cpu(wake->task) ? wake->task : NULL;
 
-		if (!cpu_online(cpu) || ems_policy_range(cpu) != policy)
+		if (!ems_limit_sample_valid(group, cpu, &limits))
 			return EMS_PLACEMENT_SNAPSHOT_CHANGED;
 
 		budget = ems_cpu_budget(group, rq, &range, 0);
@@ -228,7 +208,7 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 	if (least.cpu >= 0)
 		ems_test_candidate(wake, group, &range, &load, base, &guard, &least);
 
-	if (ems_limits_changed(group, &limits, policy)) {
+	if (!ems_limit_sample_valid(group, first, &limits)) {
 		if (eligible || prev_here)
 			return EMS_PLACEMENT_SNAPSHOT_CHANGED;
 		wake->incomplete_cost = true;
@@ -264,7 +244,7 @@ static bool ems_candidate_changed(const struct ems_wake *wake,
 	return !cpu_online(cpu) ||
 	       !ems_cpu_eligible(wake->task, wake->sd, wake->rd, cpu) ||
 	       ems_cpu_budget(candidate->guard.group, cpu_rq(cpu),
-			      &candidate->guard.range, 0).fair != candidate->capacity ||
+			      &candidate->guard.limits.range, 0).fair != candidate->capacity ||
 	       ems_guard_changed(&candidate->guard, cpu);
 }
 
@@ -372,7 +352,7 @@ void ems_select_placement(struct sched_domain *sd, struct task_struct *p,
 	result->capacity = selected->capacity;
 	result->guard = selected->guard;
 	result->task_util = ems_reachable_wake_util(selected->guard.group,
-						    &selected->guard.range, p);
+						    &selected->guard.limits.range, p);
 }
 
 bool ems_placement_valid(struct sched_domain *sd, struct task_struct *p,
@@ -392,7 +372,7 @@ bool ems_placement_valid(struct sched_domain *sd, struct task_struct *p,
 	    !ems_cpu_eligible(p, sd, guard->rd, cpu))
 		return false;
 
-	fair_cap = ems_cpu_budget(group, cpu_rq(cpu), &guard->range, 0).fair;
+	fair_cap = ems_cpu_budget(group, cpu_rq(cpu), &guard->limits.range, 0).fair;
 	if (fair_cap != result->capacity)
 		return false;
 
@@ -400,8 +380,8 @@ bool ems_placement_valid(struct sched_domain *sd, struct task_struct *p,
 	if (accounted && ems_cpu_throttled(p, task_cpu(p)))
 		return false;
 	fair = ems_wake_cfs_util(group, cpu,
-				accounted && cpu == task_cpu(p) ? p : NULL, &guard->range);
-	task = ems_reachable_wake_util(group, &guard->range, p);
+				accounted && cpu == task_cpu(p) ? p : NULL, &guard->limits.range);
+	task = ems_reachable_wake_util(group, &guard->limits.range, p);
 
 	return ems_native_fit(task, fair, fair_cap) &&
 	       !ems_guard_changed(guard, cpu) &&

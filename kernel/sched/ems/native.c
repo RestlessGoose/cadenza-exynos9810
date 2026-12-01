@@ -141,7 +141,7 @@ static int ems_native_pick_cpu(const struct ems_model *model,
 			};
 
 			if ((mask && !cpumask_test_cpu(cpu, mask)) ||
-			    ems_policy_range(cpu) != limits.policy ||
+			    ems_policy_range(cpu) != ems_limit_policy(&limits.sample) ||
 			    !ems_native_sample(p, sd, rd, &trial, task, accounted, pick))
 				continue;
 			if (ems_native_rank(pick, &trial, &best, prev))

@@ -2285,7 +2285,7 @@ static unsigned int ems_frt_idle_domains(const struct ems_model *model,
 			struct ems_cpu_budget budget;
 			unsigned long cfs;
 
-			if (!cpu_online(cpu) || ems_policy_range(cpu) != limits.policy)
+			if (!cpu_online(cpu) || ems_policy_range(cpu) != ems_limit_policy(&limits.sample))
 				break;
 			budget = ems_cpu_budget(group, cpu_rq(cpu), &limits.range, 0);
 			cfs = ems_cfs_util(group, cpu, NULL, 0, false, &limits.range);
