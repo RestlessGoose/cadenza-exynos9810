@@ -333,21 +333,27 @@ def main():
         update_end = fair.index("/*\n * Signed add", split_end)
         clock_start = fair.index("static inline u64 cfs_rq_clock_task(struct cfs_rq *cfs_rq)\n{")
         clock_end = fair.index("\n}", clock_start) + 2
+        drain_start = fair.index("static bool drain_cfs_pelt_removal(")
+        drain_end = fair.index("\n}\n", drain_start) + 3
+        queue_start = fair.index("static void queue_cfs_pelt_removal(")
+        queue_end = fair.index("\n}\n", queue_start) + 3
         (tmp / "class-accounting.inc").write_text(
             fair[pelt_start:pelt_end]
             + "static inline void ems_accumulate_runnable("
             + accounting.split("\n}\n", 1)[0] + "\n}\n"
             + fair[split_start:split_end]
             + fair[split_end + len("\n#endif"):update_end]
-            + fair[clock_start:clock_end]
+            + fair[clock_start:clock_end] + "\n"
+            + fair[drain_start:drain_end]
+            + fair[queue_start:queue_end]
         )
         # Accounting helpers execute on the host. Check how the kernel lifecycle
         # wires them to the existing CFS migration, exit, and hierarchy hooks.
         assert fair.index("update_load_avg(se, UPDATE_TG);", fair.index("void sched_ems_exec(")) < fair.index(
             "WRITE_ONCE(p->se.ems_class, class);")
         assert "ems_pelt_attach(&cfs_rq->avg.ems_running, &se->avg.ems_running);" in fair
-        assert "ems_pelt_remove(cfs_rq, &se->avg.ems_running);" in fair
-        assert "ems_pelt_sub(&sa->ems_running, atomic64_xchg(&cfs_rq->ems_removed, 0));" in fair
+        assert "queue_cfs_pelt_removal(cfs_rq_of(se), &se->avg);" in fair
+        assert "drain_cfs_pelt_removal(cfs_rq, now)" in fair
         assert "ems_propagate_class(cfs_rq, se);" in fair
         dispatch = fair[fair.index("/* The native dispatcher owns wakes;"):]
         assert dispatch.index("sd_flag == SD_BALANCE_WAKE") < dispatch.index(

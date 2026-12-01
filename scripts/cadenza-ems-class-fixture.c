@@ -14,11 +14,19 @@
 #define LOAD_AVG_MAX_N 345
 #define SCHED_CAPACITY_SHIFT 10
 #define CONFIG_SCHED_EMS 1
+#define CONFIG_SCHED_EMS_USS_SSE 1
 #define WRITE_ONCE(x, v) ((x) = (v))
 #define READ_ONCE(x) (x)
 #define likely(x) (x)
 #define unlikely(x) (x)
 #define min(a, b) ((a) < (b) ? (a) : (b))
+#define div_u64(a, b) ((a) / (b))
+#define raw_spin_lock(lock) do {} while (0)
+#define raw_spin_unlock(lock) do {} while (0)
+#define raw_spin_lock_irqsave(lock, flags) do { (flags) = 0; } while (0)
+#define raw_spin_unlock_irqrestore(lock, flags) do { (void)(flags); } while (0)
+#define lockdep_assert_held(lock) do {} while (0)
+#define set_tg_cfs_propagate(cfs_rq) do {} while (0)
 #define mul_u64_u32_shr(v, n, shift) ((u64)(((__uint128_t)(v) * (n)) >> (shift)))
 #define container_of(ptr, type, member) ((type *)((char *)(ptr) - offsetof(type, member)))
 #define trace_sched_contrib_scale_f(...) do {} while (0)
@@ -52,9 +60,19 @@ struct rq {
 	struct task_struct *curr;
 };
 
+struct cfs_pelt_removal {
+	u64 load_sum, util_sum;
+	u64 class_sum[EMS_CLASS_COUNT];
+};
+
 struct cfs_rq {
 	struct sched_avg avg;
-	u64 ems_removed, runnable_load_sum;
+	struct {
+		u64 clock;
+		bool pending;
+		struct cfs_pelt_removal sum;
+	} removed;
+	u64 runnable_load_sum;
 	unsigned long runnable_load_avg;
 	u64 throttled_clock_task, throttled_clock_task_time;
 	unsigned int throttle_count;
@@ -74,29 +92,6 @@ static unsigned int ems_cpu_class_capacity[8][EMS_CLASS_COUNT];
 #define arch_scale_cpu_capacity(sd, cpu) ems_cpu_class_capacity[cpu][EMS_USS]
 
 #include "pelt.h"
-
-static bool drain_before_cmpxchg;
-static u64 drained;
-
-static u64 atomic64_read(const u64 *value)
-{
-	return *value;
-}
-
-static u64 atomic64_cmpxchg(u64 *value, u64 old, u64 new)
-{
-	u64 observed;
-
-	if (drain_before_cmpxchg) {
-		drained = *value;
-		*value = 0;
-		drain_before_cmpxchg = false;
-	}
-	observed = *value;
-	if (observed == old)
-		*value = new;
-	return observed;
-}
 
 #include "class-accounting.inc"
 
@@ -129,6 +124,7 @@ static void check_history(void)
 	struct ems_pelt_avg task = {}, leaf = {}, dest = {}, runnable = {};
 	struct ems_pelt_avg sibling = {}, child = {};
 	struct cfs_rq source = {};
+	struct sched_avg leaving = {};
 	u64 before;
 	u32 prev;
 
@@ -158,15 +154,18 @@ static void check_history(void)
 	assert(!leaf.avg);
 	assert(dest.sum[EMS_USS] == task.sum[EMS_USS] && dest.sum[EMS_SSE] == task.sum[EMS_SSE]);
 
-	/* Race a deferred migration/exit with a source drain and a second retire. */
+	/* Drain each deferred removal without disturbing the other entity. */
 	ems_pelt_update(&sibling, EMS_SSE, 0, 1, 50000 * 200);
 	ems_pelt_attach(&dest, &sibling);
-	ems_pelt_remove(&source, &task);
-	drain_before_cmpxchg = true;
-	ems_pelt_remove(&source, &sibling);
-	ems_pelt_sub(&dest, drained);
-	assert(dest.avg == sibling.avg);
-	ems_pelt_sub(&dest, source.ems_removed);
+	source.avg.ems_running = dest;
+	leaving.ems_running = task;
+	queue_cfs_pelt_removal(&source, &leaving);
+	assert(drain_cfs_pelt_removal(&source, 0));
+	assert(source.avg.ems_running.avg == sibling.avg);
+	leaving.ems_running = sibling;
+	queue_cfs_pelt_removal(&source, &leaving);
+	assert(drain_cfs_pelt_removal(&source, 0));
+	dest = source.avg.ems_running;
 	assert(!dest.avg);
 
 	/* Saturating addition never carries from USS to SSE. */

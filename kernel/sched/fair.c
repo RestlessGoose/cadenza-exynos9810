@@ -3013,27 +3013,6 @@ static inline void ems_pelt_attach(struct ems_pelt_avg *to,
 	ems_pelt_publish(to);
 }
 
-static inline void ems_pelt_remove(struct cfs_rq *cfs_rq,
-				   const struct ems_pelt_avg *avg)
-{
-	u32 uss = avg->sum[EMS_USS], sse = avg->sum[EMS_SSE];
-	u64 old, new, observed;
-
-	if (!uss && !sse)
-		return;
-
-	/*
-	 * A waking migrant can retire history without the source rq lock.
-	 * Queue the whole vector, saturating each half independently so a
-	 * concurrent drain can never split one entity's retirement.
-	 */
-	observed = atomic64_read(&cfs_rq->ems_removed);
-	do {
-		old = observed;
-		new = ems_pelt_add_pair(old, uss, sse);
-		observed = atomic64_cmpxchg(&cfs_rq->ems_removed, old, new);
-	} while (observed != old);
-}
 #endif
 
 static __always_inline int
@@ -3290,7 +3269,7 @@ static inline void ems_propagate_class(struct cfs_rq *cfs_rq,
 		entity->sum[i] = child->sum[i];
 	}
 	ems_pelt_publish(parent);
-	WRITE_ONCE(entity->avg, READ_ONCE(child->avg));
+	ems_pelt_publish(entity);
 }
 #endif
 
@@ -3298,20 +3277,18 @@ static inline void ems_propagate_class(struct cfs_rq *cfs_rq,
 static inline void
 update_tg_cfs_util(struct cfs_rq *cfs_rq, struct sched_entity *se)
 {
-	struct cfs_rq *gcfs_rq = group_cfs_rq(se);
-	long delta = gcfs_rq->avg.util_avg - se->avg.util_avg;
+	u32 sum = group_cfs_rq(se)->avg.util_sum;
+	s64 delta = (s64)sum - se->avg.util_sum;
 
 	/* Nothing to update */
 	if (!delta)
 		return;
 
-	/* Set new sched_entity's utilization */
-	se->avg.util_avg = gcfs_rq->avg.util_avg;
-	se->avg.util_sum = se->avg.util_avg * LOAD_AVG_MAX;
-
-	/* Update parent cfs_rq utilization */
-	add_positive(&cfs_rq->avg.util_avg, delta);
-	cfs_rq->avg.util_sum = cfs_rq->avg.util_avg * LOAD_AVG_MAX;
+	/* As with the split history, carry the fixed-divisor residual. */
+	se->avg.util_sum = sum;
+	se->avg.util_avg = sum / LOAD_AVG_MAX;
+	cfs_rq->avg.util_sum = clamp_t(s64, (s64)cfs_rq->avg.util_sum + delta, 0, U32_MAX);
+	cfs_rq->avg.util_avg = cfs_rq->avg.util_sum / LOAD_AVG_MAX;
 }
 
 /* Take into account change of load of a child task group */
@@ -3386,7 +3363,7 @@ static inline int test_and_clear_tg_cfs_propagate(struct sched_entity *se)
 {
 	struct cfs_rq *cfs_rq = group_cfs_rq(se);
 
-	if (!cfs_rq->propagate_avg)
+	if (!cfs_rq->propagate_avg || throttled_hierarchy(cfs_rq))
 		return 0;
 
 	cfs_rq->propagate_avg = 0;
@@ -3453,6 +3430,47 @@ static inline void cfs_rq_util_change(struct cfs_rq *cfs_rq)
 	}
 }
 
+/* Drain against the old window before publishing the next one to removers. */
+static bool drain_cfs_pelt_removal(struct cfs_rq *cfs_rq, u64 now)
+{
+	struct sched_avg *sa = &cfs_rq->avg;
+	s64 elapsed = now - sa->last_update_time;
+	u64 units = elapsed < 0 ? 0 : elapsed >> 10;
+	bool next = elapsed < 0 || units + sa->period_contrib >= 1024;
+	struct cfs_pelt_removal removed;
+	bool pending;
+
+	if (!next && !READ_ONCE(cfs_rq->removed.pending))
+		return false;
+
+	lockdep_assert_held(&rq_of(cfs_rq)->lock);
+	raw_spin_lock(&cfs_rq->removed.lock);
+	pending = cfs_rq->removed.pending;
+	if (pending) {
+		removed = cfs_rq->removed.sum;
+		cfs_rq->removed.sum = (struct cfs_pelt_removal) {};
+		WRITE_ONCE(cfs_rq->removed.pending, false);
+	}
+	if (next)
+		cfs_rq->removed.clock = elapsed < 0 ? now :
+			sa->last_update_time + (units << 10);
+	raw_spin_unlock(&cfs_rq->removed.lock);
+	if (!pending)
+		return false;
+
+	sa->load_sum -= min(sa->load_sum, removed.load_sum);
+	sa->util_sum -= min_t(u64, sa->util_sum, removed.util_sum);
+	sa->load_avg = div_u64(sa->load_sum, LOAD_AVG_MAX);
+	sa->util_avg = sa->util_sum / LOAD_AVG_MAX;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	ems_pelt_sub(&sa->ems_running,
+		     ems_pelt_pair(min_t(u64, removed.class_sum[EMS_USS], U32_MAX),
+				   min_t(u64, removed.class_sum[EMS_SSE], U32_MAX)));
+#endif
+	set_tg_cfs_propagate(cfs_rq);
+	return true;
+}
+
 /**
  * update_cfs_rq_load_avg - update the cfs_rq's load/util averages
  * @now: current time, as per cfs_rq_clock_task()
@@ -3474,30 +3492,8 @@ static inline int
 update_cfs_rq_load_avg(u64 now, struct cfs_rq *cfs_rq, bool update_freq)
 {
 	struct sched_avg *sa = &cfs_rq->avg;
-	int decayed, removed_load = 0, removed_util = 0;
-
-	if (atomic_long_read(&cfs_rq->removed_load_avg)) {
-		s64 r = atomic_long_xchg(&cfs_rq->removed_load_avg, 0);
-		sub_positive(&sa->load_avg, r);
-		sub_positive(&sa->load_sum, r * LOAD_AVG_MAX);
-		removed_load = 1;
-		set_tg_cfs_propagate(cfs_rq);
-	}
-
-	if (atomic_long_read(&cfs_rq->removed_util_avg)) {
-		long r = atomic_long_xchg(&cfs_rq->removed_util_avg, 0);
-		sub_positive(&sa->util_avg, r);
-		sub_positive(&sa->util_sum, r * LOAD_AVG_MAX);
-		removed_util = 1;
-		set_tg_cfs_propagate(cfs_rq);
-	}
-
-#ifdef CONFIG_SCHED_EMS_USS_SSE
-	if (atomic64_read(&cfs_rq->ems_removed)) {
-		ems_pelt_sub(&sa->ems_running, atomic64_xchg(&cfs_rq->ems_removed, 0));
-		set_tg_cfs_propagate(cfs_rq);
-	}
-#endif
+	bool removed = drain_cfs_pelt_removal(cfs_rq, now);
+	int decayed;
 
 	decayed = __update_load_avg(now, cpu_of(rq_of(cfs_rq)), sa,
 		scale_load_down(cfs_rq->load.weight), cfs_rq->curr != NULL, cfs_rq);
@@ -3507,14 +3503,14 @@ update_cfs_rq_load_avg(u64 now, struct cfs_rq *cfs_rq, bool update_freq)
 	cfs_rq->load_last_update_time_copy = sa->last_update_time;
 #endif
 
-	if (update_freq && (decayed || removed_util))
+	if (update_freq && (decayed || removed))
 		cfs_rq_util_change(cfs_rq);
 
 	/* Trace CPU load, unless cfs_rq belongs to a non-root task_group */
 	if (cfs_rq == &rq_of(cfs_rq)->cfs)
 		trace_sched_load_avg_cpu(cpu_of(rq_of(cfs_rq)), cfs_rq);
 
-	return decayed || removed_load;
+	return decayed || removed;
 }
 
 /*
@@ -3661,7 +3657,7 @@ static inline u64 cfs_rq_last_update_time(struct cfs_rq *cfs_rq)
 #else
 static inline u64 cfs_rq_last_update_time(struct cfs_rq *cfs_rq)
 {
-	return cfs_rq->avg.last_update_time;
+	return READ_ONCE(cfs_rq->avg.last_update_time);
 }
 #endif
 
@@ -3678,30 +3674,37 @@ static void sync_entity_load_avg(struct sched_entity *se)
 	__update_load_avg(last_update_time, cpu_of(rq_of(cfs_rq)), &se->avg, 0, 0, NULL);
 }
 
-/*
- * Task first catches up with cfs_rq, and then subtract
- * itself from the cfs_rq (task must be off the queue now).
- */
-static void remove_entity_load_avg(struct sched_entity *se)
+static void queue_cfs_pelt_removal(struct cfs_rq *cfs_rq, const struct sched_avg *sa)
 {
-	struct cfs_rq *cfs_rq = cfs_rq_of(se);
+	struct cfs_pelt_removal *removed = &cfs_rq->removed.sum;
+	unsigned long flags;
+	s64 elapsed;
+	u64 periods;
 
 	/*
-	 * tasks cannot exit without having gone through wake_up_new_task() ->
-	 * post_init_entity_util_avg() which will have added things to the
-	 * cfs_rq, so we can remove unconditionally.
-	 *
-	 * Similarly for groups, they will have passed through
-	 * post_init_entity_util_avg() before unregister_sched_fair_group()
-	 * calls this.
+	 * Read the epoch and queue the whole contribution under one lock.
+	 * The rq owner closes this batch before crossing into a new window.
 	 */
-
-	sync_entity_load_avg(se);
-	atomic_long_add(se->avg.load_avg, &cfs_rq->removed_load_avg);
-	atomic_long_add(se->avg.util_avg, &cfs_rq->removed_util_avg);
+	raw_spin_lock_irqsave(&cfs_rq->removed.lock, flags);
+	elapsed = cfs_rq->removed.clock - sa->last_update_time;
+	periods = elapsed <= 0 ? 0 : ((elapsed >> 10) + sa->period_contrib) >> 10;
+	removed->load_sum += decay_load(sa->load_sum, periods);
+	removed->util_sum += decay_load(sa->util_sum, periods);
 #ifdef CONFIG_SCHED_EMS_USS_SSE
-	ems_pelt_remove(cfs_rq, &se->avg.ems_running);
+	removed->class_sum[EMS_USS] += decay_load(sa->ems_running.sum[EMS_USS], periods);
+	removed->class_sum[EMS_SSE] += decay_load(sa->ems_running.sum[EMS_SSE], periods);
 #endif
+	WRITE_ONCE(cfs_rq->removed.pending, true);
+	raw_spin_unlock_irqrestore(&cfs_rq->removed.lock, flags);
+}
+
+/* The entity is off the runqueue and serialized by the caller. */
+static void remove_entity_load_avg(struct sched_entity *se)
+{
+	if (se->pelt_attached) {
+		queue_cfs_pelt_removal(cfs_rq_of(se), &se->avg);
+		se->pelt_attached = false;
+	}
 }
 
 static void util_est_reset(struct task_struct *p);
@@ -7664,11 +7667,12 @@ static void migrate_task_rq_fair(struct task_struct *p)
 		detach_entity_cfs_rq(&p->se);
 	} else {
 		remove_entity_load_avg(&p->se);
+		/* Carried history may age beyond the source removal epoch. */
+		sync_entity_load_avg(&p->se);
 	}
 
 	/* Tell new CPU we are migrated */
 	p->se.avg.last_update_time = 0;
-	p->se.pelt_attached = false;
 
 	/* We have migrated, no longer consider this task hot */
 	p->se.exec_start = 0;
@@ -10281,7 +10285,7 @@ static int idle_balance(struct rq *this_rq)
 	raw_spin_unlock(&this_rq->lock);
 
 	/*
-	 * If removed_util_avg is !0 we most probably migrated some task away
+	 * Pending PELT removal usually means a task migrated away
 	 * from this_cpu. In this case we might be willing to trigger an OPP
 	 * update, but we want to do so if we don't find anybody else to pull
 	 * here (we will trigger an OPP update with the pulled task's enqueue
@@ -10290,7 +10294,7 @@ static int idle_balance(struct rq *this_rq)
 	 * Record removed_util before calling update_blocked_averages, and use
 	 * it below (before returning) to see if an OPP update is required.
 	 */
-	removed_util = atomic_long_read(&(this_rq->cfs).removed_util_avg);
+	removed_util = READ_ONCE(this_rq->cfs.removed.pending);
 	update_blocked_averages(this_cpu);
 	rcu_read_lock();
 	for_each_domain(this_cpu, sd) {
@@ -11384,11 +11388,7 @@ void init_cfs_rq(struct cfs_rq *cfs_rq)
 #ifdef CONFIG_FAIR_GROUP_SCHED
 	cfs_rq->propagate_avg = 0;
 #endif
-	atomic_long_set(&cfs_rq->removed_load_avg, 0);
-	atomic_long_set(&cfs_rq->removed_util_avg, 0);
-#ifdef CONFIG_SCHED_EMS_USS_SSE
-	atomic64_set(&cfs_rq->ems_removed, 0);
-#endif
+	raw_spin_lock_init(&cfs_rq->removed.lock);
 #endif
 }
 
@@ -11509,19 +11509,12 @@ void unregister_fair_sched_group(struct task_group *tg)
 	int cpu;
 
 	for_each_possible_cpu(cpu) {
-		if (tg->se[cpu])
-			remove_entity_load_avg(tg->se[cpu]);
-
-		/*
-		 * Only empty task groups can be destroyed; so we can speculatively
-		 * check on_list without danger of it being re-added.
-		 */
-		if (!tg->cfs_rq[cpu]->on_list)
-			continue;
-
 		rq = cpu_rq(cpu);
-
 		raw_spin_lock_irqsave(&rq->lock, flags);
+		if (tg->se[cpu]) {
+			update_rq_clock(rq);
+			detach_entity_cfs_rq(tg->se[cpu]);
+		}
 		list_del_leaf_cfs_rq(tg->cfs_rq[cpu]);
 		raw_spin_unlock_irqrestore(&rq->lock, flags);
 	}

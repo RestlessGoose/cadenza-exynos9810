@@ -437,6 +437,15 @@ struct cfs_bandwidth { };
 #endif	/* CONFIG_CGROUP_SCHED */
 
 /* CFS-related fields in a runqueue */
+#if defined(CONFIG_SMP) && !defined(CONFIG_SCHED_HMP)
+struct cfs_pelt_removal {
+	u64 load_sum, util_sum;
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	u64 class_sum[EMS_CLASS_COUNT];
+#endif
+};
+#endif
+
 struct cfs_rq {
 	struct load_weight load;
 	unsigned int nr_running, h_nr_running;
@@ -475,9 +484,15 @@ struct cfs_rq {
 	unsigned long tg_load_avg_contrib;
 	unsigned long propagate_avg;
 #endif
+#ifdef CONFIG_SCHED_HMP
 	atomic_long_t removed_load_avg, removed_util_avg;
-#ifdef CONFIG_SCHED_EMS_USS_SSE
-	atomic64_t ems_removed;
+#else
+	struct {
+		raw_spinlock_t lock;
+		u64 clock;
+		bool pending;
+		struct cfs_pelt_removal sum;
+	} removed;
 #endif
 #ifndef CONFIG_64BIT
 	u64 load_last_update_time_copy;

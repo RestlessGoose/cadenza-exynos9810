@@ -632,10 +632,17 @@ void print_cfs_rq(struct seq_file *m, int cpu, struct cfs_rq *cfs_rq)
 			cfs_rq->runnable_load_avg);
 	SEQ_printf(m, "  .%-30s: %lu\n", "util_avg",
 			cfs_rq->avg.util_avg);
+#ifdef CONFIG_SCHED_HMP
 	SEQ_printf(m, "  .%-30s: %ld\n", "removed_load_avg",
 			atomic_long_read(&cfs_rq->removed_load_avg));
 	SEQ_printf(m, "  .%-30s: %ld\n", "removed_util_avg",
 			atomic_long_read(&cfs_rq->removed_util_avg));
+#else
+	SEQ_printf(m, "  .%-30s: %llu\n", "removed_load_sum",
+			READ_ONCE(cfs_rq->removed.sum.load_sum));
+	SEQ_printf(m, "  .%-30s: %llu\n", "removed_util_sum",
+			READ_ONCE(cfs_rq->removed.sum.util_sum));
+#endif
 #ifdef CONFIG_FAIR_GROUP_SCHED
 	SEQ_printf(m, "  .%-30s: %lu\n", "tg_load_avg_contrib",
 			cfs_rq->tg_load_avg_contrib);
