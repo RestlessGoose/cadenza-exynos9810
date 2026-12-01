@@ -2225,9 +2225,9 @@ static inline void cpufreq_update_this_cpu(struct rq *rq, unsigned int flags) {}
 #endif /* CONFIG_CPU_FREQ */
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-void pragmatica_util_est_update(struct rq *rq);
+void pragmatica_refresh_demand(struct rq *rq);
 #else
-static inline void pragmatica_util_est_update(struct rq *rq) {}
+static inline void pragmatica_refresh_demand(struct rq *rq) {}
 #endif
 
 #ifdef arch_scale_freq_capacity

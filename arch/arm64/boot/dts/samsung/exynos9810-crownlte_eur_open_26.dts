@@ -6697,6 +6697,7 @@
 		domain@0 {
 			cadenza,pragmatica-energy-weight-pct = <0>;
 			cadenza,pragmatica-demand-headroom-pct = <40>;
+			cadenza,pragmatica-high-demand-headroom-pct = <35>;
 			cadenza,extra-low-opp-khz = <208000 299000>;
 			cadenza,extra-high-opp-khz = <1950000 2002000>;
 		};

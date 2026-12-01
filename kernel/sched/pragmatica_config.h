@@ -33,6 +33,7 @@ struct pragmatica_params {
 /* Field, sysfs name, CPUFreq domain DT name, default percentage. */
 #define PRAGMATICA_POLICY_PARAMS(X) \
 	X(demand_pct, demand_headroom_pct, "cadenza,pragmatica-demand-headroom-pct", 25) \
+	X(high_demand_pct, high_demand_headroom_pct, "cadenza,pragmatica-high-demand-headroom-pct", 0) \
 	X(race_pct, race_to_idle_pct, "cadenza,pragmatica-race-to-idle-pct", 100) \
 	X(energy_weight, energy_weight_pct, "cadenza,pragmatica-energy-weight-pct", 100)
 

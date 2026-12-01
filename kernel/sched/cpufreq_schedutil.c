@@ -257,6 +257,27 @@ static inline unsigned int freqvar_tipping_point(int cpu, unsigned int freq)
 }
 #endif
 
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+static unsigned int pragmatica_demand_freq(const struct pragmatica_policy_params *params,
+					  unsigned int freq, unsigned long util,
+					  unsigned long max, bool burst)
+{
+	unsigned int headroom = READ_ONCE(params->demand_pct);
+	unsigned int high = READ_ONCE(params->high_demand_pct);
+
+	if (!max)
+		return 0;
+	util = min(util, max);
+	if (burst)
+		headroom += headroom * READ_ONCE(params->race_pct) / 100;
+	/* Ramp additional headroom above one-quarter demand. */
+	if (high && 4 * util > max)
+		headroom += div_u64((u64)high * (4 * util - max), 3 * max);
+	return min_t(u64, UINT_MAX, div64_ul((u64)freq * util * (100 + headroom),
+					    max * 100));
+}
+#endif
+
 /**
  * get_next_freq - Compute a new frequency for a given cpufreq policy.
  * @sg_policy: schedutil policy object to compute the new frequency for.
@@ -287,15 +308,9 @@ static unsigned int get_next_freq(struct sugov_policy *sg_policy,
 				policy->max : policy->cur;
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	if (sg_policy->pragmatica) {
-		const struct pragmatica_policy_params *params = sg_policy->pragmatica_params;
-		unsigned int headroom = READ_ONCE(params->demand_pct);
-
-		if (sg_policy->demand.burst)
-			headroom += headroom * READ_ONCE(params->race_pct) / 100;
-		return max ? min_t(u64, UINT_MAX, div64_ul((u64)freq * util * (100 + headroom),
-							 max * 100)) : 0;
-	}
+	if (sg_policy->pragmatica)
+		return pragmatica_demand_freq(sg_policy->pragmatica_params, freq, util,
+					     max, sg_policy->demand.burst);
 #endif
 	freq = freqvar_tipping_point(policy->cpu, freq) * util / max;
 	if (freq == sg_policy->cached_raw_freq && sg_policy->next_freq != UINT_MAX)
@@ -570,7 +585,7 @@ static void sugov_update_shared(struct update_util_data *hook, u64 time,
 }
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-void pragmatica_util_est_update(struct rq *rq)
+void pragmatica_refresh_demand(struct rq *rq)
 {
 	struct update_util_data *data;
 
@@ -580,7 +595,7 @@ void pragmatica_util_est_update(struct rq *rq)
 	data = rcu_dereference_sched(*this_cpu_ptr(&cpufreq_update_util_data));
 	if (data && (data->func == sugov_update_single || data->func == sugov_update_shared) &&
 	    container_of(data, struct sugov_cpu, update_util)->sg_policy->pragmatica)
-		data->func(data, rq_clock(rq), 0);
+		data->func(data, rq_clock(rq), rq->dl.dl_nr_running ? SCHED_CPUFREQ_DL : 0);
 }
 #endif
 
