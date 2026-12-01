@@ -242,8 +242,12 @@ static unsigned int smp_processor_id(void) { return current_cpu; }
 static struct rq *cpu_rq(int cpu) { return &runqueues[cpu]; }
 static unsigned long arch_scale_cpu_capacity(void *sd, int cpu) { return 198; }
 static unsigned long boosted_cpu_util(int cpu) { return pelt_stub_util; }
+static unsigned long boost_cpu_util(int cpu, unsigned long util) { return pelt_stub_util; }
+static unsigned long sugov_fair_demand(struct rq *rq) { return 0; }
+static unsigned long capacity_orig_of(int cpu) { return 198; }
 static bool use_pelt(void) { return true; }
-#define ems_part_apply(rq, util, max) do {} while (0)
+#define div_u64(a, b) ((a) / (b))
+#define sugov_apply_part(rq, util, max) do {} while (0)
 static bool idle_cpu(int cpu) { return idle_mask & (1U << cpu); }
 #define sugov_iowait_boost(cpu, util, max) do {} while (0)
 static unsigned int get_next_freq(struct sugov_policy *policy,

@@ -29,6 +29,7 @@ typedef uint64_t u64;
 #define READ_ONCE(x) (x)
 #define max(a, b) ((a) > (b) ? (a) : (b))
 #define min(a, b) ((a) < (b) ? (a) : (b))
+#define min_t(t, a, b) min((t)(a), (t)(b))
 #define DEFINE_PER_CPU(type, var) type var[8]
 #define DEFINE_MUTEX(var) int var
 #define per_cpu(var, cpu) var[cpu]
@@ -43,6 +44,10 @@ struct rq {
     struct ems_part part;
     unsigned int nr_running, cpu, lock;
     struct { struct { unsigned long util_avg; } avg; } rt;
+    struct {
+        struct { unsigned long util_avg; } avg;
+        unsigned long util_est, class_util_est;
+    } cfs;
 };
 
 static u64 now;
@@ -66,7 +71,8 @@ static unsigned long int_sqrt(unsigned long value)
 
 SPLIT_SHIM = r"""
 struct ems_model {};
-struct ems_group {};
+struct ems_group { unsigned int class_max[2]; };
+struct ems_class_util { unsigned int util; };
 static struct ems_model fixture_model;
 static struct ems_group fixture_group;
 static bool native, calibrated;
@@ -78,12 +84,21 @@ static unsigned long split_demand, governor_capacity;
 #define ems_group_for_cpu(model, cpu) (&fixture_group)
 #define ems_native_enabled() native
 #define ems_group_calibrated(group) calibrated
-#define ems_cfs_util(...) split_demand
+#define ems_cfs_class_demand(...) ((struct ems_class_util) { split_demand })
+#define ems_uss_util(classes, caps) ((classes).util)
+#define cfs_util_est(rq, p) ((rq)->cfs.util_est)
 #define ems_legacy_capacity(group) 198
 #define ems_max_capacity(group) 373
 #define capacity_orig_of(cpu) governor_capacity
+#define arch_scale_cpu_capacity(sd, cpu) governor_capacity
 #define boost_cpu_util(cpu, util) ((util) + 7)
 #define boosted_cpu_util(cpu) 19
+#define likely(x) (x)
+#define sched_feat(x) false
+
+static unsigned int sched_rt_remove_ratio_for_freq;
+static int smp_processor_id(void) { return 0; }
+static bool use_pelt(void) { return true; }
 """
 
 DT_SHIM = r"""
@@ -251,17 +266,22 @@ static void check_split_bridge(void)
     governor_capacity = 100;
     split_rq.rt.avg.util_avg = 14;
     split_demand = 100;
-    assert(ems_part_pelt_util(0) == 74); /* floor(100 * 198 / 373) + RT + boost */
+    unsigned long util, cap;
+
+    split_rq.cfs.avg.util_avg = 5;
+    sugov_get_util(&util, &cap, now);
+    assert(util == 74 && cap == 100); /* floor(100 * 198 / 373) + RT + boost */
     split_demand = 373;
-    assert(ems_part_pelt_util(0) == 107);
+    sugov_get_util(&util, &cap, now);
+    assert(util == 100 && cap == 100);
     calibrated = false;
-    assert(ems_part_pelt_util(0) == 19);
+    assert(sugov_fair_demand(&split_rq) == 5);
     calibrated = true;
     native = false;
-    assert(ems_part_pelt_util(0) == 19);
+    assert(sugov_fair_demand(&split_rq) == 5);
     native = true;
     part_config[0] = 0;
-    assert(ems_part_pelt_util(0) == 19);
+    assert(sugov_fair_demand(&split_rq) == 198);
 }
 
 int main(void)
@@ -281,14 +301,15 @@ def main():
                      source.index("static unsigned int part_package")]
     dt_ratio = source[source.index("static bool part_read_ratio"):
                       source.index("static void part_parse_dt")]
-    fair = (PART.parent / "fair.c").read_text()
-    bridge = fair.split("unsigned long ems_part_pelt_util", 1)[1].split("\n}\n", 1)[0]
+    sugov = (PART.parent / "cpufreq_schedutil.c").read_text()
+    demand = sugov[sugov.index("#ifndef CONFIG_SCHED_HMP\nstatic unsigned long sugov_fair_demand"):
+                   sugov.index("static void sugov_set_iowait_boost")]
     cc = shlex.split(os.environ.get("CC", "cc"))
     with tempfile.TemporaryDirectory(prefix="cadenza-part-fixture.") as temp:
         path = Path(temp)
         fixture = path / "part.c"
         fixture.write_text(SHIM + tracker + DT_SHIM + dt_ratio + SPLIT_SHIM
-                           + "unsigned long ems_part_pelt_util" + bridge + "\n}\n" + TEST)
+                           + demand + TEST)
         binary = path / "part"
         subprocess.run(cc + ["-std=gnu11", "-O2", "-I", PART, fixture, "-o", binary],
                        check=True)

@@ -5029,6 +5029,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	int task_new = flags & ENQUEUE_WAKEUP_NEW;
 	int task_wakeup = flags & ENQUEUE_WAKEUP;
 	int boost_before = 0;
+	bool estimate_changed;
 
 	util_est_account(p, true);
 #endif
@@ -5116,11 +5117,12 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 		 */
 		if (task_new || task_wakeup)
 			update_capacity_of(cpu_of(rq));
-		if ((IS_ENABLED(CONFIG_CPU_FREQ_GOV_PRAGMATICA) &&
+		estimate_changed = task_wakeup && p->se.util_est_enqueued && sched_feat(UTIL_EST);
+		if (estimate_changed ||
+		    (IS_ENABLED(CONFIG_CPU_FREQ_GOV_PRAGMATICA) &&
 		     (task_wakeup || task_new) &&
-		     boost_before != schedtune_cpu_boost(cpu_of(rq))) ||
-		    (task_wakeup && p->se.util_est_enqueued && sched_feat(UTIL_EST)))
-			pragmatica_refresh_demand(rq);
+		     boost_before != schedtune_cpu_boost(cpu_of(rq))))
+			sugov_refresh_demand(rq, estimate_changed);
 		if (ems_native_enabled())
 			ems_pressure_update_cpu(rq);
 	}
@@ -5143,7 +5145,7 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	int task_sleep = flags & DEQUEUE_SLEEP;
 
 #ifdef CONFIG_SMP
-	bool estimated = p->se.util_est_enqueued != 0;
+	bool estimate_changed = p->se.util_est_enqueued && sched_feat(UTIL_EST);
 	int boost_before = 0;
 
 	util_est_account(p, false);
@@ -5228,10 +5230,10 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 				update_capacity_of(cpu_of(rq));
 			else if (sched_freq())
 				set_cfs_cpu_capacity(cpu_of(rq), false, 0);
-			if ((IS_ENABLED(CONFIG_CPU_FREQ_GOV_PRAGMATICA) &&
-			     boost_before != schedtune_cpu_boost(cpu_of(rq))) ||
-			    (estimated && sched_feat(UTIL_EST)))
-				pragmatica_refresh_demand(rq);
+			if (estimate_changed ||
+			    (IS_ENABLED(CONFIG_CPU_FREQ_GOV_PRAGMATICA) &&
+			     boost_before != schedtune_cpu_boost(cpu_of(rq))))
+				sugov_refresh_demand(rq, estimate_changed);
 		}
 	}
 
@@ -6366,32 +6368,6 @@ unsigned long boosted_cpu_util(int cpu)
 {
 	return boost_cpu_util(cpu, cpu_util(cpu));
 }
-
-#ifdef CONFIG_SCHED_EMS_PART
-unsigned long ems_part_pelt_util(int cpu)
-{
-#ifdef CONFIG_SCHED_EMS_USS_SSE
-	const struct ems_model *model = ems_model_get();
-	const struct ems_group *group;
-
-	if (model && ems_native_enabled() && ems_part_configured(cpu)) {
-		group = ems_group_for_cpu(model, cpu);
-		if (ems_group_calibrated(group)) {
-			unsigned long util;
-			struct rq *rq = cpu_rq(cpu);
-
-			/* Put split CFS demand back in the governor's legacy units. */
-			util = ems_cfs_util(group, cpu, NULL, 0, false, NULL);
-			util = div_u64((u64)util * ems_legacy_capacity(group),
-				       ems_max_capacity(group));
-			util += READ_ONCE(rq->rt.avg.util_avg);
-			return boost_cpu_util(cpu, min(util, capacity_orig_of(cpu)));
-		}
-	}
-#endif
-	return boosted_cpu_util(cpu);
-}
-#endif
 
 unsigned long
 boosted_task_util(struct task_struct *task)

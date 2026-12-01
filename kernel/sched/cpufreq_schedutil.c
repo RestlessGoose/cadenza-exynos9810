@@ -20,11 +20,16 @@
 
 #include "sched.h"
 #include "tune.h"
+#include "util_est.h"
 #include "cpufreq_pragmatica.h"
 #include "pragmatica_thermal.h"
 #include "pragmatica_budget.h"
 #include "pragmatica_config.h"
 #include "ems/model.h"
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+#include "ems/native.h"
+#include "ems/util.h"
+#endif
 
 unsigned long boosted_cpu_util(int cpu);
 
@@ -330,28 +335,69 @@ static inline bool use_pelt(void)
 
 extern unsigned int sched_rt_remove_ratio_for_freq;
 
+#ifndef CONFIG_SCHED_HMP
+static unsigned long sugov_fair_demand(struct rq *rq)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_native_enabled()) {
+		int cpu = cpu_of(rq);
+		const struct ems_group *group = ems_group_for_cpu(ems_model_get(), cpu);
+
+		if (ems_group_calibrated(group)) {
+			struct ems_class_util classes = ems_cfs_class_demand(group, cpu, NULL);
+			unsigned int cap = ems_max_capacity(group);
+			unsigned int util = min(ems_uss_util(classes, group->class_max), cap);
+
+			return div_u64((u64)util * ems_legacy_capacity(group), cap);
+		}
+	}
+#endif
+	return max(READ_ONCE(rq->cfs.avg.util_avg), cfs_util_est(rq, NULL));
+}
+#endif
+
+static void sugov_apply_part(struct rq *rq, unsigned long *util, unsigned long *max)
+{
+#ifdef CONFIG_SCHED_EMS_PART
+	unsigned long base = *util, cap = *max;
+
+	ems_part_apply(rq, util, max);
+
+	/* The enqueue hook can see an estimate before PART sees the CPU run. */
+	if (!*util && base && sched_feat(UTIL_EST) &&
+	    (READ_ONCE(rq->cfs.util_est)
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	     || READ_ONCE(rq->cfs.class_util_est)
+#endif
+	    )) {
+		*util = base;
+		*max = cap;
+	}
+#endif
+}
+
 static void sugov_get_util(unsigned long *util, unsigned long *max, u64 time)
 {
 	int cpu = smp_processor_id();
-	unsigned long max_cap, rt_avg;
-	unsigned int rt_ratio;
+	struct rq *rq = cpu_rq(cpu);
+	unsigned long rt_avg = READ_ONCE(rq->rt.avg.util_avg);
+	unsigned int rt_ratio = READ_ONCE(sched_rt_remove_ratio_for_freq);
+	bool pelt = use_pelt();
 
-	rt_avg = cpu_rq(cpu)->rt.avg.util_avg;
-	rt_ratio = READ_ONCE(sched_rt_remove_ratio_for_freq);
-	max_cap = arch_scale_cpu_capacity(NULL, cpu);
-
-#ifdef CONFIG_SCHED_EMS_PART
-	*util = ems_part_pelt_util(cpu);
-#else
-	*util = boosted_cpu_util(cpu);
+#ifndef CONFIG_SCHED_HMP
+	if (likely(pelt))
+		*util = boost_cpu_util(cpu, min_t(u64, (u64)sugov_fair_demand(rq) + rt_avg,
+						capacity_orig_of(cpu)));
+	else
 #endif
+		*util = boosted_cpu_util(cpu);
 	if (rt_ratio)
-		*util -= min(*util, rt_avg * rt_ratio / 100);
-	if (likely(use_pelt()))
-		*util = min(*util, max_cap);
+		*util -= min_t(u64, *util, div_u64((u64)rt_avg * rt_ratio, 100));
 
-	*max = max_cap;
-	ems_part_apply(cpu_rq(cpu), util, max);
+	*max = arch_scale_cpu_capacity(NULL, cpu);
+	if (likely(pelt))
+		*util = min(*util, *max);
+	sugov_apply_part(rq, util, max);
 }
 
 static void sugov_set_iowait_boost(struct sugov_cpu *sg_cpu, u64 time,
@@ -584,20 +630,22 @@ static void sugov_update_shared(struct update_util_data *hook, u64 time,
 	raw_spin_unlock(&sg_policy->update_lock);
 }
 
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-void pragmatica_refresh_demand(struct rq *rq)
+void sugov_refresh_demand(struct rq *rq, bool estimate_changed)
 {
 	struct update_util_data *data;
+	struct sugov_cpu *sg_cpu;
 
 	if (cpu_of(rq) != smp_processor_id())
 		return;
 
 	data = rcu_dereference_sched(*this_cpu_ptr(&cpufreq_update_util_data));
-	if (data && (data->func == sugov_update_single || data->func == sugov_update_shared) &&
-	    container_of(data, struct sugov_cpu, update_util)->sg_policy->pragmatica)
+	if (!data || (data->func != sugov_update_single && data->func != sugov_update_shared))
+		return;
+
+	sg_cpu = container_of(data, struct sugov_cpu, update_util);
+	if (sg_cpu->sg_policy->pragmatica || (estimate_changed && use_pelt()))
 		data->func(data, rq_clock(rq), rq->dl.dl_nr_running ? SCHED_CPUFREQ_DL : 0);
 }
-#endif
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 static void pragmatica_work_done(struct sugov_policy *sg_policy, unsigned int requested,

@@ -204,11 +204,6 @@ static DEFINE_MUTEX(part_config_lock);
 #define PART_BOOST(v)	((v) >> 16)
 #define PART_CONFIG(limit, boost)	((limit) | ((boost) << 16))
 
-bool ems_part_configured(int cpu)
-{
-	return READ_ONCE(per_cpu(part_config, cpu)) != 0;
-}
-
 static bool part_demand(const struct ems_part *part, unsigned int policy,
 			unsigned int limit, unsigned int boost,
 			unsigned long *util, unsigned long *max)

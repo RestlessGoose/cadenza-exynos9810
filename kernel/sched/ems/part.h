@@ -25,8 +25,6 @@ void ems_part_stop(struct rq *rq);
 void ems_part_restart(struct rq *rq);
 void ems_part_transition(struct rq *rq, bool running);
 void ems_part_fork(struct rq *rq);
-bool ems_part_configured(int cpu);
-unsigned long ems_part_pelt_util(int cpu);
 bool ems_part_apply(struct rq *rq, unsigned long *util, unsigned long *max);
 #else
 static inline void ems_part_start(struct rq *rq) {}

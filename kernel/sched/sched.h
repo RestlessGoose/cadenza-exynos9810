@@ -2241,10 +2241,10 @@ static inline void cpufreq_update_util(struct rq *rq, unsigned int flags) {}
 static inline void cpufreq_update_this_cpu(struct rq *rq, unsigned int flags) {}
 #endif /* CONFIG_CPU_FREQ */
 
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-void pragmatica_refresh_demand(struct rq *rq);
+#ifdef CONFIG_CPU_FREQ_GOV_SCHEDUTIL
+void sugov_refresh_demand(struct rq *rq, bool estimate_changed);
 #else
-static inline void pragmatica_refresh_demand(struct rq *rq) {}
+static inline void sugov_refresh_demand(struct rq *rq, bool estimate_changed) {}
 #endif
 
 #ifdef arch_scale_freq_capacity
