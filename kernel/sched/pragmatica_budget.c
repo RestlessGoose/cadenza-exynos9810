@@ -11,8 +11,6 @@
 #include "cpufreq_pragmatica.h"
 #include "pragmatica_budget.h"
 
-#define HEADROOM_BANDS	4
-
 struct budget_opp {
 	unsigned int khz;
 	u64 uw;
@@ -31,15 +29,11 @@ static u64 sustainable_uw;
 static unsigned long budget_next;
 static unsigned int budget_generation;
 static bool budget_initialized;
-static unsigned int soc_band, chassis_band;
+static unsigned int soc_pressure, chassis_pressure;
 
-static unsigned int budget_band(unsigned int headroom, unsigned int full)
+static unsigned int budget_pressure(unsigned int headroom, unsigned int full)
 {
-	if (!headroom)
-		return HEADROOM_BANDS;
-	if (headroom >= full)
-		return 0;
-	return HEADROOM_BANDS - 1 - headroom * (HEADROOM_BANDS - 1) / full;
+	return (full - min(headroom, full)) * PRAGMATICA_HEADROOM_SCALE / full;
 }
 
 static unsigned int budget_hysteresis(unsigned int old, unsigned int headroom,
@@ -47,11 +41,11 @@ static unsigned int budget_hysteresis(unsigned int old, unsigned int headroom,
 {
 	unsigned int full = DIV_ROUND_UP(PRAGMATICA_HEADROOM_SCALE * full_pct, 100);
 	unsigned int margin = PRAGMATICA_HEADROOM_SCALE * recovery_pct / 100;
-	unsigned int band = budget_band(headroom, full);
+	unsigned int pressure = budget_pressure(headroom, full);
 
-	if (band >= old)
-		return band;
-	return min(old, budget_band(headroom - min(headroom, margin), full));
+	if (pressure >= old)
+		return pressure;
+	return min(old, budget_pressure(headroom - min(headroom, margin), full));
 }
 
 static u64 budget_opp_power(const struct pragmatica_opp *opp, unsigned int cpus)
@@ -125,12 +119,22 @@ static struct budget_profile budget_read_policy(struct cpufreq_policy *policy, b
 
 static unsigned int budget_sort_opps(unsigned int count)
 {
-	unsigned int i, unique = 1;
+	unsigned int i, unique = 0;
 
 	sort(rows, count, sizeof(*rows), budget_opp_cmp, NULL);
-	for (i = 1; i < count; i++)
-		if (rows[i].khz != rows[unique - 1].khz)
-			rows[unique++] = rows[i];
+	for (i = 0; i < count; i++) {
+		struct budget_opp opp = rows[i];
+
+		/* Keep the power bound monotonic across estimates and duplicate rates. */
+		if (unique) {
+			opp.uw = max(opp.uw, rows[unique - 1].uw);
+			if (opp.khz == rows[unique - 1].khz) {
+				rows[unique - 1] = opp;
+				continue;
+			}
+		}
+		rows[unique++] = opp;
+	}
 	return unique;
 }
 
@@ -145,16 +149,35 @@ static unsigned int budget_sustainable(const struct budget_opp *opps, unsigned i
 	return i - 1;
 }
 
-static unsigned int budget_turbo(unsigned int base, unsigned int highest,
-				 unsigned int soc, unsigned int chassis)
+static u64 budget_reduce_power(u64 power, u64 floor, unsigned int pressure)
 {
-	unsigned int turbo = highest - base;
-	unsigned int keep;
+	return power - div_u64((power - floor) * pressure, PRAGMATICA_HEADROOM_SCALE);
+}
 
-	if (!turbo || (soc == HEADROOM_BANDS && chassis == HEADROOM_BANDS))
+static unsigned int budget_turbo(const struct budget_opp *opps, unsigned int base,
+				 unsigned int highest, unsigned int soc,
+				 unsigned int chassis)
+{
+	unsigned int first, last, overlap, slow, cap = highest;
+	u64 top, power;
+
+	if (base == highest || min(soc, chassis) == PRAGMATICA_HEADROOM_SCALE)
 		return base;
-	keep = 1 + (turbo - 1) * (HEADROOM_BANDS - chassis) / HEADROOM_BANDS;
-	return base + min(keep, turbo - !!soc);
+	first = base + 1;
+	last = highest - 1;
+	top = opps[highest].uw;
+	/* Shared pressure grows gently until both reservoirs are nearly full. */
+	overlap = soc * chassis / PRAGMATICA_HEADROOM_SCALE;
+	overlap = overlap * overlap / PRAGMATICA_HEADROOM_SCALE;
+	slow = chassis * chassis / PRAGMATICA_HEADROOM_SCALE;
+	power = min(budget_reduce_power(top, opps[last].uw, soc),
+		    budget_reduce_power(top, opps[first].uw, slow));
+	power = budget_reduce_power(power, opps[base].uw, overlap);
+	if (soc == PRAGMATICA_HEADROOM_SCALE)
+		cap = last;
+	if (chassis == PRAGMATICA_HEADROOM_SCALE)
+		cap = min(cap, first);
+	return budget_sustainable(opps, cap + 1, power);
 }
 
 static bool budget_idle(struct cpufreq_policy *policy)
@@ -174,9 +197,9 @@ void pragmatica_budget_update(const struct pragmatica_budget_sample *sample)
 	bool covered = true;
 
 	if (sample->ready) {
-		soc_band = budget_hysteresis(soc_band, sample->soc_headroom,
+		soc_pressure = budget_hysteresis(soc_pressure, sample->soc_headroom,
 					     sample->full_pct, sample->recovery_pct);
-		chassis_band = budget_hysteresis(chassis_band, sample->chassis_headroom,
+		chassis_pressure = budget_hysteresis(chassis_pressure, sample->chassis_headroom,
 						 sample->full_pct, sample->recovery_pct);
 		if (!budget_initialized || budget_generation != sample->generation ||
 		    time_after_eq(jiffies, budget_next)) {
@@ -186,7 +209,7 @@ void pragmatica_budget_update(const struct pragmatica_budget_sample *sample)
 			budget_initialized = true;
 		}
 	} else {
-		soc_band = chassis_band = HEADROOM_BANDS;
+		soc_pressure = chassis_pressure = PRAGMATICA_HEADROOM_SCALE;
 		sustainable_uw = min(sustainable_uw, sample->steady_uw);
 	}
 
@@ -260,10 +283,11 @@ void pragmatica_budget_update(const struct pragmatica_budget_sample *sample)
 		base = budget_sustainable(rows, profile.count, power);
 		cap = base;
 		if (sample->ready && budget_initialized)
-			cap = budget_turbo(base, profile.count - 1, soc_band, chassis_band);
+			cap = budget_turbo(rows, base, profile.count - 1, soc_pressure,
+					   chassis_pressure);
 		idle = budget_idle(policy);
 		pragmatica_budget_apply(policy, rows[base].khz,
-					sample->ready && !soc_band && !chassis_band ?
+					sample->ready && !soc_pressure && !chassis_pressure ?
 					UINT_MAX : rows[cap].khz, sample->epoch, idle);
 put:
 		up_read(&policy->rwsem);
