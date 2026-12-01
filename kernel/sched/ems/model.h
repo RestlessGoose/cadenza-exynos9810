@@ -40,6 +40,18 @@ enum ems_split_status {
 };
 #endif
 
+enum ems_ontime_mode {
+	EMS_ONTIME_DEFAULT,
+	EMS_ONTIME_DISABLED,
+	EMS_ONTIME_OVERRIDE,
+};
+
+struct ems_ontime_domain {
+	enum ems_ontime_mode mode;
+	s32 upper[EMS_CLASS_COUNT], lower[EMS_CLASS_COUNT];
+	u32 coverage;
+};
+
 struct ems_group {
 	cpumask_t possible_cpus;
 	struct ems_energy_states core;
@@ -50,11 +62,7 @@ struct ems_group {
 	unsigned int qos_min_class;
 	unsigned int qos_max_class;
 	bool dm_ready;
-	struct {
-		bool enabled;
-		s32 upper[EMS_CLASS_COUNT], lower[EMS_CLASS_COUNT];
-		u32 coverage;
-	} ontime;
+	struct ems_ontime_domain ontime;
 	struct {
 		bool configured;
 		u32 coverage, active;
@@ -95,7 +103,6 @@ struct ems_model {
 	unsigned int nr_groups;
 	unsigned int ontime_up_pct, ontime_down_pct;
 	unsigned int ontime_residency_us;
-	bool ontime_domains;
 	bool frt_domains;
 	unsigned int nr_services;
 	const struct ems_service *services;

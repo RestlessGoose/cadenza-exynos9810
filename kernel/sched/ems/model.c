@@ -353,6 +353,55 @@ static int ems_build_model(struct ems_model *candidate)
 	return cpumask_equal(&covered, cpu_possible_mask) ? 0 : -ENODATA;
 }
 
+static bool ems_read_ontime_bounds(struct device_node *node, const char *upper_name,
+				   const char *lower_name, s32 *upper, s32 *lower)
+{
+	return of_property_count_u32_elems(node, upper_name) == 1 &&
+	       of_property_count_u32_elems(node, lower_name) == 1 &&
+	       !of_property_read_s32(node, upper_name, upper) &&
+	       !of_property_read_s32(node, lower_name, lower) &&
+	       *upper >= -1 && *upper <= 100 && *lower >= 0 && *lower <= 100 &&
+	       (*upper == -1 || *lower <= *upper);
+}
+
+static enum ems_ontime_mode ems_ontime_dt_mode(struct device_node *node)
+{
+	const char *status;
+
+	if (!of_find_property(node, "status", NULL))
+		return EMS_ONTIME_OVERRIDE;
+	if (of_property_count_strings(node, "status") != 1 ||
+	    of_property_read_string(node, "status", &status))
+		return EMS_ONTIME_DEFAULT;
+	if (!strcmp(status, "disabled"))
+		return EMS_ONTIME_DISABLED;
+	if (!strcmp(status, "okay") || !strcmp(status, "ok"))
+		return EMS_ONTIME_OVERRIDE;
+	return EMS_ONTIME_DEFAULT;
+}
+
+static void ems_read_ontime_domain(struct ems_group *group, struct device_node *node)
+{
+	struct ems_ontime_domain domain = { .mode = ems_ontime_dt_mode(node) };
+
+	if (domain.mode != EMS_ONTIME_OVERRIDE) {
+		if (domain.mode == EMS_ONTIME_DISABLED)
+			group->ontime.mode = domain.mode;
+		return;
+	}
+
+	if (!ems_read_ontime_bounds(node, "upper-boundary", "lower-boundary",
+				   &domain.upper[EMS_USS], &domain.lower[EMS_USS]) ||
+	    !ems_read_ontime_bounds(node, "upper-boundary-s", "lower-boundary-s",
+				   &domain.upper[EMS_SSE], &domain.lower[EMS_SSE]) ||
+	    of_property_count_u32_elems(node, "coverage-ratio") != 1 ||
+	    of_property_read_u32(node, "coverage-ratio", &domain.coverage) ||
+	    domain.coverage > 100)
+		return;
+
+	group->ontime = domain;
+}
+
 static void ems_read_ontime(struct ems_model *candidate)
 {
 	struct device_node *node = of_find_node_by_path("/cpus/ems");
@@ -377,37 +426,18 @@ static void ems_read_ontime(struct ems_model *candidate)
 	candidate->ontime_residency_us = residency;
 	if (!domains)
 		return;
-	if (!of_device_is_available(domains))
+	if (ems_ontime_dt_mode(domains) != EMS_ONTIME_OVERRIDE)
 		goto put_domains;
-	candidate->ontime_domains = true;
 
 	for (i = 0; i < candidate->nr_groups; i++) {
-		struct ems_group *group = &candidate->groups[i];
 		struct device_node *child;
 		char name[24];
-		s32 *upper = group->ontime.upper, *lower = group->ontime.lower;
-		u32 coverage;
 
 		snprintf(name, sizeof(name), "coregroup%u", i);
 		child = of_get_child_by_name(domains, name);
 		if (!child)
 			continue;
-		if (of_device_is_available(child) &&
-		    !of_property_read_s32(child, "upper-boundary", &upper[EMS_USS]) &&
-		    !of_property_read_s32(child, "lower-boundary", &lower[EMS_USS]) &&
-		    !of_property_read_s32(child, "upper-boundary-s", &upper[EMS_SSE]) &&
-		    !of_property_read_s32(child, "lower-boundary-s", &lower[EMS_SSE]) &&
-		    !of_property_read_u32(child, "coverage-ratio", &coverage) &&
-		    coverage <= 100 &&
-		    upper[EMS_USS] >= -1 && upper[EMS_USS] <= 100 &&
-		    upper[EMS_SSE] >= -1 && upper[EMS_SSE] <= 100 &&
-		    lower[EMS_USS] >= 0 && lower[EMS_USS] <= 100 &&
-		    lower[EMS_SSE] >= 0 && lower[EMS_SSE] <= 100 &&
-		    (upper[EMS_USS] == -1 || lower[EMS_USS] <= upper[EMS_USS]) &&
-		    (upper[EMS_SSE] == -1 || lower[EMS_SSE] <= upper[EMS_SSE])) {
-			group->ontime.coverage = coverage;
-			group->ontime.enabled = true;
-		}
+		ems_read_ontime_domain(&candidate->groups[i], child);
 		of_node_put(child);
 	}
 put_domains:

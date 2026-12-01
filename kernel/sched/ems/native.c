@@ -97,14 +97,16 @@ static bool ems_native_sample(struct task_struct *p, struct sched_domain *sd,
 	if (!ems_native_fit(task, cfs, trial->fair))
 		return false;
 	trial->idle = idle_cpu(cpu);
-	if (pick == EMS_PICK_PROMOTE && trial->group->ontime.enabled && trial->idle) {
-		struct cpuidle_state *state = idle_get_state(rq);
+	if (pick == EMS_PICK_PROMOTE && trial->group->ontime.mode == EMS_ONTIME_OVERRIDE) {
+		if (trial->idle) {
+			struct cpuidle_state *state = idle_get_state(rq);
 
-		trial->exit_latency = state ? state->exit_latency : 0;
+			trial->exit_latency = state ? state->exit_latency : 0;
+		} else if (!ems_ontime_covered(cfs + task, trial->fair,
+					      trial->group->ontime.coverage)) {
+			return false;
+		}
 	}
-	if (pick == EMS_PICK_PROMOTE && trial->group->ontime.enabled && !trial->idle &&
-	    !ems_ontime_covered(cfs + task, trial->fair, trial->group->ontime.coverage))
-		return false;
 	trial->performance = ems_task_capacity(trial->group, p, &trial->limits.range,
 					       trial->fair);
 	trial->util = cfs;
@@ -514,7 +516,7 @@ bool ems_native_can_migrate(struct task_struct *p, int src, int dst)
 	if (!from || !to || from == to ||
 	    ems_task_capacity(from, p, NULL, ems_max_capacity(from)) <=
 	    ems_task_capacity(to, p, NULL, ems_max_capacity(to)) ||
-	    !schedtune_ontime_enabled(p) || (model->ontime_domains && !from->ontime.enabled))
+	    !schedtune_ontime_enabled(p) || from->ontime.mode == EMS_ONTIME_DISABLED)
 		return true;
 #ifdef CONFIG_CGROUP_SCHEDTUNE
 	if (schedtune_prefer_perf(p) > 0)
@@ -528,7 +530,7 @@ bool ems_native_can_migrate(struct task_struct *p, int src, int dst)
 	dst_fair = ems_cpu_budget(to, cpu_rq(dst), &destination.range, 0).fair;
 	util = ems_cfs_util(from, src, NULL, 0, false, &source.range);
 
-	if (model->ontime_domains) {
+	if (from->ontime.mode == EMS_ONTIME_OVERRIDE) {
 		unsigned int class = ems_task_class(from, p);
 		unsigned int runnable = ems_task_runnable_group(from, NULL, p);
 		unsigned int running = ems_reachable_task_util(from, &source.range, p, task);

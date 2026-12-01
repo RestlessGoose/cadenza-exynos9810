@@ -310,11 +310,11 @@ ems_ontime_action(const struct ems_model *model, const struct ems_group *group,
 {
 	unsigned int runnable, class, reference;
 
-	if (!schedtune_ontime_enabled(p) || (model->ontime_domains && !group->ontime.enabled))
+	if (!schedtune_ontime_enabled(p) || group->ontime.mode == EMS_ONTIME_DISABLED)
 		return EMS_ONTIME_NONE;
 	if (active && (global_boost() || schedtune_prefer_perf(p) > 0))
 		return EMS_ONTIME_PROMOTE;
-	if (!model->ontime_domains)
+	if (group->ontime.mode == EMS_ONTIME_DEFAULT)
 		return ems_ontime_promote(ems_task_runnable_group(group, range, p),
 					  range->ceiling, model->ontime_up_pct) ?
 			EMS_ONTIME_PROMOTE : EMS_ONTIME_NONE;
