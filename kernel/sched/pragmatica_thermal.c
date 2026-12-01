@@ -400,6 +400,21 @@ static u64 thermal_headroom(u64 energy, u64 limit)
 	return energy < limit ? limit - energy : 0;
 }
 
+static u64 thermal_correct(u64 energy, u64 observed, u32 conductance, u32 capacity,
+			   u64 now, u64 stamp, u64 previous, bool covered)
+{
+	u64 elapsed;
+
+	if (observed >= energy)
+		return observed;
+	if (!covered || !previous || now - stamp > THERMAL_SENSOR_MS * NSEC_PER_MSEC)
+		return energy;
+	elapsed = div_u64(stamp - previous, NSEC_PER_MSEC);
+	elapsed = min_t(u64, elapsed, THERMAL_SENSOR_MS);
+	/* Relax on the reservoir's RC timescale; battery is only a proxy. */
+	return energy - thermal_relax(energy - observed, conductance, elapsed, capacity);
+}
+
 static void thermal_sensor_workfn(struct work_struct *work)
 {
 	struct thermal_feedback sample = {};
@@ -435,7 +450,7 @@ static void thermal_update(bool active, const struct pragmatica_params *next,
 	struct thermal_input pending;
 	u64 now, elapsed_ms;
 	bool found = thermal_collect();
-	bool soc_fresh, battery_available, reconfigured;
+	bool soc_fresh, battery_available, reconfigured, covered, ready;
 
 	spin_lock(&sample_lock);
 	pending = input;
@@ -456,16 +471,22 @@ static void thermal_update(bool active, const struct pragmatica_params *next,
 
 	soc_fresh = active && thermal_sensor_fresh(now, feedback.soc_ns);
 	battery_available = active && thermal_sensor_fresh(now, feedback.battery_ns);
+	covered = found && !pending.missing && (elapsed_ms || state.power_covered);
+	ready = covered && soc_fresh && feedback.soc_ns >= coverage_gap_ns &&
+		battery_available && !heat.overflow;
 	if (soc_fresh && feedback.soc_ns > soc_feedback_ns) {
 		if (!reconfigured)
-			heat.soc = max(heat.soc, thermal_at_temp(config.soc_cap,
-							config.ambient_mc, feedback.soc_mc));
+			heat.soc = thermal_correct(heat.soc,
+				thermal_at_temp(config.soc_cap, config.ambient_mc, feedback.soc_mc),
+				config.soc_g, config.soc_cap, now, feedback.soc_ns, soc_feedback_ns, ready);
 		soc_feedback_ns = feedback.soc_ns;
 	}
 	if (battery_available && feedback.battery_ns > battery_feedback_ns) {
 		if (!reconfigured)
-			heat.chassis = max(heat.chassis, thermal_at_temp(config.chassis_cap,
-							       config.ambient_mc, feedback.battery_mc));
+			heat.chassis = thermal_correct(heat.chassis,
+				thermal_at_temp(config.chassis_cap, config.ambient_mc, feedback.battery_mc),
+				config.ambient_g, config.chassis_cap, now, feedback.battery_ns,
+				battery_feedback_ns, ready);
 		battery_feedback_ns = feedback.battery_ns;
 	}
 
@@ -482,12 +503,11 @@ static void thermal_update(bool active, const struct pragmatica_params *next,
 		.battery_mc = feedback.battery_mc,
 		.soc_fresh = soc_fresh,
 		.battery_available = battery_available,
-		.power_covered = found && !pending.missing && (elapsed_ms || state.power_covered),
+		.power_covered = covered,
 		.overflow = heat.overflow,
+		.ready = ready,
 	};
 
-	state.ready = state.power_covered && soc_fresh && feedback.soc_ns >= coverage_gap_ns &&
-		      battery_available && !heat.overflow;
 	if (state.ready) {
 		state.soc_headroom_uj = thermal_headroom(heat.soc,
 			thermal_at_temp(config.soc_cap, config.ambient_mc, config.soc_limit_mc));
