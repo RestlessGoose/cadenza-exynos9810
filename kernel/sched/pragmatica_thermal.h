@@ -7,7 +7,7 @@
 struct cpufreq_policy;
 
 struct pragmatica_thermal_state {
-	u64 updated_ns, soc_sample_ns;
+	u64 updated_ns, soc_sample_ns, battery_sample_ns;
 	u64 soc_uj, chassis_uj;
 	u64 soc_headroom_uj, chassis_headroom_uj;
 	int soc_mc, chassis_mc;
