@@ -26,6 +26,11 @@ static DEFINE_PER_CPU(u64, policy_ranges);
 
 #define EMS_MODEL_RETRIES 5
 static unsigned int retries = EMS_MODEL_RETRIES;
+static bool ems_model_started;
+static bool ems_cpu_notifier_registered;
+
+static void ems_model_retry(struct work_struct *work);
+static DECLARE_DELAYED_WORK(ems_model_work, ems_model_retry);
 
 const struct ems_model *ems_model_get(void)
 {
@@ -65,6 +70,12 @@ static u64 ems_read_policy(const struct cpufreq_policy *policy)
 	return ((u64)policy->max << 32) | policy->min;
 }
 
+static void ems_queue_model_prepare(void)
+{
+	if (smp_load_acquire(&ems_model_started) && !ems_model_get())
+		mod_delayed_work(system_wq, &ems_model_work, 0);
+}
+
 static int ems_policy_notify(struct notifier_block *nb, unsigned long event,
 			     void *data)
 {
@@ -75,11 +86,29 @@ static int ems_policy_notify(struct notifier_block *nb, unsigned long event,
 		ems_store_policy(policy, ems_read_policy(policy));
 	else if (event == CPUFREQ_REMOVE_POLICY)
 		ems_store_policy(policy, 0);
+
+	if (event == CPUFREQ_CREATE_POLICY || event == CPUFREQ_NOTIFY)
+		ems_queue_model_prepare();
 	return NOTIFY_DONE;
 }
 
 static struct notifier_block ems_policy_notifier = {
 	.notifier_call = ems_policy_notify,
+};
+
+static int ems_cpu_notify(struct notifier_block *nb, unsigned long event, void *data)
+{
+	switch (event & ~CPU_TASKS_FROZEN) {
+	case CPU_ONLINE:
+	case CPU_DOWN_FAILED:
+		ems_queue_model_prepare();
+		break;
+	}
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block ems_cpu_notifier = {
+	.notifier_call = ems_cpu_notify,
 };
 
 static int ems_check_policy(const struct cpumask *group, unsigned int *ref_freq)
@@ -451,21 +480,25 @@ static int ems_model_prepare(void)
 	return 0;
 }
 
-static void ems_model_retry(struct work_struct *work);
-static DECLARE_DELAYED_WORK(ems_model_work, ems_model_retry);
-
 static void ems_model_retry(struct work_struct *work)
 {
-	int ret = ems_model_prepare();
+	int ret;
 
-	if (!ret)
+	/* All preparation runs on this work item, including the first attempt. */
+	if (ems_model_get())
 		return;
+
+	ret = ems_model_prepare();
 	WRITE_ONCE(model_error, ret);
+	if (!ret) {
+		if (ems_cpu_notifier_registered)
+			unregister_hotcpu_notifier(&ems_cpu_notifier);
+		/* CPUFreq notifications still maintain the live policy ranges. */
+		return;
+	}
 	if ((ret == -EAGAIN || ret == -ENOMEM) && retries) {
 		retries--;
 		schedule_delayed_work(&ems_model_work, HZ);
-	} else {
-		cpufreq_unregister_notifier(&ems_policy_notifier, CPUFREQ_POLICY_NOTIFIER);
 	}
 }
 
@@ -482,8 +515,14 @@ static int __init ems_model_init(void)
 		WRITE_ONCE(model_error, ret);
 		return 0;
 	}
-	/* ACME is initialized at device_initcall level. */
-	ems_model_retry(NULL);
+	ret = register_hotcpu_notifier(&ems_cpu_notifier);
+	if (ret)
+		pr_warn("EMS: could not register CPU lifecycle notifier: %d\n", ret);
+	else
+		ems_cpu_notifier_registered = true;
+
+	smp_store_release(&ems_model_started, true);
+	ems_queue_model_prepare();
 	return 0;
 }
 late_initcall(ems_model_init);
