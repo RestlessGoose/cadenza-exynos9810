@@ -1618,6 +1618,9 @@ struct sched_entity {
 	/* Charged legacy and current-class estimates, 16 bits each. */
 	u32			util_est_enqueued;
 	bool			util_est_updated;
+#ifndef CONFIG_SCHED_HMP
+	bool			pelt_attached;
+#endif
 #if defined(CONFIG_SCHED_TUNE) && !defined(CONFIG_SCHED_HMP)
 	u64			load_update_stamp;
 #endif
