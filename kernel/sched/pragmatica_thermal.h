@@ -22,7 +22,7 @@ void pragmatica_thermal_watch(struct cpufreq_policy *policy, unsigned int sustai
 			      unsigned int ceiling);
 void pragmatica_thermal_params_changed(void);
 void pragmatica_thermal_start(void);
-void pragmatica_thermal_stop(void);
+void pragmatica_thermal_stop(struct cpufreq_policy *policy);
 void pragmatica_thermal_snapshot(struct pragmatica_thermal_state *state);
 
 #endif

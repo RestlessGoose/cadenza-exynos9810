@@ -9,12 +9,19 @@
 struct cpufreq_policy;
 
 struct pragmatica_budget_sample {
-	u64 available_uw, steady_uw;
+	u64 steady_uw;
 	unsigned int soc_headroom, chassis_headroom, epoch;
 	unsigned int period_ms, full_pct, recovery_pct, generation;
 	bool ready, power_covered;
 };
 
+/* Q10 busy cores and shared-domain duty over the last modeled interval. */
+struct pragmatica_budget_activity {
+	unsigned int core, shared;
+};
+
+void pragmatica_thermal_activity(unsigned int cpu, unsigned int cpus,
+				 struct pragmatica_budget_activity *activity);
 void pragmatica_budget_update(const struct pragmatica_budget_sample *sample);
 bool pragmatica_budget_active(struct cpufreq_policy *policy);
 void pragmatica_budget_apply(struct cpufreq_policy *policy, unsigned int sustainable,

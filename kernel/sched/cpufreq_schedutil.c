@@ -1121,10 +1121,8 @@ static void sugov_stop(struct cpufreq_policy *policy)
 	irq_work_sync(&sg_policy->irq_work);
 	cancel_work_sync(&sg_policy->work);
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	if (sg_policy->pragmatica) {
-		pragmatica_thermal_watch(policy, 0, 0);
-		pragmatica_thermal_stop();
-	}
+	if (sg_policy->pragmatica)
+		pragmatica_thermal_stop(policy);
 #endif
 	ems_cl1_budget_governor_changed(policy->cpu);
 }

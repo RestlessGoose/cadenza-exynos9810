@@ -23,7 +23,7 @@
 		chassis-capacity-mj-per-k = <27000>;
 		soc-chassis-mw-per-k = <160>;
 		soc-chassis-slope-mw-per-k2 = <1>;
-		chassis-ambient-mw-per-k = <80>;
+		chassis-ambient-mw-per-k = <115>;
 		ambient-millicelsius = <25000>;
 		soc-limit-millicelsius = <80000>;
 		chassis-limit-millicelsius = <45000>;

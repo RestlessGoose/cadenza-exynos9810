@@ -5,6 +5,7 @@
 #include <linux/kernel.h>
 #include <linux/math64.h>
 #include <linux/of.h>
+#include <linux/overflow.h>
 #include <linux/power_supply.h>
 #include <linux/pragmatica.h>
 #include <linux/seq_file.h>
@@ -52,10 +53,19 @@ struct thermal_cpu {
 	bool valid;
 };
 
+struct thermal_busy {
+	u64 wall, core, shared;
+	unsigned int cpus;
+	bool missing;
+};
+
 struct thermal_policy {
 	u64 updated_us;
 	unsigned int applied_khz, sustainable_khz, ceiling_khz;
-	bool turbo;
+	struct thermal_busy busy;
+	struct pragmatica_budget_activity activity;
+	unsigned int activity_cpus;
+	bool watched;
 };
 
 static struct thermal_sensors sensors;
@@ -69,7 +79,7 @@ static DEFINE_PER_CPU(struct thermal_cpu, thermal_cpus);
 static DEFINE_PER_CPU(struct thermal_policy, thermal_policies);
 static DEFINE_SPINLOCK(sample_lock);
 static DEFINE_MUTEX(model_lock);
-static unsigned int users, turbo_users, thermal_epoch;
+static unsigned int users, watched_policies, thermal_epoch;
 static bool configured, started, suspended;
 static u64 last_model_ns, resumed_ns, coverage_gap_ns, soc_feedback_ns;
 static u64 battery_feedback_ns;
@@ -81,18 +91,21 @@ static DECLARE_DEFERRABLE_WORK(thermal_work, thermal_workfn);
 static DECLARE_DELAYED_WORK(thermal_turbo, thermal_turbofn);
 static DECLARE_DEFERRABLE_WORK(thermal_sensor_work, thermal_sensor_workfn);
 
-static void thermal_track_turbo(struct thermal_policy *slot)
+static void thermal_track_policy(struct thermal_policy *slot)
 {
-	bool turbo = slot->sustainable_khz && slot->applied_khz > slot->sustainable_khz;
+	bool limited = slot->ceiling_khz && slot->ceiling_khz != UINT_MAX;
+	bool watch = slot->sustainable_khz && (slot->applied_khz > slot->sustainable_khz ||
+					      (limited && slot->activity.core));
 
-	if (turbo != slot->turbo) {
-		if (turbo)
-			turbo_users++;
+	/* A busy policy at its thermal cap still needs a recovery check. */
+	if (watch != slot->watched) {
+		if (watch)
+			watched_policies++;
 		else
-			turbo_users--;
-		slot->turbo = turbo;
+			watched_policies--;
+		slot->watched = watch;
 	}
-	if (!turbo_users)
+	if (!watched_policies)
 		cancel_delayed_work(&thermal_turbo);
 	else if (!suspended)
 		queue_delayed_work(system_freezable_wq, &thermal_turbo,
@@ -126,7 +139,7 @@ void pragmatica_thermal_watch(struct cpufreq_policy *policy, unsigned int sustai
 	slot = &per_cpu(thermal_policies, first);
 	slot->sustainable_khz = sustainable;
 	slot->ceiling_khz = ceiling;
-	thermal_track_turbo(slot);
+	thermal_track_policy(slot);
 	spin_unlock(&sample_lock);
 }
 
@@ -140,6 +153,12 @@ static u64 thermal_relax(u64 energy, u32 g, u64 elapsed_ms, u64 cap)
 	return mul_u64_u32_div(energy, rate >> shift, total >> shift);
 }
 
+static u32 thermal_conductance(const struct pragmatica_params *cfg, u64 rise_mc)
+{
+	return min_t(u64, PRAGMATICA_MAX_G, cfg->soc_g +
+		     div_u64(rise_mc * cfg->soc_slope, 1000));
+}
+
 static void thermal_exchange(const struct pragmatica_params *cfg, struct thermal_heat *h,
 			     u64 elapsed_ms)
 {
@@ -147,8 +166,7 @@ static void thermal_exchange(const struct pragmatica_params *cfg, struct thermal
 	u64 chassis_mc = div_u64(h->chassis, cfg->chassis_cap);
 	u64 eq_cap = div_u64((u64)cfg->soc_cap * cfg->chassis_cap,
 			     cfg->soc_cap + cfg->chassis_cap);
-	u32 conductance = min_t(u64, PRAGMATICA_MAX_G, cfg->soc_g +
-			       div_u64(max(soc_mc, chassis_mc) * cfg->soc_slope, 1000));
+	u32 conductance = thermal_conductance(cfg, max(soc_mc, chassis_mc));
 	u64 soc_weighted = h->soc * cfg->chassis_cap;
 	u64 chassis_weighted = h->chassis * cfg->soc_cap;
 	u64 *hot = &h->soc, *cold = &h->chassis;
@@ -235,15 +253,43 @@ static bool thermal_active_delta(const struct pragmatica_activity *old,
 	return true;
 }
 
+static void thermal_publish_activity(struct thermal_policy *slot)
+{
+	struct thermal_busy *busy = &slot->busy;
+
+	slot->activity_cpus = 0;
+	slot->activity = (struct pragmatica_budget_activity) {};
+	if (!busy->missing && busy->wall &&
+	    busy->wall <= (u64)READ_ONCE(pragmatica_params.sensor_age_ms) * USEC_PER_MSEC) {
+		slot->activity.core = DIV_ROUND_UP_ULL(busy->core * PRAGMATICA_HEADROOM_SCALE,
+						      busy->wall);
+		slot->activity.shared = DIV_ROUND_UP_ULL(busy->shared * PRAGMATICA_HEADROOM_SCALE,
+							busy->wall);
+		slot->activity_cpus = busy->cpus;
+	}
+	*busy = (struct thermal_busy) {};
+}
+
+void pragmatica_thermal_activity(unsigned int cpu, unsigned int cpus,
+				 struct pragmatica_budget_activity *activity)
+{
+	const struct thermal_policy *slot = &per_cpu(thermal_policies, cpu);
+
+	spin_lock(&sample_lock);
+	if (slot->activity_cpus == cpus)
+		*activity = slot->activity;
+	spin_unlock(&sample_lock);
+}
+
 static void thermal_sample_policy(struct cpufreq_policy *policy, unsigned int applied)
 {
 	unsigned int first = cpumask_first(policy->related_cpus), cpu;
 	struct pragmatica_domain domain;
 	struct pragmatica_opp opp;
 	struct thermal_policy *slot;
-	u64 now = ktime_to_us(ktime_get()), elapsed, shared = 0;
-	unsigned int core = 0;
-	bool covered;
+	u64 now = ktime_to_us(ktime_get()), elapsed, shared = 0, core_busy = 0;
+	unsigned int core = 0, cpus = 0;
+	bool covered, missing = false;
 
 	if (first >= nr_cpu_ids)
 		return;
@@ -262,23 +308,27 @@ static void thermal_sample_policy(struct cpufreq_policy *policy, unsigned int ap
 		struct pragmatica_activity activity;
 		u64 busy;
 
+		cpus++;
 		if (!pragmatica_read_activity(cpu, &activity)) {
 			sample->valid = false;
 			input.missing = true;
+			missing = true;
 			continue;
 		}
 		if (elapsed) {
 			if (!sample->valid ||
 			    !thermal_active_delta(&sample->last, &activity, &busy)) {
 				input.missing = true;
+				missing = true;
 				busy = sample->valid ? elapsed : 0;
 			}
-			if (covered) {
-				busy = min(busy, elapsed);
+			busy = min(busy, elapsed);
+			if (check_add_overflow(core_busy, busy, &core_busy))
+				missing = true;
+			/* Bound the union of busy intervals without assuming overlap. */
+			shared += min(busy, elapsed - shared);
+			if (covered)
 				thermal_account_power(&input, core, busy);
-				/* Bound the union of busy intervals without assuming overlap. */
-				shared = min(shared + busy, elapsed);
-			}
 		}
 		sample->last = activity;
 		sample->valid = true;
@@ -288,9 +338,19 @@ static void thermal_sample_policy(struct cpufreq_policy *policy, unsigned int ap
 	else if (elapsed)
 		input.missing = true;
 
+	if (elapsed) {
+		struct thermal_busy *busy = &slot->busy;
+
+		if (missing || (busy->wall && busy->cpus != cpus) ||
+		    check_add_overflow(busy->wall, elapsed, &busy->wall) ||
+		    check_add_overflow(busy->core, core_busy, &busy->core) ||
+		    check_add_overflow(busy->shared, shared, &busy->shared))
+			busy->missing = true;
+		busy->cpus = cpus;
+	}
 	slot->updated_us = now;
 	slot->applied_khz = applied;
-	thermal_track_turbo(slot);
+	thermal_track_policy(slot);
 }
 
 void pragmatica_thermal_transition(struct cpufreq_policy *policy, unsigned int khz)
@@ -328,6 +388,7 @@ static bool thermal_collect(void)
 			applied = READ_ONCE(policy->transition_ongoing) ?
 				  slot->applied_khz : READ_ONCE(policy->cur);
 			thermal_sample_policy(policy, applied);
+			thermal_publish_activity(slot);
 			spin_unlock(&sample_lock);
 			found = true;
 		}
@@ -526,11 +587,13 @@ static struct pragmatica_budget_sample thermal_budget(void)
 		.recovery_pct = config.recovery_pct,
 		.generation = config_generation,
 	};
-	u64 soc_limit, chassis_limit, steady, rejected, soc_credit, chassis_credit;
+	u32 rise = config.soc_limit_mc - config.ambient_mc;
+	u32 conductance = thermal_conductance(&config, rise);
+	u64 soc_limit, chassis_limit, steady;
 
-	/* Cap budget by steady dissipation and the weaker reservoir's RC credit. */
-	steady = div_u64((u64)(config.soc_limit_mc - config.ambient_mc) *
-			 config.soc_g * config.ambient_g, config.soc_g + config.ambient_g);
+	/* Reservoir headroom restricts turbo; the base uses equilibrium dissipation. */
+	steady = div_u64((u64)rise * conductance * config.ambient_g,
+			 conductance + config.ambient_g);
 	steady = min(steady, (u64)(config.chassis_limit_mc - config.ambient_mc) * config.ambient_g);
 	sample.steady_uw = div_u64(steady * config.budget_pct, 100);
 
@@ -545,18 +608,13 @@ static struct pragmatica_budget_sample thermal_budget(void)
 	sample.chassis_headroom = div64_u64(state.chassis_headroom_uj * PRAGMATICA_HEADROOM_SCALE,
 					    chassis_limit);
 
-	rejected = div_u64(heat.chassis, config.chassis_cap) * config.ambient_g;
-	soc_credit = div_u64(state.soc_headroom_uj, config.soc_cap) * config.soc_g;
-	chassis_credit = div_u64(state.chassis_headroom_uj, config.chassis_cap) * config.ambient_g;
-	sample.available_uw = div_u64(min(steady, rejected + min(soc_credit, chassis_credit)) *
-				      config.budget_pct, 100);
 	return sample;
 }
 
 static void thermal_turbofn(struct work_struct *work)
 {
 	spin_lock(&sample_lock);
-	if (!suspended && turbo_users)
+	if (!suspended && watched_policies)
 		mod_delayed_work(system_freezable_wq, &thermal_work, 0);
 	spin_unlock(&sample_lock);
 }
@@ -595,7 +653,7 @@ void pragmatica_thermal_params_changed(void)
 	smp_store_release(&thermal_epoch, thermal_epoch + 1);
 	if (started && !suspended) {
 		mod_delayed_work(system_freezable_wq, &thermal_work, 0);
-		if (turbo_users)
+		if (watched_policies)
 			mod_delayed_work(system_freezable_wq, &thermal_turbo,
 					 msecs_to_jiffies(READ_ONCE(pragmatica_params.sample_ms)));
 	}
@@ -616,9 +674,18 @@ void pragmatica_thermal_start(void)
 	spin_unlock(&sample_lock);
 }
 
-void pragmatica_thermal_stop(void)
+void pragmatica_thermal_stop(struct cpufreq_policy *policy)
 {
+	unsigned int cpu = cpumask_first(policy->related_cpus);
+
 	spin_lock(&sample_lock);
+	if (cpu < nr_cpu_ids) {
+		struct thermal_policy *slot = &per_cpu(thermal_policies, cpu);
+
+		slot->sustainable_khz = 0;
+		slot->ceiling_khz = 0;
+		thermal_track_policy(slot);
+	}
 	WRITE_ONCE(users, users - 1);
 	smp_store_release(&thermal_epoch, thermal_epoch + 1);
 	if (started && users && !suspended)
@@ -704,7 +771,7 @@ static int thermal_pm_event(struct notifier_block *nb, unsigned long action, voi
 			per_cpu(thermal_cpus, cpu).valid = false;
 			per_cpu(thermal_policies, cpu) = (struct thermal_policy) {};
 		}
-		turbo_users = 0;
+		watched_policies = 0;
 		input.missing = true;
 		if (users)
 			WRITE_ONCE(started, true);
