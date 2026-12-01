@@ -4,6 +4,7 @@
  */
 
 #include "sched.h"
+#include "pelt.h"
 
 #include <linux/slab.h>
 #include <linux/irq_work.h>
@@ -109,8 +110,7 @@ void init_rt_rq(struct rt_rq *rt_rq)
 	rt_rq->rt_nr_migratory = 0;
 	rt_rq->overloaded = 0;
 	plist_head_init(&rt_rq->pushable_tasks);
-	atomic_long_set(&rt_rq->removed_util_avg, 0);
-	atomic_long_set(&rt_rq->removed_load_avg, 0);
+	raw_spin_lock_init(&rt_rq->removed.lock);
 
 #ifdef HAVE_RT_PUSH_IPI
 	rt_rq->push_flags = 0;
@@ -275,126 +275,32 @@ int alloc_rt_sched_group(struct task_group *tg, struct task_group *parent)
 #ifdef CONFIG_SMP
 
 #define entity_is_task(se)	(!se->my_q)
-#define LOAD_AVG_MAX		47742
-#define cap_scale(v, s) ((v)*(s) >> SCHED_CAPACITY_SHIFT)
-
-u64 decay_load(u64 val, u64 n);
-u32 __compute_runnable_contrib(u64 n);
-
-/*
- * We can represent the historical contribution to runnable average as the
- * coefficients of a geometric series.  To do this we sub-divide our runnable
- * history into segments of approximately 1ms (1024us); label the segment that
- * occurred N-ms ago p_N, with p_0 corresponding to the current period, e.g.
- *
- * [<- 1024us ->|<- 1024us ->|<- 1024us ->| ...
- *      p0            p1           p2
- *     (now)       (~1ms ago)  (~2ms ago)
- *
- * Let u_i denote the fraction of p_i that the entity was runnable.
- *
- * We then designate the fractions u_i as our co-efficients, yielding the
- * following representation of historical load:
- *   u_0 + u_1*y + u_2*y^2 + u_3*y^3 + ...
- *
- * We choose y based on the with of a reasonably scheduling period, fixing:
- *   y^32 = 0.5
- *
- * This means that the contribution to load ~32ms ago (u_32) will be weighted
- * approximately half as much as the contribution to load within the last ms
- * (u_0).
- *
- * When a period "rolls over" and we have new u_0`, multiplying the previous
- * sum again by y is sufficient to update:
- *   load_avg = u_0` + y*(u_0 + u_1*y + u_2*y^2 + ... )
- *            = u_0 + u_1*y + u_2*y^2 + ... [re-labeling u_i --> u_{i+1}]
- */
 static __always_inline int
 __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
-		  unsigned long weight, int running, struct rt_rq *rt_rq)
+		  unsigned long weight, int running)
 {
-	u64 delta, scaled_delta, periods;
-	u32 contrib;
-	unsigned int delta_w, scaled_delta_w, decayed = 0;
+	u64 delta = pelt_elapsed(now, sa);
 	unsigned long scale_freq, scale_cpu;
+	u64 periods;
+	u32 contrib;
 
-	delta = now - sa->last_update_time;
-	/*
-	 * This should only happen when time goes backwards, which it
-	 * unfortunately does during sched clock init when we swap over to TSC.
-	 */
-	if ((s64)delta < 0) {
-		sa->last_update_time = now;
-		return 0;
-	}
-
-	/*
-	 * Use 1024ns as the unit of measurement since it's a reasonable
-	 * approximation of 1us and fast to compute.
-	 */
-	delta >>= 10;
 	if (!delta)
 		return 0;
-	sa->last_update_time += delta << 10;
 
+	periods = pelt_accumulate(delta, sa, &contrib, weight || running);
 	scale_freq = arch_scale_freq_capacity(NULL, cpu);
 	scale_cpu = arch_scale_cpu_capacity(NULL, cpu);
-
 	trace_sched_contrib_scale_f(cpu, scale_freq, scale_cpu);
-
-	/* delta_w is the amount already accumulated against our next period */
-	delta_w = sa->period_contrib;
-	if (delta + delta_w >= 1024) {
-		decayed = 1;
-
-		/* how much left for next period will start over, we don't know yet */
-		sa->period_contrib = 0;
-
-		/*
-		 * Now that we know we're crossing a period boundary, figure
-		 * out how much from delta we need to complete the current
-		 * period and accrue it.
-		 */
-		delta_w = 1024 - delta_w;
-		scaled_delta_w = cap_scale(delta_w, scale_freq);
-		if (weight)
-			sa->load_sum += weight * scaled_delta_w;
-		if (running)
-			sa->util_sum += scaled_delta_w * scale_cpu;
-
-		delta -= delta_w;
-
-		/* Figure out how many additional periods this update spans */
-		periods = delta / 1024;
-		delta %= 1024;
-
-		sa->load_sum = decay_load(sa->load_sum, periods + 1);
-		sa->util_sum = decay_load((u64)(sa->util_sum), periods + 1);
-
-		/* Efficiently calculate \sum (1..n_period) 1024*y^i */
-		contrib = __compute_runnable_contrib(periods);
-		contrib = cap_scale(contrib, scale_freq);
-		if (weight)
-			sa->load_sum += weight * contrib;
-		if (running)
-			sa->util_sum += contrib * scale_cpu;
-	}
-
-	/* Remainder of delta accrued against u_0` */
-	scaled_delta = cap_scale(delta, scale_freq);
-	if (weight)
-		sa->load_sum += weight * scaled_delta;
+	contrib = (contrib * scale_freq) >> SCHED_CAPACITY_SHIFT;
+	sa->load_sum += weight * contrib;
 	if (running)
-		sa->util_sum += scaled_delta * scale_cpu;
+		sa->util_sum += contrib * scale_cpu;
 
-	sa->period_contrib += delta;
+	if (!periods)
+		return 0;
 
-	if (decayed) {
-		sa->load_avg = div_u64(sa->load_sum, LOAD_AVG_MAX);
-		sa->util_avg = sa->util_sum / LOAD_AVG_MAX;
-	}
-
-	return decayed;
+	pelt_publish(sa, pelt_divider(sa));
+	return 1;
 }
 
 void rt_rq_util_change(struct rt_rq *rt_rq)
@@ -404,44 +310,6 @@ void rt_rq_util_change(struct rt_rq *rt_rq)
 }
 
 #ifdef CONFIG_RT_GROUP_SCHED
-/* Take into account change of utilization of a child task group */
-static inline void
-update_tg_rt_util(struct rt_rq *rt_rq, struct sched_rt_entity *rt_se)
-{
-	struct rt_rq *grt_rq = rt_se->my_q;
-	long delta = grt_rq->avg.util_avg - rt_se->avg.util_avg;
-
-	/* Nothing to update */
-	if (!delta)
-		return;
-
-	/* Set new sched_rt_entity's utilization */
-	rt_se->avg.util_avg = grt_rq->avg.util_avg;
-	rt_se->avg.util_sum = rt_se->avg.util_avg * LOAD_AVG_MAX;
-
-	/* Update parent rt_rq utilization */
-	add_positive(&rt_rq->avg.util_avg, delta);
-	rt_rq->avg.util_sum = rt_rq->avg.util_avg * LOAD_AVG_MAX;
-}
-static inline void
-update_tg_rt_load(struct rt_rq *rt_rq, struct sched_rt_entity *rt_se)
-{
-	struct rt_rq *grt_rq = rt_se->my_q;
-	long delta = grt_rq->avg.load_avg - rt_se->avg.load_avg;
-
-	/* Notthing to update */
-	if (!delta)
-		return;
-
-	/* Set new sched_rt_entity's load */
-	rt_se->avg.load_avg = grt_rq->avg.load_avg;
-	rt_se->avg.load_sum = rt_se->avg.load_avg * LOAD_AVG_MAX;
-
-	/* Update parent rt_rq load */
-	add_positive(&rt_rq->avg.load_avg, delta);
-	rt_rq->avg.load_sum = rt_rq->avg.load_avg * LOAD_AVG_MAX;
-}
-
 static inline int test_and_clear_tg_rt_propagate(struct sched_rt_entity *rt_se)
 {
 	struct rt_rq *grt_rq = rt_se->my_q;
@@ -454,6 +322,28 @@ static inline int test_and_clear_tg_rt_propagate(struct sched_rt_entity *rt_se)
 	return 1;
 }
 
+static void pelt_propagate_rt_group(struct sched_rt_entity *rt_se, struct rt_rq *rt_rq)
+{
+	const struct sched_avg *child = &rt_se->my_q->avg;
+	struct sched_avg *se = &rt_se->avg, *parent = &rt_rq->avg;
+	u32 divider = pelt_divider(parent);
+	u64 load = pelt_rebase(child->load_sum, pelt_divider(child), divider);
+	u32 util = min_t(u64, pelt_rebase(child->util_sum, pelt_divider(child), divider),
+			 U32_MAX);
+	s64 delta = (s64)load - (s64)se->load_sum;
+
+	add_positive(&parent->load_sum, delta);
+	parent->util_sum = clamp_t(s64, (s64)parent->util_sum + util - se->util_sum,
+				   0, U32_MAX);
+	se->load_sum = load;
+	se->util_sum = util;
+	se->last_update_time = parent->last_update_time;
+	se->period_contrib = parent->period_contrib;
+	pelt_publish(se, divider);
+	pelt_publish(parent, divider);
+	rt_rq->propagate_avg = 1;
+}
+
 static inline void propagate_rt_entity_load_avg(struct sched_rt_entity *rt_se, struct rt_rq *rt_rq)
 {
 	if (entity_is_task(rt_se))
@@ -461,10 +351,7 @@ static inline void propagate_rt_entity_load_avg(struct sched_rt_entity *rt_se, s
 	if (!test_and_clear_tg_rt_propagate(rt_se))
 		return;
 
-	rt_rq->propagate_avg = 1;
-
-	update_tg_rt_util(rt_rq, rt_se);
-	update_tg_rt_load(rt_rq, rt_se);
+	pelt_propagate_rt_group(rt_se, rt_rq);
 }
 #else /* CONFIG_RT_GROUP_SCHED */
 static inline void propagate_rt_entity_load_avg(struct sched_rt_entity *rt_se, struct rt_rq *rt_rq)
@@ -474,39 +361,26 @@ static inline void propagate_rt_entity_load_avg(struct sched_rt_entity *rt_se, s
 
 int update_rt_rq_load_avg(u64 now, int cpu, struct rt_rq *rt_rq, bool update_freq)
 {
-	int decayed, removed_util = 0;
 	struct sched_avg *sa = &rt_rq->avg;
 	struct rq *rq = rt_rq->rq;
+	struct pelt_removed_sums sums;
+	bool removed;
+	int decayed;
 
-	if (atomic_long_read(&rt_rq->removed_util_avg)) {
-		long r = atomic_long_xchg(&rt_rq->removed_util_avg, 0);
-		sub_positive(&sa->util_avg, r);
-		sub_positive(&sa->util_sum, r * LOAD_AVG_MAX);
-		removed_util = 1;
+	lockdep_assert_held(&rq->lock);
+	removed = pelt_drain_removed(&rt_rq->removed, sa, now, &sums);
 #ifdef CONFIG_RT_GROUP_SCHED
-		/* Set propagate_avg for task group load propagate */
+	if (removed)
 		rt_rq->propagate_avg = 1;
 #endif
-	}
-
-	if (atomic_long_read(&rt_rq->removed_load_avg)) {
-		long r = atomic_long_xchg(&rt_rq->removed_load_avg, 0);
-		sub_positive(&sa->load_avg, r);
-		sub_positive(&sa->load_sum, r * LOAD_AVG_MAX);
-#ifdef CONFIG_RT_GROUP_SCHED
-		/* Set propagate_avg for task group load propagate */
-		rt_rq->propagate_avg = 1;
-#endif
-	}
-
 	decayed = __update_load_avg(now, cpu, sa, scale_load_down(NICE_0_LOAD),
-			rt_rq->curr != NULL, NULL);
+				    rt_rq->curr != NULL);
 
 #ifndef CONFIG_64BIT
 	smp_wmb();
 	rt_rq->load_last_update_time_copy = sa->last_update_time;
 #endif
-	if (update_freq && (decayed || removed_util))
+	if (update_freq && (decayed || removed))
 		rt_rq_util_change(rt_rq);
 
 	if (rt_rq == &rq->rt)
@@ -520,9 +394,9 @@ void update_rt_load_avg(u64 now, struct sched_rt_entity *rt_se, struct rt_rq *rt
 	/*
 	 * Track task load average for carrying it to new CPU after migrated.
 	 */
-	if (rt_se->avg.last_update_time)
+	if (rt_se->avg.last_update_time || rt_se->pelt_attached)
 		__update_load_avg(now, cpu, &rt_se->avg, scale_load_down(NICE_0_LOAD),
-				rt_rq->curr == rt_se, NULL);
+				rt_rq->curr == rt_se);
 
 	update_rt_rq_load_avg(now, cpu, rt_rq, true);
 	propagate_rt_entity_load_avg(rt_se, rt_rq);
@@ -1533,11 +1407,11 @@ void dec_rt_tasks(struct sched_rt_entity *rt_se, struct rt_rq *rt_rq)
 static void
 attach_entity_load_avg(struct rt_rq *rt_rq, struct sched_rt_entity *rt_se)
 {
-	rt_se->avg.last_update_time = rt_rq->avg.last_update_time;
-	rt_rq->avg.util_avg += rt_se->avg.util_avg;
+	pelt_align(&rt_se->avg, &rt_rq->avg);
+	rt_se->pelt_attached = true;
 	rt_rq->avg.util_sum += rt_se->avg.util_sum;
-	rt_rq->avg.load_avg += rt_se->avg.load_avg;
 	rt_rq->avg.load_sum += rt_se->avg.load_sum;
+	pelt_publish(&rt_rq->avg, pelt_divider(&rt_rq->avg));
 #ifdef CONFIG_RT_GROUP_SCHED
 	/* Set propagate_avg for task group load propagate */
 	rt_rq->propagate_avg = 1;
@@ -1557,10 +1431,13 @@ attach_entity_load_avg(struct rt_rq *rt_rq, struct sched_rt_entity *rt_se)
  */
 static void detach_entity_load_avg(struct rt_rq *rt_rq, struct sched_rt_entity *rt_se)
 {
-	sub_positive(&rt_rq->avg.util_avg, rt_se->avg.util_avg);
+	if (!rt_se->pelt_attached)
+		return;
+
+	rt_se->pelt_attached = false;
 	sub_positive(&rt_rq->avg.util_sum, rt_se->avg.util_sum);
-	sub_positive(&rt_rq->avg.load_avg, rt_se->avg.load_avg);
 	sub_positive(&rt_rq->avg.load_sum, rt_se->avg.load_sum);
+	pelt_publish(&rt_rq->avg, pelt_divider(&rt_rq->avg));
 #ifdef CONFIG_RT_GROUP_SCHED
 	/* Set propagate_avg for task group load propagate */
 	rt_rq->propagate_avg = 1;
@@ -1630,8 +1507,10 @@ static void __enqueue_rt_entity(struct sched_rt_entity *rt_se, unsigned int flag
 
 	update_rt_load_avg(now, rt_se, rt_rq, cpu_of(rq_of_rt_rq(rt_rq)));
 
-	if (rt_entity_is_task(rt_se) && !rt_se->avg.last_update_time)
-		attach_entity_load_avg(&rq_of_rt_se(rt_se)->rt, rt_se);
+#ifdef CONFIG_SMP
+	if (rt_entity_is_task(rt_se) && !rt_se->pelt_attached && !(flags & ENQUEUE_RESTORE))
+		attach_entity_load_avg(rt_rq, rt_se);
+#endif
 
 	inc_rt_tasks(rt_se, rt_rq);
 }
@@ -1885,7 +1764,7 @@ void set_task_rq_rt(struct sched_rt_entity *rt_se,
 		n_last_update_time = next->avg.last_update_time;
 #endif
 		__update_load_avg(p_last_update_time, cpu_of(rq_of_rt_rq(prev)),
-				&rt_se->avg, 0, 0, NULL);
+				&rt_se->avg, 0, 0);
 
 		rt_se->avg.last_update_time = n_last_update_time;
 	}
@@ -1924,30 +1803,15 @@ static void sync_entity_load_avg(struct sched_rt_entity *rt_se)
 
 	last_update_time = rt_rq_last_update_time(rt_rq);
 	__update_load_avg(last_update_time, cpu_of(rq_of_rt_rq(rt_rq)),
-				&rt_se->avg, 0, 0, NULL);
+				&rt_se->avg, 0, 0);
 }
 
-/*
- * Task first catches up with rt_rq, and then subtract
- * itself from the rt_rq (task must be off the queue now).
- */
 static void remove_entity_load_avg(struct sched_rt_entity *rt_se)
 {
-	struct rt_rq *rt_rq = rt_rq_of_se(rt_se);
-
-	/*
-	 * tasks cannot exit without having gone through wake_up_new_task() ->
-	 * post_init_entity_util_avg() which will have added things to the
-	 * rt_rq, so we can remove unconditionally.
-	 *
-	 * Similarly for groups, they will have passed through
-	 * post_init_entity_util_avg() before unregister_sched_fair_group()
-	 * calls this.
-	 */
-
-	sync_entity_load_avg(rt_se);
-	atomic_long_add(rt_se->avg.load_avg, &rt_rq->removed_load_avg);
-	atomic_long_add(rt_se->avg.util_avg, &rt_rq->removed_util_avg);
+	if (rt_se->pelt_attached) {
+		pelt_queue_removed(&rt_rq_of_se(rt_se)->removed, &rt_se->avg, false);
+		rt_se->pelt_attached = false;
+	}
 }
 
 static void attach_task_rt_rq(struct task_struct *p)
@@ -1972,14 +1836,16 @@ static void detach_task_rt_rq(struct task_struct *p)
 
 static void migrate_task_rq_rt(struct task_struct *p)
 {
-	/*
-	 * As for fair, we are supposed to update the task to "current" time,
-	 * then its up to date and ready to go to new CPU/rt_rq. But we have
-	 * difficulty in getting what current time is, so simply throw away the
-	 * out-of-date time. This will result in the wakee task is less
-	 * decayed, but giving the wakee more load sounds not bad.
-	 */
-	remove_entity_load_avg(&p->rt);
+	if (task_on_rq_migrating(p)) {
+		struct rq *rq = task_rq(p);
+
+		lockdep_assert_held(&rq->lock);
+		update_rq_clock(rq);
+		detach_task_rt_rq(p);
+	} else {
+		remove_entity_load_avg(&p->rt);
+		sync_entity_load_avg(&p->rt);
+	}
 
 	/* Tell new CPU we are migrated */
 	p->rt.avg.last_update_time = 0;
@@ -2118,6 +1984,7 @@ void init_rt_entity_runnable_average(struct sched_rt_entity *rt_se)
 	struct sched_avg *sa = &rt_se->avg;
 
 	sa->last_update_time = 0;
+	rt_se->pelt_attached = false;
 	/*
 	 * sched_avg's period_contrib should be strictly less then 1024, so
 	 * we give it 1023 to make sure it is almost a period (1024us), and
@@ -2790,9 +2657,11 @@ retry:
 		goto retry;
 	}
 
+	next_task->on_rq = TASK_ON_RQ_MIGRATING;
 	deactivate_task(rq, next_task, 0);
 	set_task_cpu(next_task, lowest_rq->cpu);
 	activate_task(lowest_rq, next_task, 0);
+	next_task->on_rq = TASK_ON_RQ_QUEUED;
 	ret = 1;
 
 	resched_curr(lowest_rq);
@@ -3044,9 +2913,11 @@ static void pull_rt_task(struct rq *this_rq)
 
 			resched = true;
 
+			p->on_rq = TASK_ON_RQ_MIGRATING;
 			deactivate_task(src_rq, p, 0);
 			set_task_cpu(p, this_cpu);
 			activate_task(this_rq, p, 0);
+			p->on_rq = TASK_ON_RQ_QUEUED;
 			/*
 			 * We continue with the search, just in
 			 * case there's an even higher prio task
@@ -3137,9 +3008,6 @@ void __init init_sched_rt_class(void)
 }
 #endif /* CONFIG_SMP */
 
-extern
-void copy_sched_avg(struct sched_avg *from, struct sched_avg *to, unsigned int ratio);
-
 /*
  * When switching a task to RT, we may overload the runqueue
  * with RT tasks. In this case we try to push them off to
@@ -3147,7 +3015,10 @@ void copy_sched_avg(struct sched_avg *from, struct sched_avg *to, unsigned int r
  */
 static void switched_to_rt(struct rq *rq, struct task_struct *p)
 {
-	copy_sched_avg(&p->se.avg, &p->rt.avg, sched_switch_to_rt_load_ratio);
+#ifdef CONFIG_SMP
+	pelt_copy(&p->se.avg, &p->rt.avg, sched_switch_to_rt_load_ratio);
+	attach_task_rt_rq(p);
+#endif
 	/*
 	 * If we are already running, then there's nothing
 	 * that needs to be done. But if we are not running

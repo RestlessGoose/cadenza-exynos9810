@@ -436,16 +436,23 @@ struct cfs_bandwidth { };
 
 #endif	/* CONFIG_CGROUP_SCHED */
 
-/* CFS-related fields in a runqueue */
-#if defined(CONFIG_SMP) && !defined(CONFIG_SCHED_HMP)
-struct cfs_pelt_removal {
+#ifdef CONFIG_SMP
+struct pelt_removed_sums {
 	u64 load_sum, util_sum;
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	u64 class_sum[EMS_CLASS_COUNT];
 #endif
 };
+
+struct pelt_removed {
+	raw_spinlock_t lock;
+	u64 clock;
+	bool pending;
+	struct pelt_removed_sums sum;
+};
 #endif
 
+/* CFS-related fields in a runqueue */
 struct cfs_rq {
 	struct load_weight load;
 	unsigned int nr_running, h_nr_running;
@@ -487,12 +494,7 @@ struct cfs_rq {
 #ifdef CONFIG_SCHED_HMP
 	atomic_long_t removed_load_avg, removed_util_avg;
 #else
-	struct {
-		raw_spinlock_t lock;
-		u64 clock;
-		bool pending;
-		struct cfs_pelt_removal sum;
-	} removed;
+	struct pelt_removed removed;
 #endif
 #ifndef CONFIG_64BIT
 	u64 load_last_update_time_copy;
@@ -573,8 +575,7 @@ struct rt_rq {
 	struct plist_head pushable_tasks;
 	struct sched_avg avg;
 	struct sched_rt_entity *curr;
-	atomic_long_t removed_util_avg;
-	atomic_long_t removed_load_avg;
+	struct pelt_removed removed;
 
 #ifdef HAVE_RT_PUSH_IPI
 	int push_flags;

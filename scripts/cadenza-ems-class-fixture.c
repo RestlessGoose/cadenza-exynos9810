@@ -9,10 +9,8 @@
 #include "native-policy.h"
 
 #define U32_MAX UINT32_MAX
-#define LOAD_AVG_MAX 47742
-#define LOAD_AVG_PERIOD 32
-#define LOAD_AVG_MAX_N 345
 #define SCHED_CAPACITY_SHIFT 10
+#define CONFIG_SMP 1
 #define CONFIG_SCHED_EMS 1
 #define CONFIG_SCHED_EMS_USS_SSE 1
 #define WRITE_ONCE(x, v) ((x) = (v))
@@ -21,6 +19,8 @@
 #define unlikely(x) (x)
 #define min(a, b) ((a) < (b) ? (a) : (b))
 #define div_u64(a, b) ((a) / (b))
+#define div_u64_rem(a, b, r) (*(r) = (a) % (b), (a) / (b))
+#define mul_u64_u32_div(a, b, c) ((u64)((__uint128_t)(a) * (b) / (c)))
 #define raw_spin_lock(lock) do {} while (0)
 #define raw_spin_unlock(lock) do {} while (0)
 #define raw_spin_lock_irqsave(lock, flags) do { (flags) = 0; } while (0)
@@ -60,18 +60,20 @@ struct rq {
 	struct task_struct *curr;
 };
 
-struct cfs_pelt_removal {
+struct pelt_removed_sums {
 	u64 load_sum, util_sum;
 	u64 class_sum[EMS_CLASS_COUNT];
 };
 
+struct pelt_removed {
+	u64 clock;
+	bool pending;
+	struct pelt_removed_sums sum;
+};
+
 struct cfs_rq {
 	struct sched_avg avg;
-	struct {
-		u64 clock;
-		bool pending;
-		struct cfs_pelt_removal sum;
-	} removed;
+	struct pelt_removed removed;
 	u64 runnable_load_sum;
 	unsigned long runnable_load_avg;
 	u64 throttled_clock_task, throttled_clock_task_time;
@@ -93,6 +95,7 @@ static unsigned int ems_cpu_class_capacity[8][EMS_CLASS_COUNT];
 
 #include "pelt.h"
 
+#include "sched-pelt.inc"
 #include "class-accounting.inc"
 
 static unsigned int fixture_class_capacity[8][EMS_CLASS_COUNT];
@@ -126,44 +129,44 @@ static void check_history(void)
 	struct cfs_rq source = {};
 	struct sched_avg leaving = {};
 	u64 before;
-	u32 prev;
+	u32 prev, divider = pelt_divider(&leaving);
 
 	/* A runnable task can wait without accruing running time. */
-	ems_pelt_update(&task, EMS_SSE, 0, 1, 50000 * 500);
-	ems_pelt_update(&runnable, EMS_SSE, 0, 1, 50000 * 512);
+	ems_pelt_update(&task, EMS_SSE, 1, 50000 * 500, divider);
+	ems_pelt_update(&runnable, EMS_SSE, 1, 50000 * 512, divider);
 	assert(!task.sum[EMS_USS]);
 	assert(ems_pelt_sse(runnable.avg) > ems_pelt_sse(task.avg));
 
 	/* Close the SSE window at exec, then accrue new work in USS only. */
 	prev = task.sum[EMS_SSE];
-	ems_pelt_update(&task, EMS_USS, 0, 32, 50000 * 300);
-	ems_pelt_update(&runnable, EMS_USS, 0, 32, 50000 * 300);
+	ems_pelt_update(&task, EMS_USS, 32, 50000 * 300, divider);
+	ems_pelt_update(&runnable, EMS_USS, 32, 50000 * 300, divider);
 	assert(ems_pelt_uss(task.avg) && ems_pelt_sse(task.avg));
 	assert(ems_pelt_uss(runnable.avg) && ems_pelt_sse(runnable.avg));
 	assert(task.sum[EMS_SSE] == decay_load(prev, 32));
 
 	/* A forked child starts with independent, empty history. */
 	assert(!child.avg && !child.sum[EMS_USS] && !child.sum[EMS_SSE]);
-	ems_pelt_update(&child, EMS_USS, 0, 1, 50000 * 100);
+	ems_pelt_update(&child, EMS_USS, 1, 50000 * 100, divider);
 	assert(!ems_pelt_sse(child.avg) && ems_pelt_sse(task.avg));
 
 	/* A cgroup move subtracts and reattaches the whole running vector. */
-	ems_pelt_attach(&leaf, &task);
-	ems_pelt_sub(&leaf, ems_pelt_pair(task.sum[EMS_USS], task.sum[EMS_SSE]));
-	ems_pelt_attach(&dest, &task);
+	ems_pelt_attach(&leaf, &task, divider);
+	ems_pelt_sub(&leaf, ems_pelt_pair(task.sum[EMS_USS], task.sum[EMS_SSE]), divider);
+	ems_pelt_attach(&dest, &task, divider);
 	assert(!leaf.avg);
 	assert(dest.sum[EMS_USS] == task.sum[EMS_USS] && dest.sum[EMS_SSE] == task.sum[EMS_SSE]);
 
 	/* Drain each deferred removal without disturbing the other entity. */
-	ems_pelt_update(&sibling, EMS_SSE, 0, 1, 50000 * 200);
-	ems_pelt_attach(&dest, &sibling);
+	ems_pelt_update(&sibling, EMS_SSE, 1, 50000 * 200, divider);
+	ems_pelt_attach(&dest, &sibling, divider);
 	source.avg.ems_running = dest;
 	leaving.ems_running = task;
-	queue_cfs_pelt_removal(&source, &leaving);
+	pelt_queue_removed(&source.removed, &leaving, true);
 	assert(drain_cfs_pelt_removal(&source, 0));
 	assert(source.avg.ems_running.avg == sibling.avg);
 	leaving.ems_running = sibling;
-	queue_cfs_pelt_removal(&source, &leaving);
+	pelt_queue_removed(&source.removed, &leaving, true);
 	assert(drain_cfs_pelt_removal(&source, 0));
 	dest = source.avg.ems_running;
 	assert(!dest.avg);
@@ -171,19 +174,19 @@ static void check_history(void)
 	/* Saturating addition never carries from USS to SSE. */
 	before = ems_pelt_add_pair(ems_pelt_pair(U32_MAX, 4), 1, 3);
 	assert(ems_pelt_uss(before) == U32_MAX && ems_pelt_sse(before) == 7);
-	ems_pelt_sub(&dest, before);
+	ems_pelt_sub(&dest, before, divider);
 	assert(!dest.avg);
 
 	/* Wakeup ages both signals. A long sleep leaves no prior demand. */
 	prev = task.sum[EMS_USS];
-	ems_pelt_update(&task, -1, 1000, 32, 1000);
+	ems_pelt_update(&task, -1, 32, 1000, divider);
 	assert(task.sum[EMS_USS] == decay_load(prev, 32));
-	ems_pelt_update(&task, -1, 0, 3000, 0);
-	ems_pelt_update(&runnable, -1, 0, 3000, 0);
+	ems_pelt_update(&task, -1, 3000, 0, divider);
+	ems_pelt_update(&runnable, -1, 3000, 0, divider);
 	assert(!task.avg && !runnable.avg);
 
 	leaf.sum[EMS_USS] = U32_MAX;
-	ems_pelt_attach(&leaf, &child);
+	ems_pelt_attach(&leaf, &child, divider);
 	assert(leaf.sum[EMS_USS] == U32_MAX);
 }
 

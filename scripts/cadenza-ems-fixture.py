@@ -310,14 +310,13 @@ def main():
         )
         subprocess.run([binary], check=True)
 
-        start = fair.index("static const u32 runnable_avg_yN_inv")
-        end = fair.index("/*", start)
-        decay = fair.split("u64 decay_load(u64 val, u64 n)", 1)[1].split("\n}\n", 1)[0]
-        accounting = fair.split("static inline void ems_accumulate_runnable(", 1)[1]
+        pelt = (ROOT / "kernel/sched/pelt.h").read_text()
+        accounting_start = fair.index("static inline void ems_accumulate_runnable(")
+        accounting_end = fair.index("\n}\n", accounting_start) + 3
+        accounting = fair[accounting_start:accounting_end]
         (tmp / "accounting.inc").write_text(
-            fair[start:end] + "u64 decay_load(u64 val, u64 n)" + decay + "\n}\n"
-            + "static inline void ems_accumulate_runnable("
-            + accounting.split("\n}\n", 1)[0] + "\n}\n"
+            pelt[pelt.index("#define LOAD_AVG_PERIOD"):pelt.index("/* Round phase conversions")]
+            + accounting
         )
         subprocess.run(
             cc + ["-std=gnu11", "-O2", "-I", tmp,
@@ -328,31 +327,26 @@ def main():
 
         split_start = fair.index("static inline void ems_pelt_publish(")
         split_end = fair.index("\n#endif", split_start)
-        pelt_start = fair.index("static const u32 runnable_avg_yN_inv")
-        pelt_end = fair.index("#ifdef CONFIG_FREQVAR_TUNE", pelt_start)
         update_end = fair.index("/*\n * Signed add", split_end)
         clock_start = fair.index("static inline u64 cfs_rq_clock_task(struct cfs_rq *cfs_rq)\n{")
         clock_end = fair.index("\n}", clock_start) + 2
         drain_start = fair.index("static bool drain_cfs_pelt_removal(")
         drain_end = fair.index("\n}\n", drain_start) + 3
-        queue_start = fair.index("static void queue_cfs_pelt_removal(")
-        queue_end = fair.index("\n}\n", queue_start) + 3
+        (tmp / "sched-pelt.inc").write_text(pelt)
         (tmp / "class-accounting.inc").write_text(
-            fair[pelt_start:pelt_end]
-            + "static inline void ems_accumulate_runnable("
-            + accounting.split("\n}\n", 1)[0] + "\n}\n"
+            "#define cap_scale(v, s) ((v)*(s) >> SCHED_CAPACITY_SHIFT)\n"
+            + accounting
             + fair[split_start:split_end]
             + fair[split_end + len("\n#endif"):update_end]
             + fair[clock_start:clock_end] + "\n"
             + fair[drain_start:drain_end]
-            + fair[queue_start:queue_end]
         )
         # Accounting helpers execute on the host. Check how the kernel lifecycle
         # wires them to the existing CFS migration, exit, and hierarchy hooks.
         assert fair.index("update_load_avg(se, UPDATE_TG);", fair.index("void sched_ems_exec(")) < fair.index(
             "WRITE_ONCE(p->se.ems_class, class);")
-        assert "ems_pelt_attach(&cfs_rq->avg.ems_running, &se->avg.ems_running);" in fair
-        assert "queue_cfs_pelt_removal(cfs_rq_of(se), &se->avg);" in fair
+        assert "ems_pelt_attach(&rq_avg->ems_running, &sa->ems_running, to);" in fair
+        assert "pelt_queue_removed(&cfs_rq_of(se)->removed, &se->avg, true);" in fair
         assert "drain_cfs_pelt_removal(cfs_rq, now)" in fair
         assert "ems_propagate_class(cfs_rq, se);" in fair
         dispatch = fair[fair.index("/* The native dispatcher owns wakes;"):]

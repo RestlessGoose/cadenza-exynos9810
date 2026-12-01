@@ -1644,6 +1644,7 @@ struct sched_rt_entity {
 	struct rt_rq		*my_q;
 #endif
 #ifdef CONFIG_SMP
+	bool			pelt_attached;
 	/*
 	 * Per entity load average tracking.
 	 *
