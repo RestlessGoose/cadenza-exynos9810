@@ -2,6 +2,7 @@
 #ifndef _LINUX_PSI_TYPES_H
 #define _LINUX_PSI_TYPES_H
 
+#include <linux/mutex.h>
 #include <linux/seqlock.h>
 #include <linux/timer.h>
 #include <linux/types.h>
@@ -82,6 +83,8 @@ struct psi_window {
 };
 
 struct psi_trigger {
+	struct psi_group *group;
+	struct kernfs_open_file *of;
 	struct list_head node;
 	enum psi_states state;
 	u64 threshold;
@@ -95,6 +98,11 @@ struct psi_trigger {
 };
 
 struct psi_group {
+#ifdef CONFIG_CGROUPS
+	struct psi_group *parent;
+	unsigned int depth;
+#endif
+
 	/* Protects data updated during an aggregation */
 	struct mutex stat_lock;
 

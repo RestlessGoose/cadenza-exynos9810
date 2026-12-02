@@ -498,6 +498,9 @@ config PSI
 	  Track CPU, memory and I/O contention and report the share of time
 	  tasks spend stalled in /proc/pressure/{cpu,memory,io}.
 
+	  With cgroups, the v2 hierarchy also exposes cpu.pressure,
+	  memory.pressure and io.pressure for each cgroup subtree.
+
 	  For details see Documentation/accounting/psi.txt.
 
 	  Say N if unsure.

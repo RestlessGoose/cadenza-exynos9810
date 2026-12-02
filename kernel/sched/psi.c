@@ -130,6 +130,8 @@
 
 #include "../workqueue_internal.h"
 #include <linux/capability.h>
+#include <linux/cgroup.h>
+#include <linux/kernfs.h>
 #include <linux/kthread.h>
 #include <linux/poll.h>
 #include <linux/seq_file.h>
@@ -162,6 +164,7 @@ __setup("psi=", setup_psi);
 #define WINDOW_MIN_US	500000
 #define WINDOW_MAX_US	10000000
 #define UPDATES_PER_WINDOW	10
+#define PSI_TRIGGER_BUFSIZE	32
 
 /* Sampling frequency in nanoseconds */
 static u64 psi_period __read_mostly;
@@ -501,8 +504,15 @@ static void psi_update_triggers(struct psi_group *group, u64 now)
 
 		t->pending_event = false;
 		t->last_event = now;
-		if (cmpxchg(&t->event, 0, 1) == 0)
+		if (cmpxchg(&t->event, 0, 1) == 0) {
+#ifdef CONFIG_CGROUPS
+			if (t->of) {
+				kernfs_notify(t->of->kn);
+				continue;
+			}
+#endif
 			wake_up_interruptible_poll(&t->event_wait, POLLPRI);
+		}
 	}
 }
 
@@ -609,7 +619,8 @@ static void record_times(struct psi_group_cpu *groupc, int cpu,
 }
 
 static void psi_group_change(struct psi_group *group, int cpu,
-			     unsigned int clear, unsigned int set)
+			     unsigned int clear, unsigned int set,
+			     bool wake_clock)
 {
 	struct psi_group_cpu *groupc;
 	unsigned int t, m, poll_states;
@@ -655,11 +666,47 @@ static void psi_group_change(struct psi_group *group, int cpu,
 
 	if (poll || (poll_states && psi_poll_stalled(groupc->tasks, poll_states)))
 		psi_schedule_poll(group, 1, false);
+
+	/* Use a timer, since this path runs under the rq lock. */
+	if (wake_clock && !delayed_work_pending(&group->clock_work))
+		schedule_delayed_work(&group->clock_work, PSI_FREQ);
 }
+
+#ifdef CONFIG_CGROUPS
+struct psi_group *psi_cgroup(struct cgroup *cgrp)
+{
+	return cgrp && cgrp->psi ? cgrp->psi : &psi_system;
+}
+
+static struct psi_group *psi_cset(struct css_set *cset)
+{
+	return psi_cgroup(cset ? READ_ONCE(cset->dfl_cgrp) : NULL);
+}
+
+static struct psi_group *psi_task_group(struct task_struct *task)
+{
+	return psi_cset(task_css_set(task));
+}
+
+static struct psi_group *psi_parent(struct psi_group *group)
+{
+	return group->parent;
+}
+#else
+static struct psi_group *psi_task_group(struct task_struct *task)
+{
+	return &psi_system;
+}
+
+static struct psi_group *psi_parent(struct psi_group *group)
+{
+	return NULL;
+}
+#endif
 
 void psi_task_change(struct rq *rq, struct task_struct *task, int clear, int set)
 {
-	struct psi_group *group = &psi_system;
+	struct psi_group *group;
 	bool wake_clock = true;
 
 	lockdep_assert_held(&rq->lock);
@@ -684,25 +731,108 @@ void psi_task_change(struct rq *rq, struct task_struct *task, int clear, int set
 		     wq_worker_last_func(task) == psi_update_work))
 		wake_clock = false;
 
-	psi_group_change(group, cpu_of(rq), clear, set);
-	/* A nonzero delay arms a timer without waking a worker under rq->lock. */
-	if (wake_clock && !delayed_work_pending(&group->clock_work))
-		schedule_delayed_work(&group->clock_work, PSI_FREQ);
+	rcu_read_lock();
+	for (group = psi_task_group(task); group; group = psi_parent(group))
+		psi_group_change(group, cpu_of(rq), clear, set, wake_clock);
+	rcu_read_unlock();
 }
 
 void psi_memstall_tick(struct rq *rq)
 {
 	int cpu = cpu_of(rq);
-	struct psi_group_cpu *groupc = per_cpu_ptr(psi_system.pcpu, cpu);
+	struct psi_group *group;
 
 	lockdep_assert_held(&rq->lock);
-	write_seqcount_begin(&groupc->seq);
-	record_times(groupc, cpu, true);
-	write_seqcount_end(&groupc->seq);
+	rcu_read_lock();
+	for (group = psi_task_group(rq->curr); group; group = psi_parent(group)) {
+		struct psi_group_cpu *groupc = per_cpu_ptr(group->pcpu, cpu);
 
-	if (READ_ONCE(psi_system.poll_states) & BIT(PSI_MEM_FULL))
-		psi_schedule_poll(&psi_system, 1, false);
+		write_seqcount_begin(&groupc->seq);
+		record_times(groupc, cpu, true);
+		write_seqcount_end(&groupc->seq);
+
+		if (READ_ONCE(group->poll_states) & BIT(PSI_MEM_FULL))
+			psi_schedule_poll(group, 1, false);
+	}
+	rcu_read_unlock();
 }
+
+#ifdef CONFIG_CGROUPS
+int psi_cgroup_alloc(struct cgroup *cgrp, struct cgroup *parent)
+{
+	struct psi_group *group;
+
+	if (static_branch_likely(&psi_disabled))
+		return 0;
+
+	group = kzalloc(sizeof(*group), GFP_KERNEL);
+	if (!group)
+		return -ENOMEM;
+
+	group->pcpu = alloc_percpu(struct psi_group_cpu);
+	if (!group->pcpu) {
+		kfree(group);
+		return -ENOMEM;
+	}
+	group->parent = psi_cgroup(parent);
+	group->depth = cgrp->level;
+	group_init(group);
+	cgrp->psi = group;
+	return 0;
+}
+
+void psi_cgroup_free(struct cgroup *cgrp)
+{
+	struct psi_group *group = cgrp->psi;
+
+	if (!group)
+		return;
+
+	/* Kernfs drain already destroyed the triggers and stopped the monitor. */
+	WARN_ON_ONCE(!list_empty(&group->triggers));
+	cancel_delayed_work_sync(&group->clock_work);
+	free_percpu(group->pcpu);
+	kfree(group);
+}
+
+void psi_cgroup_move_task(struct task_struct *task, struct css_set *to)
+{
+	struct psi_group *src, *dst;
+	struct rq_flags rf;
+	struct rq *rq;
+	unsigned int flags;
+
+	if (static_branch_likely(&psi_disabled))
+		goto assign;
+
+	/* The cgroup core serializes css_set changes with css_set_lock. */
+	src = psi_cset(task_css_set(task));
+	dst = psi_cset(to);
+	if (src == dst)
+		goto assign;
+
+	rq = task_rq_lock(task, &rf);
+	flags = task->psi_flags;
+	if (flags) {
+		/* Use the charged state and leave shared ancestors untouched. */
+		while (src != dst) {
+			if (src->depth >= dst->depth) {
+				psi_group_change(src, cpu_of(rq), flags, 0, true);
+				src = src->parent;
+			} else {
+				psi_group_change(dst, cpu_of(rq), 0, flags, true);
+				dst = dst->parent;
+			}
+		}
+	}
+	rcu_assign_pointer(task->cgroups, to);
+	task_rq_unlock(rq, task, &rf);
+	return;
+
+assign:
+	rcu_assign_pointer(task->cgroups, to);
+}
+#endif
 
 /**
  * psi_memstall_enter - mark the beginning of a memory stall section
@@ -753,7 +883,7 @@ void psi_memstall_leave(unsigned long *flags)
 	local_irq_restore(irqflags);
 }
 
-static int psi_show(struct seq_file *m, struct psi_group *group, enum psi_res res)
+int psi_show(struct seq_file *m, struct psi_group *group, enum psi_res res)
 {
 	int full;
 
@@ -822,15 +952,22 @@ static int psi_cpu_open(struct inode *inode, struct file *file)
 	return psi_open(file, psi_cpu_show);
 }
 
-static struct psi_trigger *psi_trigger_create(char *buf, enum psi_res res)
+struct psi_trigger *psi_trigger_create(struct psi_group *group, char *buf,
+				       size_t count, enum psi_res res,
+				       struct kernfs_open_file *of)
 {
-	struct psi_group *group = &psi_system;
 	struct sched_param param = { .sched_priority = 1 };
 	struct task_struct *task;
 	struct psi_trigger *t;
 	char *kind, *threshold;
 	u32 threshold_us, window_us;
 	int state = res * 2;
+
+	if (static_branch_likely(&psi_disabled))
+		return ERR_PTR(-EOPNOTSUPP);
+	if (!count || count >= PSI_TRIGGER_BUFSIZE ||
+	    strnlen(buf, count) < count - 1)
+		return ERR_PTR(-EINVAL);
 
 	buf = strim(buf);
 	kind = strsep(&buf, " \t");
@@ -852,10 +989,13 @@ static struct psi_trigger *psi_trigger_create(char *buf, enum psi_res res)
 	t = kzalloc(sizeof(*t), GFP_KERNEL);
 	if (!t)
 		return ERR_PTR(-ENOMEM);
+	t->group = group;
+	t->of = of;
 	t->state = state;
 	t->threshold = (u64)threshold_us * NSEC_PER_USEC;
 	t->win.size = (u64)window_us * NSEC_PER_USEC;
-	init_waitqueue_head(&t->event_wait);
+	if (!of)
+		init_waitqueue_head(&t->event_wait);
 
 	mutex_lock(&group->monitor_lock);
 	mutex_lock(&group->trigger_lock);
@@ -889,9 +1029,9 @@ err_unlock:
 	return ERR_CAST(task);
 }
 
-static void psi_trigger_destroy(struct psi_trigger *t)
+void psi_trigger_destroy(struct psi_trigger *t)
 {
-	struct psi_group *group = &psi_system;
+	struct psi_group *group = t->group;
 	struct task_struct *task = NULL;
 	struct psi_trigger *other;
 	unsigned int states = 0;
@@ -901,6 +1041,11 @@ static void psi_trigger_destroy(struct psi_trigger *t)
 	mutex_lock(&group->trigger_lock);
 
 	list_del(&t->node);
+#ifdef CONFIG_CGROUPS
+	/* Wake pollers draining an inactive file on its kernfs wait queue. */
+	if (t->of)
+		kernfs_notify(t->of->kn);
+#endif
 	list_for_each_entry(other, &group->triggers, node) {
 		states |= BIT(other->state);
 		period = min(period, div_u64(other->win.size, UPDATES_PER_WINDOW));
@@ -932,7 +1077,7 @@ static ssize_t psi_write(struct file *file, const char __user *user_buf,
 {
 	struct seq_file *seq = file->private_data;
 	struct psi_trigger *t;
-	char buf[32];
+	char buf[PSI_TRIGGER_BUFSIZE];
 	ssize_t ret;
 
 	if (static_branch_likely(&psi_disabled))
@@ -941,15 +1086,13 @@ static ssize_t psi_write(struct file *file, const char __user *user_buf,
 		return -EINVAL;
 	if (copy_from_user(buf, user_buf, count))
 		return -EFAULT;
-	if (strnlen(buf, count) < count - 1)
-		return -EINVAL;
 	buf[count] = '\0';
 
 	mutex_lock(&seq->lock);
 	if (seq->private) {
 		ret = -EBUSY;
 	} else {
-		t = psi_trigger_create(buf, res);
+		t = psi_trigger_create(&psi_system, buf, count, res, NULL);
 		if (IS_ERR(t)) {
 			ret = PTR_ERR(t);
 		} else {
@@ -979,19 +1122,31 @@ static ssize_t psi_cpu_write(struct file *file, const char __user *buf,
 	return psi_write(file, buf, count, PSI_CPU);
 }
 
-static unsigned int psi_fop_poll(struct file *file, poll_table *wait)
+unsigned int psi_trigger_poll(struct psi_trigger *t, struct file *file,
+			      poll_table *wait)
 {
-	struct seq_file *seq = file->private_data;
-	struct psi_trigger *t = smp_load_acquire(&seq->private);
 	unsigned int mask = DEFAULT_POLLMASK;
 
 	if (!t)
 		return mask | POLLERR | POLLPRI;
 
-	poll_wait(file, &t->event_wait, wait);
+#ifdef CONFIG_CGROUPS
+	if (t->of)
+		kernfs_generic_poll(t->of, wait);
+	else
+#endif
+		poll_wait(file, &t->event_wait, wait);
+
 	if (cmpxchg(&t->event, 1, 0) == 1)
 		mask |= POLLPRI;
 	return mask;
+}
+
+static unsigned int psi_fop_poll(struct file *file, poll_table *wait)
+{
+	struct seq_file *seq = file->private_data;
+
+	return psi_trigger_poll(smp_load_acquire(&seq->private), file, wait);
 }
 
 static int psi_fop_release(struct inode *inode, struct file *file)

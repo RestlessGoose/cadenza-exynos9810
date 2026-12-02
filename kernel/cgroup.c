@@ -28,6 +28,7 @@
 
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
+#include <linux/psi.h>
 #include <linux/cgroup.h>
 #include <linux/cred.h>
 #include <linux/ctype.h>
@@ -781,7 +782,11 @@ static void css_set_move_task(struct task_struct *task,
 		 */
 		WARN_ON_ONCE(task->flags & PF_EXITING);
 
+#ifdef CONFIG_PSI
+		psi_cgroup_move_task(task, to_cset);
+#else
 		rcu_assign_pointer(task->cgroups, to_cset);
+#endif
 		list_add_tail(&task->cg_list, use_mg_tasks ? &to_cset->mg_tasks :
 							     &to_cset->tasks);
 	}
@@ -3551,6 +3556,56 @@ static int cgroup_events_show(struct seq_file *seq, void *v)
 	return 0;
 }
 
+#ifdef CONFIG_PSI
+static int cgroup_pressure_open(struct kernfs_open_file *of)
+{
+	if ((of->file->f_mode & FMODE_WRITE) && !capable(CAP_SYS_RESOURCE))
+		return -EPERM;
+	return 0;
+}
+
+static int cgroup_pressure_show(struct seq_file *seq, void *v)
+{
+	struct cgroup *cgrp = seq_css(seq)->cgroup;
+
+	return psi_show(seq, psi_cgroup(cgrp), seq_cft(seq)->private);
+}
+
+static ssize_t cgroup_pressure_write(struct kernfs_open_file *of, char *buf,
+				     size_t count, loff_t off)
+{
+	struct cgroup *cgrp = of->kn->parent->priv;
+	struct cftype *cft = of->kn->priv;
+	struct psi_trigger *t;
+
+	/* kernfs serializes writes and pins the cgroup until we return. */
+	if (of->priv)
+		return -EBUSY;
+	t = psi_trigger_create(psi_cgroup(cgrp), buf, count, cft->private, of);
+	if (IS_ERR(t))
+		return PTR_ERR(t);
+	smp_store_release(&of->priv, t);
+	return count;
+}
+
+static unsigned int cgroup_pressure_poll(struct kernfs_open_file *of,
+					struct poll_table_struct *wait)
+{
+	return psi_trigger_poll(smp_load_acquire(&of->priv), of->file, wait);
+}
+
+static void cgroup_pressure_release(struct kernfs_open_file *of)
+{
+	struct psi_trigger *t = of->priv;
+
+	/* Active operations are drained; the kernfs wait queue stays alive. */
+	if (t) {
+		of->priv = NULL;
+		psi_trigger_destroy(t);
+	}
+}
+#endif
+
 static ssize_t cgroup_file_write(struct kernfs_open_file *of, char *buf,
 				 size_t nbytes, loff_t off)
 {
@@ -3760,6 +3815,11 @@ restart:
 			continue;
 		if ((cft->flags & CFTYPE_ONLY_ON_ROOT) && cgroup_parent(cgrp))
 			continue;
+#ifdef CONFIG_PSI
+		if ((cft->flags & __CFTYPE_PSI) &&
+		    static_branch_likely(&psi_disabled))
+			continue;
+#endif
 
 		if (is_add) {
 			ret = cgroup_add_file(css, cgrp, cft);
@@ -4974,6 +5034,38 @@ static struct cftype cgroup_dfl_base_files[] = {
 		.file_offset = offsetof(struct cgroup, events_file),
 		.seq_show = cgroup_events_show,
 	},
+#ifdef CONFIG_PSI
+	{
+		.name = "cpu.pressure",
+		.flags = __CFTYPE_PSI,
+		.private = PSI_CPU,
+		.open = cgroup_pressure_open,
+		.release = cgroup_pressure_release,
+		.poll = cgroup_pressure_poll,
+		.seq_show = cgroup_pressure_show,
+		.write = cgroup_pressure_write,
+	},
+	{
+		.name = "memory.pressure",
+		.flags = __CFTYPE_PSI,
+		.private = PSI_MEM,
+		.open = cgroup_pressure_open,
+		.release = cgroup_pressure_release,
+		.poll = cgroup_pressure_poll,
+		.seq_show = cgroup_pressure_show,
+		.write = cgroup_pressure_write,
+	},
+	{
+		.name = "io.pressure",
+		.flags = __CFTYPE_PSI,
+		.private = PSI_IO,
+		.open = cgroup_pressure_open,
+		.release = cgroup_pressure_release,
+		.poll = cgroup_pressure_poll,
+		.seq_show = cgroup_pressure_show,
+		.write = cgroup_pressure_write,
+	},
+#endif
 	{ }	/* terminate */
 };
 
@@ -5077,6 +5169,7 @@ static void css_free_work_fn(struct work_struct *work)
 			 * that the parent won't be destroyed before its
 			 * children.
 			 */
+			psi_cgroup_free(cgrp);
 			cgroup_put(cgroup_parent(cgrp));
 			kernfs_put(cgrp->kn);
 			kfree(cgrp);
@@ -5319,6 +5412,12 @@ static struct cgroup *cgroup_create(struct cgroup *parent)
 	cgrp->root = root;
 	cgrp->level = level;
 
+	if (cgroup_on_dfl(cgrp)) {
+		ret = psi_cgroup_alloc(cgrp, parent);
+		if (ret)
+			goto out_idr_remove;
+	}
+
 	for (tcgrp = cgrp; tcgrp; tcgrp = cgroup_parent(tcgrp))
 		cgrp->ancestor_ids[tcgrp->level] = tcgrp->id;
 
@@ -5355,6 +5454,8 @@ static struct cgroup *cgroup_create(struct cgroup *parent)
 
 	return cgrp;
 
+out_idr_remove:
+	cgroup_idr_remove(&root->cgroup_idr, cgrp->id);
 out_cancel_ref:
 	percpu_ref_exit(&cgrp->self.refcnt);
 out_free_cgrp:

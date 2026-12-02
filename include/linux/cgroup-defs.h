@@ -28,6 +28,7 @@ struct kernfs_node;
 struct kernfs_ops;
 struct kernfs_open_file;
 struct poll_table_struct;
+struct psi_group;
 struct seq_file;
 
 #define MAX_CGROUP_TYPE_NAMELEN 32
@@ -79,6 +80,7 @@ enum {
 	/* internal flags, do not use outside cgroup core proper */
 	__CFTYPE_ONLY_ON_DFL	= (1 << 16),	/* only on default hierarchy */
 	__CFTYPE_NOT_ON_DFL	= (1 << 17),	/* not on default hierarchy */
+	__CFTYPE_PSI		= (1 << 18),	/* only when PSI is enabled */
 };
 
 /*
@@ -305,6 +307,10 @@ struct cgroup {
 
 	/* used to store eBPF programs */
 	struct cgroup_bpf bpf;
+
+#ifdef CONFIG_PSI
+	struct psi_group *psi;
+#endif
 
 	/* ids of the ancestors at each level including self */
 	int ancestor_ids[];
