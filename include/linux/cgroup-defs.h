@@ -27,6 +27,7 @@ struct cgroup_taskset;
 struct kernfs_node;
 struct kernfs_ops;
 struct kernfs_open_file;
+struct poll_table_struct;
 struct seq_file;
 
 #define MAX_CGROUP_TYPE_NAMELEN 32
@@ -388,6 +389,11 @@ struct cftype {
 	struct cgroup_subsys *ss;	/* NULL for cgroup core files */
 	struct list_head node;		/* anchored at ss->cfts */
 	struct kernfs_ops *kf_ops;
+
+	int (*open)(struct kernfs_open_file *of);
+	void (*release)(struct kernfs_open_file *of);
+	unsigned int (*poll)(struct kernfs_open_file *of,
+			     struct poll_table_struct *wait);
 
 	/*
 	 * read_u64() is a shortcut for the common case of returning a

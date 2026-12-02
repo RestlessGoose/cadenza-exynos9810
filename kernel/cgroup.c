@@ -3809,8 +3809,8 @@ static void cgroup_exit_cftypes(struct cftype *cfts)
 	struct cftype *cft;
 
 	for (cft = cfts; cft->name[0] != '\0'; cft++) {
-		/* free copy for custom atomic_write_len, see init_cftypes() */
-		if (cft->max_write_len && cft->max_write_len != PAGE_SIZE)
+		if (cft->kf_ops != &cgroup_kf_ops &&
+		    cft->kf_ops != &cgroup_kf_single_ops)
 			kfree(cft->kf_ops);
 		cft->kf_ops = NULL;
 		cft->ss = NULL;
@@ -3834,17 +3834,18 @@ static int cgroup_init_cftypes(struct cgroup_subsys *ss, struct cftype *cfts)
 		else
 			kf_ops = &cgroup_kf_single_ops;
 
-		/*
-		 * Ugh... if @cft wants a custom max_write_len, we need to
-		 * make a copy of kf_ops to set its atomic_write_len.
-		 */
-		if (cft->max_write_len && cft->max_write_len != PAGE_SIZE) {
+		if (cft->open || cft->release || cft->poll ||
+		    (cft->max_write_len && cft->max_write_len != PAGE_SIZE)) {
 			kf_ops = kmemdup(kf_ops, sizeof(*kf_ops), GFP_KERNEL);
 			if (!kf_ops) {
 				cgroup_exit_cftypes(cfts);
 				return -ENOMEM;
 			}
-			kf_ops->atomic_write_len = cft->max_write_len;
+			if (cft->max_write_len)
+				kf_ops->atomic_write_len = cft->max_write_len;
+			kf_ops->open = cft->open;
+			kf_ops->release = cft->release;
+			kf_ops->poll = cft->poll;
 		}
 
 		cft->kf_ops = kf_ops;
