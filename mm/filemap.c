@@ -9,6 +9,7 @@
  * most "normal" filesystems (but you don't /have/ to use this:
  * the NFS filesystem used to do this differently, for example)
  */
+#include <linux/delayacct.h>
 #include <linux/export.h>
 #include <linux/compiler.h>
 #include <linux/dax.h>
@@ -806,13 +807,38 @@ wait_queue_head_t *page_waitqueue(struct page *page)
 }
 EXPORT_SYMBOL(page_waitqueue);
 
+static int wait_on_page_bit_common(struct page *page,
+				   struct wait_bit_queue *wait,
+				   wait_bit_action_f *action,
+				   unsigned int mode, bool lock)
+{
+	wait_queue_head_t *q = page_waitqueue(page);
+	bool stall = wait->key.bit_nr == PG_locked &&
+		     !PageUptodate(page) && PageWorkingset(page);
+	bool thrashing = stall && !PageSwapBacked(page);
+	int ret;
+
+	if (thrashing)
+		delayacct_thrashing_start();
+
+	if (lock)
+		ret = __wait_on_bit_lock(q, wait, action, mode);
+	else
+		ret = __wait_on_bit(q, wait, action, mode);
+
+	if (thrashing)
+		delayacct_thrashing_end();
+
+	return ret;
+}
+
 void wait_on_page_bit(struct page *page, int bit_nr)
 {
 	DEFINE_WAIT_BIT(wait, &page->flags, bit_nr);
 
 	if (test_bit(bit_nr, &page->flags))
-		__wait_on_bit(page_waitqueue(page), &wait, bit_wait_io,
-							TASK_UNINTERRUPTIBLE);
+		wait_on_page_bit_common(page, &wait, bit_wait_io,
+					TASK_UNINTERRUPTIBLE, false);
 }
 EXPORT_SYMBOL(wait_on_page_bit);
 
@@ -823,8 +849,8 @@ int wait_on_page_bit_killable(struct page *page, int bit_nr)
 	if (!test_bit(bit_nr, &page->flags))
 		return 0;
 
-	return __wait_on_bit(page_waitqueue(page), &wait,
-			     bit_wait_io, TASK_KILLABLE);
+	return wait_on_page_bit_common(page, &wait, bit_wait_io,
+				       TASK_KILLABLE, false);
 }
 
 int wait_on_page_bit_killable_timeout(struct page *page,
@@ -835,8 +861,8 @@ int wait_on_page_bit_killable_timeout(struct page *page,
 	wait.key.timeout = jiffies + timeout;
 	if (!test_bit(bit_nr, &page->flags))
 		return 0;
-	return __wait_on_bit(page_waitqueue(page), &wait,
-			     bit_wait_io_timeout, TASK_KILLABLE);
+	return wait_on_page_bit_common(page, &wait, bit_wait_io_timeout,
+				       TASK_KILLABLE, false);
 }
 EXPORT_SYMBOL_GPL(wait_on_page_bit_killable_timeout);
 
@@ -943,8 +969,8 @@ void __lock_page(struct page *page)
 	struct page *page_head = compound_head(page);
 	DEFINE_WAIT_BIT(wait, &page_head->flags, PG_locked);
 
-	__wait_on_bit_lock(page_waitqueue(page_head), &wait, bit_wait_io,
-							TASK_UNINTERRUPTIBLE);
+	wait_on_page_bit_common(page_head, &wait, bit_wait_io,
+				TASK_UNINTERRUPTIBLE, true);
 }
 EXPORT_SYMBOL(__lock_page);
 
@@ -953,8 +979,8 @@ int __lock_page_killable(struct page *page)
 	struct page *page_head = compound_head(page);
 	DEFINE_WAIT_BIT(wait, &page_head->flags, PG_locked);
 
-	return __wait_on_bit_lock(page_waitqueue(page_head), &wait,
-					bit_wait_io, TASK_KILLABLE);
+	return wait_on_page_bit_common(page_head, &wait, bit_wait_io,
+				       TASK_KILLABLE, true);
 }
 EXPORT_SYMBOL_GPL(__lock_page_killable);
 
