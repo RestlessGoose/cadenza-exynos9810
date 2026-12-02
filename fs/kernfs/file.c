@@ -833,26 +833,35 @@ void kernfs_drain_open_files(struct kernfs_node *kn)
  * to see if it supports poll (Neither 'poll' nor 'select' return
  * an appropriate error code).  When in doubt, set a suitable timeout value.
  */
-static unsigned int kernfs_fop_poll(struct file *filp, poll_table *wait)
+/* The caller holds an active reference to the node. */
+unsigned int kernfs_generic_poll(struct kernfs_open_file *of, poll_table *wait)
 {
-	struct kernfs_open_file *of = kernfs_of(filp);
-	struct kernfs_node *kn = filp->f_path.dentry->d_fsdata;
-	struct kernfs_open_node *on = kn->attr.open;
+	struct kernfs_open_node *on = of->kn->attr.open;
 
-	if (!kernfs_get_active(kn))
-		goto trigger;
-
-	poll_wait(filp, &on->poll, wait);
-
-	kernfs_put_active(kn);
-
+	poll_wait(of->file, &on->poll, wait);
 	if (of->event != atomic_read(&on->event))
-		goto trigger;
+		return DEFAULT_POLLMASK | POLLERR | POLLPRI;
 
 	return DEFAULT_POLLMASK;
+}
 
- trigger:
-	return DEFAULT_POLLMASK|POLLERR|POLLPRI;
+static unsigned int kernfs_fop_poll(struct file *file, poll_table *wait)
+{
+	struct kernfs_open_file *of = kernfs_of(file);
+	struct kernfs_node *kn = of->kn;
+	const struct kernfs_ops *ops;
+	unsigned int mask;
+
+	if (!kernfs_get_active(kn))
+		return DEFAULT_POLLMASK | POLLERR | POLLPRI;
+
+	ops = kernfs_ops(kn);
+	if (ops->poll)
+		mask = ops->poll(of, wait);
+	else
+		mask = kernfs_generic_poll(of, wait);
+	kernfs_put_active(kn);
+	return mask;
 }
 
 static void kernfs_notify_workfn(struct work_struct *work)
