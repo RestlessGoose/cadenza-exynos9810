@@ -35,7 +35,8 @@
  * delayed on that resource such that nobody is advancing and the CPU
  * goes idle. This leaves both workload and CPU unproductive.
  *
- * (Naturally, the FULL state doesn't exist for the CPU resource.)
+ * CPU FULL is defined for cgroups: runnable work exists, but none of
+ * the group's tasks can run on that CPU.
  *
  *	SOME = nr_delayed_tasks != 0
  *	FULL = nr_delayed_tasks != 0 && nr_running_tasks == 0
@@ -220,7 +221,9 @@ static bool test_state(unsigned int *tasks, enum psi_states state)
 	case PSI_MEM_FULL:
 		return tasks[NR_MEMSTALL] && !tasks[NR_RUNNING];
 	case PSI_CPU_SOME:
-		return tasks[NR_RUNNING] > 1;
+		return tasks[NR_RUNNING] > tasks[NR_ONCPU];
+	case PSI_CPU_FULL:
+		return tasks[NR_RUNNING] && !tasks[NR_ONCPU];
 	case PSI_NONIDLE:
 		return tasks[NR_IOWAIT] || tasks[NR_MEMSTALL] ||
 			tasks[NR_RUNNING];
@@ -249,9 +252,10 @@ static void get_recent_times(struct psi_group *group, int cpu,
 	} while (read_seqcount_retry(&groupc->seq, seq));
 
 	if (active) {
-		/* Ignore the averaging worker itself when deciding to rearm. */
+		/* The averaging worker itself only belongs to the system group. */
 		*active |= tasks[NR_IOWAIT] || tasks[NR_MEMSTALL] ||
-			   tasks[NR_RUNNING] > (cpu == smp_processor_id());
+			   tasks[NR_RUNNING] > (group == &psi_system &&
+					       cpu == smp_processor_id());
 	}
 
 	/* Calculate state time deltas against the previous snapshot */
@@ -613,6 +617,8 @@ static void record_times(struct psi_group_cpu *groupc, int cpu,
 
 	if (test_state(groupc->tasks, PSI_CPU_SOME))
 		groupc->times[PSI_CPU_SOME] += delta;
+	if (test_state(groupc->tasks, PSI_CPU_FULL))
+		groupc->times[PSI_CPU_FULL] += delta;
 
 	if (test_state(groupc->tasks, PSI_NONIDLE))
 		groupc->times[PSI_NONIDLE] += delta;
@@ -647,10 +653,10 @@ static void psi_group_change(struct psi_group *group, int cpu,
 			continue;
 		if (!groupc->tasks[t]) {
 			if (!psi_bug) {
-				printk_deferred(KERN_ERR "psi: task underflow! cpu=%d t=%d tasks=[%u %u %u] clear=%x set=%x\n",
+				printk_deferred(KERN_ERR "psi: task underflow! cpu=%d t=%d tasks=[%u %u %u %u] clear=%x set=%x\n",
 						cpu, t, groupc->tasks[0],
 						groupc->tasks[1], groupc->tasks[2],
-						clear, set);
+						groupc->tasks[3], clear, set);
 				psi_bug = 1;
 			}
 			continue;
@@ -885,6 +891,7 @@ void psi_memstall_leave(unsigned long *flags)
 
 int psi_show(struct seq_file *m, struct psi_group *group, enum psi_res res)
 {
+	bool cpu_system = res == PSI_CPU && group == &psi_system;
 	int full;
 
 	if (static_branch_likely(&psi_disabled))
@@ -893,7 +900,7 @@ int psi_show(struct seq_file *m, struct psi_group *group, enum psi_res res)
 	mutex_lock(&group->stat_lock);
 	update_stats(group, false);
 
-	for (full = 0; full < 2 - (res == PSI_CPU); full++) {
+	for (full = 0; full < 2 - cpu_system; full++) {
 		unsigned long avg[3];
 		u64 total;
 		int w;
@@ -973,7 +980,7 @@ struct psi_trigger *psi_trigger_create(struct psi_group *group, char *buf,
 	kind = strsep(&buf, " \t");
 	if (!buf)
 		return ERR_PTR(-EINVAL);
-	if (!strcmp(kind, "full") && res != PSI_CPU)
+	if (!strcmp(kind, "full") && (res != PSI_CPU || group != &psi_system))
 		state++;
 	else if (strcmp(kind, "some"))
 		return ERR_PTR(-EINVAL);

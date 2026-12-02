@@ -10,7 +10,7 @@ static inline void psi_enqueue(struct rq *rq, struct task_struct *p)
 		return;
 
 	/* A same-CPU wakeup retains the sleeping task's memstall bit. */
-	if ((p->in_memstall) && !(p->psi_flags & TSK_MEMSTALL))
+	if (p->in_memstall && !(p->psi_flags & TSK_MEMSTALL))
 		set |= TSK_MEMSTALL;
 	psi_task_change(rq, p, p->psi_flags & TSK_IOWAIT, set);
 }
@@ -23,12 +23,25 @@ static inline void psi_dequeue(struct rq *rq, struct task_struct *p, bool sleep)
 		return;
 
 	if (sleep) {
+		clear |= p->psi_flags & TSK_ONCPU;
 		if (p->in_iowait)
 			set |= TSK_IOWAIT;
 	} else {
 		clear |= p->psi_flags & TSK_MEMSTALL;
 	}
 	psi_task_change(rq, p, clear, set);
+}
+
+static inline void psi_sched_switch(struct rq *rq, struct task_struct *prev,
+				    struct task_struct *next)
+{
+	if (static_branch_likely(&psi_disabled))
+		return;
+
+	/* Sleeping tasks clear ONCPU at dequeue. */
+	if (prev->psi_flags & TSK_ONCPU)
+		psi_task_change(rq, prev, TSK_ONCPU, 0);
+	psi_task_change(rq, next, 0, TSK_ONCPU);
 }
 
 static inline void psi_task_tick(struct rq *rq)
@@ -40,6 +53,8 @@ static inline void psi_task_tick(struct rq *rq)
 #else
 static inline void psi_enqueue(struct rq *rq, struct task_struct *p) {}
 static inline void psi_dequeue(struct rq *rq, struct task_struct *p, bool sleep) {}
+static inline void psi_sched_switch(struct rq *rq, struct task_struct *prev,
+				    struct task_struct *next) {}
 static inline void psi_task_tick(struct rq *rq) {}
 #endif
 
