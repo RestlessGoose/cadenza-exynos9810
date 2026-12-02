@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-2.0
-#include <linux/cpu.h>
 #include <linux/cpufreq.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
@@ -167,30 +166,19 @@ static void profile_commit(void)
 static ssize_t profile_store(struct gov_attr_set *attrs, const char *buf, size_t count)
 {
 	int profile = sysfs_match_string(profile_names, buf);
-	int multiplier, ret = 0;
 
 	if (profile < 0)
 		return profile;
-	if (profile == pragmatica_profile(READ_ONCE(pragmatica_profile_seq)))
-		return count;
-
-	/* CPU teardown may be waiting for the governor attribute lock. */
-	if (!try_get_online_cpus())
-		return -EAGAIN;
 
 	down_write(&pragmatica_profile_sem);
 	if (profile != pragmatica_profile(pragmatica_profile_seq)) {
-		multiplier = profile == PRAGMATICA_OPTIMAL ? 2 : 1;
-		ret = sched_pelt_set_multiplier_cpuslocked(multiplier,
-							   profile_commit);
-		if (!ret) {
-			pragmatica_profiles_changed();
-			pragmatica_thermal_profile_changed();
-		}
+		sched_pelt_set_multiplier(profile == PRAGMATICA_OPTIMAL ? 2 : 1,
+					  profile_commit);
+		pragmatica_profiles_changed();
+		pragmatica_thermal_profile_changed();
 	}
 	up_write(&pragmatica_profile_sem);
-	put_online_cpus();
-	return ret ?: (ssize_t)count;
+	return count;
 }
 
 static struct governor_attr profile_attr = __ATTR_RW(profile);

@@ -769,6 +769,7 @@ struct rq {
 	u64 clock_task;
 #if defined(CONFIG_SMP) && !defined(CONFIG_SCHED_HMP)
 	u64 clock_task_mult;
+	unsigned int pelt_lshift; /* rq->lock */
 #endif
 
 	atomic_t nr_iowait;

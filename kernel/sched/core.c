@@ -129,62 +129,39 @@ void update_rq_clock(struct rq *rq)
 
 #if defined(CONFIG_SMP) && \
 	(defined(CONFIG_SYSCTL) || defined(CONFIG_CPU_FREQ_GOV_PRAGMATICA))
-/* CPU hotplug exclusion nests outside the multiplier mutex. */
 static DEFINE_MUTEX(pelt_multiplier_mutex);
 
-struct pelt_multiplier_update {
-	int value;
-	void (*commit)(void);
-};
-
-static int set_pelt_multiplier(void *arg)
+static void update_pelt_multiplier(int value)
 {
-	struct pelt_multiplier_update *update = arg;
+	unsigned int shift = value - 1;
 	int cpu;
 
-	/* Account pending time at the old rate, including on offline queues. */
+	lockdep_assert_held(&pelt_multiplier_mutex);
+	if (value == READ_ONCE(sysctl_sched_pelt_multiplier))
+		return;
+
+	/* Offline CPUs retain their runqueues and locks. */
 	for_each_possible_cpu(cpu) {
 		struct rq *rq = cpu_rq(cpu);
+		unsigned long flags;
 
-		raw_spin_lock(&rq->lock);
+		raw_spin_lock_irqsave(&rq->lock, flags);
+		/* Settle skipped clock updates at this runqueue's old rate. */
 		advance_rq_clock(rq);
-		raw_spin_unlock(&rq->lock);
+		rq->pelt_lshift = shift;
+		raw_spin_unlock_irqrestore(&rq->lock, flags);
 	}
-	WRITE_ONCE(sysctl_sched_pelt_multiplier, update->value);
-	if (update->commit)
-		update->commit();
-	return 0;
-}
-
-static int update_pelt_multiplier(int value, void (*commit)(void))
-{
-	struct pelt_multiplier_update update = {
-		.value = value,
-		.commit = commit,
-	};
-
-	lockdep_assert_held(&pelt_multiplier_mutex);
-	if (value != READ_ONCE(sysctl_sched_pelt_multiplier))
-		return stop_machine_cpuslocked(set_pelt_multiplier, &update,
-					       NULL);
-	if (commit)
-		commit();
-	return 0;
+	WRITE_ONCE(sysctl_sched_pelt_multiplier, value);
 }
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-/* commit publishes the new profile at the clock boundary and must not sleep. */
-int sched_pelt_set_multiplier_cpuslocked(int value, void (*commit)(void))
+/* Publish the profile after the last runqueue, before another writer. */
+void sched_pelt_set_multiplier(int value, void (*commit)(void))
 {
-	int ret;
-
-	if (value != 1 && value != 2)
-		return -EINVAL;
-
 	mutex_lock(&pelt_multiplier_mutex);
-	ret = update_pelt_multiplier(value, commit);
+	update_pelt_multiplier(value);
+	commit();
 	mutex_unlock(&pelt_multiplier_mutex);
-	return ret;
 }
 #endif
 
@@ -195,17 +172,13 @@ int sched_pelt_multiplier_handler(struct ctl_table *table, int write,
 	struct ctl_table tmp = *table;
 	int value, ret;
 
-	if (write)
-		get_online_cpus();
 	mutex_lock(&pelt_multiplier_mutex);
 	value = READ_ONCE(sysctl_sched_pelt_multiplier);
 	tmp.data = &value;
 	ret = proc_dointvec_minmax(&tmp, write, buffer, lenp, ppos);
 	if (!ret && write)
-		ret = update_pelt_multiplier(value, NULL);
+		update_pelt_multiplier(value);
 	mutex_unlock(&pelt_multiplier_mutex);
-	if (write)
-		put_online_cpus();
 	return ret;
 }
 #endif
@@ -943,7 +916,7 @@ static void update_rq_clock_task(struct rq *rq, s64 delta)
 
 	rq->clock_task += delta;
 #ifdef CONFIG_SMP
-	rq->clock_task_mult += (u64)delta << (READ_ONCE(sysctl_sched_pelt_multiplier) - 1);
+	rq->clock_task_mult += (u64)delta << rq->pelt_lshift;
 #endif
 
 #if defined(CONFIG_IRQ_TIME_ACCOUNTING) || defined(CONFIG_PARAVIRT_TIME_ACCOUNTING)
@@ -8007,6 +7980,9 @@ void __init sched_init(void)
 
 		rq = cpu_rq(i);
 		raw_spin_lock_init(&rq->lock);
+#ifdef CONFIG_SMP
+		rq->pelt_lshift = sysctl_sched_pelt_multiplier - 1;
+#endif
 		rq->nr_running = 0;
 		rq->calc_load_active = 0;
 		rq->calc_load_update = jiffies + LOAD_FREQ;
