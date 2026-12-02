@@ -849,14 +849,14 @@ void psi_memstall_enter(unsigned long *flags)
 	if (static_branch_likely(&psi_disabled))
 		return;
 
-	*flags = current->flags & PF_MEMSTALL;
+	*flags = current->in_memstall;
 	if (*flags || !current->pid)
 		return;
 
 	local_irq_save(irqflags);
 	rq = this_rq();
 	raw_spin_lock(&rq->lock);
-	current->flags |= PF_MEMSTALL;
+	current->in_memstall = true;
 	psi_task_change(rq, current, 0, TSK_MEMSTALL);
 	raw_spin_unlock(&rq->lock);
 	local_irq_restore(irqflags);
@@ -877,7 +877,7 @@ void psi_memstall_leave(unsigned long *flags)
 	local_irq_save(irqflags);
 	rq = this_rq();
 	raw_spin_lock(&rq->lock);
-	current->flags &= ~PF_MEMSTALL;
+	current->in_memstall = false;
 	psi_task_change(rq, current, TSK_MEMSTALL, 0);
 	raw_spin_unlock(&rq->lock);
 	local_irq_restore(irqflags);
