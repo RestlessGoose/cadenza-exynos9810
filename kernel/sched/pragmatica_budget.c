@@ -10,6 +10,7 @@
 
 #include "cpufreq_pragmatica.h"
 #include "pragmatica_budget.h"
+#include "pragmatica_config.h"
 
 struct budget_opp {
 	unsigned int khz;
@@ -27,7 +28,7 @@ static struct budget_opp *rows;
 static unsigned int rows_size;
 static u64 sustainable_uw;
 static unsigned long budget_next;
-static unsigned int budget_generation;
+static unsigned int budget_generation, budget_profile_seq;
 static bool budget_initialized;
 static unsigned int soc_pressure, chassis_pressure;
 
@@ -218,6 +219,7 @@ void pragmatica_budget_update(const struct pragmatica_budget_sample *sample)
 	u64 floors = 0, extra = 0, spare;
 	unsigned int cpu, largest = 0;
 	bool covered = true, observed;
+	bool powersave = pragmatica_profile(sample->profile) == PRAGMATICA_POWERSAVE;
 
 	if (sample->ready) {
 		soc_pressure = budget_hysteresis(soc_pressure, sample->soc_headroom,
@@ -225,10 +227,12 @@ void pragmatica_budget_update(const struct pragmatica_budget_sample *sample)
 		chassis_pressure = budget_hysteresis(chassis_pressure, sample->chassis_headroom,
 						 sample->full_pct, sample->recovery_pct);
 		if (!budget_initialized || budget_generation != sample->generation ||
+		    budget_profile_seq != sample->profile ||
 		    time_after_eq(jiffies, budget_next)) {
 			sustainable_uw = min_t(u64, sample->steady_uw, U32_MAX);
 			budget_next = jiffies + msecs_to_jiffies(sample->period_ms);
 			budget_generation = sample->generation;
+			budget_profile_seq = sample->profile;
 			budget_initialized = true;
 		}
 	} else {
@@ -298,7 +302,7 @@ void pragmatica_budget_update(const struct pragmatica_budget_sample *sample)
 			  profile.extra == old->extra && profile.count &&
 			  profile.count == old->count && profile.count <= rows_size;
 		if (!modeled) {
-			pragmatica_budget_apply(policy, 0, 0, sample->epoch, false);
+			pragmatica_budget_apply(policy, 0, 0, sample->epoch, sample->profile, false);
 			goto put;
 		}
 
@@ -310,15 +314,24 @@ void pragmatica_budget_update(const struct pragmatica_budget_sample *sample)
 		sustainable = budget_sustainable(rows, profile.count, power, true);
 		base = profile.idle ? 0 : budget_sustainable(rows, profile.count, power, false);
 		cap = base;
-		if (profile.idle)
+		if (profile.idle && !powersave) {
 			cap = profile.count - 1;
-		else if (sample->ready)
+		} else if (sample->ready) {
+			unsigned int i;
+
+			/* Zero observed power cannot constrain the next burst. */
+			if (profile.idle) {
+				base = sustainable;
+				for (i = 0; i < profile.count; i++)
+					rows[i].uw = rows[i].full_uw;
+			}
 			cap = budget_turbo(rows, base, profile.count - 1, soc_pressure,
 					   chassis_pressure);
+		}
 		idle = budget_idle(policy);
 		pragmatica_budget_apply(policy, rows[sustainable].khz,
 					sample->ready && cap == profile.count - 1 ?
-					UINT_MAX : rows[cap].khz, sample->epoch, idle);
+					UINT_MAX : rows[cap].khz, sample->epoch, sample->profile, idle);
 put:
 		up_read(&policy->rwsem);
 		cpufreq_cpu_put(policy);

@@ -10,10 +10,15 @@
 #define PRAGMATICA_DEFAULT(field, name, dt, def, lo, hi, required) .field = def,
 struct pragmatica_params pragmatica_params = {
 	PRAGMATICA_PARAMS(PRAGMATICA_DEFAULT)
+	.powersave_budget_pct = 80,
+	.powersave_turbo_pct = 70,
 };
 #undef PRAGMATICA_DEFAULT
 
 static DEFINE_MUTEX(params_lock);
+/* Serialize profile changes with policy lifetime and deferred frequency requests. */
+DECLARE_RWSEM(pragmatica_profile_sem);
+unsigned int pragmatica_profile_seq;
 static unsigned int params_generation;
 static bool thermal_params_valid;
 
@@ -36,6 +41,16 @@ void pragmatica_params_snapshot(struct pragmatica_params *params, unsigned int *
 	mutex_unlock(&params_lock);
 }
 
+static void pragmatica_read_pct(struct device_node *node, const char *name,
+			       u32 *slot, u32 min)
+{
+	u32 value;
+
+	if (of_property_count_u32_elems(node, name) == 1 &&
+	    !of_property_read_u32(node, name, &value) && value >= min && value <= 100)
+		*slot = value;
+}
+
 bool pragmatica_params_read_dt(struct device_node *node)
 {
 	struct pragmatica_params parsed;
@@ -55,6 +70,8 @@ bool pragmatica_params_read_dt(struct device_node *node)
 	} while (0);
 	PRAGMATICA_PARAMS(PRAGMATICA_READ)
 #undef PRAGMATICA_READ
+	pragmatica_read_pct(node, "powersave-sustainable-power-pct", &parsed.powersave_budget_pct, 1);
+	pragmatica_read_pct(node, "powersave-turbo-full-headroom-pct", &parsed.powersave_turbo_pct, 1);
 	if (!pragmatica_params_valid(&parsed, true))
 		return false;
 
@@ -63,6 +80,8 @@ bool pragmatica_params_read_dt(struct device_node *node)
 	WRITE_ONCE(pragmatica_params.field, parsed.field);
 	PRAGMATICA_PARAMS(PRAGMATICA_PUBLISH)
 #undef PRAGMATICA_PUBLISH
+	pragmatica_params.powersave_budget_pct = parsed.powersave_budget_pct;
+	pragmatica_params.powersave_turbo_pct = parsed.powersave_turbo_pct;
 	thermal_params_valid = true;
 	params_generation++;
 	mutex_unlock(&params_lock);
@@ -118,7 +137,7 @@ PRAGMATICA_PARAMS(PRAGMATICA_ATTR)
 
 struct pragmatica_attr_set {
 	struct gov_attr_set attrs;
-	struct pragmatica_policy_params params;
+	struct pragmatica_policy_params params[PRAGMATICA_NR_PROFILES];
 };
 
 static struct pragmatica_attr_set *pragmatica_attr_set(struct gov_attr_set *attrs)
@@ -126,35 +145,80 @@ static struct pragmatica_attr_set *pragmatica_attr_set(struct gov_attr_set *attr
 	return container_of(attrs, struct pragmatica_attr_set, attrs);
 }
 
-static ssize_t pragmatica_policy_store(u32 *slot, const char *buf, size_t count)
+static const char * const profile_names[] = {
+	[PRAGMATICA_OPTIMAL] = "optimal",
+	[PRAGMATICA_POWERSAVE] = "powersave",
+};
+
+static ssize_t profile_show(struct gov_attr_set *attrs, char *buf)
 {
-	u32 value;
+	unsigned int seq = READ_ONCE(pragmatica_profile_seq);
+
+	return sprintf(buf, "%s\n", profile_names[pragmatica_profile(seq)]);
+}
+
+static ssize_t profile_store(struct gov_attr_set *attrs, const char *buf, size_t count)
+{
+	int profile = sysfs_match_string(profile_names, buf);
+
+	if (profile < 0)
+		return profile;
+
+	down_write(&pragmatica_profile_sem);
+	if (profile != pragmatica_profile(pragmatica_profile_seq)) {
+		WRITE_ONCE(pragmatica_profile_seq, pragmatica_profile_seq + 1);
+		pragmatica_profiles_changed();
+		pragmatica_thermal_profile_changed();
+	}
+	up_write(&pragmatica_profile_sem);
+	return count;
+}
+
+static struct governor_attr profile_attr = __ATTR_RW(profile);
+
+static struct pragmatica_policy_params *pragmatica_selected_params(struct gov_attr_set *attrs)
+{
+	unsigned int seq = READ_ONCE(pragmatica_profile_seq);
+
+	return &pragmatica_attr_set(attrs)->params[pragmatica_profile(seq)];
+}
+
+/* Manual policy writes override the selected bank until the governor exits. */
+static ssize_t pragmatica_policy_store(struct gov_attr_set *attrs, const char *buf,
+				      size_t count, size_t pos)
+{
+	u32 *slot, value;
 	int ret = kstrtou32(buf, 10, &value);
 
 	if (ret)
 		return ret;
 	if (value > 100)
 		return -ERANGE;
+
+	down_read(&pragmatica_profile_sem);
+	slot = (u32 *)((char *)pragmatica_selected_params(attrs) + pos);
 	WRITE_ONCE(*slot, value);
+	up_read(&pragmatica_profile_sem);
 	return count;
 }
 
-#define PRAGMATICA_POLICY_ATTR(field, name, dt, def)				\
+#define PRAGMATICA_POLICY_ATTR(field, name, dt, optimal, powersave)		\
 static ssize_t name##_show(struct gov_attr_set *attrs, char *buf)			\
 {										\
-	return sprintf(buf, "%u\n", READ_ONCE(pragmatica_attr_set(attrs)->params.field)); \
+	return sprintf(buf, "%u\n", READ_ONCE(pragmatica_selected_params(attrs)->field)); \
 }										\
 static ssize_t name##_store(struct gov_attr_set *attrs, const char *buf, size_t n)	\
 {										\
-	return pragmatica_policy_store(&pragmatica_attr_set(attrs)->params.field, buf, n); \
+	return pragmatica_policy_store(attrs, buf, n, offsetof(struct pragmatica_policy_params, field)); \
 }										\
 static struct governor_attr name##_attr = __ATTR_RW(name);
 PRAGMATICA_POLICY_PARAMS(PRAGMATICA_POLICY_ATTR)
 #undef PRAGMATICA_POLICY_ATTR
 
 #define PRAGMATICA_ATTR_PTR(field, name, dt, def, lo, hi, required) &name##_attr.attr,
-#define PRAGMATICA_POLICY_ATTR_PTR(field, name, dt, def) &name##_attr.attr,
+#define PRAGMATICA_POLICY_ATTR_PTR(field, name, dt, optimal, powersave) &name##_attr.attr,
 static struct attribute *pragmatica_attrs[] = {
+	&profile_attr.attr,
 	PRAGMATICA_PARAMS(PRAGMATICA_ATTR_PTR)
 	PRAGMATICA_POLICY_PARAMS(PRAGMATICA_POLICY_ATTR_PTR)
 	NULL,
@@ -168,7 +232,9 @@ static void pragmatica_policy_read_dt(struct cpufreq_policy *policy,
 	struct device_node *node;
 	cpumask_var_t cpus;
 
-#define PRAGMATICA_POLICY_DEFAULT(field, name, dt, def) params->field = def;
+#define PRAGMATICA_POLICY_DEFAULT(field, name, dt, optimal, powersave) \
+	params[PRAGMATICA_OPTIMAL].field = optimal; \
+	params[PRAGMATICA_POWERSAVE].field = powersave;
 	PRAGMATICA_POLICY_PARAMS(PRAGMATICA_POLICY_DEFAULT)
 #undef PRAGMATICA_POLICY_DEFAULT
 
@@ -177,17 +243,17 @@ static void pragmatica_policy_read_dt(struct cpufreq_policy *policy,
 
 	for_each_node_by_type(node, "cpufreq-domain") {
 		const char *siblings;
-		u32 value;
 
 		if (!of_device_is_available(node) ||
 		    of_property_read_string(node, "sibling-cpus", &siblings) ||
 		    cpulist_parse(siblings, cpus) ||
 		    !cpumask_equal(cpus, policy->related_cpus))
 			continue;
-#define PRAGMATICA_POLICY_READ(field, name, dt, def)			\
-		if (of_property_count_u32_elems(node, dt) == 1 &&		\
-		    !of_property_read_u32(node, dt, &value) && value <= 100)	\
-			params->field = value;
+#define PRAGMATICA_POLICY_READ(field, name, dt, optimal, powersave)		\
+		pragmatica_read_pct(node, "cadenza,pragmatica-" dt,		\
+				    &params[PRAGMATICA_OPTIMAL].field, 0);	\
+		pragmatica_read_pct(node, "cadenza,pragmatica-powersave-" dt,	\
+				    &params[PRAGMATICA_POWERSAVE].field, 0);
 		PRAGMATICA_POLICY_PARAMS(PRAGMATICA_POLICY_READ)
 #undef PRAGMATICA_POLICY_READ
 		of_node_put(node);
@@ -219,7 +285,7 @@ struct gov_attr_set *pragmatica_attrs_get(struct cpufreq_policy *policy, struct 
 		return ERR_PTR(-ENOMEM);
 
 	attrs = &options->attrs;
-	pragmatica_policy_read_dt(policy, &options->params);
+	pragmatica_policy_read_dt(policy, options->params);
 	gov_attr_set_init(attrs, hook);
 	ret = kobject_init_and_add(&attrs->kobj, &pragmatica_attr_type,
 				   &policy->kobj, "pragmatica");
@@ -227,7 +293,7 @@ struct gov_attr_set *pragmatica_attrs_get(struct cpufreq_policy *policy, struct 
 		gov_attr_set_put(attrs, hook);
 		return ERR_PTR(ret);
 	}
-	*params = &options->params;
+	*params = options->params;
 	return attrs;
 }
 

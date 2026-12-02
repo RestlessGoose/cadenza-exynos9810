@@ -11,7 +11,7 @@ struct cpufreq_policy;
 struct pragmatica_budget_sample {
 	u64 steady_uw;
 	unsigned int soc_headroom, chassis_headroom, epoch;
-	unsigned int period_ms, full_pct, recovery_pct, generation;
+	unsigned int period_ms, full_pct, recovery_pct, generation, profile;
 	bool ready, power_covered;
 };
 
@@ -25,6 +25,7 @@ void pragmatica_thermal_activity(unsigned int cpu, unsigned int cpus,
 void pragmatica_budget_update(const struct pragmatica_budget_sample *sample);
 bool pragmatica_budget_active(struct cpufreq_policy *policy);
 void pragmatica_budget_apply(struct cpufreq_policy *policy, unsigned int sustainable,
-			     unsigned int ceiling, unsigned int epoch, bool idle);
+			     unsigned int ceiling, unsigned int epoch,
+			     unsigned int profile, bool idle);
 
 #endif

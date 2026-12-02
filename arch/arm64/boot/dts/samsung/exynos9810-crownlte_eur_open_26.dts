@@ -15,6 +15,8 @@
 		compatible = "cadenza,pragmatica-thermal";
 		sustainable-update-ms = <5000>;
 		sustainable-power-pct = <100>;
+		powersave-sustainable-power-pct = <80>;
+		powersave-turbo-full-headroom-pct = <70>;
 		thermal-sample-ms = <100>;
 		sensor-max-age-ms = <6000>;
 		turbo-full-headroom-pct = <38>;
@@ -6698,6 +6700,7 @@
 			cadenza,pragmatica-energy-weight-pct = <0>;
 			cadenza,pragmatica-demand-headroom-pct = <40>;
 			cadenza,pragmatica-high-demand-headroom-pct = <35>;
+			cadenza,pragmatica-powersave-high-demand-headroom-pct = <10>;
 			cadenza,extra-low-opp-khz = <208000 299000>;
 			cadenza,extra-high-opp-khz = <1950000 2002000>;
 		};

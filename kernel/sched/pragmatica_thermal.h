@@ -21,6 +21,7 @@ unsigned int pragmatica_thermal_epoch(void);
 void pragmatica_thermal_watch(struct cpufreq_policy *policy, unsigned int sustainable,
 			      unsigned int ceiling);
 void pragmatica_thermal_params_changed(void);
+void pragmatica_thermal_profile_changed(void);
 void pragmatica_thermal_start(void);
 void pragmatica_thermal_stop(struct cpufreq_policy *policy);
 void pragmatica_thermal_snapshot(struct pragmatica_thermal_state *state);

@@ -577,7 +577,7 @@ static void thermal_update(bool active, const struct pragmatica_params *next,
 	}
 }
 
-static struct pragmatica_budget_sample thermal_budget(void)
+static struct pragmatica_budget_sample thermal_budget(unsigned int profile)
 {
 	struct pragmatica_budget_sample sample = {
 		.ready = state.ready,
@@ -586,6 +586,7 @@ static struct pragmatica_budget_sample thermal_budget(void)
 		.full_pct = config.turbo_pct,
 		.recovery_pct = config.recovery_pct,
 		.generation = config_generation,
+		.profile = profile,
 	};
 	u32 rise = config.soc_limit_mc - config.ambient_mc;
 	u32 conductance = thermal_conductance(&config, rise);
@@ -596,6 +597,11 @@ static struct pragmatica_budget_sample thermal_budget(void)
 			 conductance + config.ambient_g);
 	steady = min(steady, (u64)(config.chassis_limit_mc - config.ambient_mc) * config.ambient_g);
 	sample.steady_uw = div_u64(steady * config.budget_pct, 100);
+	if (pragmatica_profile(profile) == PRAGMATICA_POWERSAVE) {
+		sample.steady_uw = div_u64(sample.steady_uw * config.powersave_budget_pct, 100);
+		sample.full_pct = clamp(config.powersave_turbo_pct, config.turbo_pct,
+					100 - config.recovery_pct);
+	}
 
 	if (!state.ready)
 		return sample;
@@ -623,6 +629,7 @@ static void thermal_workfn(struct work_struct *work)
 {
 	struct pragmatica_budget_sample sample = {};
 	unsigned int epoch = pragmatica_thermal_epoch(), generation;
+	unsigned int profile = READ_ONCE(pragmatica_profile_seq);
 	struct pragmatica_params next;
 
 	pragmatica_params_snapshot(&next, &generation);
@@ -632,18 +639,27 @@ static void thermal_workfn(struct work_struct *work)
 		    generation != config_generation ||
 		    ktime_get_boot_ns() - state.updated_ns >= NSEC_PER_MSEC)
 			thermal_update(true, &next, generation);
-		sample = thermal_budget();
+		sample = thermal_budget(profile);
 	}
 	mutex_unlock(&model_lock);
 
 	sample.epoch = epoch;
-	if (READ_ONCE(users) && !READ_ONCE(suspended) && epoch == pragmatica_thermal_epoch())
+	if (READ_ONCE(users) && !READ_ONCE(suspended) &&
+	    epoch == pragmatica_thermal_epoch() && profile == READ_ONCE(pragmatica_profile_seq))
 		pragmatica_budget_update(&sample);
 
 	spin_lock(&sample_lock);
 	if (!suspended)
 		queue_delayed_work(system_freezable_wq, &thermal_work,
 				   msecs_to_jiffies(users ? next.sample_ms : THERMAL_DORMANT_MS));
+	spin_unlock(&sample_lock);
+}
+
+void pragmatica_thermal_profile_changed(void)
+{
+	spin_lock(&sample_lock);
+	if (started && !suspended)
+		mod_delayed_work(system_freezable_wq, &thermal_work, 0);
 	spin_unlock(&sample_lock);
 }
 
