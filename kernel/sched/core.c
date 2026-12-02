@@ -127,9 +127,19 @@ void update_rq_clock(struct rq *rq)
 		advance_rq_clock(rq);
 }
 
-#if defined(CONFIG_SMP) && defined(CONFIG_SYSCTL)
+#if defined(CONFIG_SMP) && \
+	(defined(CONFIG_SYSCTL) || defined(CONFIG_CPU_FREQ_GOV_PRAGMATICA))
+/* CPU hotplug exclusion nests outside the multiplier mutex. */
+static DEFINE_MUTEX(pelt_multiplier_mutex);
+
+struct pelt_multiplier_update {
+	int value;
+	void (*commit)(void);
+};
+
 static int set_pelt_multiplier(void *arg)
 {
+	struct pelt_multiplier_update *update = arg;
 	int cpu;
 
 	/* Account pending time at the old rate, including on offline queues. */
@@ -140,26 +150,65 @@ static int set_pelt_multiplier(void *arg)
 		advance_rq_clock(rq);
 		raw_spin_unlock(&rq->lock);
 	}
-	WRITE_ONCE(sysctl_sched_pelt_multiplier, *(int *)arg);
+	WRITE_ONCE(sysctl_sched_pelt_multiplier, update->value);
+	if (update->commit)
+		update->commit();
 	return 0;
 }
 
+static int update_pelt_multiplier(int value, void (*commit)(void))
+{
+	struct pelt_multiplier_update update = {
+		.value = value,
+		.commit = commit,
+	};
+
+	lockdep_assert_held(&pelt_multiplier_mutex);
+	if (value != READ_ONCE(sysctl_sched_pelt_multiplier))
+		return stop_machine_cpuslocked(set_pelt_multiplier, &update,
+					       NULL);
+	if (commit)
+		commit();
+	return 0;
+}
+
+#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+/* commit publishes the new profile at the clock boundary and must not sleep. */
+int sched_pelt_set_multiplier_cpuslocked(int value, void (*commit)(void))
+{
+	int ret;
+
+	if (value != 1 && value != 2)
+		return -EINVAL;
+
+	mutex_lock(&pelt_multiplier_mutex);
+	ret = update_pelt_multiplier(value, commit);
+	mutex_unlock(&pelt_multiplier_mutex);
+	return ret;
+}
+#endif
+
+#ifdef CONFIG_SYSCTL
 int sched_pelt_multiplier_handler(struct ctl_table *table, int write,
 				 void __user *buffer, size_t *lenp, loff_t *ppos)
 {
-	static DEFINE_MUTEX(pelt_multiplier_mutex);
 	struct ctl_table tmp = *table;
 	int value, ret;
 
+	if (write)
+		get_online_cpus();
 	mutex_lock(&pelt_multiplier_mutex);
 	value = READ_ONCE(sysctl_sched_pelt_multiplier);
 	tmp.data = &value;
 	ret = proc_dointvec_minmax(&tmp, write, buffer, lenp, ppos);
-	if (!ret && write && value != READ_ONCE(sysctl_sched_pelt_multiplier))
-		ret = stop_machine(set_pelt_multiplier, &value, NULL);
+	if (!ret && write)
+		ret = update_pelt_multiplier(value, NULL);
 	mutex_unlock(&pelt_multiplier_mutex);
+	if (write)
+		put_online_cpus();
 	return ret;
 }
+#endif
 #endif
 
 /*
