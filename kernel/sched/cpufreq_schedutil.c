@@ -253,7 +253,8 @@ static void pragmatica_reselect(struct sugov_policy *sg_policy)
 		sg_policy->reselect = true;
 		if (!sg_policy->work_in_progress) {
 			sg_policy->work_in_progress = true;
-			queue_work(system_highpri_wq, &sg_policy->work);
+			/* Waking a worker can take an rq lock. */
+			irq_work_queue(&sg_policy->irq_work);
 		}
 	}
 	raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
