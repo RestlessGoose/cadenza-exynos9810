@@ -491,6 +491,23 @@ config TASK_IO_ACCOUNTING
 
 	  Say N if unsure.
 
+config PSI
+	bool "Pressure stall information tracking"
+	depends on PROC_FS && !SCHED_HMP
+	help
+	  Track CPU, memory and I/O contention and report the share of time
+	  tasks spend stalled in /proc/pressure/{cpu,memory,io}.
+
+	  For details see Documentation/accounting/psi.txt.
+
+	  Say N if unsure.
+
+config PSI_DEFAULT_DISABLED
+	bool "Disable pressure stall information by default"
+	depends on PSI
+	help
+	  Disable PSI at boot unless psi=1 is passed on the command line.
+
 endmenu # "CPU/Task time and stats accounting"
 
 menu "RCU Subsystem"

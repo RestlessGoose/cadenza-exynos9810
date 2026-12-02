@@ -1,3 +1,47 @@
+#include <linux/psi.h>
+#include <linux/psi_types.h>
+
+#ifdef CONFIG_PSI
+static inline void psi_enqueue(struct rq *rq, struct task_struct *p)
+{
+	int set = TSK_RUNNING;
+
+	if (static_branch_likely(&psi_disabled))
+		return;
+
+	/* A same-CPU wakeup retains the sleeping task's memstall bit. */
+	if ((p->flags & PF_MEMSTALL) && !(p->psi_flags & TSK_MEMSTALL))
+		set |= TSK_MEMSTALL;
+	psi_task_change(rq, p, p->psi_flags & TSK_IOWAIT, set);
+}
+
+static inline void psi_dequeue(struct rq *rq, struct task_struct *p, bool sleep)
+{
+	int clear = TSK_RUNNING, set = 0;
+
+	if (static_branch_likely(&psi_disabled))
+		return;
+
+	if (sleep) {
+		if (p->in_iowait)
+			set |= TSK_IOWAIT;
+	} else {
+		clear |= p->psi_flags & TSK_MEMSTALL;
+	}
+	psi_task_change(rq, p, clear, set);
+}
+
+static inline void psi_task_tick(struct rq *rq)
+{
+	if (!static_branch_likely(&psi_disabled) &&
+	    unlikely(rq->curr->flags & PF_MEMSTALL))
+		psi_memstall_tick(rq);
+}
+#else
+static inline void psi_enqueue(struct rq *rq, struct task_struct *p) {}
+static inline void psi_dequeue(struct rq *rq, struct task_struct *p, bool sleep) {}
+static inline void psi_task_tick(struct rq *rq) {}
+#endif
 
 #ifdef CONFIG_SCHEDSTATS
 

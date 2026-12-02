@@ -10,6 +10,7 @@
  * the NFS filesystem used to do this differently, for example)
  */
 #include <linux/delayacct.h>
+#include <linux/psi.h>
 #include <linux/export.h>
 #include <linux/compiler.h>
 #include <linux/dax.h>
@@ -816,16 +817,21 @@ static int wait_on_page_bit_common(struct page *page,
 	bool stall = wait->key.bit_nr == PG_locked &&
 		     !PageUptodate(page) && PageWorkingset(page);
 	bool thrashing = stall && !PageSwapBacked(page);
+	unsigned long flags;
 	int ret;
 
 	if (thrashing)
 		delayacct_thrashing_start();
+	if (stall)
+		psi_memstall_enter(&flags);
 
 	if (lock)
 		ret = __wait_on_bit_lock(q, wait, action, mode);
 	else
 		ret = __wait_on_bit(q, wait, action, mode);
 
+	if (stall)
+		psi_memstall_leave(&flags);
 	if (thrashing)
 		delayacct_thrashing_end();
 
