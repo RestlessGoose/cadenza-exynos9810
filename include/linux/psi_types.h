@@ -3,6 +3,7 @@
 #define _LINUX_PSI_TYPES_H
 
 #include <linux/seqlock.h>
+#include <linux/timer.h>
 #include <linux/types.h>
 #include <linux/workqueue.h>
 
@@ -73,6 +74,26 @@ struct psi_group_cpu {
 	u32 times_prev[NR_PSI_AGGREGATORS][NR_PSI_STATES] ____cacheline_aligned_in_smp;
 };
 
+struct psi_window {
+	u64 size;
+	u64 start_time;
+	u64 start_value;
+	u64 prev_growth;
+};
+
+struct psi_trigger {
+	struct list_head node;
+	enum psi_states state;
+	u64 threshold;
+	struct psi_window win;
+	u64 last_stall;
+	u64 last_value;
+	u64 last_event;
+	bool pending_event;
+	int event;
+	wait_queue_head_t event_wait;
+};
+
 struct psi_group {
 	/* Protects data updated during an aggregation */
 	struct mutex stat_lock;
@@ -89,6 +110,19 @@ struct psi_group {
 	/* Total stall times and sampled pressure averages */
 	u64 total[NR_PSI_AGGREGATORS][NR_PSI_STATES - 1];
 	unsigned long avg[NR_PSI_STATES - 1][3];
+
+	/* Serialize monitor creation and final teardown. */
+	struct mutex monitor_lock;
+	/* Protect monitor statistics and trigger membership. */
+	struct mutex trigger_lock;
+	struct list_head triggers;
+	unsigned int poll_states;
+	u64 poll_min_period;
+	u64 polling_until;
+	struct timer_list poll_timer;
+	struct task_struct __rcu *poll_task;
+	atomic_t poll_scheduled;
+	atomic_t poll_wakeup;
 };
 
 #endif /* CONFIG_PSI */

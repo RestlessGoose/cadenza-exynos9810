@@ -5,6 +5,9 @@
  * Copyright (c) 2018 Facebook, Inc.
  * Author: Johannes Weiner <hannes@cmpxchg.org>
  *
+ * Polling support by Suren Baghdasaryan <surenb@google.com>
+ * Copyright (c) 2018 Google, Inc.
+ *
  * When CPU, memory and IO are contended, tasks experience delays that
  * reduce throughput and introduce latencies into the workload. Memory
  * and IO contention, in addition, can cause a full loss of forward
@@ -126,9 +129,13 @@
  */
 
 #include "../workqueue_internal.h"
+#include <linux/capability.h>
+#include <linux/kthread.h>
+#include <linux/poll.h>
 #include <linux/seq_file.h>
 #include <linux/proc_fs.h>
 #include <linux/seqlock.h>
+#include <linux/slab.h>
 #include <linux/module.h>
 #include <linux/sched.h>
 #include <linux/psi.h>
@@ -152,6 +159,10 @@ __setup("psi=", setup_psi);
 #define EXP_60s		1981		/* 1/exp(2s/60s) */
 #define EXP_300s	2034		/* 1/exp(2s/300s) */
 
+#define WINDOW_MIN_US	500000
+#define WINDOW_MAX_US	10000000
+#define UPDATES_PER_WINDOW	10
+
 /* Sampling frequency in nanoseconds */
 static u64 psi_period __read_mostly;
 
@@ -162,6 +173,7 @@ static struct psi_group psi_system = {
 };
 
 static void psi_update_work(struct work_struct *work);
+static void psi_poll_timer_fn(unsigned long data);
 
 static void group_init(struct psi_group *group)
 {
@@ -173,6 +185,13 @@ static void group_init(struct psi_group *group)
 	group->next_update = group->last_update + psi_period;
 	INIT_DELAYED_WORK(&group->clock_work, psi_update_work);
 	mutex_init(&group->stat_lock);
+	mutex_init(&group->monitor_lock);
+	mutex_init(&group->trigger_lock);
+	INIT_LIST_HEAD(&group->triggers);
+	group->poll_min_period = U64_MAX;
+	atomic_set(&group->poll_scheduled, 0);
+	atomic_set(&group->poll_wakeup, 0);
+	setup_timer(&group->poll_timer, psi_poll_timer_fn, (unsigned long)group);
 }
 
 void __init psi_init(void)
@@ -403,6 +422,146 @@ static void psi_update_work(struct work_struct *work)
 	mutex_unlock(&group->stat_lock);
 }
 
+/* The scheduler only arms a timer. Its callback wakes the monitor. */
+static void psi_schedule_poll(struct psi_group *group, unsigned long delay,
+			      bool force)
+{
+	rcu_read_lock();
+	if (rcu_dereference(group->poll_task) &&
+	    (!atomic_xchg(&group->poll_scheduled, 1) || force))
+		mod_timer(&group->poll_timer, jiffies + delay);
+	rcu_read_unlock();
+}
+
+static void psi_poll_timer_fn(unsigned long data)
+{
+	struct psi_group *group = (struct psi_group *)data;
+	struct task_struct *task;
+
+	rcu_read_lock();
+	task = rcu_dereference(group->poll_task);
+	if (task) {
+		atomic_set(&group->poll_wakeup, 1);
+		wake_up_process(task);
+	}
+	rcu_read_unlock();
+}
+
+static void window_reset(struct psi_window *win, u64 now, u64 value,
+			 u64 prev_growth)
+{
+	win->start_time = now;
+	win->start_value = value;
+	win->prev_growth = prev_growth;
+}
+
+/* Approximate a sliding window by interpolating the previous interval. */
+static u64 window_update(struct psi_window *win, u64 now, u64 value)
+{
+	u64 elapsed = now - win->start_time;
+	u64 growth = value - win->start_value;
+
+	if (elapsed >= win->size) {
+		window_reset(win, now, value, min(growth, win->size));
+	} else {
+		/* Use microseconds for the ratio to bound the product. */
+		u32 remaining_us = div_u64(win->size - elapsed, NSEC_PER_USEC);
+		u32 size_us = div_u64(win->size, NSEC_PER_USEC);
+
+		growth += div_u64(win->prev_growth * remaining_us, size_us);
+	}
+	return growth;
+}
+
+static void psi_update_triggers(struct psi_group *group, u64 now)
+{
+	struct psi_trigger *t;
+
+	list_for_each_entry(t, &group->triggers, node) {
+		u64 value = group->total[PSI_POLL][t->state];
+		u64 deadline = t->last_event + t->win.size;
+
+		if (value != t->last_value) {
+			if (now - t->last_stall >= t->win.size)
+				window_reset(&t->win, now, t->last_value, 0);
+			t->last_value = value;
+			t->last_stall = now;
+			group->polling_until = max(group->polling_until,
+					now + group->poll_min_period * UPDATES_PER_WINDOW);
+			if (window_update(&t->win, now, value) >= t->threshold)
+				t->pending_event = true;
+		}
+
+		if (!t->pending_event)
+			continue;
+		if (t->last_event && now < deadline) {
+			group->polling_until = max(group->polling_until, deadline);
+			continue;
+		}
+
+		t->pending_event = false;
+		t->last_event = now;
+		if (cmpxchg(&t->event, 0, 1) == 0)
+			wake_up_interruptible_poll(&t->event_wait, POLLPRI);
+	}
+}
+
+static void psi_poll_work(struct psi_group *group)
+{
+	u64 now;
+
+	mutex_lock(&group->trigger_lock);
+	if (list_empty(&group->triggers))
+		goto out;
+
+	now = sched_clock();
+	if (now >= group->polling_until) {
+		atomic_set(&group->poll_scheduled, 0);
+		/*
+		 * Pair with the scheduler's atomic_xchg() after state
+		 * publication. It will rearm if this sample misses a change.
+		 */
+		smp_mb();
+	}
+
+	collect_percpu_times(group, PSI_POLL, false);
+	psi_update_triggers(group, now);
+	if (now < group->polling_until)
+		psi_schedule_poll(group,
+			nsecs_to_jiffies(group->poll_min_period) + 1, true);
+out:
+	mutex_unlock(&group->trigger_lock);
+}
+
+static int psi_poll_thread(void *data)
+{
+	struct psi_group *group = data;
+
+	for (;;) {
+		set_current_state(TASK_INTERRUPTIBLE);
+		if (!atomic_read(&group->poll_wakeup) && !kthread_should_stop())
+			schedule();
+		__set_current_state(TASK_RUNNING);
+
+		if (kthread_should_stop())
+			return 0;
+		if (atomic_xchg(&group->poll_wakeup, 0))
+			psi_poll_work(group);
+	}
+}
+
+static bool psi_poll_stalled(unsigned int *tasks, unsigned int states)
+{
+	while (states) {
+		unsigned int state = __ffs(states);
+
+		if (test_state(tasks, state))
+			return true;
+		states &= states - 1;
+	}
+	return false;
+}
+
 static void record_times(struct psi_group_cpu *groupc, int cpu,
 			 bool memstall_tick)
 {
@@ -453,7 +612,8 @@ static void psi_group_change(struct psi_group *group, int cpu,
 			     unsigned int clear, unsigned int set)
 {
 	struct psi_group_cpu *groupc;
-	unsigned int t, m;
+	unsigned int t, m, poll_states;
+	bool poll;
 
 	groupc = per_cpu_ptr(group->pcpu, cpu);
 
@@ -467,6 +627,8 @@ static void psi_group_change(struct psi_group *group, int cpu,
 	 */
 	write_seqcount_begin(&groupc->seq);
 
+	poll_states = READ_ONCE(group->poll_states);
+	poll = poll_states && psi_poll_stalled(groupc->tasks, poll_states);
 	record_times(groupc, cpu, false);
 
 	for (t = 0, m = clear; m; m &= ~(1 << t), t++) {
@@ -490,6 +652,9 @@ static void psi_group_change(struct psi_group *group, int cpu,
 			groupc->tasks[t]++;
 
 	write_seqcount_end(&groupc->seq);
+
+	if (poll || (poll_states && psi_poll_stalled(groupc->tasks, poll_states)))
+		psi_schedule_poll(group, 1, false);
 }
 
 void psi_task_change(struct rq *rq, struct task_struct *task, int clear, int set)
@@ -534,6 +699,9 @@ void psi_memstall_tick(struct rq *rq)
 	write_seqcount_begin(&groupc->seq);
 	record_times(groupc, cpu, true);
 	write_seqcount_end(&groupc->seq);
+
+	if (READ_ONCE(psi_system.poll_states) & BIT(PSI_MEM_FULL))
+		psi_schedule_poll(&psi_system, 1, false);
 }
 
 /**
@@ -631,40 +799,236 @@ static int psi_cpu_show(struct seq_file *m, void *v)
 	return psi_show(m, &psi_system, PSI_CPU);
 }
 
+static int psi_open(struct file *file, int (*show)(struct seq_file *, void *))
+{
+	if ((file->f_mode & FMODE_WRITE) && !capable(CAP_SYS_RESOURCE))
+		return -EPERM;
+
+	return single_open(file, show, NULL);
+}
+
 static int psi_io_open(struct inode *inode, struct file *file)
 {
-	return single_open(file, psi_io_show, NULL);
+	return psi_open(file, psi_io_show);
 }
 
 static int psi_memory_open(struct inode *inode, struct file *file)
 {
-	return single_open(file, psi_memory_show, NULL);
+	return psi_open(file, psi_memory_show);
 }
 
 static int psi_cpu_open(struct inode *inode, struct file *file)
 {
-	return single_open(file, psi_cpu_show, NULL);
+	return psi_open(file, psi_cpu_show);
+}
+
+static struct psi_trigger *psi_trigger_create(char *buf, enum psi_res res)
+{
+	struct psi_group *group = &psi_system;
+	struct sched_param param = { .sched_priority = 1 };
+	struct task_struct *task;
+	struct psi_trigger *t;
+	char *kind, *threshold;
+	u32 threshold_us, window_us;
+	int state = res * 2;
+
+	buf = strim(buf);
+	kind = strsep(&buf, " \t");
+	if (!buf)
+		return ERR_PTR(-EINVAL);
+	if (!strcmp(kind, "full") && res != PSI_CPU)
+		state++;
+	else if (strcmp(kind, "some"))
+		return ERR_PTR(-EINVAL);
+
+	buf = skip_spaces(buf);
+	threshold = strsep(&buf, " \t");
+	if (!buf || kstrtou32(threshold, 10, &threshold_us) ||
+	    kstrtou32(skip_spaces(buf), 10, &window_us) ||
+	    window_us < WINDOW_MIN_US || window_us > WINDOW_MAX_US ||
+	    !threshold_us || threshold_us > window_us)
+		return ERR_PTR(-EINVAL);
+
+	t = kzalloc(sizeof(*t), GFP_KERNEL);
+	if (!t)
+		return ERR_PTR(-ENOMEM);
+	t->state = state;
+	t->threshold = (u64)threshold_us * NSEC_PER_USEC;
+	t->win.size = (u64)window_us * NSEC_PER_USEC;
+	init_waitqueue_head(&t->event_wait);
+
+	mutex_lock(&group->monitor_lock);
+	mutex_lock(&group->trigger_lock);
+	if (!rcu_access_pointer(group->poll_task)) {
+		task = kthread_create(psi_poll_thread, group, "psimon");
+		if (IS_ERR(task))
+			goto err_unlock;
+
+		sched_setscheduler_nocheck(task, SCHED_FIFO, &param);
+		rcu_assign_pointer(group->poll_task, task);
+	}
+
+	/* Sample before publishing so a new trigger cannot inherit old stalls. */
+	collect_percpu_times(group, PSI_POLL, false);
+	t->last_stall = sched_clock();
+	t->last_value = group->total[PSI_POLL][state];
+	window_reset(&t->win, t->last_stall, t->last_value, 0);
+	list_add(&t->node, &group->triggers);
+	group->poll_min_period = min(group->poll_min_period,
+				     div_u64(t->win.size, UPDATES_PER_WINDOW));
+	WRITE_ONCE(group->poll_states, group->poll_states | BIT(state));
+	psi_schedule_poll(group, 1, true);
+	mutex_unlock(&group->trigger_lock);
+	mutex_unlock(&group->monitor_lock);
+	return t;
+
+err_unlock:
+	mutex_unlock(&group->trigger_lock);
+	mutex_unlock(&group->monitor_lock);
+	kfree(t);
+	return ERR_CAST(task);
+}
+
+static void psi_trigger_destroy(struct psi_trigger *t)
+{
+	struct psi_group *group = &psi_system;
+	struct task_struct *task = NULL;
+	struct psi_trigger *other;
+	unsigned int states = 0;
+	u64 period = U64_MAX;
+
+	mutex_lock(&group->monitor_lock);
+	mutex_lock(&group->trigger_lock);
+
+	list_del(&t->node);
+	list_for_each_entry(other, &group->triggers, node) {
+		states |= BIT(other->state);
+		period = min(period, div_u64(other->win.size, UPDATES_PER_WINDOW));
+	}
+	group->poll_min_period = period;
+	WRITE_ONCE(group->poll_states, states);
+	if (!states) {
+		group->polling_until = 0;
+		task = rcu_dereference_protected(group->poll_task,
+					lockdep_is_held(&group->trigger_lock));
+		rcu_assign_pointer(group->poll_task, NULL);
+	}
+	mutex_unlock(&group->trigger_lock);
+
+	if (task) {
+		/* Drain old scheduler arms before cancelling and stopping. */
+		synchronize_rcu();
+		del_timer_sync(&group->poll_timer);
+		kthread_stop(task);
+		atomic_set(&group->poll_wakeup, 0);
+		atomic_set(&group->poll_scheduled, 0);
+	}
+	mutex_unlock(&group->monitor_lock);
+	kfree(t);
+}
+
+static ssize_t psi_write(struct file *file, const char __user *user_buf,
+			 size_t count, enum psi_res res)
+{
+	struct seq_file *seq = file->private_data;
+	struct psi_trigger *t;
+	char buf[32];
+	ssize_t ret;
+
+	if (static_branch_likely(&psi_disabled))
+		return -EOPNOTSUPP;
+	if (!count || count >= sizeof(buf))
+		return -EINVAL;
+	if (copy_from_user(buf, user_buf, count))
+		return -EFAULT;
+	if (strnlen(buf, count) < count - 1)
+		return -EINVAL;
+	buf[count] = '\0';
+
+	mutex_lock(&seq->lock);
+	if (seq->private) {
+		ret = -EBUSY;
+	} else {
+		t = psi_trigger_create(buf, res);
+		if (IS_ERR(t)) {
+			ret = PTR_ERR(t);
+		} else {
+			smp_store_release(&seq->private, t);
+			ret = count;
+		}
+	}
+	mutex_unlock(&seq->lock);
+	return ret;
+}
+
+static ssize_t psi_io_write(struct file *file, const char __user *buf,
+			    size_t count, loff_t *pos)
+{
+	return psi_write(file, buf, count, PSI_IO);
+}
+
+static ssize_t psi_memory_write(struct file *file, const char __user *buf,
+				size_t count, loff_t *pos)
+{
+	return psi_write(file, buf, count, PSI_MEM);
+}
+
+static ssize_t psi_cpu_write(struct file *file, const char __user *buf,
+			     size_t count, loff_t *pos)
+{
+	return psi_write(file, buf, count, PSI_CPU);
+}
+
+static unsigned int psi_fop_poll(struct file *file, poll_table *wait)
+{
+	struct seq_file *seq = file->private_data;
+	struct psi_trigger *t = smp_load_acquire(&seq->private);
+	unsigned int mask = DEFAULT_POLLMASK;
+
+	if (!t)
+		return mask | POLLERR | POLLPRI;
+
+	poll_wait(file, &t->event_wait, wait);
+	if (cmpxchg(&t->event, 1, 0) == 1)
+		mask |= POLLPRI;
+	return mask;
+}
+
+static int psi_fop_release(struct inode *inode, struct file *file)
+{
+	struct seq_file *seq = file->private_data;
+
+	/* VFS removes poll waiters before releasing the file. */
+	if (seq->private)
+		psi_trigger_destroy(seq->private);
+	return single_release(inode, file);
 }
 
 static const struct file_operations psi_io_fops = {
 	.open           = psi_io_open,
 	.read           = seq_read,
 	.llseek         = seq_lseek,
-	.release        = single_release,
+	.write          = psi_io_write,
+	.poll           = psi_fop_poll,
+	.release        = psi_fop_release,
 };
 
 static const struct file_operations psi_memory_fops = {
 	.open           = psi_memory_open,
 	.read           = seq_read,
 	.llseek         = seq_lseek,
-	.release        = single_release,
+	.write          = psi_memory_write,
+	.poll           = psi_fop_poll,
+	.release        = psi_fop_release,
 };
 
 static const struct file_operations psi_cpu_fops = {
 	.open           = psi_cpu_open,
 	.read           = seq_read,
 	.llseek         = seq_lseek,
-	.release        = single_release,
+	.write          = psi_cpu_write,
+	.poll           = psi_fop_poll,
+	.release        = psi_fop_release,
 };
 
 static int __init psi_proc_init(void)
@@ -673,9 +1037,9 @@ static int __init psi_proc_init(void)
 		return 0;
 
 	proc_mkdir("pressure", NULL);
-	proc_create("pressure/io", 0, NULL, &psi_io_fops);
-	proc_create("pressure/memory", 0, NULL, &psi_memory_fops);
-	proc_create("pressure/cpu", 0, NULL, &psi_cpu_fops);
+	proc_create("pressure/io", 0666, NULL, &psi_io_fops);
+	proc_create("pressure/memory", 0666, NULL, &psi_memory_fops);
+	proc_create("pressure/cpu", 0666, NULL, &psi_cpu_fops);
 	return 0;
 }
 module_init(psi_proc_init);
