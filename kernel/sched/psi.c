@@ -207,7 +207,8 @@ static bool test_state(unsigned int *tasks, enum psi_states state)
 	}
 }
 
-static void get_recent_times(struct psi_group *group, int cpu, u32 *times,
+static void get_recent_times(struct psi_group *group, int cpu,
+			     enum psi_aggregator aggregator, u32 *times,
 			     bool *active)
 {
 	struct psi_group_cpu *groupc = per_cpu_ptr(group->pcpu, cpu);
@@ -246,8 +247,8 @@ static void get_recent_times(struct psi_group *group, int cpu, u32 *times,
 		if (test_state(tasks, s))
 			times[s] += now - state_start;
 
-		delta = times[s] - groupc->times_prev[s];
-		groupc->times_prev[s] = times[s];
+		delta = times[s] - groupc->times_prev[aggregator][s];
+		groupc->times_prev[aggregator][s] = times[s];
 
 		times[s] = delta;
 	}
@@ -272,58 +273,53 @@ static void calc_avgs(unsigned long avg[3], int missed_periods,
 	avg[2] = calc_load(avg[2], EXP_300s, pct);
 }
 
-static bool update_stats(struct psi_group *group, bool worker)
+/* Each consumer has its own cursor into the per-CPU time buckets. */
+static bool collect_percpu_times(struct psi_group *group,
+				 enum psi_aggregator aggregator, bool worker)
 {
 	u64 deltas[NR_PSI_STATES - 1] = { 0, };
-	unsigned long missed_periods = 0;
 	unsigned long nonidle_total = 0;
 	bool active = false;
-	u64 now, expires, period;
-	int cpu;
-	int s;
+	int cpu, s;
 
-	lockdep_assert_held(&group->stat_lock);
-
-	/*
-	 * Collect the per-cpu time buckets and average them into a
-	 * single time sample that is normalized to wallclock time.
-	 *
-	 * For averaging, each CPU is weighted by its non-idle time in
-	 * the sampling period. This eliminates artifacts from uneven
-	 * loading, or even entirely idle CPUs.
-	 */
 	for_each_possible_cpu(cpu) {
 		u32 times[NR_PSI_STATES];
 		u32 nonidle;
 
 		if (worker)
 			preempt_disable();
-		get_recent_times(group, cpu, times, worker ? &active : NULL);
+		get_recent_times(group, cpu, aggregator, times,
+				 worker ? &active : NULL);
 		if (worker)
 			preempt_enable();
 
-		nonidle = nsecs_to_jiffies(times[PSI_NONIDLE]);
+		/* Weight by non-idle time. Poll samples can be sub-jiffy. */
+		if (aggregator == PSI_POLL && times[PSI_NONIDLE])
+			nonidle = max_t(u32, 1, times[PSI_NONIDLE] / NSEC_PER_USEC);
+		else
+			nonidle = nsecs_to_jiffies(times[PSI_NONIDLE]);
 		nonidle_total += nonidle;
 
 		for (s = 0; s < PSI_NONIDLE; s++)
 			deltas[s] += (u64)times[s] * nonidle;
 	}
 
-	/*
-	 * Integrate the sample into the running statistics that are
-	 * reported to userspace: the cumulative stall times and the
-	 * decaying averages.
-	 *
-	 * Pressure percentages are sampled at PSI_FREQ. We might be
-	 * called more often when the user polls more frequently than
-	 * that; we might be called less often when there is no task
-	 * activity, thus no data, and clock ticks are sporadic. The
-	 * below handles both.
-	 */
+	for (s = 0; s < PSI_NONIDLE; s++)
+		group->total[aggregator][s] +=
+			div64_u64(deltas[s], max(nonidle_total, 1UL));
 
-	/* total= */
-	for (s = 0; s < NR_PSI_STATES - 1; s++)
-		group->total[s] += div_u64(deltas[s], max(nonidle_total, 1UL));
+	return active;
+}
+
+static bool update_stats(struct psi_group *group, bool worker)
+{
+	unsigned long missed_periods = 0;
+	u64 now, expires, period;
+	bool active;
+	int s;
+
+	lockdep_assert_held(&group->stat_lock);
+	active = collect_percpu_times(group, PSI_AVGS, worker);
 
 	/* avgX= */
 	now = sched_clock();
@@ -349,7 +345,7 @@ static bool update_stats(struct psi_group *group, bool worker)
 	for (s = 0; s < NR_PSI_STATES - 1; s++) {
 		u32 sample;
 
-		sample = group->total[s] - group->total_prev[s];
+		sample = group->total[PSI_AVGS][s] - group->total_prev[s];
 		/*
 		 * Due to the lockless sampling of the time buckets,
 		 * recorded time deltas can slip into the next period,
@@ -606,7 +602,7 @@ static int psi_show(struct seq_file *m, struct psi_group *group, enum psi_res re
 
 		for (w = 0; w < 3; w++)
 			avg[w] = group->avg[res * 2 + full][w];
-		total = div_u64(group->total[res * 2 + full], NSEC_PER_USEC);
+		total = div_u64(group->total[PSI_AVGS][res * 2 + full], NSEC_PER_USEC);
 
 		seq_printf(m, "%s avg10=%lu.%02lu avg60=%lu.%02lu avg300=%lu.%02lu total=%llu\n",
 			   full ? "full" : "some",
