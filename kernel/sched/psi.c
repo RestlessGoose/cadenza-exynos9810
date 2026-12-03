@@ -818,9 +818,10 @@ void psi_cgroup_move_task(struct task_struct *task, struct css_set *to)
 		goto assign;
 
 	rq = task_rq_lock(task, &rf);
+	/* RUNNING and ONCPU need not agree with the scheduler during a switch. */
 	flags = task->psi_flags;
 	if (flags) {
-		/* Use the charged state and leave shared ancestors untouched. */
+		/* Leave shared ancestors untouched. */
 		while (src != dst) {
 			if (src->depth >= dst->depth) {
 				psi_group_change(src, cpu_of(rq), flags, 0, true);

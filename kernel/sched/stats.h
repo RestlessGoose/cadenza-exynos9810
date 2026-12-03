@@ -17,17 +17,16 @@ static inline void psi_enqueue(struct rq *rq, struct task_struct *p)
 
 static inline void psi_dequeue(struct rq *rq, struct task_struct *p, bool sleep)
 {
-	int clear = TSK_RUNNING, set = 0;
+	int clear, set = 0;
 
 	if (static_branch_likely(&psi_disabled))
 		return;
 
+	clear = p->psi_flags;
 	if (sleep) {
-		clear |= p->psi_flags & TSK_ONCPU;
+		clear &= TSK_RUNNING | TSK_ONCPU;
 		if (p->in_iowait)
-			set |= TSK_IOWAIT;
-	} else {
-		clear |= p->psi_flags & TSK_MEMSTALL;
+			set = TSK_IOWAIT;
 	}
 	psi_task_change(rq, p, clear, set);
 }

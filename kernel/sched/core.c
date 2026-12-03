@@ -2106,18 +2106,13 @@ static inline void psi_ttwu_dequeue(struct task_struct *p)
 {
 	struct rq_flags rf;
 	struct rq *rq;
-	int clear;
 
-	if (static_branch_likely(&psi_disabled))
+	if (static_branch_likely(&psi_disabled) || !p->psi_flags)
 		return;
 
-	/* Retire sleep state from the source rq while holding p->pi_lock. */
-	clear = p->psi_flags & (TSK_IOWAIT | TSK_MEMSTALL);
-	if (!clear)
-		return;
-
+	/* The wakeup holds pi_lock and has waited for p to switch out. */
 	rq = __task_rq_lock(p, &rf);
-	psi_task_change(rq, p, clear, 0);
+	psi_task_change(rq, p, p->psi_flags, 0);
 	__task_rq_unlock(rq, &rf);
 }
 #elif defined(CONFIG_SMP)
