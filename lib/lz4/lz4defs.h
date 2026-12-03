@@ -35,6 +35,7 @@
  *	Sven Schmidt <4sschmid@informatik.uni-hamburg.de>
  */
 
+/* Private helpers for the legacy LZ4HC compressor. */
 #include <asm/unaligned.h>
 #include <linux/string.h>	 /* memset, memcpy */
 

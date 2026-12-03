@@ -34,9 +34,13 @@
 */
 /* --- Dependencies --- */
 /* note : included before extern "C", since C++ forbids including headers within a linkage specification */
+#ifdef __KERNEL__
+#  include <linux/lz4.h>
+#else
 #include <stddef.h>   /* size_t */
 #if defined(__cplusplus) || (defined (__STDC_VERSION__) && (__STDC_VERSION__ >= 199901L) /* C99 */)
 #  include <stdint.h>   /* private definitions */
+#endif
 #endif
 
 #if defined (__cplusplus)
@@ -192,7 +196,9 @@ LZ4LIB_API const char* LZ4_versionString (void);   /**< library version string; 
  *                or 0 if compression fails
  * Note : This function is protected against buffer overflow scenarios (never writes outside 'dst' buffer, nor read outside 'source' buffer).
  */
+#ifndef __KERNEL__
 LZ4LIB_API int LZ4_compress_default(const char* src, char* dst, int srcSize, int dstCapacity);
+#endif
 
 /*! LZ4_decompress_safe() :
  * @compressedSize : is the exact complete size of the compressed block.
@@ -218,9 +224,11 @@ LZ4LIB_API int LZ4_decompress_safe (const char* src, char* dst, int compressedSi
 /*-************************************
 *  Advanced Functions
 **************************************/
+#ifndef __KERNEL__
 #define LZ4_MAX_INPUT_SIZE        0x7E000000   /* 2 113 929 216 bytes */
 #define LZ4_COMPRESSBOUND(isize)  ((unsigned)(isize) > (unsigned)LZ4_MAX_INPUT_SIZE ? 0 : (isize) + ((isize)/255) + 16)
 
+#endif
 /*! LZ4_compressBound() :
     Provides the maximum size that LZ4 compression may output in a "worst case" scenario (input data not compressible)
     This function is primarily useful for memory allocation purposes (destination buffer size).
@@ -230,7 +238,9 @@ LZ4LIB_API int LZ4_decompress_safe (const char* src, char* dst, int compressedSi
         return : maximum output size in a "worst case" scenario
               or 0, if input size is incorrect (too large or negative)
 */
+#ifndef __KERNEL__
 LZ4LIB_API int LZ4_compressBound(int inputSize);
+#endif
 
 /*! LZ4_compress_fast() :
     Same as LZ4_compress_default(), but allows selection of "acceleration" factor.
@@ -240,7 +250,9 @@ LZ4LIB_API int LZ4_compressBound(int inputSize);
     Values <= 0 will be replaced by LZ4_ACCELERATION_DEFAULT (currently == 1, see LZ4_STATIC_LINKING_ONLY section).
     Values > LZ4_ACCELERATION_MAX will be replaced by LZ4_ACCELERATION_MAX (currently == 65537, see LZ4_STATIC_LINKING_ONLY section).
 */
+#ifndef __KERNEL__
 LZ4LIB_API int LZ4_compress_fast (const char* src, char* dst, int srcSize, int dstCapacity, int acceleration);
+#endif
 
 
 /*! LZ4_compress_fast_extState() :
@@ -278,7 +290,9 @@ LZ4LIB_API int LZ4_compress_fast_extState (void* state, const char* src, char* d
  *        a dstCapacity which is > decompressedSize, by at least 1 byte.
  *        See https://github.com/lz4/lz4/issues/859 for details
  */
+#ifndef __KERNEL__
 LZ4LIB_API int LZ4_compress_destSize(const char* src, char* dst, int* srcSizePtr, int targetDstSize);
+#endif
 
 /*! LZ4_decompress_safe_partial() :
  *  Decompress an LZ4 compressed block, of size 'srcSize' at position 'src',
@@ -320,7 +334,9 @@ LZ4LIB_API int LZ4_decompress_safe_partial (const char* src, char* dst, int srcS
 /*-*********************************************
 *  Streaming Compression Functions
 ***********************************************/
+#ifndef __KERNEL__
 typedef union LZ4_stream_u LZ4_stream_t;  /* incomplete type (defined later) */
+#endif
 
 /*!
  Note about RC_INVOKED
@@ -463,7 +479,9 @@ LZ4LIB_API int LZ4_saveDict (LZ4_stream_t* streamPtr, char* safeBuffer, int maxD
 *  Streaming Decompression Functions
 *  Bufferless synchronous API
 ************************************************/
+#ifndef __KERNEL__
 typedef union LZ4_streamDecode_u LZ4_streamDecode_t;   /* tracking context */
+#endif
 
 /*! LZ4_createStreamDecode() and LZ4_freeStreamDecode() :
  *  creation / destruction of streaming decompression tracking context.
@@ -611,7 +629,9 @@ LZ4_decompress_safe_partial_usingDict(const char* src, char* dst,
  *  Values > LZ4_ACCELERATION_MAX are replaced by LZ4_ACCELERATION_MAX :
  *  higher values make no difference (fix #876).
  */
+#ifndef __KERNEL__
 #define LZ4_ACCELERATION_DEFAULT 1
+#endif
 #define LZ4_ACCELERATION_MAX 65537
 
 
@@ -709,6 +729,7 @@ int LZ4_compress_destSize_extState(void* state, const char* src, char* dst, int*
  * They are only exposed to allow static allocation of `LZ4_stream_t` and `LZ4_streamDecode_t`.
  * Accessing members will expose user code to API and/or ABI break in future versions of the library.
  **************************************************************/
+#ifndef __KERNEL__
 #define LZ4_HASHLOG   (LZ4_MEMORY_USAGE-2)
 #define LZ4_HASHTABLESIZE (1 << LZ4_MEMORY_USAGE)
 #define LZ4_HASH_SIZE_U32 (1 << LZ4_HASHLOG)       /* required as macro for static allocation */
@@ -749,6 +770,7 @@ union LZ4_stream_u {
 }; /* previously typedef'd to LZ4_stream_t */
 
 
+#endif
 /*! LZ4_initStream() : v1.9.0+
  *  An LZ4_stream_t structure must be initialized at least once.
  *  This is automatically done when invoking LZ4_createStream(),
@@ -766,6 +788,7 @@ union LZ4_stream_u {
 LZ4LIB_API LZ4_stream_t* LZ4_initStream (void* stateBuffer, size_t size);
 
 
+#ifndef __KERNEL__
 /*! LZ4_streamDecode_t :
  *  Never ever use below internal definitions directly !
  *  These definitions are not API/ABI safe, and may change in future versions.
@@ -786,6 +809,7 @@ union LZ4_streamDecode_u {
 
 
 
+#endif
 /*-************************************
 *  Obsolete Functions
 **************************************/
