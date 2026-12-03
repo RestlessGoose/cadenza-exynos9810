@@ -40,6 +40,8 @@
 #include <linux/notifier.h>
 #include <linux/sizes.h>
 #include <linux/statfs.h>
+#include <linux/swap.h>
+#include <linux/swapops.h>
 #include <linux/workqueue.h>
 #include <asm/unaligned.h>
 
@@ -577,7 +579,6 @@ struct zram_bd_stats {
 	u64 size;		/* Live payload bytes, including raw pages. */
 	u64 max_count;
 	u64 max_size;		/* Payload bytes at peak block occupancy. */
-	/* PPR counters are reserved for per-process writeback. */
 	u64 ppr_count;
 	u64 ppr_reads;		/* Read requests for PPR objects. */
 	u64 ppr_writes;
@@ -585,6 +586,7 @@ struct zram_bd_stats {
 	u64 ppr_size;
 	u64 ppr_max_count;	/* PPR blocks at the overall occupancy peak. */
 	u64 ppr_max_size;
+	u64 ppr_expire;		/* Exclude PPR reads from the LRU ratio. */
 	u64 objreads;
 	u64 objwrites;
 };
@@ -634,6 +636,7 @@ struct zram_read_io {
 	unsigned int size;
 	u32 index;
 	bool fragmented;
+	bool ppr;
 	struct bio_vec vec;
 	struct work_struct work;
 	struct bio bio;
@@ -788,7 +791,7 @@ out:
 }
 static DEVICE_ATTR_RW(backing_dev);
 
-static unsigned long zram_backing_alloc(struct zram_backing *backing)
+static unsigned long zram_backing_alloc(struct zram_backing *backing, bool ppr)
 {
 	unsigned long flags, block;
 
@@ -800,6 +803,8 @@ static unsigned long zram_backing_alloc(struct zram_backing *backing)
 		__set_bit(block, backing->bitmap);
 		backing->refs[block] = 1;
 		backing->stats.count++;
+		if (ppr)
+			backing->stats.ppr_count++;
 	}
 	spin_unlock_irqrestore(&backing->lock, flags);
 	return block;
@@ -807,21 +812,28 @@ static unsigned long zram_backing_alloc(struct zram_backing *backing)
 
 /* The slot lock ensures that its backing reference is live. */
 static void zram_backing_read_ref(struct zram_backing *backing,
-				  unsigned long block, bool first_access)
+				  unsigned long block, bool first_access,
+				  bool ppr)
 {
 	unsigned long flags;
 
 	spin_lock_irqsave(&backing->lock, flags);
 	backing->refs[block]++;
 	backing->stats.objreads++;
-	if (first_access)
+	if (ppr)
+		backing->stats.ppr_reads++;
+	if (first_access) {
 		backing->stats.expire++;
+		if (ppr)
+			backing->stats.ppr_expire++;
+	}
 	spin_unlock_irqrestore(&backing->lock, flags);
 }
 
 /* The submitting batch owns a block reference throughout publication. */
 static void zram_backing_publish(struct zram_backing *backing,
-				 unsigned long block, unsigned int size)
+				 unsigned long block, unsigned int size,
+				 bool ppr)
 {
 	struct zram_bd_stats *stats = &backing->stats;
 	unsigned long flags;
@@ -830,36 +842,45 @@ static void zram_backing_publish(struct zram_backing *backing,
 	backing->refs[block]++;
 	stats->objcnt++;
 	stats->size += size;
+	if (ppr) {
+		stats->ppr_objcnt++;
+		stats->ppr_size += size;
+	}
 	if (stats->count > stats->max_count ||
 	    (stats->count == stats->max_count &&
 	     stats->size > stats->max_size)) {
 		stats->max_count = stats->count;
 		stats->max_size = stats->size;
+		stats->ppr_max_count = stats->ppr_count;
+		stats->ppr_max_size = stats->ppr_size;
 	}
 	spin_unlock_irqrestore(&backing->lock, flags);
 }
 
 static void zram_backing_put_locked(struct zram_backing *backing,
-				    unsigned long block)
+				    unsigned long block, bool ppr)
 {
 	if (!--backing->refs[block]) {
 		backing->stats.count--;
+		if (ppr)
+			backing->stats.ppr_count--;
 		__clear_bit(block, backing->bitmap);
 	}
 }
 
-static void zram_backing_put(struct zram_backing *backing, unsigned long block)
+static void zram_backing_put(struct zram_backing *backing, unsigned long block,
+			     bool ppr)
 {
 	unsigned long flags;
 
 	spin_lock_irqsave(&backing->lock, flags);
-	zram_backing_put_locked(backing, block);
+	zram_backing_put_locked(backing, block, ppr);
 	spin_unlock_irqrestore(&backing->lock, flags);
 }
 
 static void zram_backing_free_slot(struct zram_backing *backing,
 				  unsigned long block, unsigned int size,
-				  bool expired)
+				  bool expired, bool ppr)
 {
 	unsigned long flags;
 
@@ -868,18 +889,26 @@ static void zram_backing_free_slot(struct zram_backing *backing,
 	backing->stats.size -= size;
 	if (expired)
 		backing->stats.expire--;
-	zram_backing_put_locked(backing, block);
+	if (ppr) {
+		backing->stats.ppr_objcnt--;
+		backing->stats.ppr_size -= size;
+		if (expired)
+			backing->stats.ppr_expire--;
+	}
+	zram_backing_put_locked(backing, block, ppr);
 	spin_unlock_irqrestore(&backing->lock, flags);
 }
 
 static void zram_backing_written(struct zram_backing *backing,
-				 unsigned int objects)
+				 unsigned int objects, bool ppr)
 {
 	unsigned long flags;
 
 	spin_lock_irqsave(&backing->lock, flags);
 	backing->stats.writes++;
 	backing->stats.objwrites += objects;
+	if (ppr)
+		backing->stats.ppr_writes++;
 	spin_unlock_irqrestore(&backing->lock, flags);
 }
 
@@ -1110,9 +1139,11 @@ static void zram_free_page(struct zram *zram, size_t index)
 		unsigned int size = zram_get_obj_size(meta, index) &
 				    (ZRAM_LOGICAL_BLOCK_SIZE - 1);
 		bool expired = zram_test_flag(meta, index, ZRAM_WB_EXPIRE);
+		bool ppr = zram_test_flag(meta, index, ZRAM_WB_PPR);
 
 		zram_backing_free_slot(zram->backing, block, size ?: PAGE_SIZE,
-				       expired);
+				       expired, ppr);
+		zram_clear_flag(meta, index, ZRAM_WB_PPR);
 		zram_clear_flag(meta, index, ZRAM_WB_EXPIRE);
 		zram_clear_flag(meta, index, ZRAM_WB);
 		zram_set_element(meta, index, 0);
@@ -1362,12 +1393,16 @@ struct zram_wb_entry {
 	u32 index;
 	unsigned int offset;
 	unsigned int size;	/* Zero denotes a full raw page. */
+#ifdef CONFIG_PROCESS_RECLAIM
+	const struct swap_reclaim_entry *reclaim;
+#endif
 };
 
 struct zram_wb_batch {
 	struct page *page;
 	unsigned int count;
 	unsigned int used;
+	bool ppr;
 	struct zram_wb_entry entries[ZRAM_WB_MAX_OBJECTS];
 };
 
@@ -1453,17 +1488,26 @@ static void zram_wb_finish(struct zram *zram, struct zram_wb_batch *batch,
 	for (i = 0; i < batch->count; i++) {
 		const struct zram_wb_entry *entry = &batch->entries[i];
 		u32 index = entry->index;
+		bool commit = written;
 
+#ifdef CONFIG_PROCESS_RECLAIM
+		if (commit && batch->ppr)
+			commit = entry->reclaim &&
+				 swap_reclaim_valid(entry->reclaim);
+#endif
 		zram_slot_lock(meta, index);
 		zram_clear_flag(meta, index, ZRAM_WB_PENDING);
 		/* Access and reuse invalidate each slot independently. */
-		if (written && !zram_test_flag(meta, index, ZRAM_WB_STALE)) {
+		if (commit && !zram_test_flag(meta, index, ZRAM_WB_STALE)) {
 			zram_free_page(zram, index);
 			zram_backing_publish(zram->backing, block,
-					     entry->size ?: PAGE_SIZE);
+					     entry->size ?: PAGE_SIZE,
+					     batch->ppr);
 			zram_set_element(meta, index, block);
 			zram_set_obj_size(meta, index, zram_wb_location(entry));
 			zram_set_flag(meta, index, ZRAM_WB);
+			if (batch->ppr)
+				zram_set_flag(meta, index, ZRAM_WB_PPR);
 			atomic64_inc(&zram->stats.pages_stored);
 		}
 		zram_clear_flag(meta, index, ZRAM_WB_STALE);
@@ -1473,6 +1517,61 @@ static void zram_wb_finish(struct zram *zram, struct zram_wb_batch *batch,
 	batch->used = 0;
 }
 
+#ifdef CONFIG_PROCESS_RECLAIM
+static bool zram_ppr_paused(void)
+{
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+	if (am_app_launch_active())
+		return true;
+#endif
+	return freezing(current) || fatal_signal_pending(current);
+}
+
+static unsigned int zram_ppr_prune(struct zram *zram,
+				   struct zram_wb_batch *batch)
+{
+	struct zram_meta *meta = zram->meta;
+	unsigned int i, records = 0, used = 0;
+	void *dst;
+
+	for (i = 0; i < batch->count; i++) {
+		struct zram_wb_entry *entry = &batch->entries[i];
+		bool valid = swap_reclaim_valid(entry->reclaim);
+
+		zram_slot_lock(meta, entry->index);
+		valid = valid &&
+			!zram_test_flag(meta, entry->index, ZRAM_WB_STALE);
+		zram_slot_unlock(meta, entry->index);
+		if (valid)
+			records++;
+		else
+			entry->reclaim = NULL;
+	}
+	if (!records)
+		return 0;
+
+	/* Keep the records contiguous after dropping invalid snapshots. */
+	dst = kmap_atomic(batch->page);
+	for (i = 0; i < batch->count; i++) {
+		struct zram_wb_entry *entry = &batch->entries[i];
+		unsigned int record_size;
+
+		if (!entry->reclaim)
+			continue;
+		record_size = entry->size ?
+			      sizeof(struct zram_wb_header) + entry->size :
+			      PAGE_SIZE;
+		if (used != entry->offset)
+			memmove(dst + used, dst + entry->offset, record_size);
+		entry->offset = used;
+		used += record_size;
+	}
+	kunmap_atomic(dst);
+	batch->used = used;
+	return records;
+}
+#endif
+
 static int zram_wb_flush(struct zram *zram, struct zram_wb_batch *batch)
 {
 	struct zram_backing *backing = zram->backing;
@@ -1480,12 +1579,26 @@ static int zram_wb_flush(struct zram *zram, struct zram_wb_batch *batch)
 	unsigned long block;
 	struct bio_vec bvec;
 	struct bio bio;
-	unsigned int tail = PAGE_SIZE - batch->used;
+	unsigned int tail, records = batch->count;
 	void *dst;
 	int ret;
 
 	if (!batch->count)
 		return 0;
+
+#ifdef CONFIG_PROCESS_RECLAIM
+	if (batch->ppr) {
+		if (zram_ppr_paused()) {
+			zram_wb_finish(zram, batch, 0, false);
+			return -EBUSY;
+		}
+		records = zram_ppr_prune(zram, batch);
+		if (!records) {
+			zram_wb_finish(zram, batch, 0, false);
+			return 0;
+		}
+	}
+#endif
 
 	ret = zram_wb_reserve(zram, PAGE_SIZE / ZRAM_LOGICAL_BLOCK_SIZE,
 			      &reservation);
@@ -1494,12 +1607,13 @@ static int zram_wb_flush(struct zram *zram, struct zram_wb_batch *batch)
 		return ret;
 	}
 
-	block = zram_backing_alloc(backing);
+	block = zram_backing_alloc(backing, batch->ppr);
 	if (!block) {
 		ret = -ENOSPC;
 		goto complete;
 	}
 
+	tail = PAGE_SIZE - batch->used;
 	if (tail) {
 		dst = kmap_atomic(batch->page);
 		memset(dst + batch->used, 0, tail);
@@ -1516,15 +1630,19 @@ static int zram_wb_flush(struct zram *zram, struct zram_wb_batch *batch)
 	bio_set_op_attrs(&bio, REQ_OP_WRITE, REQ_SYNC);
 	if (bio_add_page(&bio, batch->page, PAGE_SIZE, 0) != PAGE_SIZE)
 		ret = -EIO;
+#ifdef CONFIG_PROCESS_RECLAIM
+	else if (batch->ppr && zram_ppr_paused())
+		ret = -EBUSY;
+#endif
 	else
 		ret = submit_bio_wait(&bio);
 complete:
 	zram_wb_complete(zram, &reservation, !ret);
 	if (!ret)
-		zram_backing_written(backing, batch->count);
+		zram_backing_written(backing, records, batch->ppr);
 	zram_wb_finish(zram, batch, block, !ret);
 	if (block)
-		zram_backing_put(backing, block);
+		zram_backing_put(backing, block, batch->ppr);
 	return ret;
 }
 
@@ -1549,20 +1667,8 @@ static void zram_wb_free_batch(struct zram_wb_batch *batch)
 	kfree(batch);
 }
 
-#ifdef CONFIG_ZRAM_LRU_WRITEBACK
-#define ZRAM_LRU_INTERVAL	(10 * HZ)
-#define ZRAM_LRU_MIN_FREE	16
-
-static unsigned int zram_balance_ratio = 25;
-module_param(zram_balance_ratio, uint, 0644);
-MODULE_PARM_DESC(zram_balance_ratio, "Target percentage of cold backed objects (0 disables background writeback)");
-
-static unsigned long zram_lru_min_pages(struct zram *zram)
-{
-	return min_t(u64, zram->disksize / 4, SZ_1G) >> PAGE_SHIFT;
-}
-
-static bool zram_lru_storage_ok(struct zram_backing *backing)
+#if defined(CONFIG_ZRAM_LRU_WRITEBACK) || defined(CONFIG_PROCESS_RECLAIM)
+static bool zram_wb_storage_ok(struct zram_backing *backing)
 {
 	struct block_device *bdev = backing->bdev;
 	struct kstatfs stat;
@@ -1584,6 +1690,105 @@ static bool zram_lru_storage_ok(struct zram_backing *backing)
 	       stat.f_bavail / 2 >= stat.f_bfree - stat.f_bavail;
 }
 
+#endif
+
+#ifdef CONFIG_PROCESS_RECLAIM
+static int zram_ppr_stage(struct zram *zram,
+			  const struct swap_reclaim_entry *entry,
+			  struct zram_wb_batch *batch)
+{
+	unsigned long index = swp_offset(entry->entry);
+	unsigned int pos = batch->count;
+	int ret;
+
+	if (index >= zram->disksize >> PAGE_SHIFT || !swap_reclaim_valid(entry))
+		return 0;
+
+	ret = zram_wb_stage(zram, index, ZRAM_WB_SELECT_ANY, batch);
+	if (!ret && batch->count != pos)
+		batch->entries[pos].reclaim = entry;
+	return ret;
+}
+
+/* The pinned swap entries hold the open device until we return. */
+static int zram_swap_writeback(struct block_device *bdev,
+				const struct swap_reclaim_entry *entries,
+				unsigned int nr)
+{
+	struct zram *zram = bdev->bd_disk->private_data;
+	struct zram_wb_batch *batch;
+	unsigned int i;
+	int ret = 0;
+
+	if (zram_ppr_paused())
+		return -EBUSY;
+
+	down_read(&zram->init_lock);
+	if (!init_done(zram) || !zram->backing ||
+	    !zram_wb_storage_ok(zram->backing))
+		goto unlock;
+
+	batch = zram_wb_alloc_batch();
+	if (!batch) {
+		ret = -ENOMEM;
+		goto unlock;
+	}
+	batch->ppr = true;
+
+	for (i = 0; i < nr; i++) {
+		ret = zram_ppr_stage(zram, &entries[i], batch);
+		if (ret == -EAGAIN) {
+			ret = zram_wb_flush(zram, batch);
+			if (!ret)
+				ret = zram_ppr_stage(zram, &entries[i], batch);
+		}
+		if (ret)
+			break;
+	}
+	if (!ret)
+		ret = zram_wb_flush(zram, batch);
+	zram_wb_finish(zram, batch, 0, false);
+	zram_wb_free_batch(batch);
+unlock:
+	up_read(&zram->init_lock);
+	return ret;
+}
+
+/* smaps calls us under both the PTE and swap-map locks. */
+static bool zram_swap_slot_backed(struct block_device *bdev,
+				  unsigned long index)
+{
+	struct zram *zram = bdev->bd_disk->private_data;
+	struct zram_meta *meta;
+	bool backed = false;
+
+	if (!zram || !zram_meta_get(zram))
+		return false;
+
+	meta = zram->meta;
+	if (index < zram->disksize >> PAGE_SHIFT) {
+		zram_slot_lock(meta, index);
+		backed = zram_test_flag(meta, index, ZRAM_WB);
+		zram_slot_unlock(meta, index);
+	}
+	zram_meta_put(zram);
+	return backed;
+}
+#endif
+
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+#define ZRAM_LRU_INTERVAL	(10 * HZ)
+#define ZRAM_LRU_MIN_FREE	16
+
+static unsigned int zram_balance_ratio = 25;
+module_param(zram_balance_ratio, uint, 0644);
+MODULE_PARM_DESC(zram_balance_ratio, "Target percentage of cold backed objects (0 disables background writeback)");
+
+static unsigned long zram_lru_min_pages(struct zram *zram)
+{
+	return min_t(u64, zram->disksize / 4, SZ_1G) >> PAGE_SHIFT;
+}
+
 static bool zram_lru_paused(void)
 {
 	return kthread_should_stop() || freezing(current) ||
@@ -1601,7 +1806,7 @@ static bool zram_lru_allowed(struct zram_backing *backing, bool start)
 	struct zram_wb_quota *quota = &zram->wb_quota;
 	unsigned int target = min(READ_ONCE(zram_balance_ratio), 100U);
 	unsigned long flags;
-	u64 stored, objects, expired, free;
+	u64 stored, objects, expired, ppr, free;
 	bool budget;
 
 	if (!target || zram_lru_paused())
@@ -1619,7 +1824,8 @@ static bool zram_lru_allowed(struct zram_backing *backing, bool start)
 
 	spin_lock_irqsave(&backing->lock, flags);
 	objects = backing->stats.objcnt;
-	expired = backing->stats.expire;
+	expired = backing->stats.expire - backing->stats.ppr_expire;
+	ppr = backing->stats.ppr_objcnt;
 	free = backing->nr_pages - 1 - backing->stats.count;
 	spin_unlock_irqrestore(&backing->lock, flags);
 	if (objects >= (u64)backing->nr_pages * 4 ||
@@ -1631,7 +1837,7 @@ static bool zram_lru_allowed(struct zram_backing *backing, bool start)
 		target -= max(1U, target / 10);
 	else
 		target += max(1U, target / 10);
-	return div64_u64((objects - expired) * 100, stored) <= target;
+	return div64_u64((objects - ppr - expired) * 100, stored) <= target;
 }
 
 /*
@@ -1680,7 +1886,7 @@ static void zram_lru_run(struct zram_backing *backing)
 	scans = min_t(unsigned long, READ_ONCE(meta->lru_count),
 		      CONFIG_ZRAM_LRU_WRITEBACK_LIMIT);
 	if (!scans || !zram_lru_allowed(backing, true) ||
-	    !zram_lru_storage_ok(backing))
+	    !zram_wb_storage_ok(backing))
 		goto unlock;
 
 	batch = zram_wb_alloc_batch();
@@ -2213,7 +2419,7 @@ static void zram_backing_read_done(struct zram_read_io *io, int err)
 		__free_page(io->src);
 	if (io->fragmented)
 		__free_page(io->dst);
-	zram_backing_put(zram->backing, io->block);
+	zram_backing_put(zram->backing, io->block, io->ppr);
 	zram_end_io_acct(zram, REQ_OP_READ, io->start_time, err);
 	bio_put(&io->bio);
 	zram_meta_put(zram);
@@ -2277,7 +2483,7 @@ static void zram_backing_read_endio(struct bio *bio)
 
 static int zram_submit_backing_read(struct zram *zram, struct bio *parent,
 		struct bvec_iter iter, unsigned long block, unsigned long start,
-		unsigned int location, struct page **bounce)
+		unsigned int location, struct page **bounce, bool ppr)
 {
 	struct zram_backing *backing = zram->backing;
 	struct page *src = NULL;
@@ -2301,6 +2507,7 @@ static int zram_submit_backing_read(struct zram *zram, struct bio *parent,
 	io->start_time = start;
 	io->src = src;
 	io->fragmented = false;
+	io->ppr = ppr;
 
 	if (src) {
 		bio->bi_io_vec = &io->vec;
@@ -2344,7 +2551,7 @@ free_src:
 	if (src)
 		__free_page(src);
 put_block:
-	zram_backing_put(backing, block);
+	zram_backing_put(backing, block, ppr);
 	return ret;
 }
 
@@ -2364,12 +2571,13 @@ static int zram_read_backed_page(struct zram *zram, struct bio *bio,
 		unsigned long block = zram_get_element(meta, index);
 		unsigned int location = zram_get_obj_size(meta, index);
 		bool expired = zram_test_flag(meta, index, ZRAM_WB_EXPIRE);
+		bool ppr = zram_test_flag(meta, index, ZRAM_WB_PPR);
 
 		zram_set_flag(meta, index, ZRAM_WB_EXPIRE);
-		zram_backing_read_ref(zram->backing, block, !expired);
+		zram_backing_read_ref(zram->backing, block, !expired, ppr);
 		zram_slot_unlock(meta, index);
 		ret = zram_submit_backing_read(zram, bio, iter, block, start,
-					       location, bounce);
+					       location, bounce, ppr);
 		if (!ret)
 			return 1; /* Endio owns the accounting and destination. */
 	} else {
@@ -2772,6 +2980,10 @@ static int zram_open(struct block_device *bdev, fmode_t mode)
 static const struct block_device_operations zram_devops = {
 	.open = zram_open,
 	.swap_slot_free_notify = zram_slot_free_notify,
+#if defined(CONFIG_PROCESS_RECLAIM) && defined(CONFIG_ZRAM_WRITEBACK)
+	.swap_slot_backed = zram_swap_slot_backed,
+	.swap_writeback = zram_swap_writeback,
+#endif
 	.rw_page = zram_rw_page,
 	.owner = THIS_MODULE
 };

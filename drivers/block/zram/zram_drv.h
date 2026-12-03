@@ -44,6 +44,7 @@ enum zram_pageflags {
 	ZRAM_WB_STALE,	/* access or replacement invalidated the snapshot */
 	ZRAM_IDLE,	/* slot was idle-marked and has not been accessed */
 	ZRAM_WB_EXPIRE,	/* a live backing object has been accessed */
+	ZRAM_WB_PPR,	/* the backing block belongs to per-process writeback */
 
 	__NR_ZRAM_PAGEFLAGS,
 };
