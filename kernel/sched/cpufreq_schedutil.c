@@ -755,15 +755,17 @@ static void pragmatica_work(struct sugov_policy *sg_policy)
 {
 	struct pragmatica_update *update = &sg_policy->update;
 	struct cpufreq_policy *policy = sg_policy->policy;
-	unsigned int profile, requested, target, before, applied;
+	unsigned int profile, requested, target = 0, before, applied;
 	unsigned long flags;
-	bool force, attempt;
+	bool force = false, attempt = false, retry = false;
 	int ret = 0;
 
 	down_read(&pragmatica_profile_sem);
 	mutex_lock(&sg_policy->work_lock);
 	profile = pragmatica_profile_seq;
 	raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
+	requested = update->requested;
+	before = applied = READ_ONCE(policy->cur);
 	if (!pragmatica_pending(sg_policy)) {
 		/* Demand may have returned to the applied OPP. */
 		pragmatica_set_deadline(update);
@@ -814,7 +816,8 @@ static void pragmatica_work(struct sugov_policy *sg_policy)
 		 * One automatic retry per failure streak. A new target can
 		 * still get an attempt, with backoff, after the retry fails.
 		 */
-		if (!update->failures)
+		retry = !update->failures;
+		if (retry)
 			update->handled = 0;
 		if (update->failures < PRAGMATICA_MAX_FAILURE_SHIFT)
 			update->failures++;
@@ -829,6 +832,9 @@ unlock:
 	raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
 	mutex_unlock(&sg_policy->work_lock);
 	up_read(&pragmatica_profile_sem);
+	trace_pragmatica_deferred_update(policy->cpu, requested, target,
+					before, applied, attempt, force, ret,
+					retry);
 }
 
 #endif

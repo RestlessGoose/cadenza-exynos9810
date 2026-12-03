@@ -38,6 +38,48 @@ DEFINE_EVENT(cpu, cpu_idle,
 	TP_ARGS(state, cpu_id)
 );
 
+TRACE_EVENT(pragmatica_deferred_update,
+
+	TP_PROTO(unsigned int cpu, unsigned int requested,
+		 unsigned int resolved, unsigned int before,
+		 unsigned int applied, bool attempted, bool forced, int ret,
+		 bool retry),
+
+	TP_ARGS(cpu, requested, resolved, before, applied, attempted,
+		forced, ret, retry),
+
+	TP_STRUCT__entry(
+		__field(unsigned int, cpu)
+		__field(unsigned int, requested)
+		__field(unsigned int, resolved)
+		__field(unsigned int, before)
+		__field(unsigned int, applied)
+		__field(bool, attempted)
+		__field(bool, forced)
+		__field(int, ret)
+		__field(bool, retry)
+	),
+
+	TP_fast_assign(
+		__entry->cpu = cpu;
+		__entry->requested = requested;
+		__entry->resolved = resolved;
+		__entry->before = before;
+		__entry->applied = applied;
+		__entry->attempted = attempted;
+		__entry->forced = forced;
+		__entry->ret = ret;
+		__entry->retry = retry;
+	),
+
+	TP_printk("cpu=%u req=%u/%u freq=%u->%u ret=%d%s%s%s",
+		  __entry->cpu, __entry->requested, __entry->resolved,
+		  __entry->before, __entry->applied, __entry->ret,
+		  __entry->attempted ? " attempted" : "",
+		  __entry->forced ? " forced" : "",
+		  __entry->retry ? " retry-eligible" : "")
+);
+
 TRACE_EVENT(sugov_slack_func,
 
 	TP_PROTO(int cpu),
