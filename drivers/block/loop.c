@@ -57,6 +57,8 @@
 #include <linux/stat.h>
 #include <linux/errno.h>
 #include <linux/major.h>
+#include <linux/loop.h>
+#include <linux/statfs.h>
 #include <linux/wait.h>
 #include <linux/blkdev.h>
 #include <linux/blkpg.h>
@@ -1689,6 +1691,33 @@ static const struct block_device_operations lo_fops = {
 	.compat_ioctl =	lo_compat_ioctl,
 #endif
 };
+
+/* The caller holds an open reference to the loop block device. */
+int loop_backing_statfs(struct block_device *bdev, struct kstatfs *buf)
+{
+	struct loop_device *lo;
+	struct file *file = NULL;
+	int ret;
+
+	if (bdev->bd_disk->fops != &lo_fops)
+		return -ENODEV;
+
+	lo = bdev->bd_disk->private_data;
+	mutex_lock(&lo->lo_ctl_mutex);
+	if (lo->lo_state == Lo_bound)
+		file = get_file(lo->lo_backing_file);
+	mutex_unlock(&lo->lo_ctl_mutex);
+	if (!file)
+		return -ENXIO;
+
+	if (S_ISREG(file_inode(file)->i_mode))
+		ret = vfs_statfs(&file->f_path, buf);
+	else
+		ret = -EOPNOTSUPP;
+	fput(file);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(loop_backing_statfs);
 
 /*
  * And now the modules code and kernel interface.

@@ -2275,9 +2275,63 @@ static ssize_t disable_mem_boost_store(struct kobject *kobj,
 MEM_BOOST_ATTR(mem_boost_mode);
 MEM_BOOST_ATTR(disable_mem_boost);
 
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+static BLOCKING_NOTIFIER_HEAD(am_app_launch_notifier);
+static DEFINE_MUTEX(am_app_launch_lock);
+static bool am_app_launch;
+
+bool am_app_launch_active(void)
+{
+	return READ_ONCE(am_app_launch);
+}
+EXPORT_SYMBOL_GPL(am_app_launch_active);
+
+int am_app_launch_notifier_register(struct notifier_block *nb)
+{
+	return blocking_notifier_chain_register(&am_app_launch_notifier, nb);
+}
+EXPORT_SYMBOL_GPL(am_app_launch_notifier_register);
+
+int am_app_launch_notifier_unregister(struct notifier_block *nb)
+{
+	return blocking_notifier_chain_unregister(&am_app_launch_notifier, nb);
+}
+EXPORT_SYMBOL_GPL(am_app_launch_notifier_unregister);
+
+static ssize_t am_app_launch_show(struct kobject *kobj,
+				  struct kobj_attribute *attr, char *buf)
+{
+	return sprintf(buf, "%d\n", am_app_launch_active());
+}
+
+static ssize_t am_app_launch_store(struct kobject *kobj,
+				   struct kobj_attribute *attr,
+				   const char *buf, size_t count)
+{
+	int mode;
+
+	if (kstrtoint(buf, 10, &mode) || (mode != 0 && mode != 1))
+		return -EINVAL;
+
+	mutex_lock(&am_app_launch_lock);
+	if (am_app_launch != mode) {
+		WRITE_ONCE(am_app_launch, mode);
+		blocking_notifier_call_chain(&am_app_launch_notifier,
+					     mode, NULL);
+	}
+	mutex_unlock(&am_app_launch_lock);
+	return count;
+}
+
+MEM_BOOST_ATTR(am_app_launch);
+#endif
+
 static struct attribute *mem_boost_attrs[] = {
 	&mem_boost_mode_attr.attr,
 	&disable_mem_boost_attr.attr,
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+	&am_app_launch_attr.attr,
+#endif
 	NULL,
 };
 

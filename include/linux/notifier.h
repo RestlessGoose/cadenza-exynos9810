@@ -58,6 +58,12 @@ struct notifier_block {
 	int priority;
 };
 
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+bool am_app_launch_active(void);
+int am_app_launch_notifier_register(struct notifier_block *nb);
+int am_app_launch_notifier_unregister(struct notifier_block *nb);
+#endif
+
 struct atomic_notifier_head {
 	spinlock_t lock;
 	struct notifier_block __rcu *head;
