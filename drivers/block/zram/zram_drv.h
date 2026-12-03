@@ -98,6 +98,7 @@ struct zram {
 	struct zram_meta *meta;
 	struct zcomp *comp;
 	struct gendisk *disk;
+	struct block_device *bdev;
 	/* Prevent concurrent execution of device init */
 	struct rw_semaphore init_lock;
 	/*

@@ -40,6 +40,7 @@ static DEFINE_IDR(zram_index_idr);
 static DEFINE_MUTEX(zram_index_mutex);
 
 static int zram_major;
+static bool zram_ready;
 static const char *default_compressor = "lzo";
 
 /* Module params (documentation at end) */
@@ -1120,16 +1121,17 @@ static ssize_t reset_store(struct device *dev,
 	if (!do_reset)
 		return -EINVAL;
 
+	if (!READ_ONCE(zram_ready) || !try_module_get(THIS_MODULE))
+		return -ENODEV;
+
 	zram = dev_to_zram(dev);
-	bdev = bdget_disk(zram->disk, 0);
-	if (!bdev)
-		return -ENOMEM;
+	bdev = zram->bdev;
 
 	mutex_lock(&bdev->bd_mutex);
 	/* Do not reset an active device or claimed device */
 	if (bdev->bd_openers || zram->claim) {
 		mutex_unlock(&bdev->bd_mutex);
-		bdput(bdev);
+		module_put(THIS_MODULE);
 		return -EBUSY;
 	}
 
@@ -1147,7 +1149,7 @@ static ssize_t reset_store(struct device *dev,
 	mutex_lock(&bdev->bd_mutex);
 	zram->claim = false;
 	mutex_unlock(&bdev->bd_mutex);
-	bdput(bdev);
+	module_put(THIS_MODULE);
 
 	return len;
 }
@@ -1160,7 +1162,7 @@ static int zram_open(struct block_device *bdev, fmode_t mode)
 	WARN_ON(!mutex_is_locked(&bdev->bd_mutex));
 
 	zram = bdev->bd_disk->private_data;
-	if (!zram)
+	if (!zram || !READ_ONCE(zram_ready))
 		return -ENXIO;
 
 	/* zram was claimed to reset so open request fails */
@@ -1236,7 +1238,7 @@ static int zram_add(void)
 	if (!zram)
 		return -ENOMEM;
 
-	ret = idr_alloc(&zram_index_idr, zram, 0, 0, GFP_KERNEL);
+	ret = idr_alloc(&zram_index_idr, zram, 0, MINORMASK + 1, GFP_KERNEL);
 	if (ret < 0)
 		goto out_free_dev;
 	device_id = ret;
@@ -1261,6 +1263,13 @@ static int zram_add(void)
 			device_id);
 		ret = -ENOMEM;
 		goto out_free_queue;
+	}
+
+	/* Teardown must not need to allocate the block device. */
+	zram->bdev = bdget(MKDEV(zram_major, device_id));
+	if (!zram->bdev) {
+		ret = -ENOMEM;
+		goto out_put_disk;
 	}
 
 	zram->disk->major = zram_major;
@@ -1310,6 +1319,8 @@ static int zram_add(void)
 	pr_info("Added device: %s\n", zram->disk->disk_name);
 	return device_id;
 
+out_put_disk:
+	put_disk(zram->disk);
 out_free_queue:
 	blk_cleanup_queue(queue);
 out_free_idr:
@@ -1321,16 +1332,11 @@ out_free_dev:
 
 static int zram_remove(struct zram *zram)
 {
-	struct block_device *bdev;
-
-	bdev = bdget_disk(zram->disk, 0);
-	if (!bdev)
-		return -ENOMEM;
+	struct block_device *bdev = zram->bdev;
 
 	mutex_lock(&bdev->bd_mutex);
 	if (bdev->bd_openers || zram->claim) {
 		mutex_unlock(&bdev->bd_mutex);
-		bdput(bdev);
 		return -EBUSY;
 	}
 
@@ -1366,6 +1372,9 @@ static ssize_t hot_add_show(struct class *class,
 {
 	int ret;
 
+	if (!READ_ONCE(zram_ready))
+		return -ENODEV;
+
 	mutex_lock(&zram_index_mutex);
 	ret = zram_add();
 	mutex_unlock(&zram_index_mutex);
@@ -1382,6 +1391,9 @@ static ssize_t hot_remove_store(struct class *class,
 {
 	struct zram *zram;
 	int ret, dev_id;
+
+	if (!READ_ONCE(zram_ready))
+		return -ENODEV;
 
 	/* dev_id is gendisk->first_minor, which is `int' */
 	ret = kstrtoint(buf, 10, &dev_id);
@@ -1411,17 +1423,30 @@ static ssize_t hot_remove_store(struct class *class,
  * creates a new un-initialized zram device and returns back this device's
  * device_id (or an error code if it fails to create a new device).
  */
-static struct class_attribute zram_control_class_attrs[] = {
-	__ATTR(hot_add, 0400, hot_add_show, NULL),
-	__ATTR_WO(hot_remove),
-	__ATTR_NULL,
-};
+static CLASS_ATTR(hot_add, 0400, hot_add_show, NULL);
+static CLASS_ATTR(hot_remove, 0200, NULL, hot_remove_store);
 
 static struct class zram_control_class = {
 	.name		= "zram-control",
 	.owner		= THIS_MODULE,
-	.class_attrs	= zram_control_class_attrs,
 };
+
+static int __init zram_register_control(void)
+{
+	int ret;
+
+	ret = class_register(&zram_control_class);
+	if (ret)
+		return ret;
+
+	ret = class_create_file(&zram_control_class, &class_attr_hot_add);
+	if (!ret)
+		ret = class_create_file(&zram_control_class, &class_attr_hot_remove);
+	if (ret)
+		class_unregister(&zram_control_class);
+
+	return ret;
+}
 
 static int zram_remove_cb(int id, void *ptr, void *data)
 {
@@ -1431,7 +1456,6 @@ static int zram_remove_cb(int id, void *ptr, void *data)
 
 static void destroy_devices(void)
 {
-	class_unregister(&zram_control_class);
 	idr_for_each(&zram_index_idr, &zram_remove_cb, NULL);
 	idr_destroy(&zram_index_idr);
 	unregister_blkdev(zram_major, "zram");
@@ -1447,17 +1471,9 @@ static int __init zram_init(void)
 	if (ret < 0)
 		return ret;
 
-	ret = class_register(&zram_control_class);
-	if (ret) {
-		pr_err("Unable to register zram-control class\n");
-		cpuhp_remove_multi_state(CPUHP_ZCOMP_PREPARE);
-		return ret;
-	}
-
 	zram_major = register_blkdev(0, "zram");
 	if (zram_major <= 0) {
 		pr_err("Unable to get major number\n");
-		class_unregister(&zram_control_class);
 		cpuhp_remove_multi_state(CPUHP_ZCOMP_PREPARE);
 		return -EBUSY;
 	}
@@ -1471,6 +1487,13 @@ static int __init zram_init(void)
 		num_devices--;
 	}
 
+	ret = zram_register_control();
+	if (ret) {
+		pr_err("Unable to register zram-control class\n");
+		goto out_error;
+	}
+
+	WRITE_ONCE(zram_ready, true);
 	return 0;
 
 out_error:
@@ -1480,6 +1503,8 @@ out_error:
 
 static void __exit zram_exit(void)
 {
+	WRITE_ONCE(zram_ready, false);
+	class_unregister(&zram_control_class);
 	destroy_devices();
 }
 
