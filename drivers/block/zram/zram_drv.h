@@ -17,6 +17,7 @@
 
 #include <linux/completion.h>
 #include <linux/rwsem.h>
+#include <linux/spinlock.h>
 #include <linux/zsmalloc.h>
 #include <linux/crypto.h>
 
@@ -79,6 +80,15 @@ struct zram_meta {
 
 struct zram_backing;
 
+#ifdef CONFIG_ZRAM_WRITEBACK
+struct zram_wb_quota {
+	spinlock_t lock;
+	u64 remaining;
+	u64 in_flight;
+	bool enabled;
+};
+#endif
+
 struct zram {
 	struct zram_meta *meta;
 	struct zcomp *comp;
@@ -86,6 +96,7 @@ struct zram {
 	struct block_device *bdev;
 #ifdef CONFIG_ZRAM_WRITEBACK
 	struct zram_backing *backing;
+	struct zram_wb_quota wb_quota;
 #endif
 	/* Prevent concurrent execution of device init */
 	struct rw_semaphore init_lock;

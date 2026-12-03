@@ -938,6 +938,120 @@ static int zram_decompress_page(struct zram *zram, char *mem, u32 index)
 }
 
 #ifdef CONFIG_ZRAM_WRITEBACK
+struct zram_wb_reservation {
+	unsigned int units;
+	bool limited;
+};
+
+/* Budget and reservations count physical 4 KiB blocks. */
+static int zram_wb_reserve(struct zram *zram, unsigned int units,
+			   struct zram_wb_reservation *reservation)
+{
+	struct zram_wb_quota *quota = &zram->wb_quota;
+	unsigned long flags;
+	int ret = 0;
+
+	spin_lock_irqsave(&quota->lock, flags);
+	if (quota->enabled &&
+	    (units > quota->remaining ||
+	     quota->in_flight > quota->remaining - units)) {
+		ret = -EIO;
+	} else {
+		quota->in_flight += units;
+		reservation->units = units;
+		reservation->limited = quota->enabled;
+	}
+	spin_unlock_irqrestore(&quota->lock, flags);
+	return ret;
+}
+
+static void zram_wb_complete(struct zram *zram,
+			     const struct zram_wb_reservation *reservation,
+			     bool written)
+{
+	struct zram_wb_quota *quota = &zram->wb_quota;
+	unsigned long flags;
+	unsigned int units = reservation->units;
+
+	spin_lock_irqsave(&quota->lock, flags);
+	quota->in_flight -= units;
+	/*
+	 * Charge writes covered at submission or completion. A concurrent
+	 * userspace update can replace the budget while I/O is in flight.
+	 */
+	if (written && (reservation->limited || quota->enabled))
+		quota->remaining -= min_t(u64, quota->remaining, units);
+	spin_unlock_irqrestore(&quota->lock, flags);
+}
+
+static ssize_t writeback_limit_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct zram *zram = dev_to_zram(dev);
+	struct zram_wb_quota *quota = &zram->wb_quota;
+	unsigned long flags;
+	u64 remaining;
+
+	spin_lock_irqsave(&quota->lock, flags);
+	remaining = quota->remaining;
+	spin_unlock_irqrestore(&quota->lock, flags);
+	return scnprintf(buf, PAGE_SIZE, "%llu\n", remaining);
+}
+
+static ssize_t writeback_limit_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t len)
+{
+	struct zram *zram = dev_to_zram(dev);
+	struct zram_wb_quota *quota = &zram->wb_quota;
+	unsigned long flags;
+	u64 remaining;
+
+	if (kstrtoull(buf, 10, &remaining))
+		return -EINVAL;
+
+	down_read(&zram->init_lock);
+	spin_lock_irqsave(&quota->lock, flags);
+	quota->remaining = remaining;
+	spin_unlock_irqrestore(&quota->lock, flags);
+	up_read(&zram->init_lock);
+	return len;
+}
+static DEVICE_ATTR_RW(writeback_limit);
+
+static ssize_t writeback_limit_enable_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct zram *zram = dev_to_zram(dev);
+	struct zram_wb_quota *quota = &zram->wb_quota;
+	unsigned long flags;
+	bool enabled;
+
+	spin_lock_irqsave(&quota->lock, flags);
+	enabled = quota->enabled;
+	spin_unlock_irqrestore(&quota->lock, flags);
+	return scnprintf(buf, PAGE_SIZE, "%d\n", enabled);
+}
+
+static ssize_t writeback_limit_enable_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t len)
+{
+	struct zram *zram = dev_to_zram(dev);
+	struct zram_wb_quota *quota = &zram->wb_quota;
+	unsigned long flags;
+	u64 enabled;
+
+	if (kstrtoull(buf, 10, &enabled))
+		return -EINVAL;
+
+	down_read(&zram->init_lock);
+	spin_lock_irqsave(&quota->lock, flags);
+	quota->enabled = enabled != 0;
+	spin_unlock_irqrestore(&quota->lock, flags);
+	up_read(&zram->init_lock);
+	return len;
+}
+static DEVICE_ATTR_RW(writeback_limit_enable);
+
 enum zram_writeback_mode {
 	ZRAM_WB_SELECT_IDLE = BIT(0),
 	ZRAM_WB_SELECT_HUGE = BIT(1),
@@ -983,6 +1097,7 @@ static int zram_writeback_page(struct zram *zram, u32 index, struct page *page,
 {
 	struct zram_backing *backing = zram->backing;
 	struct zram_meta *meta = zram->meta;
+	struct zram_wb_reservation reservation;
 	unsigned long block;
 	struct bio_vec bvec;
 	struct bio bio;
@@ -1006,8 +1121,15 @@ static int zram_writeback_page(struct zram *zram, u32 index, struct page *page,
 		zram_slot_unlock(meta, index);
 		return ret;
 	}
+	ret = zram_wb_reserve(zram, PAGE_SIZE / ZRAM_LOGICAL_BLOCK_SIZE,
+			      &reservation);
+	if (ret) {
+		zram_slot_unlock(meta, index);
+		return ret;
+	}
 	block = zram_backing_alloc(backing);
 	if (!block) {
+		zram_wb_complete(zram, &reservation, false);
 		zram_slot_unlock(meta, index);
 		return -ENOSPC;
 	}
@@ -1025,6 +1147,7 @@ static int zram_writeback_page(struct zram *zram, u32 index, struct page *page,
 		ret = -EIO;
 	else
 		ret = submit_bio_wait(&bio);
+	zram_wb_complete(zram, &reservation, !ret);
 	if (!ret)
 		atomic64_inc(&backing->writes);
 
@@ -1720,6 +1843,9 @@ out:
 
 static void zram_reset_device(struct zram *zram)
 {
+#ifdef CONFIG_ZRAM_WRITEBACK
+	unsigned long flags;
+#endif
 	u64 disksize;
 
 	lockdep_assert_held(&zram->init_lock);
@@ -1747,6 +1873,15 @@ static void zram_reset_device(struct zram *zram)
 	zram->comp = NULL;
 reset_backing:
 	zram_reset_backing(zram);
+#ifdef CONFIG_ZRAM_WRITEBACK
+	/* The init lock has drained writeback and excludes quota stores. */
+	spin_lock_irqsave(&zram->wb_quota.lock, flags);
+	WARN_ON_ONCE(zram->wb_quota.in_flight);
+	zram->wb_quota.in_flight = 0;
+	zram->wb_quota.remaining = 0;
+	zram->wb_quota.enabled = false;
+	spin_unlock_irqrestore(&zram->wb_quota.lock, flags);
+#endif
 }
 
 static ssize_t disksize_store(struct device *dev,
@@ -1894,6 +2029,8 @@ static struct attribute *zram_disk_attrs[] = {
 	&dev_attr_bd_stat.attr,
 	&dev_attr_idle.attr,
 	&dev_attr_writeback.attr,
+	&dev_attr_writeback_limit.attr,
+	&dev_attr_writeback_limit_enable.attr,
 #endif
 	&dev_attr_disksize.attr,
 	&dev_attr_initstate.attr,
@@ -1950,6 +2087,9 @@ static int zram_add(void)
 
 	init_rwsem(&zram->init_lock);
 	init_completion(&zram->io_done);
+#ifdef CONFIG_ZRAM_WRITEBACK
+	spin_lock_init(&zram->wb_quota.lock);
+#endif
 
 	queue = blk_alloc_queue(GFP_KERNEL);
 	if (!queue) {
