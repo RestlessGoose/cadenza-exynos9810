@@ -833,19 +833,25 @@ out_error:
 	return NULL;
 }
 
-/*
- * To protect concurrent access to the same index entry,
- * caller should hold this table index entry's bit_spinlock to
- * indicate this index entry is accessing.
- */
+/* The caller holds the slot lock. */
+static void zram_slot_accessed(struct zram_meta *meta, u32 index)
+{
+	if (!IS_ENABLED(CONFIG_ZRAM_WRITEBACK))
+		return;
+
+	zram_clear_flag(meta, index, ZRAM_IDLE);
+	if (zram_test_flag(meta, index, ZRAM_WB_PENDING))
+		zram_set_flag(meta, index, ZRAM_WB_STALE);
+}
+
+/* The caller holds the slot lock. */
 static void zram_free_page(struct zram *zram, size_t index)
 {
 	struct zram_meta *meta = zram->meta;
 	unsigned long handle;
 
+	zram_slot_accessed(meta, index);
 #ifdef CONFIG_ZRAM_WRITEBACK
-	if (zram_test_flag(meta, index, ZRAM_WB_PENDING))
-		zram_set_flag(meta, index, ZRAM_WB_STALE);
 	if (zram_test_flag(meta, index, ZRAM_WB)) {
 		zram_backing_put(zram->backing, zram_get_element(meta, index));
 		zram_clear_flag(meta, index, ZRAM_WB);
@@ -925,28 +931,80 @@ static int zram_decompress_page(struct zram *zram, char *mem, u32 index)
 	int ret;
 
 	zram_slot_lock(zram->meta, index);
+	zram_slot_accessed(zram->meta, index);
 	ret = zram_decompress_page_locked(zram, mem, index);
 	zram_slot_unlock(zram->meta, index);
 	return ret;
 }
 
 #ifdef CONFIG_ZRAM_WRITEBACK
-static int zram_writeback_page(struct zram *zram, u32 index, struct page *page)
+enum zram_writeback_mode {
+	ZRAM_WB_SELECT_IDLE = BIT(0),
+	ZRAM_WB_SELECT_HUGE = BIT(1),
+};
+
+static ssize_t idle_store(struct device *dev, struct device_attribute *attr,
+			  const char *buf, size_t len)
+{
+	struct zram *zram = dev_to_zram(dev);
+	struct zram_meta *meta;
+	unsigned long index, nr_pages;
+
+	if (!sysfs_streq(buf, "all"))
+		return -EINVAL;
+
+	down_read(&zram->init_lock);
+	if (!init_done(zram)) {
+		up_read(&zram->init_lock);
+		return -EINVAL;
+	}
+
+	meta = zram->meta;
+	nr_pages = zram->disksize >> PAGE_SHIFT;
+	for (index = 0; index < nr_pages; index++) {
+		zram_slot_lock(meta, index);
+		/* Leave the pending snapshot's idle state alone. */
+		if (!zram_test_flag(meta, index, ZRAM_WB_PENDING) &&
+		    (zram_get_handle(meta, index) ||
+		     zram_test_flag(meta, index, ZRAM_SAME) ||
+		     zram_test_flag(meta, index, ZRAM_WB)))
+			zram_set_flag(meta, index, ZRAM_IDLE);
+		zram_slot_unlock(meta, index);
+		cond_resched();
+	}
+
+	up_read(&zram->init_lock);
+	return len;
+}
+static DEVICE_ATTR_WO(idle);
+
+static int zram_writeback_page(struct zram *zram, u32 index, struct page *page,
+			      enum zram_writeback_mode mode)
 {
 	struct zram_backing *backing = zram->backing;
 	struct zram_meta *meta = zram->meta;
-	unsigned long handle, block;
+	unsigned long block;
 	struct bio_vec bvec;
 	struct bio bio;
-	void *src, *dst;
+	void *dst;
 	int ret;
 
 	zram_slot_lock(meta, index);
-	handle = zram_get_handle(meta, index);
-	if (!handle || zram_get_obj_size(meta, index) != PAGE_SIZE ||
-	    zram_test_flag(meta, index, ZRAM_WB_PENDING)) {
+	if (!zram_get_handle(meta, index) ||
+	    zram_test_flag(meta, index, ZRAM_WB_PENDING) ||
+	    ((mode & ZRAM_WB_SELECT_HUGE) &&
+	     zram_get_obj_size(meta, index) != PAGE_SIZE) ||
+	    ((mode & ZRAM_WB_SELECT_IDLE) &&
+	     !zram_test_flag(meta, index, ZRAM_IDLE))) {
 		zram_slot_unlock(meta, index);
 		return 0;
+	}
+	dst = kmap_atomic(page);
+	ret = zram_decompress_page_locked(zram, dst, index);
+	kunmap_atomic(dst);
+	if (ret) {
+		zram_slot_unlock(meta, index);
+		return ret;
 	}
 	block = zram_backing_alloc(backing);
 	if (!block) {
@@ -955,11 +1013,6 @@ static int zram_writeback_page(struct zram *zram, u32 index, struct page *page)
 	}
 
 	zram_set_flag(meta, index, ZRAM_WB_PENDING);
-	dst = kmap_atomic(page);
-	src = zs_map_object(meta->mem_pool, handle, ZS_MM_RO);
-	memcpy(dst, src, PAGE_SIZE);
-	zs_unmap_object(meta->mem_pool, handle);
-	kunmap_atomic(dst);
 	zram_slot_unlock(meta, index);
 
 	bio_init(&bio);
@@ -978,8 +1031,8 @@ static int zram_writeback_page(struct zram *zram, u32 index, struct page *page)
 	zram_slot_lock(meta, index);
 	zram_clear_flag(meta, index, ZRAM_WB_PENDING);
 	/*
-	 * Every slot replacement marks the pending snapshot stale, even if
-	 * zsmalloc subsequently reuses the same handle value.
+	 * An access or replacement can invalidate the pending snapshot.
+	 * The handle alone cannot distinguish reuse from an unchanged slot.
 	 */
 	if (!ret && !zram_test_flag(meta, index, ZRAM_WB_STALE)) {
 		zram_free_page(zram, index);
@@ -999,11 +1052,18 @@ static ssize_t writeback_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t len)
 {
 	struct zram *zram = dev_to_zram(dev);
+	enum zram_writeback_mode mode;
 	struct page *page;
 	unsigned long index, nr_pages;
 	ssize_t ret = len;
 
-	if (!sysfs_streq(buf, "huge"))
+	if (sysfs_streq(buf, "idle"))
+		mode = ZRAM_WB_SELECT_IDLE;
+	else if (sysfs_streq(buf, "huge"))
+		mode = ZRAM_WB_SELECT_HUGE;
+	else if (sysfs_streq(buf, "huge_idle"))
+		mode = ZRAM_WB_SELECT_HUGE | ZRAM_WB_SELECT_IDLE;
+	else
 		return -EINVAL;
 
 	down_read(&zram->init_lock);
@@ -1018,7 +1078,7 @@ static ssize_t writeback_store(struct device *dev,
 	}
 	nr_pages = zram->disksize >> PAGE_SHIFT;
 	for (index = 0; index < nr_pages; index++) {
-		int err = zram_writeback_page(zram, index, page);
+		int err = zram_writeback_page(zram, index, page, mode);
 
 		if (err) {
 			ret = err;
@@ -1047,6 +1107,7 @@ static int zram_bvec_read(struct zram *zram, struct bio_vec *bvec,
 	if (!zram_get_handle(meta, index)) {
 		unsigned long element = zram_get_element(meta, index);
 
+		zram_slot_accessed(meta, index);
 		zram_slot_unlock(meta, index);
 		handle_inline_page(bvec, element, offset);
 		return 0;
@@ -1420,6 +1481,7 @@ static int zram_read_backed_page(struct zram *zram, struct bio *bio,
 	int ret;
 
 	zram_slot_lock(meta, index);
+	zram_slot_accessed(meta, index);
 	if (zram_test_flag(meta, index, ZRAM_WB)) {
 		unsigned long block = zram_get_element(meta, index);
 
@@ -1830,6 +1892,7 @@ static struct attribute *zram_disk_attrs[] = {
 #ifdef CONFIG_ZRAM_WRITEBACK
 	&dev_attr_backing_dev.attr,
 	&dev_attr_bd_stat.attr,
+	&dev_attr_idle.attr,
 	&dev_attr_writeback.attr,
 #endif
 	&dev_attr_disksize.attr,

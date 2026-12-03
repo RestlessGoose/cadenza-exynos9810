@@ -39,7 +39,8 @@ enum zram_pageflags {
 	ZRAM_ACCESS,	/* page is now accessed */
 	ZRAM_WB,	/* element names a backing block, not a zsmalloc handle */
 	ZRAM_WB_PENDING, /* one writeback owns the slot's pending state */
-	ZRAM_WB_STALE,	/* slot was discarded or replaced during writeback */
+	ZRAM_WB_STALE,	/* access or replacement invalidated the snapshot */
+	ZRAM_IDLE,	/* slot was idle-marked and has not been accessed */
 
 	__NR_ZRAM_PAGEFLAGS,
 };
