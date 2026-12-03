@@ -170,12 +170,12 @@ static struct dentry *zs_stat_root;
 
 #ifdef CONFIG_COMPACTION
 static struct vfsmount *zsmalloc_mnt;
-#endif
 
 #ifdef CONFIG_ZSWAP_MIGRATION_SUPPORT
 static int zs_page_migration_enabled = 1;
 #else
 static int zs_page_migration_enabled;
+#endif
 #endif
 
 /*
@@ -293,6 +293,7 @@ struct zs_pool {
 #define MAGIC_VAL_BITS	8
 
 struct zspage {
+	/* Serialize updates to these packed fields with the size-class lock. */
 	struct {
 		unsigned int fullness:FULLNESS_BITS;
 		unsigned int class:CLASS_BITS + 1;
@@ -1412,6 +1413,8 @@ EXPORT_SYMBOL_GPL(zs_huge_class_size);
  * Before using an object allocated from zs_malloc, it must be mapped using
  * this function. When done with the object, it must be unmapped using
  * zs_unmap_object.
+ * The caller must keep the handle alive until unmap and serialize freeing
+ * against any use of the handle. Mapping does not take a handle reference.
  *
  * Only one object can be mapped per cpu at a time. There is no protection
  * against nested mappings.
@@ -1965,13 +1968,16 @@ static void migrate_write_unlock(struct zspage *zspage)
 }
 
 /* Number of isolated subpage for *page migration* in this zspage */
-static void inc_zspage_isolation(struct zspage *zspage)
+static void inc_zspage_isolation(struct size_class *class, struct zspage *zspage)
 {
+	lockdep_assert_held(&class->lock);
 	zspage->isolated++;
 }
 
-static void dec_zspage_isolation(struct zspage *zspage)
+static void dec_zspage_isolation(struct size_class *class, struct zspage *zspage)
 {
+	lockdep_assert_held(&class->lock);
+	VM_BUG_ON(!zspage->isolated);
 	zspage->isolated--;
 }
 
@@ -1997,7 +2003,8 @@ static inline void zs_pool_dec_isolated(struct zs_pool *pool)
 	 * zs_unregister_migration().
 	 */
 	smp_mb__after_atomic();
-	if (atomic_long_read(&pool->isolated_pages) == 0 && pool->destroying)
+	if (atomic_long_read(&pool->isolated_pages) == 0 &&
+	    READ_ONCE(pool->destroying))
 		wake_up_all(&pool->migration_wait);
 }
 
@@ -2077,7 +2084,7 @@ bool zs_page_isolate(struct page *page, isolate_mode_t mode)
 		remove_zspage(class, zspage, fullness);
 	}
 
-	inc_zspage_isolation(zspage);
+	inc_zspage_isolation(class, zspage);
 	spin_unlock(&class->lock);
 
 	return true;
@@ -2159,7 +2166,7 @@ int zs_page_migrate(struct address_space *mapping, struct page *newpage,
 	replace_sub_page(class, zspage, newpage, page);
 	get_page(newpage);
 
-	dec_zspage_isolation(zspage);
+	dec_zspage_isolation(class, zspage);
 
 	/*
 	 * Page migration is done so let's putback isolated zspage to
@@ -2223,7 +2230,7 @@ void zs_page_putback(struct page *page)
 	class = pool->size_class[class_idx];
 
 	spin_lock(&class->lock);
-	dec_zspage_isolation(zspage);
+	dec_zspage_isolation(class, zspage);
 	if (!is_zspage_isolated(zspage)) {
 		/*
 		 * Due to page_lock, we cannot free zspage immediately
@@ -2275,7 +2282,7 @@ static void wait_for_isolated_drain(struct zs_pool *pool)
 
 static void zs_unregister_migration(struct zs_pool *pool)
 {
-	pool->destroying = true;
+	WRITE_ONCE(pool->destroying, true);
 	/*
 	 * We need a memory barrier here to ensure global visibility of
 	 * pool->destroying. Thus pool->isolated pages will either be 0 in which
@@ -2289,8 +2296,9 @@ static void zs_unregister_migration(struct zs_pool *pool)
 }
 
 /*
- * Caller should hold page_lock of all pages in the zspage
- * In here, we cannot use zspage meta data.
+ * Empty zspages on the class list have no isolated subpages. Once detached,
+ * they stay empty and zs_page_isolate() rejects new isolation. The worker
+ * can therefore lock the page chain without holding the class lock.
  */
 static void async_free_zspage(struct work_struct *work)
 {
