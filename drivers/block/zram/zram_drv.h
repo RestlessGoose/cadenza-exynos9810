@@ -42,6 +42,7 @@ enum zram_pageflags {
 	ZRAM_WB_PENDING, /* one writeback owns the slot's pending state */
 	ZRAM_WB_STALE,	/* access or replacement invalidated the snapshot */
 	ZRAM_IDLE,	/* slot was idle-marked and has not been accessed */
+	ZRAM_WB_EXPIRE,	/* a live backing object has been accessed */
 
 	__NR_ZRAM_PAGEFLAGS,
 };
