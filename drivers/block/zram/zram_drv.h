@@ -37,6 +37,9 @@ enum zram_pageflags {
 	/* Page consists of a single repeated machine word. */
 	ZRAM_SAME = ZRAM_FLAG_SHIFT,
 	ZRAM_ACCESS,	/* page is now accessed */
+	ZRAM_WB,	/* element names a backing block, not a zsmalloc handle */
+	ZRAM_WB_PENDING, /* one writeback owns the slot's pending state */
+	ZRAM_WB_STALE,	/* slot was discarded or replaced during writeback */
 
 	__NR_ZRAM_PAGEFLAGS,
 };

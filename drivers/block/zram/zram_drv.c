@@ -109,7 +109,9 @@ static void zram_clear_flag(struct zram_meta *meta, size_t index,
 
 static unsigned long zram_get_handle(struct zram_meta *meta, size_t index)
 {
-	if (zram_test_flag(meta, index, ZRAM_SAME))
+	if (zram_test_flag(meta, index, ZRAM_SAME) ||
+	    (IS_ENABLED(CONFIG_ZRAM_WRITEBACK) &&
+	     zram_test_flag(meta, index, ZRAM_WB)))
 		return 0;
 	return meta->table[index].handle;
 }
@@ -558,6 +560,18 @@ struct zram_backing {
 	unsigned long *bitmap;
 	unsigned int *refs;
 	spinlock_t lock;
+	unsigned long used;
+	atomic64_t reads;
+	atomic64_t writes;
+	struct bio_set *bio_set;
+};
+
+struct zram_read_io {
+	struct zram *zram;
+	struct bio *parent;
+	unsigned long block;
+	unsigned long start_time;
+	struct bio bio;
 };
 
 static void zram_backing_free(struct zram_backing *backing)
@@ -565,6 +579,8 @@ static void zram_backing_free(struct zram_backing *backing)
 	if (!backing)
 		return;
 
+	if (backing->bio_set)
+		bioset_free(backing->bio_set);
 	vfree(backing->refs);
 	vfree(backing->bitmap);
 	blkdev_put(backing->bdev, ZRAM_BACKING_MODE);
@@ -666,7 +682,9 @@ static ssize_t backing_dev_store(struct device *dev,
 	spin_lock_init(&backing->lock);
 	backing->bitmap = vzalloc(BITS_TO_LONGS(nr_pages) * sizeof(long));
 	backing->refs = vzalloc(nr_pages * sizeof(*backing->refs));
-	if (!backing->bitmap || !backing->refs) {
+	backing->bio_set = bioset_create_nobvec(BIO_POOL_SIZE,
+					      offsetof(struct zram_read_io, bio));
+	if (!backing->bitmap || !backing->refs || !backing->bio_set) {
 		zram_backing_free(backing);
 		ret = -ENOMEM;
 		goto out;
@@ -688,6 +706,66 @@ out:
 	return ret;
 }
 static DEVICE_ATTR_RW(backing_dev);
+
+static unsigned long zram_backing_alloc(struct zram_backing *backing)
+{
+	unsigned long flags, block;
+
+	spin_lock_irqsave(&backing->lock, flags);
+	block = find_next_zero_bit(backing->bitmap, backing->nr_pages, 1);
+	if (block == backing->nr_pages) {
+		block = 0;
+	} else {
+		__set_bit(block, backing->bitmap);
+		backing->refs[block] = 1;
+		backing->used++;
+	}
+	spin_unlock_irqrestore(&backing->lock, flags);
+	return block;
+}
+
+/* The slot lock guarantees that the caller already owns a live reference. */
+static void zram_backing_get(struct zram_backing *backing, unsigned long block)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&backing->lock, flags);
+	backing->refs[block]++;
+	spin_unlock_irqrestore(&backing->lock, flags);
+}
+
+static void zram_backing_put(struct zram_backing *backing, unsigned long block)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&backing->lock, flags);
+	if (!--backing->refs[block]) {
+		__clear_bit(block, backing->bitmap);
+		backing->used--;
+	}
+	spin_unlock_irqrestore(&backing->lock, flags);
+}
+
+static ssize_t bd_stat_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct zram *zram = dev_to_zram(dev);
+	struct zram_backing *backing;
+	unsigned long used = 0;
+	u64 reads = 0, writes = 0;
+
+	down_read(&zram->init_lock);
+	backing = zram->backing;
+	if (backing) {
+		used = READ_ONCE(backing->used);
+		reads = atomic64_read(&backing->reads);
+		writes = atomic64_read(&backing->writes);
+	}
+	up_read(&zram->init_lock);
+	return scnprintf(buf, PAGE_SIZE, "%8lu %8llu %8llu\n",
+			 used, reads, writes);
+}
+static DEVICE_ATTR_RO(bd_stat);
 #else
 static void zram_reset_backing(struct zram *zram) {}
 #endif
@@ -710,7 +788,7 @@ static void zram_meta_free(struct zram_meta *meta, u64 disksize)
 	size_t num_pages = disksize >> PAGE_SHIFT;
 	size_t index;
 
-	/* Free all pages that are still in this zram device */
+	/* Free resident objects. Reset releases the drained backing map. */
 	for (index = 0; index < num_pages; index++) {
 		unsigned long handle = zram_get_handle(meta, index);
 
@@ -765,6 +843,17 @@ static void zram_free_page(struct zram *zram, size_t index)
 	struct zram_meta *meta = zram->meta;
 	unsigned long handle;
 
+#ifdef CONFIG_ZRAM_WRITEBACK
+	if (zram_test_flag(meta, index, ZRAM_WB_PENDING))
+		zram_set_flag(meta, index, ZRAM_WB_STALE);
+	if (zram_test_flag(meta, index, ZRAM_WB)) {
+		zram_backing_put(zram->backing, zram_get_element(meta, index));
+		zram_clear_flag(meta, index, ZRAM_WB);
+		zram_set_element(meta, index, 0);
+		atomic64_dec(&zram->stats.pages_stored);
+		return;
+	}
+#endif
 	if (zram_test_flag(meta, index, ZRAM_SAME)) {
 		if (zram_get_element(meta, index))
 			atomic64_dec(&zram->stats.pages_stored);
@@ -790,7 +879,7 @@ static void zram_free_page(struct zram *zram, size_t index)
 	zram_set_obj_size(meta, index, 0);
 }
 
-static int zram_decompress_page(struct zram *zram, char *mem, u32 index)
+static int zram_decompress_page_locked(struct zram *zram, char *mem, u32 index)
 {
 	int ret = 0;
 	unsigned char *cmem;
@@ -798,13 +887,14 @@ static int zram_decompress_page(struct zram *zram, char *mem, u32 index)
 	unsigned long handle;
 	unsigned int size;
 
-	zram_slot_lock(meta, index);
+	if (IS_ENABLED(CONFIG_ZRAM_WRITEBACK) &&
+	    zram_test_flag(meta, index, ZRAM_WB))
+		return -EIO;
 	handle = zram_get_handle(meta, index);
 
 	if (!handle) {
 		unsigned long element = zram_get_element(meta, index);
 
-		zram_slot_unlock(meta, index);
 		zram_fill(mem, PAGE_SIZE, element, 0);
 		return 0;
 	}
@@ -820,7 +910,6 @@ static int zram_decompress_page(struct zram *zram, char *mem, u32 index)
 		zcomp_stream_put(zram->comp);
 	}
 	zs_unmap_object(meta->mem_pool, handle);
-	zram_slot_unlock(meta, index);
 
 	/* Should NEVER happen. Return bio error if it does. */
 	if (unlikely(ret)) {
@@ -830,6 +919,120 @@ static int zram_decompress_page(struct zram *zram, char *mem, u32 index)
 
 	return 0;
 }
+
+static int zram_decompress_page(struct zram *zram, char *mem, u32 index)
+{
+	int ret;
+
+	zram_slot_lock(zram->meta, index);
+	ret = zram_decompress_page_locked(zram, mem, index);
+	zram_slot_unlock(zram->meta, index);
+	return ret;
+}
+
+#ifdef CONFIG_ZRAM_WRITEBACK
+static int zram_writeback_page(struct zram *zram, u32 index, struct page *page)
+{
+	struct zram_backing *backing = zram->backing;
+	struct zram_meta *meta = zram->meta;
+	unsigned long handle, block;
+	struct bio_vec bvec;
+	struct bio bio;
+	void *src, *dst;
+	int ret;
+
+	zram_slot_lock(meta, index);
+	handle = zram_get_handle(meta, index);
+	if (!handle || zram_get_obj_size(meta, index) != PAGE_SIZE ||
+	    zram_test_flag(meta, index, ZRAM_WB_PENDING)) {
+		zram_slot_unlock(meta, index);
+		return 0;
+	}
+	block = zram_backing_alloc(backing);
+	if (!block) {
+		zram_slot_unlock(meta, index);
+		return -ENOSPC;
+	}
+
+	zram_set_flag(meta, index, ZRAM_WB_PENDING);
+	dst = kmap_atomic(page);
+	src = zs_map_object(meta->mem_pool, handle, ZS_MM_RO);
+	memcpy(dst, src, PAGE_SIZE);
+	zs_unmap_object(meta->mem_pool, handle);
+	kunmap_atomic(dst);
+	zram_slot_unlock(meta, index);
+
+	bio_init(&bio);
+	bio.bi_io_vec = &bvec;
+	bio.bi_max_vecs = 1;
+	bio.bi_bdev = backing->bdev;
+	bio.bi_iter.bi_sector = (sector_t)block << SECTORS_PER_PAGE_SHIFT;
+	bio_set_op_attrs(&bio, REQ_OP_WRITE, REQ_SYNC);
+	if (bio_add_page(&bio, page, PAGE_SIZE, 0) != PAGE_SIZE)
+		ret = -EIO;
+	else
+		ret = submit_bio_wait(&bio);
+	if (!ret)
+		atomic64_inc(&backing->writes);
+
+	zram_slot_lock(meta, index);
+	zram_clear_flag(meta, index, ZRAM_WB_PENDING);
+	/*
+	 * Every slot replacement marks the pending snapshot stale, even if
+	 * zsmalloc subsequently reuses the same handle value.
+	 */
+	if (!ret && !zram_test_flag(meta, index, ZRAM_WB_STALE)) {
+		zram_free_page(zram, index);
+		zram_set_element(meta, index, block);
+		zram_set_flag(meta, index, ZRAM_WB);
+		atomic64_inc(&zram->stats.pages_stored);
+		block = 0; /* The slot now owns the backing reference. */
+	}
+	zram_clear_flag(meta, index, ZRAM_WB_STALE);
+	zram_slot_unlock(meta, index);
+	if (block)
+		zram_backing_put(backing, block);
+	return ret;
+}
+
+static ssize_t writeback_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t len)
+{
+	struct zram *zram = dev_to_zram(dev);
+	struct page *page;
+	unsigned long index, nr_pages;
+	ssize_t ret = len;
+
+	if (!sysfs_streq(buf, "huge"))
+		return -EINVAL;
+
+	down_read(&zram->init_lock);
+	if (!init_done(zram) || !zram->backing) {
+		ret = -ENODEV;
+		goto out;
+	}
+	page = alloc_page(GFP_NOIO);
+	if (!page) {
+		ret = -ENOMEM;
+		goto out;
+	}
+	nr_pages = zram->disksize >> PAGE_SHIFT;
+	for (index = 0; index < nr_pages; index++) {
+		int err = zram_writeback_page(zram, index, page);
+
+		if (err) {
+			ret = err;
+			break;
+		}
+		cond_resched();
+	}
+	__free_page(page);
+out:
+	up_read(&zram->init_lock);
+	return ret;
+}
+static DEVICE_ATTR_WO(writeback);
+#endif
 
 static int zram_bvec_read(struct zram *zram, struct bio_vec *bvec,
 			  u32 index, int offset)
@@ -1086,35 +1289,214 @@ static void zram_bio_discard(struct zram *zram, u32 index,
 	}
 }
 
-static int zram_bvec_rw(struct zram *zram, struct bio_vec *bvec, u32 index,
-			int offset, bool is_write)
+static unsigned long zram_start_io_acct(struct zram *zram, int op,
+					unsigned int sectors)
 {
 	unsigned long start_time = jiffies;
-	int rw_acct = is_write ? REQ_OP_WRITE : REQ_OP_READ;
-	int ret;
 
-	generic_start_io_acct(rw_acct, bvec->bv_len >> SECTOR_SHIFT,
-			&zram->disk->part0);
-
-	if (!is_write) {
+	generic_start_io_acct(op, sectors, &zram->disk->part0);
+	if (op == REQ_OP_READ)
 		atomic64_inc(&zram->stats.num_reads);
-		ret = zram_bvec_read(zram, bvec, index, offset);
-	} else {
+	else
 		atomic64_inc(&zram->stats.num_writes);
-		ret = zram_bvec_write(zram, bvec, index, offset);
-	}
+	return start_time;
+}
 
-	generic_end_io_acct(rw_acct, &zram->disk->part0, start_time);
-
-	if (unlikely(ret)) {
-		if (!is_write)
+static void zram_end_io_acct(struct zram *zram, int op,
+			     unsigned long start_time, int err)
+{
+	generic_end_io_acct(op, &zram->disk->part0, start_time);
+	if (unlikely(err)) {
+		if (op == REQ_OP_READ)
 			atomic64_inc(&zram->stats.failed_reads);
 		else
 			atomic64_inc(&zram->stats.failed_writes);
 	}
+}
 
+static int zram_bvec_rw(struct zram *zram, struct bio_vec *bvec, u32 index,
+			int offset, bool is_write)
+{
+	int rw_acct = is_write ? REQ_OP_WRITE : REQ_OP_READ;
+	unsigned long start_time = zram_start_io_acct(zram, rw_acct,
+					bvec->bv_len >> SECTOR_SHIFT);
+	int ret;
+
+	if (!is_write)
+		ret = zram_bvec_read(zram, bvec, index, offset);
+	else
+		ret = zram_bvec_write(zram, bvec, index, offset);
+
+	zram_end_io_acct(zram, rw_acct, start_time, ret);
 	return ret;
 }
+
+#ifdef CONFIG_ZRAM_WRITEBACK
+static void zram_backing_read_endio(struct bio *bio)
+{
+	struct zram_read_io *io = container_of(bio, struct zram_read_io, bio);
+	struct zram *zram = io->zram;
+	struct bio *parent = io->parent;
+	int err = bio->bi_error;
+
+	if (err)
+		cmpxchg(&parent->bi_error, 0, err);
+	else
+		atomic64_inc(&zram->backing->reads);
+	zram_backing_put(zram->backing, io->block);
+	zram_end_io_acct(zram, REQ_OP_READ, io->start_time, err);
+	bio_put(bio);
+	zram_meta_put(zram);
+	bio_endio(parent);
+}
+
+static int zram_submit_backing_read(struct zram *zram, struct bio *parent,
+		struct bvec_iter iter, unsigned long block, unsigned long start)
+{
+	struct zram_backing *backing = zram->backing;
+	struct zram_read_io *io;
+	struct bio *bio;
+
+	bio = bio_alloc_bioset(GFP_NOIO, 0, backing->bio_set);
+	if (!bio) {
+		zram_backing_put(backing, block);
+		return -ENOMEM;
+	}
+	io = container_of(bio, struct zram_read_io, bio);
+	io->zram = zram;
+	io->parent = parent;
+	io->block = block;
+	io->start_time = start;
+
+	/* The parent holds the destination pages and vectors until endio. */
+	bio_set_flag(bio, BIO_CLONED);
+	bio->bi_io_vec = parent->bi_io_vec;
+	bio->bi_iter = iter;
+	bio->bi_iter.bi_size = PAGE_SIZE;
+	bio->bi_iter.bi_sector = (sector_t)block << SECTORS_PER_PAGE_SHIFT;
+	bio->bi_bdev = backing->bdev;
+	bio->bi_end_io = zram_backing_read_endio;
+	bio_set_op_attrs(bio, REQ_OP_READ, parent->bi_opf & REQ_SYNC);
+	bio_inc_remaining(parent);
+	/* The request already owns a metadata reference. Give the child one. */
+	atomic_inc(&zram->refcount);
+	submit_bio(bio);
+	return 0;
+}
+
+/* Copy one logical page between a fragmented bio and a private buffer. */
+static void zram_copy_bio_page(struct bio *bio, struct bvec_iter iter,
+			       struct page *page, bool to_bio)
+{
+	char *linear = kmap_atomic(page);
+	char *pos = linear;
+
+	iter.bi_size = PAGE_SIZE;
+	while (iter.bi_size) {
+		struct bio_vec bvec = bio_iter_iovec(bio, iter);
+		char *buf = kmap_atomic(bvec.bv_page);
+
+		if (to_bio)
+			memcpy(buf + bvec.bv_offset, pos, bvec.bv_len);
+		else
+			memcpy(pos, buf + bvec.bv_offset, bvec.bv_len);
+		kunmap_atomic(buf);
+		if (to_bio)
+			flush_dcache_page(bvec.bv_page);
+		pos += bvec.bv_len;
+		bio_advance_iter(bio, &iter, bvec.bv_len);
+	}
+	kunmap_atomic(linear);
+}
+
+static int zram_read_backed_page(struct zram *zram, struct bio *bio,
+		struct bvec_iter iter, struct page *page)
+{
+	struct zram_meta *meta = zram->meta;
+	unsigned long start = zram_start_io_acct(zram, REQ_OP_READ,
+					       SECTORS_PER_PAGE);
+	u32 index = iter.bi_sector >> SECTORS_PER_PAGE_SHIFT;
+	char *mem;
+	int ret;
+
+	zram_slot_lock(meta, index);
+	if (zram_test_flag(meta, index, ZRAM_WB)) {
+		unsigned long block = zram_get_element(meta, index);
+
+		zram_backing_get(zram->backing, block);
+		zram_slot_unlock(meta, index);
+		ret = zram_submit_backing_read(zram, bio, iter, block, start);
+		if (!ret)
+			return 1; /* Endio owns the accounting and destination. */
+	} else {
+		mem = kmap_atomic(page);
+		ret = zram_decompress_page_locked(zram, mem, index);
+		kunmap_atomic(mem);
+		zram_slot_unlock(meta, index);
+		flush_dcache_page(page);
+	}
+	zram_end_io_acct(zram, REQ_OP_READ, start, ret);
+	return ret;
+}
+
+static void zram_backed_make_request(struct zram *zram, struct bio *bio)
+{
+	struct bvec_iter iter = bio->bi_iter;
+	bool write = bio_op(bio) == REQ_OP_WRITE;
+	int ret = 0;
+
+	if (!write && bio_op(bio) != REQ_OP_READ) {
+		bio_io_error(bio);
+		return;
+	}
+
+	/*
+	 * With a backing device, physical and logical page sizes are equal.
+	 * Assemble fragmented writes so they never need a read-modify-write
+	 * from backing storage while inside generic_make_request().
+	 */
+	while (iter.bi_size) {
+		struct bio_vec bvec = bio_iter_iovec(bio, iter);
+		struct page *bounce = NULL;
+		u32 index = iter.bi_sector >> SECTORS_PER_PAGE_SHIFT;
+
+		if (bvec.bv_len != PAGE_SIZE || bvec.bv_offset) {
+			bounce = alloc_page(GFP_NOIO);
+			if (!bounce) {
+				int op = write ? REQ_OP_WRITE : REQ_OP_READ;
+				unsigned long start;
+
+				ret = -ENOMEM;
+				start = zram_start_io_acct(zram, op,
+							   SECTORS_PER_PAGE);
+				zram_end_io_acct(zram, op, start, ret);
+				break;
+			}
+			if (write)
+				zram_copy_bio_page(bio, iter, bounce, false);
+			bvec.bv_page = bounce;
+			bvec.bv_offset = 0;
+			bvec.bv_len = PAGE_SIZE;
+		}
+
+		if (write)
+			ret = zram_bvec_rw(zram, &bvec, index, 0, true);
+		else {
+			ret = zram_read_backed_page(zram, bio, iter, bvec.bv_page);
+			if (!ret && bounce)
+				zram_copy_bio_page(bio, iter, bounce, true);
+		}
+		if (bounce)
+			__free_page(bounce);
+		if (ret < 0)
+			break;
+		bio_advance_iter(bio, &iter, PAGE_SIZE);
+	}
+	if (ret < 0)
+		cmpxchg(&bio->bi_error, 0, ret);
+	bio_endio(bio);
+}
+#endif
 
 static void __zram_make_request(struct zram *zram, struct bio *bio)
 {
@@ -1133,6 +1515,12 @@ static void __zram_make_request(struct zram *zram, struct bio *bio)
 		return;
 	}
 
+#ifdef CONFIG_ZRAM_WRITEBACK
+	if (zram->backing) {
+		zram_backed_make_request(zram, bio);
+		return;
+	}
+#endif
 	bio_for_each_segment(bvec, bio, iter) {
 		int max_transfer_size = PAGE_SIZE - offset;
 
@@ -1206,12 +1594,17 @@ static void zram_slot_free_notify(struct block_device *bdev,
 	struct zram_meta *meta;
 
 	zram = bdev->bd_disk->private_data;
+	if (!zram || !zram_meta_get(zram))
+		return;
 	meta = zram->meta;
 
-	zram_slot_lock(meta, index);
-	zram_free_page(zram, index);
-	zram_slot_unlock(meta, index);
-	atomic64_inc(&zram->stats.notify_free);
+	if (index < (zram->disksize >> PAGE_SHIFT)) {
+		zram_slot_lock(meta, index);
+		zram_free_page(zram, index);
+		zram_slot_unlock(meta, index);
+		atomic64_inc(&zram->stats.notify_free);
+	}
+	zram_meta_put(zram);
 }
 
 static int zram_rw_page(struct block_device *bdev, sector_t sector,
@@ -1226,6 +1619,13 @@ static int zram_rw_page(struct block_device *bdev, sector_t sector,
 	if (unlikely(!zram_meta_get(zram)))
 		goto out;
 
+#ifdef CONFIG_ZRAM_WRITEBACK
+	/* The bio path can retain the destination through backing endio. */
+	if (!is_write && zram->backing) {
+		err = -EOPNOTSUPP;
+		goto put_zram;
+	}
+#endif
 	if (!valid_io_request(zram, sector, PAGE_SIZE)) {
 		atomic64_inc(&zram->stats.invalid_io);
 		err = -EINVAL;
@@ -1233,7 +1633,7 @@ static int zram_rw_page(struct block_device *bdev, sector_t sector,
 	}
 
 	index = sector >> SECTORS_PER_PAGE_SHIFT;
-	offset = sector & (SECTORS_PER_PAGE - 1) << SECTOR_SHIFT;
+	offset = (sector & (SECTORS_PER_PAGE - 1)) << SECTOR_SHIFT;
 
 	bv.bv_page = page;
 	bv.bv_len = PAGE_SIZE;
@@ -1297,10 +1697,12 @@ static ssize_t disksize_store(struct device *dev,
 	int err;
 
 	disksize = memparse(buf, NULL);
-	if (!disksize)
+	if (!disksize || disksize > (((u64)U32_MAX + 1) << PAGE_SHIFT))
 		return -EINVAL;
 
 	disksize = PAGE_ALIGN(disksize);
+	if ((disksize >> PAGE_SHIFT) > SIZE_MAX / sizeof(struct zram_table_entry))
+		return -EOVERFLOW;
 	down_write(&zram->init_lock);
 	if (init_done(zram)) {
 		pr_info("Cannot change disksize for initialized device\n");
@@ -1427,6 +1829,8 @@ static DEVICE_ATTR_RW(comp_algorithm);
 static struct attribute *zram_disk_attrs[] = {
 #ifdef CONFIG_ZRAM_WRITEBACK
 	&dev_attr_backing_dev.attr,
+	&dev_attr_bd_stat.attr,
+	&dev_attr_writeback.attr,
 #endif
 	&dev_attr_disksize.attr,
 	&dev_attr_initstate.attr,
