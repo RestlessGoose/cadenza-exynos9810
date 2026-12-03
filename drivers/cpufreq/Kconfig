@@ -282,8 +282,8 @@ config CPU_FREQ_GOV_PRAGMATICA
 	bool "'pragmatica' cpufreq policy governor"
 	depends on CPU_FREQ_GOV_SCHEDUTIL && !SCHED_HMP
 	help
-	  Use the scheduler's demand signal and serialized frequency updates
-	  without governor-imposed up and down rate limits.
+	  Use the scheduler's demand signal with coalesced frequency updates
+	  on a shared, transition-latency-based cadence.
 
 config FREQVAR_TUNE
 	bool "CPU frequency variant tuner"
