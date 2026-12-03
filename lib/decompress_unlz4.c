@@ -46,13 +46,17 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 	long size = in_len;
 #ifdef PREBOOT
 	size_t out_len = get_unaligned_le32(input + in_len);
+	const bool direct = output != NULL;
+#else
+	/* Linear output has no capacity argument in the legacy runtime API. */
+	const bool direct = false;
 #endif
 	size_t dest_len;
 
 
-	if (output) {
+	if (direct) {
 		outp = output;
-	} else if (!flush) {
+	} else if (!output && !flush) {
 		error("NULL output pointer and no flush function provided");
 		goto exit_0;
 	} else {
@@ -182,10 +186,16 @@ STATIC inline int INIT unlz4(u8 *input, long in_len,
 		dest_len = ret;
 
 		ret = -1;
-		if (flush && flush(outp, dest_len) != dest_len)
+		/* Keep decoder writes within the scratch buffer when staging. */
+		if (output && !direct)
+			memcpy(output, outp, dest_len);
+		if (flush && flush(output ? output : outp, dest_len) != dest_len)
 			goto exit_2;
-		if (output)
-			outp += dest_len;
+		if (output) {
+			output += dest_len;
+			if (direct)
+				outp = output;
+		}
 		if (posp)
 			*posp += chunksize;
 
@@ -210,7 +220,7 @@ exit_2:
 	if (!input)
 		large_free(inp_start);
 exit_1:
-	if (!output)
+	if (!direct)
 		large_free(outp);
 exit_0:
 	return ret;
