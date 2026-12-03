@@ -6706,6 +6706,7 @@
 		};
 
 		domain@1 {
+			cadenza,pragmatica-turbo-reference-khz = <1794000>;
 			max-freq = <2314000>;
 			policy-max = <2314000>;
 			cadenza,extra-low-opp-khz = <598000>;

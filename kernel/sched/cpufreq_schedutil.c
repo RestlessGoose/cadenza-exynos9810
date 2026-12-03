@@ -15,6 +15,7 @@
 #include <linux/hrtimer.h>
 #include <linux/slab.h>
 #include <linux/of.h>
+#include <linux/pragmatica.h>
 #include <linux/cpu_pm.h>
 
 #include <trace/events/power.h>
@@ -55,6 +56,7 @@ struct pragmatica_update {
 	struct hrtimer timer;
 	u64 interval_ns;
 	u64 next_run;
+	u64 timer_at;
 	unsigned int requested;
 	unsigned int resolved;
 	unsigned int applied;
@@ -95,6 +97,7 @@ struct sugov_policy {
 	struct pragmatica_freq_table *pragmatica_freqs;
 	struct pragmatica_demand demand;
 	struct pragmatica_load load;
+	struct pragmatica_turbo turbo;
 	struct list_head profile_node;
 	unsigned int thermal_ceiling, thermal_epoch, thermal_profile, sustainable;
 	unsigned int request_profile;
@@ -232,6 +235,20 @@ static unsigned int pragmatica_demand_freq(const struct pragmatica_policy_params
 					    max * 100));
 }
 
+static unsigned int pragmatica_ceiling(struct sugov_policy *sg_policy,
+				       unsigned int profile)
+{
+	const struct pragmatica_policy_params *params;
+	unsigned int ceiling, turbo;
+
+	params = &sg_policy->pragmatica_params[pragmatica_profile(profile)];
+	ceiling = pragmatica_policy_ceiling(sg_policy, profile);
+	turbo = pragmatica_turbo_limit(&sg_policy->turbo, sg_policy->policy,
+				     &params->turbo, profile,
+				     &sg_policy->demand);
+	return turbo && (!ceiling || turbo < ceiling) ? turbo : ceiling;
+}
+
 /* Called with update_lock held by a scheduler hook or the worker. */
 static unsigned int pragmatica_target(struct sugov_policy *sg_policy, unsigned int profile)
 {
@@ -241,7 +258,7 @@ static unsigned int pragmatica_target(struct sugov_policy *sg_policy, unsigned i
 	unsigned int next, ceiling, weight, ref;
 
 	params = &sg_policy->pragmatica_params[pragmatica_profile(profile)];
-	ceiling = pragmatica_policy_ceiling(sg_policy, profile);
+	ceiling = pragmatica_ceiling(sg_policy, profile);
 	weight = READ_ONCE(params->energy_weight);
 	ref = arch_scale_freq_invariant() ? policy->max : policy->cur;
 	next = demand->deadline ? policy->cpuinfo.max_freq :
@@ -270,8 +287,11 @@ static bool pragmatica_pending(struct sugov_policy *sg_policy)
 	unsigned int cur = READ_ONCE(sg_policy->policy->cur);
 
 	lockdep_assert_held(&sg_policy->update_lock);
-	if (!update->active || !sg_policy->demand_valid ||
-	    pragmatica_thermal_paused())
+	if (!update->active || pragmatica_thermal_paused())
+		return false;
+	if (sg_policy->turbo.expired)
+		return true;
+	if (!sg_policy->demand_valid)
 		return false;
 
 	return sg_policy->reselect ||
@@ -283,19 +303,30 @@ static bool pragmatica_pending(struct sugov_policy *sg_policy)
 static void pragmatica_arm(struct sugov_policy *sg_policy)
 {
 	struct pragmatica_update *update = &sg_policy->update;
+	u64 at = update->next_run;
 
 	lockdep_assert_held(&sg_policy->update_lock);
-	if (update->armed || !pragmatica_pending(sg_policy))
+	if (!update->active || pragmatica_thermal_paused() ||
+	    (update->armed && !update->timer_at))
 		return;
 
+	if (!pragmatica_pending(sg_policy)) {
+		if (!sg_policy->turbo.deadline)
+			return;
+		at = max(at, sg_policy->turbo.deadline);
+	}
+
 	/*
-	 * One owner from timer arm through worker completion. New demand can
-	 * replace the pending target but cannot move the service deadline.
-	 * The timer hands off outside the scheduler's rq lock.
+	 * One owner from timer arm through worker completion. A request can
+	 * bring a parked turbo deadline forward to the PRAG-I service slot.
+	 * New demand never delays an already armed timer.
 	 */
+	if (update->armed && at >= update->timer_at)
+		return;
+
 	update->armed = true;
-	hrtimer_start(&update->timer, ns_to_ktime(update->next_run),
-		      HRTIMER_MODE_ABS);
+	update->timer_at = at;
+	hrtimer_start(&update->timer, ns_to_ktime(at), HRTIMER_MODE_ABS);
 }
 
 static void pragmatica_set_deadline(struct pragmatica_update *update)
@@ -309,17 +340,28 @@ static enum hrtimer_restart pragmatica_timer(struct hrtimer *timer)
 	struct pragmatica_update *update;
 	struct sugov_policy *sg_policy;
 	unsigned long flags;
-	bool pending;
+	bool pending = false;
+	u64 now;
 
 	update = container_of(timer, struct pragmatica_update, timer);
 	sg_policy = container_of(update, struct sugov_policy, update);
 	raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
+	now = ktime_get_ns();
+	/* A concurrent rearm can leave a callback from the old expiry. */
+	if (!update->timer_at || now < update->timer_at)
+		goto out;
+
+	update->timer_at = 0;
+	if (sg_policy->turbo.deadline && now >= sg_policy->turbo.deadline)
+		pragmatica_turbo_account(&sg_policy->turbo, now);
 	pending = pragmatica_pending(sg_policy);
 	if (!pending) {
 		/* Bound timer churn when demand returns to the current OPP. */
 		pragmatica_set_deadline(update);
 		update->armed = false;
+		pragmatica_arm(sg_policy);
 	}
+out:
 	raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
 
 	if (pending)
@@ -330,11 +372,38 @@ static enum hrtimer_restart pragmatica_timer(struct hrtimer *timer)
 static void pragmatica_reselect(struct sugov_policy *sg_policy)
 {
 	unsigned long flags;
+	unsigned int profile;
 
 	raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
+	profile = READ_ONCE(pragmatica_profile_seq);
+	if (sg_policy->turbo.stamp && sg_policy->turbo.profile != profile)
+		pragmatica_ceiling(sg_policy, profile);
 	sg_policy->reselect = true;
 	pragmatica_arm(sg_policy);
 	raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
+}
+
+void pragmatica_turbo_transition(struct cpufreq_policy *policy,
+				 unsigned int khz)
+{
+	struct sugov_policy *sg_policy;
+	unsigned long flags;
+	unsigned int cpu = READ_ONCE(policy->cpu);
+
+	rcu_read_lock_sched();
+	sg_policy = rcu_dereference_sched(
+				per_cpu(sugov_exynos, cpu).qos_policy);
+	if (sg_policy && sg_policy->policy == policy && sg_policy->pragmatica &&
+	    READ_ONCE(sg_policy->turbo.stamp)) {
+		raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
+		if (sg_policy->update.active && sg_policy->turbo.stamp) {
+			pragmatica_turbo_applied(&sg_policy->turbo, khz,
+						ktime_get_ns());
+			pragmatica_arm(sg_policy);
+		}
+		raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
+	}
+	rcu_read_unlock_sched();
 }
 
 void pragmatica_profiles_changed(void)
@@ -756,8 +825,11 @@ static void pragmatica_work(struct sugov_policy *sg_policy)
 	struct pragmatica_update *update = &sg_policy->update;
 	struct cpufreq_policy *policy = sg_policy->policy;
 	unsigned int profile, requested, target = 0, before, applied;
+	unsigned int ceiling = 0;
 	unsigned long flags;
 	bool force = false, attempt = false, retry = false;
+	bool expired = false, turbo_locked, turbo_active;
+	u64 credit, deadline;
 	int ret = 0;
 
 	down_read(&pragmatica_profile_sem);
@@ -766,15 +838,19 @@ static void pragmatica_work(struct sugov_policy *sg_policy)
 	raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
 	requested = update->requested;
 	before = applied = READ_ONCE(policy->cur);
+	if (sg_policy->turbo.stamp)
+		pragmatica_turbo_account(&sg_policy->turbo, ktime_get_ns());
 	if (!pragmatica_pending(sg_policy)) {
 		/* Demand may have returned to the applied OPP. */
 		pragmatica_set_deadline(update);
 		update->armed = false;
+		pragmatica_arm(sg_policy);
 		goto unlock;
 	}
 
 	force = sg_policy->reselect || sg_policy->request_profile != profile;
-	if (force) {
+	expired = sg_policy->turbo.expired;
+	if (force || expired) {
 		if (policy_is_shared(policy))
 			sugov_next_freq_shared(sg_policy,
 					       sched_clock_cpu(policy->cpu));
@@ -784,13 +860,19 @@ static void pragmatica_work(struct sugov_policy *sg_policy)
 					      &sg_policy->load);
 		}
 		update->requested = pragmatica_target(sg_policy, profile);
-		update->failures = 0;
+		if (force)
+			update->failures = 0;
+		sg_policy->turbo.expired = false;
 		sg_policy->request_profile = profile;
 		sg_policy->reselect = false;
 	}
 	requested = update->requested;
-	target = requested ? pragmatica_resolve_freq(policy, sg_policy->pragmatica_freqs,
-				requested, pragmatica_policy_ceiling(sg_policy, profile)) : 0;
+	if (requested) {
+		ceiling = pragmatica_ceiling(sg_policy, profile);
+		target = pragmatica_resolve_freq(policy,
+					       sg_policy->pragmatica_freqs,
+					       requested, ceiling);
+	}
 	before = READ_ONCE(policy->cur);
 	/*
 	 * A different scheduler request can still resolve to the same
@@ -829,9 +911,18 @@ static void pragmatica_work(struct sugov_policy *sg_policy)
 	/* Keep any newer target or forced reselection published during I/O. */
 	pragmatica_arm(sg_policy);
 unlock:
+	turbo_active = sg_policy->turbo.stamp != 0;
+	credit = sg_policy->turbo.credit;
+	deadline = sg_policy->turbo.deadline;
+	turbo_locked = sg_policy->turbo.locked;
 	raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
 	mutex_unlock(&sg_policy->work_lock);
 	up_read(&pragmatica_profile_sem);
+	if (turbo_active && trace_pragmatica_turbo_budget_enabled())
+		trace_pragmatica_turbo_budget(policy->cpu,
+					      div_u64(credit, NSEC_PER_SEC),
+					      deadline, ceiling, turbo_locked,
+					      expired);
 	trace_pragmatica_deferred_update(policy->cpu, requested, target,
 					before, applied, attempt, force, ret,
 					retry);
@@ -1233,6 +1324,7 @@ static int sugov_start(struct cpufreq_policy *policy)
 		update->interval_ns = max_t(u64, TICK_NSEC,
 					  (u64)latency * UP_LATENCY_MULTIPLIER);
 		update->next_run = ktime_get_ns();
+		update->timer_at = 0;
 		update->requested = 0;
 		update->resolved = 0;
 		update->applied = READ_ONCE(policy->cur);
@@ -1284,10 +1376,16 @@ static int sugov_start(struct cpufreq_policy *policy)
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	if (sg_policy->pragmatica) {
+		unsigned long flags;
+
 		down_write(&pragmatica_profile_sem);
 		list_add(&sg_policy->profile_node, &pragmatica_policies);
+		raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
+		pragmatica_ceiling(sg_policy, pragmatica_profile_seq);
 		if (sg_policy->thermal_profile != pragmatica_profile_seq)
-			pragmatica_reselect(sg_policy);
+			sg_policy->reselect = true;
+		pragmatica_arm(sg_policy);
+		raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
 		up_write(&pragmatica_profile_sem);
 		pragmatica_thermal_start();
 	}
@@ -1311,6 +1409,9 @@ static void sugov_stop(struct cpufreq_policy *policy)
 
 		raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
 		sg_policy->update.active = false;
+		if (sg_policy->turbo.stamp)
+			pragmatica_turbo_stop(&sg_policy->turbo,
+					      ktime_get_ns());
 		raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
 		down_write(&pragmatica_profile_sem);
 		list_del(&sg_policy->profile_node);

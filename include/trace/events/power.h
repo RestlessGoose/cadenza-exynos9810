@@ -80,6 +80,36 @@ TRACE_EVENT(pragmatica_deferred_update,
 		  __entry->retry ? " retry-eligible" : "")
 );
 
+TRACE_EVENT(pragmatica_turbo_budget,
+
+	TP_PROTO(unsigned int cpu, u32 credit_uj, u64 deadline_ns,
+		 unsigned int ceiling, bool locked, bool expired),
+
+	TP_ARGS(cpu, credit_uj, deadline_ns, ceiling, locked, expired),
+
+	TP_STRUCT__entry(
+		__field(unsigned int, cpu)
+		__field(u32, credit_uj)
+		__field(u64, deadline_ns)
+		__field(unsigned int, ceiling)
+		__field(bool, locked)
+		__field(bool, expired)
+	),
+
+	TP_fast_assign(
+		__entry->cpu = cpu;
+		__entry->credit_uj = credit_uj;
+		__entry->deadline_ns = deadline_ns;
+		__entry->ceiling = ceiling;
+		__entry->locked = locked;
+		__entry->expired = expired;
+	),
+
+	TP_printk("cpu=%u credit_uj=%u deadline=%llu cap=%u lock=%d expiry=%d",
+		  __entry->cpu, __entry->credit_uj, __entry->deadline_ns,
+		  __entry->ceiling, __entry->locked, __entry->expired)
+);
+
 TRACE_EVENT(sugov_slack_func,
 
 	TP_PROTO(int cpu),

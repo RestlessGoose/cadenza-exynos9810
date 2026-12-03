@@ -498,6 +498,7 @@ void cpufreq_freq_transition_end(struct cpufreq_policy *policy,
 #endif
 	cpufreq_notify_post_transition(policy, freqs, transition_failed);
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
+	pragmatica_turbo_transition(policy, applied);
 	pragmatica_thermal_transition(policy, applied);
 #endif
 
