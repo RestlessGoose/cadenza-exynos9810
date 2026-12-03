@@ -21,3 +21,19 @@ config ZRAM_WRITEBACK
 	  Let userspace attach a backing block device before setting disksize
 	  and write incompressible pages to it through sysfs. Backing storage
 	  is supported on systems with 4 KiB pages.
+
+config ZRAM_LRU_WRITEBACK
+	bool "Background ZRAM writeback"
+	depends on ZRAM_WRITEBACK
+	help
+	  Write cold resident objects to a configured backing device from
+	  a low-priority worker. Use the Samsung RAM Plus occupancy, launch
+	  and storage policy. The worker shares the writeback budget and
+	  packed-page format with explicit writeback. Without a backing
+	  device, ZRAM operates in memory only.
+
+config ZRAM_LRU_WRITEBACK_LIMIT
+	int "Maximum ZRAM slots scanned per background pass"
+	depends on ZRAM_LRU_WRITEBACK
+	range 1 2147483647
+	default 5120

@@ -32,6 +32,14 @@
 #include <linux/idr.h>
 #include <linux/sysfs.h>
 #include <linux/cpuhotplug.h>
+#include <linux/freezer.h>
+#include <linux/kthread.h>
+#include <linux/loop.h>
+#include <linux/major.h>
+#include <linux/math64.h>
+#include <linux/notifier.h>
+#include <linux/sizes.h>
+#include <linux/statfs.h>
 #include <linux/workqueue.h>
 #include <asm/unaligned.h>
 
@@ -592,7 +600,27 @@ struct zram_backing {
 	struct zram_bd_stats stats;
 	struct bio_set *bio_set;
 	struct workqueue_struct *read_wq;
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+	struct zram *zram;
+	struct task_struct *lru_task;
+	struct notifier_block launch_nb;
+	wait_queue_head_t lru_wait;
+	atomic_t lru_pending;
+#endif
 };
+
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+static int zram_lru_start(struct zram *zram, struct zram_backing *backing);
+static void zram_lru_stop(struct zram_backing *backing);
+static void zram_lru_kick(struct zram_backing *backing);
+#else
+static int zram_lru_start(struct zram *zram, struct zram_backing *backing)
+{
+	return 0;
+}
+static void zram_lru_stop(struct zram_backing *backing) {}
+static void zram_lru_kick(struct zram_backing *backing) {}
+#endif
 
 struct zram_read_io {
 	struct zram *zram;
@@ -616,6 +644,7 @@ static void zram_backing_free(struct zram_backing *backing)
 	if (!backing)
 		return;
 
+	zram_lru_stop(backing);
 	if (backing->read_wq)
 		destroy_workqueue(backing->read_wq);
 	if (backing->bio_set)
@@ -732,10 +761,21 @@ static ssize_t backing_dev_store(struct device *dev,
 	}
 	/* Block zero is reserved as the allocation failure sentinel. */
 	__set_bit(0, backing->bitmap);
+	ret = zram_lru_start(zram, backing);
+	if (ret) {
+		zram_backing_free(backing);
+		goto out;
+	}
 	backing->path = path;
 	path = NULL;
 	zram_reset_backing(zram);
 	zram->backing = backing;
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+	/* Samsung userspace provisions the shared budget after attach. */
+	spin_lock_irq(&zram->wb_quota.lock);
+	zram->wb_quota.enabled = true;
+	spin_unlock_irq(&zram->wb_quota.lock);
+#endif
 	ret = len;
 	goto out;
 
@@ -937,14 +977,17 @@ static void zram_meta_free(struct zram_meta *meta, u64 disksize)
 	}
 
 	zs_destroy_pool(meta->mem_pool);
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+	vfree(meta->lru_slots);
+#endif
 	vfree(meta->table);
 	kfree(meta);
 }
 
-static struct zram_meta *zram_meta_alloc(char *pool_name, u64 disksize)
+static struct zram_meta *zram_meta_alloc(struct zram *zram, u64 disksize)
 {
 	size_t num_pages;
-	struct zram_meta *meta = kmalloc(sizeof(*meta), GFP_KERNEL);
+	struct zram_meta *meta = kzalloc(sizeof(*meta), GFP_KERNEL);
 
 	if (!meta)
 		return NULL;
@@ -956,7 +999,16 @@ static struct zram_meta *zram_meta_alloc(char *pool_name, u64 disksize)
 		goto out_error;
 	}
 
-	meta->mem_pool = zs_create_pool(pool_name);
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+	if (zram->backing) {
+		meta->lru_slots = vzalloc(num_pages * sizeof(*meta->lru_slots));
+		if (!meta->lru_slots)
+			goto out_error;
+		INIT_LIST_HEAD(&meta->lru);
+		spin_lock_init(&meta->lru_lock);
+	}
+#endif
+	meta->mem_pool = zs_create_pool(zram->disk->disk_name);
 	if (!meta->mem_pool) {
 		pr_err("Error creating memory pool\n");
 		goto out_error;
@@ -966,13 +1018,69 @@ static struct zram_meta *zram_meta_alloc(char *pool_name, u64 disksize)
 	return meta;
 
 out_error:
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+	vfree(meta->lru_slots);
+#endif
 	vfree(meta->table);
 	kfree(meta);
 	return NULL;
 }
 
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+/* List membership and order are protected by lru_lock, below the slot lock. */
+static void zram_lru_add(struct zram_meta *meta, u32 index)
+{
+	unsigned long flags;
+
+	if (!meta->lru_slots)
+		return;
+
+	spin_lock_irqsave(&meta->lru_lock, flags);
+	list_add_tail(&meta->lru_slots[index], &meta->lru);
+	meta->lru_count++;
+	spin_unlock_irqrestore(&meta->lru_lock, flags);
+}
+
+static void zram_lru_remove(struct zram_meta *meta, u32 index)
+{
+	struct list_head *entry;
+	unsigned long flags;
+
+	if (!meta->lru_slots)
+		return;
+
+	entry = &meta->lru_slots[index];
+	spin_lock_irqsave(&meta->lru_lock, flags);
+	if (entry->next) {
+		list_del(entry);
+		entry->next = NULL;
+		meta->lru_count--;
+	}
+	spin_unlock_irqrestore(&meta->lru_lock, flags);
+}
+
+static void zram_lru_touch(struct zram_meta *meta, u32 index)
+{
+	struct list_head *entry;
+	unsigned long flags;
+
+	if (!meta->lru_slots)
+		return;
+
+	entry = &meta->lru_slots[index];
+	spin_lock_irqsave(&meta->lru_lock, flags);
+	if (entry->next)
+		list_move_tail(entry, &meta->lru);
+	spin_unlock_irqrestore(&meta->lru_lock, flags);
+}
+#else
+static void zram_lru_add(struct zram_meta *meta, u32 index) {}
+static void zram_lru_remove(struct zram_meta *meta, u32 index) {}
+static void zram_lru_touch(struct zram_meta *meta, u32 index) {}
+#endif
+
 /* The caller holds the slot lock. */
-static void zram_slot_accessed(struct zram_meta *meta, u32 index)
+static void zram_slot_invalidate(struct zram_meta *meta, u32 index)
 {
 	if (!IS_ENABLED(CONFIG_ZRAM_WRITEBACK))
 		return;
@@ -982,13 +1090,20 @@ static void zram_slot_accessed(struct zram_meta *meta, u32 index)
 		zram_set_flag(meta, index, ZRAM_WB_STALE);
 }
 
+static void zram_slot_accessed(struct zram_meta *meta, u32 index)
+{
+	zram_slot_invalidate(meta, index);
+	zram_lru_touch(meta, index);
+}
+
 /* The caller holds the slot lock. */
 static void zram_free_page(struct zram *zram, size_t index)
 {
 	struct zram_meta *meta = zram->meta;
 	unsigned long handle;
 
-	zram_slot_accessed(meta, index);
+	zram_slot_invalidate(meta, index);
+	zram_lru_remove(meta, index);
 #ifdef CONFIG_ZRAM_WRITEBACK
 	if (zram_test_flag(meta, index, ZRAM_WB)) {
 		unsigned long block = zram_get_element(meta, index);
@@ -1159,6 +1274,7 @@ static ssize_t writeback_limit_store(struct device *dev,
 	spin_lock_irqsave(&quota->lock, flags);
 	quota->remaining = remaining;
 	spin_unlock_irqrestore(&quota->lock, flags);
+	zram_lru_kick(zram->backing);
 	up_read(&zram->init_lock);
 	return len;
 }
@@ -1193,12 +1309,14 @@ static ssize_t writeback_limit_enable_store(struct device *dev,
 	spin_lock_irqsave(&quota->lock, flags);
 	quota->enabled = enabled != 0;
 	spin_unlock_irqrestore(&quota->lock, flags);
+	zram_lru_kick(zram->backing);
 	up_read(&zram->init_lock);
 	return len;
 }
 static DEVICE_ATTR_RW(writeback_limit_enable);
 
 enum zram_writeback_mode {
+	ZRAM_WB_SELECT_ANY = 0,
 	ZRAM_WB_SELECT_IDLE = BIT(0),
 	ZRAM_WB_SELECT_HUGE = BIT(1),
 };
@@ -1253,9 +1371,10 @@ struct zram_wb_batch {
 	struct zram_wb_entry entries[ZRAM_WB_MAX_OBJECTS];
 };
 
-static int zram_wb_stage(struct zram *zram, u32 index,
-			enum zram_writeback_mode mode,
-			struct zram_wb_batch *batch)
+/* The caller holds the slot lock, including during the snapshot copy. */
+static int zram_wb_stage_locked(struct zram *zram, u32 index,
+				enum zram_writeback_mode mode,
+				struct zram_wb_batch *batch)
 {
 	struct zram_meta *meta = zram->meta;
 	struct zram_wb_header header;
@@ -1265,22 +1384,19 @@ static int zram_wb_stage(struct zram *zram, u32 index,
 	void *dst, *src;
 	int ret = 0;
 
-	zram_slot_lock(meta, index);
 	handle = zram_get_handle(meta, index);
 	size = zram_get_obj_size(meta, index);
 	if (!handle || zram_test_flag(meta, index, ZRAM_WB_PENDING) ||
 	    ((mode & ZRAM_WB_SELECT_HUGE) && size != PAGE_SIZE) ||
 	    ((mode & ZRAM_WB_SELECT_IDLE) &&
 	     !zram_test_flag(meta, index, ZRAM_IDLE)))
-		goto unlock;
+		return 0;
 
 	raw = size > PAGE_SIZE - sizeof(header);
 	record_size = raw ? PAGE_SIZE : sizeof(header) + size;
 	if (batch->count == ARRAY_SIZE(batch->entries) ||
-	    record_size > PAGE_SIZE - batch->used) {
-		ret = -EAGAIN;
-		goto unlock;
-	}
+	    record_size > PAGE_SIZE - batch->used)
+		return -EAGAIN;
 
 	dst = kmap_atomic(batch->page);
 	if (raw) {
@@ -1297,7 +1413,7 @@ static int zram_wb_stage(struct zram *zram, u32 index,
 	}
 	kunmap_atomic(dst);
 	if (ret)
-		goto unlock;
+		return ret;
 
 	batch->entries[batch->count++] = (struct zram_wb_entry) {
 		.index = index,
@@ -1306,8 +1422,18 @@ static int zram_wb_stage(struct zram *zram, u32 index,
 	};
 	batch->used += record_size;
 	zram_set_flag(meta, index, ZRAM_WB_PENDING);
-unlock:
-	zram_slot_unlock(meta, index);
+	return 0;
+}
+
+static int zram_wb_stage(struct zram *zram, u32 index,
+			enum zram_writeback_mode mode,
+			struct zram_wb_batch *batch)
+{
+	int ret;
+
+	zram_slot_lock(zram->meta, index);
+	ret = zram_wb_stage_locked(zram, index, mode, batch);
+	zram_slot_unlock(zram->meta, index);
 	return ret;
 }
 
@@ -1402,6 +1528,290 @@ complete:
 	return ret;
 }
 
+static struct zram_wb_batch *zram_wb_alloc_batch(void)
+{
+	struct zram_wb_batch *batch;
+
+	batch = kzalloc(sizeof(*batch), GFP_NOIO);
+	if (!batch)
+		return NULL;
+	batch->page = alloc_page(GFP_NOIO);
+	if (!batch->page) {
+		kfree(batch);
+		return NULL;
+	}
+	return batch;
+}
+
+static void zram_wb_free_batch(struct zram_wb_batch *batch)
+{
+	__free_page(batch->page);
+	kfree(batch);
+}
+
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+#define ZRAM_LRU_INTERVAL	(10 * HZ)
+#define ZRAM_LRU_MIN_FREE	16
+
+static unsigned int zram_balance_ratio = 25;
+module_param(zram_balance_ratio, uint, 0644);
+MODULE_PARM_DESC(zram_balance_ratio, "Target percentage of cold backed objects (0 disables background writeback)");
+
+static unsigned long zram_lru_min_pages(struct zram *zram)
+{
+	return min_t(u64, zram->disksize / 4, SZ_1G) >> PAGE_SHIFT;
+}
+
+static bool zram_lru_storage_ok(struct zram_backing *backing)
+{
+	struct block_device *bdev = backing->bdev;
+	struct kstatfs stat;
+	u64 min_blocks;
+
+	if (bdev_read_only(bdev))
+		return false;
+	if (MAJOR(bdev->bd_dev) != LOOP_MAJOR)
+		return true;
+	if (!IS_REACHABLE(CONFIG_BLK_DEV_LOOP))
+		return false;
+	if (loop_backing_statfs(bdev, &stat) || stat.f_bsize <= 0 ||
+	    stat.f_bavail > stat.f_bfree || (stat.f_flags & ST_RDONLY))
+		return false;
+
+	min_blocks = div64_u64(SZ_1G + (u64)stat.f_bsize - 1, stat.f_bsize);
+	/* Require both 1 GiB and twice the filesystem's reserved blocks. */
+	return stat.f_bavail >= min_blocks &&
+	       stat.f_bavail / 2 >= stat.f_bfree - stat.f_bavail;
+}
+
+static bool zram_lru_paused(void)
+{
+	return kthread_should_stop() || freezing(current) ||
+	       am_app_launch_active();
+}
+
+static bool zram_lru_freeze_or_stop(void)
+{
+	return kthread_should_stop() || freezing(current);
+}
+
+static bool zram_lru_allowed(struct zram_backing *backing, bool start)
+{
+	struct zram *zram = backing->zram;
+	struct zram_wb_quota *quota = &zram->wb_quota;
+	unsigned int target = min(READ_ONCE(zram_balance_ratio), 100U);
+	unsigned long flags;
+	u64 stored, objects, expired, free;
+	bool budget;
+
+	if (!target || zram_lru_paused())
+		return false;
+
+	stored = atomic64_read(&zram->stats.pages_stored);
+	if (!stored || stored < zram_lru_min_pages(zram))
+		return false;
+
+	spin_lock_irqsave(&quota->lock, flags);
+	budget = !quota->enabled || quota->remaining > quota->in_flight;
+	spin_unlock_irqrestore(&quota->lock, flags);
+	if (!budget)
+		return false;
+
+	spin_lock_irqsave(&backing->lock, flags);
+	objects = backing->stats.objcnt;
+	expired = backing->stats.expire;
+	free = backing->nr_pages - 1 - backing->stats.count;
+	spin_unlock_irqrestore(&backing->lock, flags);
+	if (objects >= (u64)backing->nr_pages * 4 ||
+	    free < (start ? ZRAM_LRU_MIN_FREE : 1))
+		return false;
+
+	/* The donor discounts objects already requested from backing. */
+	if (start)
+		target -= max(1U, target / 10);
+	else
+		target += max(1U, target / 10);
+	return div64_u64((objects - expired) * 100, stored) <= target;
+}
+
+/*
+ * A successful pick returns with the oldest slot locked. The reverse
+ * acquisition is a trylock: a busy slot is rotated without waiting.
+ */
+static int zram_lru_pick(struct zram_meta *meta, u32 *index)
+{
+	struct list_head *entry;
+	unsigned long flags;
+	int ret = -ENOENT;
+
+	spin_lock_irqsave(&meta->lru_lock, flags);
+	if (!list_empty(&meta->lru)) {
+		entry = meta->lru.next;
+		*index = entry - meta->lru_slots;
+		if (bit_spin_trylock(ZRAM_ACCESS, &meta->table[*index].flags)) {
+			ret = 0;
+		} else {
+			list_move_tail(entry, &meta->lru);
+			ret = -EAGAIN;
+		}
+	}
+	spin_unlock_irqrestore(&meta->lru_lock, flags);
+	return ret;
+}
+
+static void zram_lru_run(struct zram_backing *backing)
+{
+	struct zram *zram = backing->zram;
+	struct zram_wb_batch *batch;
+	struct zram_meta *meta;
+	unsigned long scans;
+	int ret = 0;
+
+	/*
+	 * Reset stops the worker under the write side of init_lock.
+	 * Never wait for the lock or enter the refrigerator while holding it.
+	 */
+	if (!down_read_trylock(&zram->init_lock))
+		return;
+	if (!init_done(zram) || zram->backing != backing)
+		goto unlock;
+
+	meta = zram->meta;
+	scans = min_t(unsigned long, READ_ONCE(meta->lru_count),
+		      CONFIG_ZRAM_LRU_WRITEBACK_LIMIT);
+	if (!scans || !zram_lru_allowed(backing, true) ||
+	    !zram_lru_storage_ok(backing))
+		goto unlock;
+
+	batch = zram_wb_alloc_batch();
+	if (!batch)
+		goto unlock;
+
+	while (scans-- && zram_lru_allowed(backing, false)) {
+		u32 index;
+		int pick = zram_lru_pick(meta, &index);
+
+		if (pick == -ENOENT)
+			break;
+		if (pick) {
+			cond_resched();
+			continue;
+		}
+
+		ret = zram_wb_stage_locked(zram, index, ZRAM_WB_SELECT_ANY,
+					   batch);
+		if (ret != -EAGAIN)
+			zram_lru_touch(meta, index);
+		zram_slot_unlock(meta, index);
+
+		if (ret == -EAGAIN || batch->count == ZRAM_WB_MAX_OBJECTS ||
+		    batch->used == PAGE_SIZE) {
+			if (!zram_lru_allowed(backing, false))
+				break;
+			ret = zram_wb_flush(zram, batch);
+		}
+		if (ret)
+			break;
+		cond_resched();
+	}
+
+	if (!ret && batch->count && zram_lru_allowed(backing, false))
+		zram_wb_flush(zram, batch);
+	zram_wb_finish(zram, batch, 0, false);
+	zram_wb_free_batch(batch);
+unlock:
+	up_read(&zram->init_lock);
+}
+
+static void zram_lru_kick(struct zram_backing *backing)
+{
+	if (backing && !am_app_launch_active() &&
+	    !atomic_xchg(&backing->lru_pending, 1))
+		wake_up(&backing->lru_wait);
+}
+
+static int zram_lru_launch_notify(struct notifier_block *nb,
+				 unsigned long launching, void *data)
+{
+	struct zram_backing *backing = container_of(nb, struct zram_backing,
+						   launch_nb);
+
+	if (!launching)
+		zram_lru_kick(backing);
+	return NOTIFY_OK;
+}
+
+static int zram_lru_thread(void *data)
+{
+	struct zram_backing *backing = data;
+	unsigned long next, now;
+	long delay = 0;
+
+	set_freezable();
+	while (!kthread_freezable_should_stop(NULL)) {
+		if (delay > 0) {
+			delay = wait_event_interruptible_timeout(
+				backing->lru_wait, zram_lru_freeze_or_stop(),
+				delay);
+			continue;
+		}
+		wait_event_interruptible(backing->lru_wait,
+				zram_lru_freeze_or_stop() ||
+				atomic_read(&backing->lru_pending));
+		if (zram_lru_freeze_or_stop())
+			continue;
+
+		atomic_xchg(&backing->lru_pending, 0);
+		next = jiffies + ZRAM_LRU_INTERVAL;
+		zram_lru_run(backing);
+		now = jiffies;
+		if (time_before(now, next))
+			delay = next - now;
+	}
+	return 0;
+}
+
+static int zram_lru_start(struct zram *zram, struct zram_backing *backing)
+{
+	struct sched_param param = { .sched_priority = 0 };
+	struct task_struct *task;
+	int ret;
+
+	backing->zram = zram;
+	init_waitqueue_head(&backing->lru_wait);
+	atomic_set(&backing->lru_pending, 0);
+	task = kthread_create(zram_lru_thread, backing, "%s_wbd",
+			      zram->disk->disk_name);
+	if (IS_ERR(task))
+		return PTR_ERR(task);
+
+	ret = sched_setscheduler_nocheck(task, SCHED_IDLE, &param);
+	if (ret)
+		goto stop;
+	backing->launch_nb.notifier_call = zram_lru_launch_notify;
+	ret = am_app_launch_notifier_register(&backing->launch_nb);
+	if (ret)
+		goto stop;
+
+	backing->lru_task = task;
+	wake_up_process(task);
+	return 0;
+stop:
+	kthread_stop(task);
+	return ret;
+}
+
+static void zram_lru_stop(struct zram_backing *backing)
+{
+	if (!backing->lru_task)
+		return;
+
+	am_app_launch_notifier_unregister(&backing->launch_nb);
+	kthread_stop(backing->lru_task);
+	backing->lru_task = NULL;
+}
+#endif
+
 static ssize_t writeback_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t len)
 {
@@ -1426,12 +1836,9 @@ static ssize_t writeback_store(struct device *dev,
 		goto out;
 	}
 	ret = -ENOMEM;
-	batch = kzalloc(sizeof(*batch), GFP_NOIO);
+	batch = zram_wb_alloc_batch();
 	if (!batch)
 		goto out;
-	batch->page = alloc_page(GFP_NOIO);
-	if (!batch->page)
-		goto free_batch;
 	nr_pages = zram->disksize >> PAGE_SHIFT;
 	ret = 0;
 	for (index = 0; index < nr_pages; index++) {
@@ -1457,9 +1864,7 @@ static ssize_t writeback_store(struct device *dev,
 		ret = zram_wb_flush(zram, batch);
 	if (!ret)
 		ret = len;
-	__free_page(batch->page);
-free_batch:
-	kfree(batch);
+	zram_wb_free_batch(batch);
 out:
 	up_read(&zram->init_lock);
 	return ret;
@@ -1670,9 +2075,15 @@ compress_again:
 
 	zram_set_handle(meta, index, handle);
 	zram_set_obj_size(meta, index, clen);
+	zram_lru_add(meta, index);
 	atomic64_add(clen, &zram->stats.compr_data_size);
 	atomic64_inc(&zram->stats.pages_stored);
 	zram_slot_unlock(meta, index);
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+	if (zram->backing && atomic64_read(&zram->stats.pages_stored) >=
+	    zram_lru_min_pages(zram))
+		zram_lru_kick(zram->backing);
+#endif
 	handle = 0;
 out:
 	if (zstrm)
@@ -2199,6 +2610,10 @@ static void zram_reset_device(struct zram *zram)
 
 	lockdep_assert_held(&zram->init_lock);
 
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+	if (zram->backing)
+		zram_lru_stop(zram->backing);
+#endif
 	zram->limit_pages = 0;
 
 	if (!init_done(zram))
@@ -2256,7 +2671,7 @@ static ssize_t disksize_store(struct device *dev,
 		goto out_unlock;
 	}
 
-	meta = zram_meta_alloc(zram->disk->disk_name, disksize);
+	meta = zram_meta_alloc(zram, disksize);
 	if (!meta) {
 		err = -ENOMEM;
 		goto out_unlock;

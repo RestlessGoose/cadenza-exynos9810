@@ -16,6 +16,7 @@
 #define _ZRAM_DRV_H_
 
 #include <linux/completion.h>
+#include <linux/list.h>
 #include <linux/rwsem.h>
 #include <linux/spinlock.h>
 #include <linux/zsmalloc.h>
@@ -77,6 +78,12 @@ struct zram_meta {
 	struct zram_table_entry *table;
 	struct zs_pool *mem_pool;
 	size_t huge_class_size;
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+	struct list_head *lru_slots;
+	struct list_head lru;
+	spinlock_t lru_lock;
+	unsigned long lru_count;
+#endif
 };
 
 struct zram_backing;
