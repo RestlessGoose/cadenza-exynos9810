@@ -73,11 +73,16 @@ struct zram_meta {
 	size_t huge_class_size;
 };
 
+struct zram_backing;
+
 struct zram {
 	struct zram_meta *meta;
 	struct zcomp *comp;
 	struct gendisk *disk;
 	struct block_device *bdev;
+#ifdef CONFIG_ZRAM_WRITEBACK
+	struct zram_backing *backing;
+#endif
 	/* Prevent concurrent execution of device init */
 	struct rw_semaphore init_lock;
 	/*

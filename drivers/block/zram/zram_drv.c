@@ -548,6 +548,150 @@ static ssize_t same_pages_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(same_pages);
 
+#ifdef CONFIG_ZRAM_WRITEBACK
+#define ZRAM_BACKING_MODE (FMODE_READ | FMODE_WRITE | FMODE_EXCL)
+
+struct zram_backing {
+	struct block_device *bdev;
+	char *path;
+	unsigned long nr_pages;
+	unsigned long *bitmap;
+	unsigned int *refs;
+	spinlock_t lock;
+};
+
+static void zram_backing_free(struct zram_backing *backing)
+{
+	if (!backing)
+		return;
+
+	vfree(backing->refs);
+	vfree(backing->bitmap);
+	blkdev_put(backing->bdev, ZRAM_BACKING_MODE);
+	kfree(backing->path);
+	kfree(backing);
+}
+
+static void zram_reset_backing(struct zram *zram)
+{
+	lockdep_assert_held(&zram->init_lock);
+	zram_backing_free(zram->backing);
+	zram->backing = NULL;
+}
+
+static ssize_t backing_dev_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct zram *zram = dev_to_zram(dev);
+	ssize_t ret;
+
+	down_read(&zram->init_lock);
+	ret = scnprintf(buf, PAGE_SIZE, "%s\n",
+			zram->backing ? zram->backing->path : "none");
+	up_read(&zram->init_lock);
+	return ret;
+}
+
+static ssize_t backing_dev_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t len)
+{
+	struct zram *zram = dev_to_zram(dev);
+	struct zram_backing *backing;
+	struct block_device *bdev;
+	size_t path_len = len;
+	char *path;
+	u64 nr_pages;
+	int ret;
+
+	if (PAGE_SIZE != ZRAM_LOGICAL_BLOCK_SIZE)
+		return -EOPNOTSUPP;
+	if (path_len && buf[path_len - 1] == '\n')
+		path_len--;
+	if (!path_len || path_len >= PATH_MAX || memchr(buf, '\0', path_len))
+		return -EINVAL;
+	path = kmemdup_nul(buf, path_len, GFP_KERNEL);
+	if (!path)
+		return -ENOMEM;
+
+	down_write(&zram->init_lock);
+	if (init_done(zram)) {
+		ret = -EBUSY;
+		goto out;
+	}
+	if (!strcmp(path, "none")) {
+		zram_reset_backing(zram);
+		ret = len;
+		goto out;
+	}
+
+	bdev = lookup_bdev(path);
+	if (IS_ERR(bdev)) {
+		ret = PTR_ERR(bdev);
+		goto out;
+	}
+	if (MAJOR(bdev->bd_dev) == zram_major) {
+		bdput(bdev);
+		ret = -EINVAL;
+		goto out;
+	}
+	if (zram->backing && zram->backing->bdev == bdev) {
+		bdput(bdev);
+		ret = len;
+		goto out;
+	}
+	/* blkdev_get consumes the lookup reference even on failure. */
+	ret = blkdev_get(bdev, ZRAM_BACKING_MODE, zram);
+	if (ret)
+		goto out;
+	if (bdev_read_only(bdev)) {
+		ret = -EROFS;
+		goto put_bdev;
+	}
+	if (bdev_logical_block_size(bdev) > PAGE_SIZE) {
+		ret = -EINVAL;
+		goto put_bdev;
+	}
+	nr_pages = i_size_read(bdev->bd_inode) >> PAGE_SHIFT;
+	if (nr_pages < 2 || nr_pages > SIZE_MAX / sizeof(*backing->refs)) {
+		ret = -EINVAL;
+		goto put_bdev;
+	}
+	backing = kzalloc(sizeof(*backing), GFP_KERNEL);
+	if (!backing) {
+		ret = -ENOMEM;
+		goto put_bdev;
+	}
+	backing->bdev = bdev;
+	backing->nr_pages = nr_pages;
+	spin_lock_init(&backing->lock);
+	backing->bitmap = vzalloc(BITS_TO_LONGS(nr_pages) * sizeof(long));
+	backing->refs = vzalloc(nr_pages * sizeof(*backing->refs));
+	if (!backing->bitmap || !backing->refs) {
+		zram_backing_free(backing);
+		ret = -ENOMEM;
+		goto out;
+	}
+	/* Block zero is reserved as the allocation failure sentinel. */
+	__set_bit(0, backing->bitmap);
+	backing->path = path;
+	path = NULL;
+	zram_reset_backing(zram);
+	zram->backing = backing;
+	ret = len;
+	goto out;
+
+put_bdev:
+	blkdev_put(bdev, ZRAM_BACKING_MODE);
+out:
+	up_write(&zram->init_lock);
+	kfree(path);
+	return ret;
+}
+static DEVICE_ATTR_RW(backing_dev);
+#else
+static void zram_reset_backing(struct zram *zram) {}
+#endif
+
 static inline bool zram_meta_get(struct zram *zram)
 {
 	if (atomic_inc_not_zero(&zram->refcount))
@@ -1121,7 +1265,7 @@ static void zram_reset_device(struct zram *zram)
 	zram->limit_pages = 0;
 
 	if (!init_done(zram))
-		return;
+		goto reset_backing;
 
 	disksize = zram->disksize;
 	/* Drop the device's reference and wait for the last I/O put. */
@@ -1139,6 +1283,8 @@ static void zram_reset_device(struct zram *zram)
 	zcomp_destroy(zram->comp);
 	zram->meta = NULL;
 	zram->comp = NULL;
+reset_backing:
+	zram_reset_backing(zram);
 }
 
 static ssize_t disksize_store(struct device *dev,
@@ -1279,6 +1425,9 @@ static DEVICE_ATTR_RW(max_comp_streams);
 static DEVICE_ATTR_RW(comp_algorithm);
 
 static struct attribute *zram_disk_attrs[] = {
+#ifdef CONFIG_ZRAM_WRITEBACK
+	&dev_attr_backing_dev.attr,
+#endif
 	&dev_attr_disksize.attr,
 	&dev_attr_initstate.attr,
 	&dev_attr_reset.attr,

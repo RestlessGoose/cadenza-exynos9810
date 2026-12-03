@@ -13,3 +13,11 @@ config ZRAM
 	  disks and maybe many more.
 
 	  See zram.txt for more information.
+
+config ZRAM_WRITEBACK
+	bool "Write back incompressible ZRAM pages"
+	depends on ZRAM
+	help
+	  Let userspace attach a backing block device before setting disksize
+	  and write incompressible pages to it through sysfs. Backing storage
+	  is supported on systems with 4 KiB pages.
