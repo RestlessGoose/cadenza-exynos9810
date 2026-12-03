@@ -16,6 +16,7 @@ enum psi_task_count {
 	NR_MEMSTALL,
 	NR_RUNNING,
 	NR_ONCPU,
+	NR_MEMSTALL_RUNNING,
 	NR_PSI_TASK_COUNTS,
 };
 
@@ -24,6 +25,7 @@ enum psi_task_count {
 #define TSK_MEMSTALL	(1 << NR_MEMSTALL)
 #define TSK_RUNNING	(1 << NR_RUNNING)
 #define TSK_ONCPU	(1 << NR_ONCPU)
+#define TSK_MEMSTALL_RUNNING (1 << NR_MEMSTALL_RUNNING)
 
 /* Resources that workloads could be stalled on */
 enum psi_res {
@@ -65,6 +67,7 @@ struct psi_group_cpu {
 
 	/* States of the tasks belonging to this group */
 	unsigned int tasks[NR_PSI_TASK_COUNTS];
+	unsigned int state_mask;
 
 	/* Period time sampling buckets for each state of interest (ns) */
 	u32 times[NR_PSI_STATES];

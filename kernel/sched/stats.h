@@ -10,8 +10,8 @@ static inline void psi_enqueue(struct rq *rq, struct task_struct *p)
 		return;
 
 	/* A same-CPU wakeup retains the sleeping task's memstall bit. */
-	if (p->in_memstall && !(p->psi_flags & TSK_MEMSTALL))
-		set |= TSK_MEMSTALL;
+	if (p->in_memstall)
+		set |= TSK_MEMSTALL_RUNNING | (TSK_MEMSTALL & ~p->psi_flags);
 	psi_task_change(rq, p, p->psi_flags & TSK_IOWAIT, set);
 }
 
@@ -24,7 +24,7 @@ static inline void psi_dequeue(struct rq *rq, struct task_struct *p, bool sleep)
 
 	clear = p->psi_flags;
 	if (sleep) {
-		clear &= TSK_RUNNING | TSK_ONCPU;
+		clear &= TSK_RUNNING | TSK_ONCPU | TSK_MEMSTALL_RUNNING;
 		if (p->in_iowait)
 			set = TSK_IOWAIT;
 	}
@@ -43,18 +43,11 @@ static inline void psi_sched_switch(struct rq *rq, struct task_struct *prev,
 	psi_task_change(rq, next, 0, TSK_ONCPU);
 }
 
-static inline void psi_task_tick(struct rq *rq)
-{
-	if (!static_branch_likely(&psi_disabled) &&
-	    unlikely(rq->curr->in_memstall))
-		psi_memstall_tick(rq);
-}
 #else
 static inline void psi_enqueue(struct rq *rq, struct task_struct *p) {}
 static inline void psi_dequeue(struct rq *rq, struct task_struct *p, bool sleep) {}
 static inline void psi_sched_switch(struct rq *rq, struct task_struct *prev,
 				    struct task_struct *next) {}
-static inline void psi_task_tick(struct rq *rq) {}
 #endif
 
 #ifdef CONFIG_SCHEDSTATS

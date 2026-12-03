@@ -35,11 +35,14 @@
  * delayed on that resource such that nobody is advancing and the CPU
  * goes idle. This leaves both workload and CPU unproductive.
  *
+ * Reclaimers are stalled even when runnable. If a reclaimer holds the
+ * CPU, it also prevents otherwise productive work from running.
+ *
  * CPU FULL is defined for cgroups: runnable work exists, but none of
  * the group's tasks can run on that CPU.
  *
  *	SOME = nr_delayed_tasks != 0
- *	FULL = nr_delayed_tasks != 0 && nr_running_tasks == 0
+ *	FULL = nr_delayed_tasks != 0 && nr_productive_tasks == 0
  *
  * The percentage of wallclock time spent in those compound stall
  * states gives pressure numbers between 0 and 100 for each resource,
@@ -80,7 +83,7 @@
  *
  *	threads = min(nr_nonidle_tasks, nr_cpus)
  *	   SOME = min(nr_delayed_tasks / threads, 1)
- *	   FULL = (threads - min(nr_running_tasks, threads)) / threads
+ *	   FULL = (threads - min(nr_productive_tasks, threads)) / threads
  *
  * For the 257 number crunchers on 256 CPUs, this yields:
  *
@@ -111,7 +114,7 @@
  * For each runqueue, we track:
  *
  *	   tSOME[cpu] = time(nr_delayed_tasks[cpu] != 0)
- *	   tFULL[cpu] = time(nr_delayed_tasks[cpu] && !nr_running_tasks[cpu])
+ *	   tFULL[cpu] = time(nr_delayed_tasks[cpu] && !nr_productive_tasks[cpu])
  *	tNONIDLE[cpu] = time(nr_nonidle_tasks[cpu] != 0)
  *
  * and then periodically aggregate:
@@ -219,7 +222,8 @@ static bool test_state(unsigned int *tasks, enum psi_states state)
 	case PSI_MEM_SOME:
 		return tasks[NR_MEMSTALL];
 	case PSI_MEM_FULL:
-		return tasks[NR_MEMSTALL] && !tasks[NR_RUNNING];
+		return tasks[NR_MEMSTALL] &&
+		       tasks[NR_RUNNING] == tasks[NR_MEMSTALL_RUNNING];
 	case PSI_CPU_SOME:
 		return tasks[NR_RUNNING] > tasks[NR_ONCPU];
 	case PSI_CPU_FULL:
@@ -239,7 +243,7 @@ static void get_recent_times(struct psi_group *group, int cpu,
 	struct psi_group_cpu *groupc = per_cpu_ptr(group->pcpu, cpu);
 	unsigned int tasks[NR_PSI_TASK_COUNTS];
 	u64 now, state_start;
-	unsigned int seq;
+	unsigned int seq, state_mask;
 	int s;
 
 	/* Snapshot a coherent view of the CPU state */
@@ -247,7 +251,9 @@ static void get_recent_times(struct psi_group *group, int cpu,
 		seq = read_seqcount_begin(&groupc->seq);
 		now = cpu_clock(cpu);
 		memcpy(times, groupc->times, sizeof(groupc->times));
-		memcpy(tasks, groupc->tasks, sizeof(groupc->tasks));
+		if (active)
+			memcpy(tasks, groupc->tasks, sizeof(groupc->tasks));
+		state_mask = groupc->state_mask;
 		state_start = groupc->state_start;
 	} while (read_seqcount_retry(&groupc->seq, seq));
 
@@ -270,7 +276,7 @@ static void get_recent_times(struct psi_group *group, int cpu,
 		 * (u32) and our reported pressure close to what's
 		 * actually happening.
 		 */
-		if (test_state(tasks, s))
+		if (state_mask & BIT(s))
 			times[s] += now - state_start;
 
 		delta = times[s] - groupc->times_prev[aggregator][s];
@@ -564,75 +570,24 @@ static int psi_poll_thread(void *data)
 	}
 }
 
-static bool psi_poll_stalled(unsigned int *tasks, unsigned int states)
+static void record_times(struct psi_group_cpu *groupc, int cpu)
 {
-	while (states) {
-		unsigned int state = __ffs(states);
+	unsigned int states = groupc->state_mask;
+	u64 now = cpu_clock(cpu);
+	u32 delta = now - groupc->state_start;
 
-		if (test_state(tasks, state))
-			return true;
-		states &= states - 1;
-	}
-	return false;
-}
-
-static void record_times(struct psi_group_cpu *groupc, int cpu,
-			 bool memstall_tick)
-{
-	u32 delta;
-	u64 now;
-
-	now = cpu_clock(cpu);
-	delta = now - groupc->state_start;
 	groupc->state_start = now;
-
-	if (test_state(groupc->tasks, PSI_IO_SOME)) {
-		groupc->times[PSI_IO_SOME] += delta;
-		if (test_state(groupc->tasks, PSI_IO_FULL))
-			groupc->times[PSI_IO_FULL] += delta;
-	}
-
-	if (test_state(groupc->tasks, PSI_MEM_SOME)) {
-		groupc->times[PSI_MEM_SOME] += delta;
-		if (test_state(groupc->tasks, PSI_MEM_FULL))
-			groupc->times[PSI_MEM_FULL] += delta;
-		else if (memstall_tick) {
-			u32 sample;
-			/*
-			 * Since we care about lost potential, a
-			 * memstall is FULL when there are no other
-			 * working tasks, but also when the CPU is
-			 * actively reclaiming and nothing productive
-			 * could run even if it were runnable.
-			 *
-			 * When the timer tick sees a reclaiming CPU,
-			 * regardless of runnable tasks, sample a FULL
-			 * tick (or less if it hasn't been a full tick
-			 * since the last state change).
-			 */
-			sample = min(delta, (u32)jiffies_to_nsecs(1));
-			groupc->times[PSI_MEM_FULL] += sample;
-		}
-	}
-
-	if (test_state(groupc->tasks, PSI_CPU_SOME))
-		groupc->times[PSI_CPU_SOME] += delta;
-	if (test_state(groupc->tasks, PSI_CPU_FULL))
-		groupc->times[PSI_CPU_FULL] += delta;
-
-	if (test_state(groupc->tasks, PSI_NONIDLE))
-		groupc->times[PSI_NONIDLE] += delta;
+	for (; states; states &= states - 1)
+		groupc->times[__ffs(states)] += delta;
 }
 
-static void psi_group_change(struct psi_group *group, int cpu,
+static void psi_group_change(struct psi_group *group, struct rq *rq,
 			     unsigned int clear, unsigned int set,
 			     bool wake_clock)
 {
-	struct psi_group_cpu *groupc;
-	unsigned int t, m, poll_states;
-	bool poll;
-
-	groupc = per_cpu_ptr(group->pcpu, cpu);
+	int cpu = cpu_of(rq);
+	struct psi_group_cpu *groupc = per_cpu_ptr(group->pcpu, cpu);
+	unsigned int t, m, old_mask, state_mask = 0;
 
 	/*
 	 * First we assess the aggregate resource states this CPU's
@@ -644,19 +599,19 @@ static void psi_group_change(struct psi_group *group, int cpu,
 	 */
 	write_seqcount_begin(&groupc->seq);
 
-	poll_states = READ_ONCE(group->poll_states);
-	poll = poll_states && psi_poll_stalled(groupc->tasks, poll_states);
-	record_times(groupc, cpu, false);
+	old_mask = groupc->state_mask;
+	record_times(groupc, cpu);
 
 	for (t = 0, m = clear; m; m &= ~(1 << t), t++) {
 		if (!(m & (1 << t)))
 			continue;
 		if (!groupc->tasks[t]) {
 			if (!psi_bug) {
-				printk_deferred(KERN_ERR "psi: task underflow! cpu=%d t=%d tasks=[%u %u %u %u] clear=%x set=%x\n",
+				printk_deferred(KERN_ERR "psi: task underflow! cpu=%d t=%d tasks=[%u %u %u %u %u] clear=%x set=%x\n",
 						cpu, t, groupc->tasks[0],
 						groupc->tasks[1], groupc->tasks[2],
-						groupc->tasks[3], clear, set);
+						groupc->tasks[3], groupc->tasks[4],
+						clear, set);
 				psi_bug = 1;
 			}
 			continue;
@@ -668,9 +623,17 @@ static void psi_group_change(struct psi_group *group, int cpu,
 		if (set & (1 << t))
 			groupc->tasks[t]++;
 
+	for (t = 0; t < NR_PSI_STATES; t++)
+		if (test_state(groupc->tasks, t))
+			state_mask |= BIT(t);
+
+	/* A reclaimer on CPU blocks productive tasks queued behind it. */
+	if (groupc->tasks[NR_ONCPU] && rq->curr->in_memstall)
+		state_mask |= BIT(PSI_MEM_FULL);
+	groupc->state_mask = state_mask;
 	write_seqcount_end(&groupc->seq);
 
-	if (poll || (poll_states && psi_poll_stalled(groupc->tasks, poll_states)))
+	if ((old_mask | state_mask) & READ_ONCE(group->poll_states))
 		psi_schedule_poll(group, 1, false);
 
 	/* Use a timer, since this path runs under the rq lock. */
@@ -739,27 +702,7 @@ void psi_task_change(struct rq *rq, struct task_struct *task, int clear, int set
 
 	rcu_read_lock();
 	for (group = psi_task_group(task); group; group = psi_parent(group))
-		psi_group_change(group, cpu_of(rq), clear, set, wake_clock);
-	rcu_read_unlock();
-}
-
-void psi_memstall_tick(struct rq *rq)
-{
-	int cpu = cpu_of(rq);
-	struct psi_group *group;
-
-	lockdep_assert_held(&rq->lock);
-	rcu_read_lock();
-	for (group = psi_task_group(rq->curr); group; group = psi_parent(group)) {
-		struct psi_group_cpu *groupc = per_cpu_ptr(group->pcpu, cpu);
-
-		write_seqcount_begin(&groupc->seq);
-		record_times(groupc, cpu, true);
-		write_seqcount_end(&groupc->seq);
-
-		if (READ_ONCE(group->poll_states) & BIT(PSI_MEM_FULL))
-			psi_schedule_poll(group, 1, false);
-	}
+		psi_group_change(group, rq, clear, set, wake_clock);
 	rcu_read_unlock();
 }
 
@@ -824,10 +767,10 @@ void psi_cgroup_move_task(struct task_struct *task, struct css_set *to)
 		/* Leave shared ancestors untouched. */
 		while (src != dst) {
 			if (src->depth >= dst->depth) {
-				psi_group_change(src, cpu_of(rq), flags, 0, true);
+				psi_group_change(src, rq, flags, 0, true);
 				src = src->parent;
 			} else {
-				psi_group_change(dst, cpu_of(rq), 0, flags, true);
+				psi_group_change(dst, rq, 0, flags, true);
 				dst = dst->parent;
 			}
 		}
@@ -864,7 +807,7 @@ void psi_memstall_enter(unsigned long *flags)
 	rq = this_rq();
 	raw_spin_lock(&rq->lock);
 	current->in_memstall = true;
-	psi_task_change(rq, current, 0, TSK_MEMSTALL);
+	psi_task_change(rq, current, 0, TSK_MEMSTALL | TSK_MEMSTALL_RUNNING);
 	raw_spin_unlock(&rq->lock);
 	local_irq_restore(irqflags);
 }
@@ -885,7 +828,7 @@ void psi_memstall_leave(unsigned long *flags)
 	rq = this_rq();
 	raw_spin_lock(&rq->lock);
 	current->in_memstall = false;
-	psi_task_change(rq, current, TSK_MEMSTALL, 0);
+	psi_task_change(rq, current, TSK_MEMSTALL | TSK_MEMSTALL_RUNNING, 0);
 	raw_spin_unlock(&rq->lock);
 	local_irq_restore(irqflags);
 }
