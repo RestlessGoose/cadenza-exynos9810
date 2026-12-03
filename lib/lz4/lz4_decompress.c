@@ -36,7 +36,9 @@
 #include <linux/lz4.h>
 #include "lz4defs.h"
 #include <linux/init.h>
+#ifndef STATIC
 #include <linux/module.h>
+#endif
 #include <linux/kernel.h>
 #include <asm/unaligned.h>
 
