@@ -5,6 +5,8 @@
 #include <linux/rwsem.h>
 #include <linux/types.h>
 
+#include "pragmatica_turbo.h"
+
 #define PRAGMATICA_MAX_G 20000
 #define PRAGMATICA_MAX_CAPACITY 1000000
 
@@ -42,6 +44,7 @@ struct pragmatica_params {
 #define PRAGMATICA_POLICY_FIELD(field, name, dt, optimal, powersave) u32 field;
 struct pragmatica_policy_params {
 	PRAGMATICA_POLICY_PARAMS(PRAGMATICA_POLICY_FIELD)
+	struct pragmatica_turbo_params turbo;
 };
 #undef PRAGMATICA_POLICY_FIELD
 

@@ -233,6 +233,50 @@ static struct attribute *pragmatica_attrs[] = {
 #undef PRAGMATICA_ATTR_PTR
 #undef PRAGMATICA_POLICY_ATTR_PTR
 
+static void pragmatica_turbo_read_dt(struct device_node *node,
+				    struct pragmatica_policy_params *params)
+{
+	static const struct pragmatica_turbo_params defaults[] = {
+		[PRAGMATICA_OPTIMAL] = {
+			.capacity_uj = 12000, .recharge_mw = 40, .peak_pct = 98,
+		},
+		[PRAGMATICA_POWERSAVE] = {
+			.capacity_uj = 6000, .recharge_mw = 20, .peak_pct = 99,
+		},
+	};
+	static const char * const cap[] = {
+		"cadenza,pragmatica-turbo-capacity-uj",
+		"cadenza,pragmatica-powersave-turbo-capacity-uj",
+	};
+	static const char * const recharge[] = {
+		"cadenza,pragmatica-turbo-recharge-mw",
+		"cadenza,pragmatica-powersave-turbo-recharge-mw",
+	};
+	static const char * const peak[] = {
+		"cadenza,pragmatica-turbo-peak-demand-pct",
+		"cadenza,pragmatica-powersave-turbo-peak-demand-pct",
+	};
+	u32 reference, value;
+	unsigned int i;
+
+	if (of_property_read_u32(node, "cadenza,pragmatica-turbo-reference-khz",
+				 &reference) || !reference)
+		return;
+
+	for (i = 0; i < PRAGMATICA_NR_PROFILES; i++) {
+		struct pragmatica_turbo_params *turbo = &params[i].turbo;
+
+		*turbo = defaults[i];
+		turbo->reference_khz = reference;
+		if (!of_property_read_u32(node, cap[i], &value))
+			turbo->capacity_uj = clamp_val(value, 1000, 200000);
+		if (!of_property_read_u32(node, recharge[i], &value))
+			turbo->recharge_mw = clamp_val(value, 1, 2000);
+		if (!of_property_read_u32(node, peak[i], &value))
+			turbo->peak_pct = clamp_val(value, 1, 100);
+	}
+}
+
 static void pragmatica_policy_read_dt(struct cpufreq_policy *policy,
 				    struct pragmatica_policy_params *params)
 {
@@ -263,6 +307,7 @@ static void pragmatica_policy_read_dt(struct cpufreq_policy *policy,
 				    &params[PRAGMATICA_POWERSAVE].field, 0);
 		PRAGMATICA_POLICY_PARAMS(PRAGMATICA_POLICY_READ)
 #undef PRAGMATICA_POLICY_READ
+		pragmatica_turbo_read_dt(node, params);
 		of_node_put(node);
 		break;
 	}
