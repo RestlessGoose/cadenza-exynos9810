@@ -401,6 +401,20 @@ extern swp_entry_t get_swap_page_of_type(int);
 extern int add_swap_count_continuation(swp_entry_t, gfp_t);
 extern void swap_shmem_alloc(swp_entry_t);
 extern int swap_duplicate(swp_entry_t);
+#ifdef CONFIG_PROCESS_RECLAIM
+struct swap_reclaim_entry {
+	swp_entry_t entry;
+	struct block_device *bdev;
+	struct mm_struct *mm;
+	struct task_struct *task;
+	unsigned long addr;
+};
+
+bool swap_reclaim_pin(swp_entry_t entry, struct swap_reclaim_entry *candidate);
+bool swap_reclaim_valid(const struct swap_reclaim_entry *candidate);
+bool swap_entry_backed(swp_entry_t entry);
+void reclaim_process_pages(struct page **pages, unsigned int nr);
+#endif
 extern int swapcache_prepare(swp_entry_t);
 extern void swap_free(swp_entry_t);
 extern void swapcache_free(swp_entry_t);

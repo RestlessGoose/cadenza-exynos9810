@@ -327,6 +327,15 @@ config MMU_NOTIFIER
 	bool
 	select SRCU
 
+config PROCESS_RECLAIM
+	bool "Per-process reclaim through procfs"
+	depends on PROC_PAGE_MONITOR && SWAP
+	help
+	  Allow authorized callers to reclaim selected pages from a process
+	  through its procfs reclaim file. With a compatible swap block
+	  driver, the same interface can write swapped objects to backing
+	  storage and expose their size in smaps.
+
 config KSM
 	bool "Enable KSM for page merging"
 	depends on MMU

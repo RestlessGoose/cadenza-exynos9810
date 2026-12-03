@@ -767,6 +767,116 @@ out:
 	return NULL;
 }
 
+#ifdef CONFIG_PROCESS_RECLAIM
+/* Caller either holds a PTE reference or owns the reclaim pin. */
+static struct swap_info_struct *swap_reclaim_info(swp_entry_t entry)
+{
+	struct swap_info_struct *si;
+	unsigned long type = swp_type(entry);
+	unsigned long offset = swp_offset(entry);
+	unsigned int types;
+
+	/* Pair with alloc_swap_info() publishing the table before its size. */
+	types = smp_load_acquire(&nr_swapfiles);
+	if (non_swap_entry(entry) || !offset || type >= types)
+		return NULL;
+
+	si = READ_ONCE(swap_info[type]);
+	spin_lock(&si->lock);
+	if ((si->flags & (SWP_USED | SWP_BLKDEV)) == (SWP_USED | SWP_BLKDEV) &&
+	    offset < si->max && si->bdev && !frontswap_test(si, offset))
+		return si;
+	spin_unlock(&si->lock);
+	return NULL;
+}
+
+bool swap_reclaim_pin(swp_entry_t entry, struct swap_reclaim_entry *candidate)
+{
+	struct swap_info_struct *si = swap_reclaim_info(entry);
+	unsigned long offset = swp_offset(entry);
+	bool pinned = false;
+
+	if (!si)
+		return false;
+	/* One mapping, with no swapcache, shmem or continued count. */
+	if ((si->flags & SWP_WRITEOK) && si->swap_map[offset] == 1 &&
+	    si->bdev->bd_disk->fops->swap_writeback) {
+		si->swap_map[offset] = 2;
+		candidate->entry = entry;
+		candidate->bdev = si->bdev;
+		pinned = true;
+	}
+	spin_unlock(&si->lock);
+	return pinned;
+}
+
+static int swap_reclaim_check_pte(pmd_t *pmd, unsigned long addr,
+				 unsigned long end, struct mm_walk *walk)
+{
+	const struct swap_reclaim_entry *candidate = walk->private;
+	struct swap_info_struct *si;
+	spinlock_t *ptl;
+	pte_t *pte, value;
+	int valid = 0;
+
+	if (pmd_trans_unstable(pmd))
+		return 0;
+
+	pte = pte_offset_map_lock(walk->mm, pmd, addr, &ptl);
+	value = *pte;
+	if (is_swap_pte(value) &&
+	    pte_to_swp_entry(value).val == candidate->entry.val) {
+		si = swap_reclaim_info(candidate->entry);
+		if (si) {
+			valid = !!(si->flags & SWP_WRITEOK) &&
+				si->bdev == candidate->bdev &&
+				si->swap_map[swp_offset(candidate->entry)] == 2;
+			spin_unlock(&si->lock);
+		}
+	}
+	pte_unmap_unlock(pte, ptl);
+	return valid;
+}
+
+/* Recheck without blocking behind an mmap writer while holding driver locks. */
+bool swap_reclaim_valid(const struct swap_reclaim_entry *candidate)
+{
+	struct mm_struct *mm = candidate->mm;
+	struct mm_walk walk = {
+		.mm = mm,
+		.pmd_entry = swap_reclaim_check_pte,
+		.private = (void *)candidate,
+	};
+	bool valid;
+
+	if ((READ_ONCE(candidate->task->flags) & PF_EXITING) ||
+	    READ_ONCE(candidate->task->mm) != mm ||
+	    !down_read_trylock(&mm->mmap_sem))
+		return false;
+
+	valid = walk_page_range(candidate->addr, candidate->addr + PAGE_SIZE,
+				&walk) == 1;
+	up_read(&mm->mmap_sem);
+	return valid;
+}
+EXPORT_SYMBOL_GPL(swap_reclaim_valid);
+
+bool swap_entry_backed(swp_entry_t entry)
+{
+	struct swap_info_struct *si = swap_reclaim_info(entry);
+	const struct block_device_operations *ops;
+	bool backed = false;
+
+	if (!si)
+		return false;
+	ops = si->bdev->bd_disk->fops;
+	if (ops->swap_slot_backed && si->swap_map[swp_offset(entry)])
+		backed = ops->swap_slot_backed(si->bdev, swp_offset(entry));
+	spin_unlock(&si->lock);
+	return backed;
+}
+#endif
+
 static unsigned char swap_entry_free(struct swap_info_struct *p,
 				     swp_entry_t entry, unsigned char usage)
 {

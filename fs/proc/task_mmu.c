@@ -15,6 +15,9 @@
 #include <linux/mmu_notifier.h>
 #include <linux/page_idle.h>
 #include <linux/shmem_fs.h>
+#include <linux/blkdev.h>
+#include <linux/freezer.h>
+#include <linux/notifier.h>
 
 #include <asm/elf.h>
 #include <asm/uaccess.h>
@@ -530,6 +533,9 @@ struct mem_size_stats {
 	unsigned long anonymous_thp;
 	unsigned long shmem_thp;
 	unsigned long swap;
+#ifdef CONFIG_PROCESS_RECLAIM
+	unsigned long writeback;
+#endif
 	unsigned long shared_hugetlb;
 	unsigned long private_hugetlb;
 	unsigned long first_vma_start;
@@ -623,6 +629,10 @@ static void smaps_pte_entry(pte_t *pte, unsigned long addr,
 			int mapcount;
 
 			mss->swap += PAGE_SIZE;
+#ifdef CONFIG_PROCESS_RECLAIM
+			if (swap_entry_backed(swpent))
+				mss->writeback += PAGE_SIZE;
+#endif
 			mapcount = swp_swapcount(swpent);
 			if (mapcount >= 2) {
 				u64 pss_delta = (u64)PAGE_SIZE << PSS_SHIFT;
@@ -917,6 +927,9 @@ static int show_smap(struct seq_file *m, void *v, int is_pid)
 			   "Private_Hugetlb: %7lu kB\n"
 			   "Swap:           %8lu kB\n"
 			   "SwapPss:        %8lu kB\n"
+#ifdef CONFIG_PROCESS_RECLAIM
+			   "Writeback:      %8lu kB\n"
+#endif
 			   "Locked:         %8lu kB\n",
 			   mss->resident >> 10,
 			   (unsigned long)(mss->pss >> (10 + PSS_SHIFT)),
@@ -932,6 +945,9 @@ static int show_smap(struct seq_file *m, void *v, int is_pid)
 			   mss->private_hugetlb >> 10,
 			   mss->swap >> 10,
 			   (unsigned long)(mss->swap_pss >> (10 + PSS_SHIFT)),
+#ifdef CONFIG_PROCESS_RECLAIM
+			   mss->writeback >> 10,
+#endif
 			   (unsigned long)(mss->pss_locked >> (10 + PSS_SHIFT)));
 
 
@@ -1077,6 +1093,279 @@ const struct file_operations proc_tid_smaps_operations = {
 	.llseek		= seq_lseek,
 	.release	= proc_map_release,
 };
+
+#ifdef CONFIG_PROCESS_RECLAIM
+#define PROC_RECLAIM_SCAN_MAX	(256 * 1024)
+#define PROC_RECLAIM_SLICE	4096
+
+enum proc_reclaim_mode {
+	PROC_RECLAIM_ANON,
+	PROC_RECLAIM_FILE,
+	PROC_RECLAIM_ALL,
+	PROC_RECLAIM_WRITEBACK,
+};
+
+struct proc_reclaim_walk {
+	struct task_struct *task;
+	unsigned long addr;
+	enum proc_reclaim_mode mode;
+	unsigned int remaining;
+	unsigned int slice;
+	unsigned int count;
+	union {
+		struct page *pages[SWAP_CLUSTER_MAX];
+		struct swap_reclaim_entry swap[SWAP_CLUSTER_MAX];
+	};
+};
+
+static bool proc_reclaim_step(struct proc_reclaim_walk *scan,
+			      unsigned long next)
+{
+	scan->addr = next;
+	scan->remaining--;
+	scan->slice--;
+	return !scan->remaining || !scan->slice ||
+	       scan->count == SWAP_CLUSTER_MAX;
+}
+
+static int proc_reclaim_test(unsigned long start, unsigned long end,
+			     struct mm_walk *walk)
+{
+	struct proc_reclaim_walk *scan = walk->private;
+	struct vm_area_struct *vma = walk->vma;
+	bool skip;
+
+	skip = vma->vm_flags & (VM_LOCKED | VM_HUGETLB | VM_IO |
+				VM_PFNMAP | VM_MIXEDMAP);
+	if (scan->mode == PROC_RECLAIM_ANON ||
+	    scan->mode == PROC_RECLAIM_WRITEBACK)
+		skip |= vma->vm_file != NULL || (vma->vm_flags & VM_SHARED);
+	else if (scan->mode == PROC_RECLAIM_FILE)
+		skip |= !vma->vm_file;
+
+	/* A positive test_walk result skips only the current VMA. */
+	if (proc_reclaim_step(scan, skip ? end : start))
+		return -EAGAIN;
+	return skip;
+}
+
+static int proc_reclaim_hole(unsigned long start, unsigned long end,
+			     struct mm_walk *walk)
+{
+	return proc_reclaim_step(walk->private, end);
+}
+
+static void proc_reclaim_collect(struct mm_walk *walk, unsigned long addr,
+				 pte_t pte)
+{
+	struct proc_reclaim_walk *scan = walk->private;
+	struct page *page;
+
+	if (scan->mode == PROC_RECLAIM_WRITEBACK) {
+		struct swap_reclaim_entry *candidate = &scan->swap[scan->count];
+
+		if (is_swap_pte(pte) &&
+		    swap_reclaim_pin(pte_to_swp_entry(pte), candidate)) {
+			candidate->addr = addr;
+			candidate->mm = walk->mm;
+			candidate->task = scan->task;
+			scan->count++;
+		}
+		return;
+	}
+
+	if (!pte_present(pte))
+		return;
+	page = vm_normal_page(walk->vma, addr, pte);
+	if (!page || PageCompound(page) || !PageLRU(page) ||
+	    PageUnevictable(page) || page_mapcount(page) != 1)
+		return;
+	if (PageAnon(page) && (!PageSwapBacked(page) ||
+			      scan->mode == PROC_RECLAIM_FILE))
+		return;
+	if (!PageAnon(page) && scan->mode == PROC_RECLAIM_ANON)
+		return;
+
+	get_page(page);
+	scan->pages[scan->count++] = page;
+}
+
+static int proc_reclaim_pmd(pmd_t *pmd, unsigned long addr, unsigned long end,
+			    struct mm_walk *walk)
+{
+	struct proc_reclaim_walk *scan = walk->private;
+	pte_t *pte, *start;
+	spinlock_t *ptl;
+	bool stop;
+
+	if (pmd_trans_unstable(pmd))
+		return proc_reclaim_step(scan, end);
+
+	start = pte_offset_map_lock(walk->mm, pmd, addr, &ptl);
+	pte = start;
+	do {
+		proc_reclaim_collect(walk, addr, *pte++);
+		addr += PAGE_SIZE;
+		stop = proc_reclaim_step(scan, addr);
+	} while (!stop && addr < end);
+	pte_unmap_unlock(start, ptl);
+	return stop;
+}
+
+static int proc_reclaim_apply(struct proc_reclaim_walk *scan, bool cancel)
+{
+	unsigned int first = 0, i;
+	int ret = 0;
+
+	if (scan->mode != PROC_RECLAIM_WRITEBACK) {
+		if (!cancel)
+			reclaim_process_pages(scan->pages, scan->count);
+		else
+			for (i = 0; i < scan->count; i++)
+				put_page(scan->pages[i]);
+		return 0;
+	}
+
+	if (!cancel) {
+		while (first < scan->count) {
+			struct block_device *bdev = scan->swap[first].bdev;
+
+			for (i = first + 1; i < scan->count; i++)
+				if (scan->swap[i].bdev != bdev)
+					break;
+			ret = bdev->bd_disk->fops->swap_writeback(bdev,
+						&scan->swap[first], i - first);
+			if (ret)
+				break;
+			first = i;
+		}
+	}
+	for (i = 0; i < scan->count; i++)
+		free_swap_and_cache(scan->swap[i].entry);
+	return ret;
+}
+
+static bool proc_reclaim_exiting(struct task_struct *task, struct mm_struct *mm)
+{
+	return (READ_ONCE(task->flags) & PF_EXITING) ||
+	       READ_ONCE(task->mm) != mm;
+}
+
+static ssize_t proc_reclaim_write(struct file *file, const char __user *buf,
+				  size_t count, loff_t *pos)
+{
+	char command[200], *mode;
+	struct proc_reclaim_walk *scan;
+	struct task_struct *task;
+	struct mm_struct *mm;
+	struct mm_walk walk = {
+		.pmd_entry = proc_reclaim_pmd,
+		.pte_hole = proc_reclaim_hole,
+		.test_walk = proc_reclaim_test,
+	};
+	enum proc_reclaim_mode action;
+	int ret;
+
+	if (!count || count >= sizeof(command))
+		return -EINVAL;
+	if (copy_from_user(command, buf, count))
+		return -EFAULT;
+	if (memchr(command, '\0', count))
+		return -EINVAL;
+	command[count] = '\0';
+	mode = strim(command);
+	if (!strcmp(mode, "anon"))
+		action = PROC_RECLAIM_ANON;
+	else if (!strcmp(mode, "file"))
+		action = PROC_RECLAIM_FILE;
+	else if (!strcmp(mode, "all"))
+		action = PROC_RECLAIM_ALL;
+	else if (!strcmp(mode, "writeback"))
+		action = PROC_RECLAIM_WRITEBACK;
+	else
+		return -EINVAL;
+
+	if (action == PROC_RECLAIM_WRITEBACK &&
+	    !IS_ENABLED(CONFIG_ZRAM_WRITEBACK))
+		return -EOPNOTSUPP;
+
+	ret = inode_permission(file_inode(file), MAY_WRITE);
+	if (ret)
+		return ret;
+	task = get_proc_task(file_inode(file));
+	if (!task)
+		return -ESRCH;
+
+	/*
+	 * The Samsung mode permits system_server to open foreign PID nodes.
+	 * Require reclaim privilege or ordinary attach access even on a
+	 * procfs mount with hidepid disabled.
+	 */
+	if (capable(CAP_SYS_NICE))
+		mm = get_task_mm(task);
+	else
+		mm = mm_access(task, PTRACE_MODE_ATTACH_FSCREDS);
+	ret = -ESRCH;
+	if (IS_ERR(mm))
+		ret = PTR_ERR(mm);
+	if (IS_ERR_OR_NULL(mm))
+		goto put_task;
+
+	ret = -ENOMEM;
+	scan = kzalloc(sizeof(*scan), GFP_KERNEL);
+	if (!scan)
+		goto put_mm;
+	scan->task = task;
+	scan->mode = action;
+	scan->remaining = PROC_RECLAIM_SCAN_MAX;
+	walk.mm = mm;
+	walk.private = scan;
+	ret = 0;
+
+	while (scan->remaining && scan->addr < mm->task_size) {
+		int result;
+
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+		if (action == PROC_RECLAIM_WRITEBACK &&
+		    am_app_launch_active()) {
+			ret = -EBUSY;
+			break;
+		}
+#endif
+		if (proc_reclaim_exiting(task, mm) || freezing(current) ||
+		    fatal_signal_pending(current))
+			break;
+		if (!down_read_trylock(&mm->mmap_sem))
+			break;
+		scan->slice = PROC_RECLAIM_SLICE;
+		scan->count = 0;
+		result = walk_page_range(scan->addr, mm->task_size, &walk);
+		up_read(&mm->mmap_sem);
+
+		ret = proc_reclaim_apply(scan, proc_reclaim_exiting(task, mm) ||
+					 freezing(current) ||
+					 fatal_signal_pending(current));
+		if (ret || !result)
+			break;
+		if (result < 0 && result != -EAGAIN) {
+			ret = result;
+			break;
+		}
+		cond_resched();
+	}
+	kfree(scan);
+put_mm:
+	mmput(mm);
+put_task:
+	put_task_struct(task);
+	return ret ? ret : (ssize_t)count;
+}
+
+const struct file_operations proc_reclaim_operations = {
+	.write = proc_reclaim_write,
+	.llseek = noop_llseek,
+};
+#endif
 
 enum clear_refs_types {
 	CLEAR_REFS_ALL = 1,

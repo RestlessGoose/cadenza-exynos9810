@@ -1730,6 +1730,8 @@ struct blk_dax_ctl {
 	pfn_t pfn;
 };
 
+struct swap_reclaim_entry;
+
 struct block_device_operations {
 	int (*open) (struct block_device *, fmode_t);
 	void (*release) (struct gendisk *, fmode_t);
@@ -1747,6 +1749,12 @@ struct block_device_operations {
 	int (*getgeo)(struct block_device *, struct hd_geometry *);
 	/* this callback is with swap_lock and sometimes page table lock held */
 	void (*swap_slot_free_notify) (struct block_device *, unsigned long);
+#ifdef CONFIG_PROCESS_RECLAIM
+	/* Backed query is atomic. Writeback receives pinned swap entries. */
+	bool (*swap_slot_backed)(struct block_device *, unsigned long);
+	int (*swap_writeback)(struct block_device *,
+			      const struct swap_reclaim_entry *, unsigned int);
+#endif
 	struct module *owner;
 	const struct pr_ops *pr_ops;
 

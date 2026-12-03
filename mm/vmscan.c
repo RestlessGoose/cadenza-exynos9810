@@ -1333,6 +1333,61 @@ unsigned long reclaim_clean_pages_from_list(struct zone *zone,
 	return ret;
 }
 
+#ifdef CONFIG_PROCESS_RECLAIM
+/* Takes ownership of the references collected during the PTE walk. */
+void reclaim_process_pages(struct page **pages, unsigned int nr)
+{
+	struct scan_control sc = {
+		.gfp_mask = GFP_KERNEL,
+		.priority = DEF_PRIORITY,
+		.may_writepage = 1,
+		.may_unmap = 1,
+		.may_swap = 1,
+	};
+	struct {
+		struct pglist_data *pgdat;
+		int item;
+	} isolated[SWAP_CLUSTER_MAX];
+	unsigned long dirty, unqueued, congested, writeback, immediate;
+	unsigned long pflags;
+	unsigned int count = 0, i;
+	LIST_HEAD(list);
+
+	for (i = 0; i < nr; i++) {
+		struct page *page = pages[i];
+
+		if (count < ARRAY_SIZE(isolated) && page_mapcount(page) == 1 &&
+		    !PageUnevictable(page) && !isolate_lru_page(page)) {
+			int item = NR_ISOLATED_ANON + page_is_file_cache(page);
+
+			ClearPageActive(page);
+			list_add_tail(&page->lru, &list);
+			isolated[count].pgdat = page_pgdat(page);
+			isolated[count++].item = item;
+			inc_node_page_state(page, item);
+		}
+		put_page(page);
+	}
+	if (!count)
+		return;
+
+	dirty = unqueued = congested = writeback = immediate = 0;
+	psi_memstall_enter(&pflags);
+	shrink_page_list(&list, NULL, &sc, TTU_UNMAP, &dirty, &unqueued,
+			 &congested, &writeback, &immediate, false);
+	psi_memstall_leave(&pflags);
+
+	for (i = 0; i < count; i++)
+		mod_node_page_state(isolated[i].pgdat, isolated[i].item, -1);
+	while (!list_empty(&list)) {
+		struct page *page = lru_to_page(&list);
+
+		list_del(&page->lru);
+		putback_lru_page(page);
+	}
+}
+#endif
+
 /* A caller should guarantee that start and end pfns are in the same zone */
 void reclaim_contig_migrate_range(unsigned long start,
 						unsigned long end, bool drain)
