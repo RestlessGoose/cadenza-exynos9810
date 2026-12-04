@@ -208,6 +208,7 @@ static void recover_inline_flags(struct inode *inode, struct f2fs_inode *ri)
 
 static int recover_inode(struct inode *inode, struct page *page)
 {
+	struct f2fs_inode_info *fi = F2FS_I(inode);
 	struct f2fs_inode *raw = F2FS_INODE(page);
 	struct iattr attr = {
 		.ia_uid = make_kuid(inode->i_sb->s_user_ns,
@@ -228,6 +229,26 @@ static int recover_inode(struct inode *inode, struct page *page)
 			set_sbi_flag(F2FS_I_SB(inode), SBI_QUOTA_NEED_REPAIR);
 			return err;
 		}
+	}
+
+	if (f2fs_sb_has_project_quota(inode->i_sb) &&
+	    (raw->i_inline & F2FS_EXTRA_ATTR) &&
+	    F2FS_FITS_IN_INODE(raw, le16_to_cpu(raw->i_extra_isize), i_projid)) {
+		kprojid_t projid = make_kprojid(&init_user_ns, le32_to_cpu(raw->i_projid));
+
+		if (!projid_eq(projid, fi->i_projid)) {
+			err = f2fs_set_project_id(inode, projid);
+			if (err) {
+				set_sbi_flag(F2FS_I_SB(inode), SBI_QUOTA_NEED_REPAIR);
+				return err;
+			}
+		}
+		fi->i_flags &= ~FS_PROJINHERIT_FL;
+		fi->i_flags |= le32_to_cpu(raw->i_flags) & FS_PROJINHERIT_FL;
+		if (fi->i_flags & FS_PROJINHERIT_FL)
+			set_inode_flag(inode, FI_PROJ_INHERIT);
+		else
+			clear_inode_flag(inode, FI_PROJ_INHERIT);
 	}
 
 	inode->i_mode = le16_to_cpu(raw->i_mode);

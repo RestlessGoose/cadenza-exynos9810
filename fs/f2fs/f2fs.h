@@ -2760,6 +2760,7 @@ int f2fs_pin_file_control(struct inode *inode, bool inc);
  * inode.c
  */
 void f2fs_set_inode_flags(struct inode *inode);
+int f2fs_set_project_id(struct inode *inode, kprojid_t projid);
 bool f2fs_inode_layout_valid(struct f2fs_sb_info *sbi, struct page *page);
 bool f2fs_inode_chksum_verify(struct f2fs_sb_info *sbi, struct page *page);
 void f2fs_inode_chksum_set(struct f2fs_sb_info *sbi, struct page *page);

@@ -1709,6 +1709,147 @@ static int f2fs_ioc_getversion(struct file *filp, unsigned long arg)
 	return put_user(inode->i_generation, (int __user *)arg);
 }
 
+static const struct {
+	u32 iflag;
+	u32 xflag;
+} f2fs_xflags[] = {
+	{ FS_SYNC_FL, FS_XFLAG_SYNC },
+	{ FS_IMMUTABLE_FL, FS_XFLAG_IMMUTABLE },
+	{ FS_APPEND_FL, FS_XFLAG_APPEND },
+	{ FS_NODUMP_FL, FS_XFLAG_NODUMP },
+	{ FS_NOATIME_FL, FS_XFLAG_NOATIME },
+	{ FS_PROJINHERIT_FL, FS_XFLAG_PROJINHERIT },
+};
+
+static int f2fs_ioc_fsgetxattr(struct file *filp, unsigned long arg)
+{
+	struct inode *inode = file_inode(filp);
+	struct f2fs_inode_info *fi = F2FS_I(inode);
+	struct fsxattr fa = { };
+	unsigned int i;
+
+	inode_lock_shared(inode);
+	for (i = 0; i < ARRAY_SIZE(f2fs_xflags); i++)
+		if (fi->i_flags & f2fs_xflags[i].iflag)
+			fa.fsx_xflags |= f2fs_xflags[i].xflag;
+	if (f2fs_sb_has_project_quota(inode->i_sb))
+		fa.fsx_projid = from_kprojid(&init_user_ns, fi->i_projid);
+	inode_unlock_shared(inode);
+
+	return copy_to_user((void __user *)arg, &fa, sizeof(fa)) ? -EFAULT : 0;
+}
+
+/* Serialize with checkpointing, or call during mount recovery. */
+int f2fs_set_project_id(struct inode *inode, kprojid_t projid)
+{
+#ifdef CONFIG_QUOTA
+	struct f2fs_inode_info *fi = F2FS_I(inode);
+	struct dquot *transfer_to[MAXQUOTAS] = { };
+	struct dquot *dq;
+	int err;
+
+	if (!projid_valid(projid))
+		return -EINVAL;
+	if (!f2fs_has_extra_attr(inode) ||
+	    fi->i_extra_isize < offsetof(struct f2fs_inode, i_projid) +
+				sizeof(__le32) - F2FS_OLD_ATTRIBUTE_SIZE)
+		return -EOPNOTSUPP;
+
+	dq = dqget(inode->i_sb, make_kqid_projid(projid));
+	if (IS_ERR(dq)) {
+		if (PTR_ERR(dq) != -ESRCH)
+			return PTR_ERR(dq);
+	} else {
+		transfer_to[PRJQUOTA] = dq;
+		err = __dquot_transfer(inode, transfer_to);
+		dqput(transfer_to[PRJQUOTA]);
+		if (err)
+			return err;
+	}
+	fi->i_projid = projid;
+	return 0;
+#else
+	return -EOPNOTSUPP;
+#endif
+}
+
+static int f2fs_ioc_fssetxattr(struct file *filp, unsigned long arg)
+{
+	struct inode *inode = file_inode(filp);
+	struct f2fs_inode_info *fi = F2FS_I(inode);
+	struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
+	struct fsxattr fa;
+	u32 flags = 0, mask = 0, xmask = 0, changed;
+	kprojid_t projid;
+	bool change_projid;
+	unsigned int i;
+	int err;
+
+	if (copy_from_user(&fa, (void __user *)arg, sizeof(fa)))
+		return -EFAULT;
+	if (!inode_owner_or_capable(inode))
+		return -EACCES;
+	for (i = 0; i < ARRAY_SIZE(f2fs_xflags); i++) {
+		mask |= f2fs_xflags[i].iflag;
+		xmask |= f2fs_xflags[i].xflag;
+		if (fa.fsx_xflags & f2fs_xflags[i].xflag)
+			flags |= f2fs_xflags[i].iflag;
+	}
+	if ((fa.fsx_xflags & ~xmask) || fa.fsx_extsize || fa.fsx_cowextsize ||
+	    f2fs_mask_flags(inode->i_mode, flags) != flags)
+		return -EOPNOTSUPP;
+	projid = make_kprojid(&init_user_ns, fa.fsx_projid);
+	if (!projid_valid(projid))
+		return -EINVAL;
+
+	err = mnt_want_write_file(filp);
+	if (err)
+		return err;
+
+	inode_lock(inode);
+	flags |= fi->i_flags & ~mask;
+	changed = flags ^ fi->i_flags;
+	change_projid = !projid_eq(projid, fi->i_projid);
+	err = -EPERM;
+	if (IS_NOQUOTA(inode) ||
+	    ((changed & (FS_APPEND_FL | FS_IMMUTABLE_FL)) &&
+	     !capable(CAP_LINUX_IMMUTABLE)))
+		goto out;
+
+	if (change_projid || (changed & FS_PROJINHERIT_FL)) {
+		err = -EINVAL;
+		if (current_user_ns() != &init_user_ns)
+			goto out;
+		err = -EOPNOTSUPP;
+		if (!IS_ENABLED(CONFIG_QUOTA) || !f2fs_sb_has_project_quota(inode->i_sb))
+			goto out;
+	}
+
+	if (change_projid) {
+		err = dquot_initialize(inode);
+		if (err)
+			goto out;
+	}
+
+	f2fs_lock_op(sbi);
+	err = change_projid ? f2fs_set_project_id(inode, projid) : 0;
+	if (!err) {
+		fi->i_flags = flags;
+		if (flags & FS_PROJINHERIT_FL)
+			set_inode_flag(inode, FI_PROJ_INHERIT);
+		else
+			clear_inode_flag(inode, FI_PROJ_INHERIT);
+		inode->i_ctime = current_time(inode);
+		f2fs_set_inode_flags(inode);
+		f2fs_mark_inode_dirty_sync(inode, true);
+	}
+	f2fs_unlock_op(sbi);
+out:
+	inode_unlock(inode);
+	mnt_drop_write_file(filp);
+	return err;
+}
+
 static int f2fs_ioc_start_atomic_write(struct file *filp)
 {
 	struct inode *inode = file_inode(filp);
@@ -2732,6 +2873,10 @@ long f2fs_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		return f2fs_ioc_setflags(filp, arg);
 	case F2FS_IOC_GETVERSION:
 		return f2fs_ioc_getversion(filp, arg);
+	case FS_IOC_FSGETXATTR:
+		return f2fs_ioc_fsgetxattr(filp, arg);
+	case FS_IOC_FSSETXATTR:
+		return f2fs_ioc_fssetxattr(filp, arg);
 	case F2FS_IOC_START_ATOMIC_WRITE:
 		return f2fs_ioc_start_atomic_write(filp);
 	case F2FS_IOC_COMMIT_ATOMIC_WRITE:
@@ -2867,6 +3012,8 @@ long f2fs_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	case F2FS_IOC32_GETVERSION:
 		cmd = F2FS_IOC_GETVERSION;
 		break;
+	case FS_IOC_FSGETXATTR:
+	case FS_IOC_FSSETXATTR:
 	case F2FS_IOC_START_ATOMIC_WRITE:
 	case F2FS_IOC_COMMIT_ATOMIC_WRITE:
 	case F2FS_IOC_START_VOLATILE_WRITE:
