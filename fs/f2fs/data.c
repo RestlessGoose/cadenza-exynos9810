@@ -1656,7 +1656,8 @@ bool should_update_outplace(struct inode *inode, struct f2fs_io_info *fio)
 	if (f2fs_is_atomic_file(inode))
 		return true;
 	if (fio) {
-		if (is_cold_data(fio->page))
+		/* A background GC hint can predate a successful pin. */
+		if (is_cold_data(fio->page) && !f2fs_is_pinned_file(inode))
 			return true;
 		if (IS_ATOMIC_WRITTEN_PAGE(fio->page))
 			return true;
