@@ -1081,7 +1081,8 @@ static int __submit_discard_cmd(struct f2fs_sb_info *sbi,
 	if (!len)
 		return -EOPNOTSUPP;
 
-	bio = bio_alloc(GFP_NOFS, 0);
+	/* The 4.9 SCSI discard path installs its payload in the first bvec. */
+	bio = bio_alloc(GFP_NOFS, 1);
 	if (!bio)
 		return -ENOMEM;
 
