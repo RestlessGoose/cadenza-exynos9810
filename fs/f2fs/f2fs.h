@@ -852,7 +852,6 @@ enum {
 struct flush_cmd {
 	struct completion wait;
 	struct llist_node llnode;
-	nid_t ino;
 	int ret;
 };
 
@@ -862,7 +861,7 @@ struct flush_cmd_control {
 	atomic_t issued_flush;			/* # of issued flushes */
 	atomic_t issing_flush;			/* # of issing flushes */
 	struct llist_head issue_list;		/* list for command issue */
-	struct llist_node *dispatch_list;	/* list for command dispatch */
+	spinlock_t issue_lock;			/* serializes enqueue with thread stop */
 };
 
 struct f2fs_sm_info {

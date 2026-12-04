@@ -562,154 +562,121 @@ static int issue_flush_thread(void *data)
 {
 	struct f2fs_sb_info *sbi = data;
 	struct flush_cmd_control *fcc = SM_I(sbi)->fcc_info;
-	wait_queue_head_t *q = &fcc->flush_wait_queue;
-repeat:
-	if (kthread_should_stop())
-		return 0;
 
-	sb_start_intwrite(sbi->sb);
-
-	if (!llist_empty(&fcc->issue_list)) {
+	for (;;) {
+		struct llist_node *list;
 		struct flush_cmd *cmd, *next;
 		int ret;
 
-		fcc->dispatch_list = llist_del_all(&fcc->issue_list);
-		fcc->dispatch_list = llist_reverse_order(fcc->dispatch_list);
+		wait_event_interruptible(fcc->flush_wait_queue,
+				kthread_should_stop() || !llist_empty(&fcc->issue_list));
 
-		cmd = llist_entry(fcc->dispatch_list, struct flush_cmd, llnode);
+		list = llist_del_all(&fcc->issue_list);
+		if (!list) {
+			if (kthread_should_stop())
+				return 0;
+			continue;
+		}
 
-		ret = submit_flush_wait(sbi, cmd->ino);
+		/* Only callers flushing the implicit single device can queue. */
+		ret = __submit_flush_wait(sbi, sbi->sb->s_bdev);
 		atomic_inc(&fcc->issued_flush);
 
-		llist_for_each_entry_safe(cmd, next,
-					  fcc->dispatch_list, llnode) {
+		llist_for_each_entry_safe(cmd, next, list, llnode) {
 			cmd->ret = ret;
 			complete(&cmd->wait);
 		}
-		fcc->dispatch_list = NULL;
 	}
-
-	sb_end_intwrite(sbi->sb);
-
-	wait_event_interruptible(*q,
-		kthread_should_stop() || !llist_empty(&fcc->issue_list));
-	goto repeat;
 }
 
 int f2fs_issue_flush(struct f2fs_sb_info *sbi, nid_t ino)
 {
-	struct flush_cmd_control *fcc = SM_I(sbi)->fcc_info;
+	struct flush_cmd_control *fcc;
 	struct flush_cmd cmd;
 	int ret;
 
 	if (test_opt(sbi, NOBARRIER))
 		return 0;
 
-	if (!test_opt(sbi, FLUSH_MERGE)) {
-		ret = submit_flush_wait(sbi, ino);
-		atomic_inc(&fcc->issued_flush);
-		return ret;
-	}
+	fcc = smp_load_acquire(&SM_I(sbi)->fcc_info);
+	if (!fcc)
+		return submit_flush_wait(sbi, ino);
 
-	if (atomic_inc_return(&fcc->issing_flush) == 1 || sbi->s_ndevs > 1) {
-		ret = submit_flush_wait(sbi, ino);
-		atomic_dec(&fcc->issing_flush);
+	if (atomic_inc_return(&fcc->issing_flush) > 1 &&
+	    !sbi->s_ndevs && test_opt(sbi, FLUSH_MERGE)) {
+		init_completion(&cmd.wait);
+		spin_lock(&fcc->issue_lock);
+		if (fcc->f2fs_issue_flush) {
+			llist_add(&cmd.llnode, &fcc->issue_list);
+			spin_unlock(&fcc->issue_lock);
+			wake_up(&fcc->flush_wait_queue);
 
-		atomic_inc(&fcc->issued_flush);
-		return ret;
-	}
-
-	cmd.ino = ino;
-	init_completion(&cmd.wait);
-
-	llist_add(&cmd.llnode, &fcc->issue_list);
-
-	/* update issue_list before we wake up issue_flush thread */
-	smp_mb();
-
-	if (waitqueue_active(&fcc->flush_wait_queue))
-		wake_up(&fcc->flush_wait_queue);
-
-	if (fcc->f2fs_issue_flush) {
-		wait_for_completion(&cmd.wait);
-		atomic_dec(&fcc->issing_flush);
-	} else {
-		struct llist_node *list;
-
-		list = llist_del_all(&fcc->issue_list);
-		if (!list) {
 			wait_for_completion(&cmd.wait);
-			atomic_dec(&fcc->issing_flush);
-		} else {
-			struct flush_cmd *tmp, *next;
-
-			ret = submit_flush_wait(sbi, ino);
-
-			llist_for_each_entry_safe(tmp, next, list, llnode) {
-				if (tmp == &cmd) {
-					cmd.ret = ret;
-					atomic_dec(&fcc->issing_flush);
-					continue;
-				}
-				tmp->ret = ret;
-				complete(&tmp->wait);
-			}
+			ret = cmd.ret;
+			goto out;
 		}
+		spin_unlock(&fcc->issue_lock);
 	}
 
-	return cmd.ret;
+	ret = submit_flush_wait(sbi, ino);
+	atomic_inc(&fcc->issued_flush);
+out:
+	atomic_dec(&fcc->issing_flush);
+	return ret;
 }
 
 int create_flush_cmd_control(struct f2fs_sb_info *sbi)
 {
 	dev_t dev = sbi->sb->s_bdev->bd_dev;
-	struct flush_cmd_control *fcc;
-	int err = 0;
+	struct flush_cmd_control *fcc = SM_I(sbi)->fcc_info;
+	struct task_struct *thread;
 
-	if (SM_I(sbi)->fcc_info) {
-		fcc = SM_I(sbi)->fcc_info;
-		if (fcc->f2fs_issue_flush)
-			return err;
-		goto init_thread;
+	if (!fcc) {
+		fcc = f2fs_kzalloc(sbi, sizeof(*fcc), GFP_KERNEL);
+		if (!fcc)
+			return -ENOMEM;
+		atomic_set(&fcc->issued_flush, 0);
+		atomic_set(&fcc->issing_flush, 0);
+		spin_lock_init(&fcc->issue_lock);
+		init_waitqueue_head(&fcc->flush_wait_queue);
+		init_llist_head(&fcc->issue_list);
+		smp_store_release(&SM_I(sbi)->fcc_info, fcc);
 	}
 
-	fcc = f2fs_kzalloc(sbi, sizeof(struct flush_cmd_control), GFP_KERNEL);
-	if (!fcc)
-		return -ENOMEM;
-	atomic_set(&fcc->issued_flush, 0);
-	atomic_set(&fcc->issing_flush, 0);
-	init_waitqueue_head(&fcc->flush_wait_queue);
-	init_llist_head(&fcc->issue_list);
-	SM_I(sbi)->fcc_info = fcc;
-	if (!test_opt(sbi, FLUSH_MERGE))
-		return err;
+	if (fcc->f2fs_issue_flush || !test_opt(sbi, FLUSH_MERGE))
+		return 0;
 
-init_thread:
-	fcc->f2fs_issue_flush = kthread_run(issue_flush_thread, sbi,
-				"f2fs_flush-%u:%u", MAJOR(dev), MINOR(dev));
-	if (IS_ERR(fcc->f2fs_issue_flush)) {
-		err = PTR_ERR(fcc->f2fs_issue_flush);
-		kfree(fcc);
-		SM_I(sbi)->fcc_info = NULL;
-		return err;
-	}
+	thread = kthread_run(issue_flush_thread, sbi, "f2fs_flush-%u:%u",
+						MAJOR(dev), MINOR(dev));
+	if (IS_ERR(thread))
+		return PTR_ERR(thread);
 
-	return err;
+	spin_lock(&fcc->issue_lock);
+	fcc->f2fs_issue_flush = thread;
+	spin_unlock(&fcc->issue_lock);
+	return 0;
 }
 
 void destroy_flush_cmd_control(struct f2fs_sb_info *sbi, bool free)
 {
 	struct flush_cmd_control *fcc = SM_I(sbi)->fcc_info;
+	struct task_struct *thread;
 
-	if (fcc && fcc->f2fs_issue_flush) {
-		struct task_struct *flush_thread = fcc->f2fs_issue_flush;
+	if (!fcc)
+		return;
 
-		fcc->f2fs_issue_flush = NULL;
-		kthread_stop(flush_thread);
-	}
+	/* Exclude new enqueues before asking the thread to drain and exit. */
+	spin_lock(&fcc->issue_lock);
+	thread = fcc->f2fs_issue_flush;
+	fcc->f2fs_issue_flush = NULL;
+	spin_unlock(&fcc->issue_lock);
+
+	if (thread)
+		kthread_stop(thread);
+
 	if (free) {
-		kfree(fcc);
 		SM_I(sbi)->fcc_info = NULL;
+		kfree(fcc);
 	}
 }
 
