@@ -2600,15 +2600,16 @@ int f2fs_pin_file_control(struct inode *inode, bool inc)
 {
 	struct f2fs_inode_info *fi = F2FS_I(inode);
 	struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
+	unsigned int failures = fi->i_gc_failures;
 
 	/* Use i_gc_failures for normal file as a risk signal. */
-	if (inc)
-		f2fs_i_gc_failures_write(inode, fi->i_gc_failures + 1);
+	if (inc && failures < U16_MAX)
+		f2fs_i_gc_failures_write(inode, ++failures);
 
-	if (fi->i_gc_failures > sbi->gc_pin_file_threshold) {
+	if (failures > READ_ONCE(sbi->gc_pin_file_threshold)) {
 		f2fs_msg(sbi->sb, KERN_WARNING,
 			"%s: Enable GC = ino %lx after %x GC trials\n",
-			__func__, inode->i_ino, fi->i_gc_failures);
+			__func__, inode->i_ino, failures);
 		clear_inode_flag(inode, FI_PIN_FILE);
 		return -EAGAIN;
 	}
@@ -2618,6 +2619,7 @@ int f2fs_pin_file_control(struct inode *inode, bool inc)
 static int f2fs_ioc_set_pin_file(struct file *filp, unsigned long arg)
 {
 	struct inode *inode = file_inode(filp);
+	struct f2fs_inode_info *fi = F2FS_I(inode);
 	__u32 pin;
 	int ret = 0;
 
@@ -2644,24 +2646,27 @@ static int f2fs_ioc_set_pin_file(struct file *filp, unsigned long arg)
 		goto out;
 	}
 
+	if (pin) {
+		ret = f2fs_convert_inline_inode(inode);
+		if (ret)
+			goto out;
+	}
+
+	/* Both GC migration paths hold this lock for regular files. */
+	down_write(&fi->dio_rwsem[WRITE]);
 	if (!pin) {
-	clear_inode_flag(inode, FI_PIN_FILE);
-	f2fs_i_gc_failures_write(inode, 0);
-	goto done;
-	}
-
-	if (f2fs_pin_file_control(inode, false)) {
+		clear_inode_flag(inode, FI_PIN_FILE);
+		f2fs_i_gc_failures_write(inode, 0);
+	} else if (f2fs_pin_file_control(inode, false)) {
 		ret = -EAGAIN;
-		goto out;
+	} else {
+		set_inode_flag(inode, FI_PIN_FILE);
+		ret = fi->i_gc_failures;
 	}
-	ret = f2fs_convert_inline_inode(inode);
-	if (ret)
-		goto out;
+	up_write(&fi->dio_rwsem[WRITE]);
 
-	set_inode_flag(inode, FI_PIN_FILE);
-	ret = F2FS_I(inode)->i_gc_failures;
-done:
-	f2fs_update_time(F2FS_I_SB(inode), REQ_TIME);
+	if (ret >= 0)
+		f2fs_update_time(F2FS_I_SB(inode), REQ_TIME);
 out:
 	inode_unlock(inode);
 	mnt_drop_write_file(filp);
