@@ -324,110 +324,65 @@ static void __submit_merged_bio(struct f2fs_bio_info *io)
 	io->bio = NULL;
 }
 
-static bool __has_merged_page(struct f2fs_bio_info *io,
-				struct inode *inode, nid_t ino, pgoff_t idx)
+static bool has_merged_page(struct f2fs_bio_info *io, struct inode *inode,
+				struct page *page, nid_t ino)
 {
 	struct bio_vec *bvec;
-	struct page *target;
 	int i;
 
 	if (!io->bio)
 		return false;
 
-	if (!inode && !ino)
-		return true;
-
 	bio_for_each_segment_all(bvec, io->bio, i) {
+		struct page *target = bvec->bv_page;
 
-		if (bvec->bv_page->mapping)
-			target = bvec->bv_page;
-		else
-			target = fscrypt_control_page(bvec->bv_page);
-
-		if (idx != target->index)
-			continue;
-
-		if (inode && inode == target->mapping->host)
+		if (!target->mapping)
+			target = fscrypt_control_page(target);
+		if (page && target == page)
 			return true;
-		if (ino && ino == ino_of_node(target))
+		if (inode && target->mapping->host == inode)
+			return true;
+		if (ino && ino_of_node(target) == ino)
 			return true;
 	}
 
 	return false;
 }
 
-static bool has_merged_page(struct f2fs_sb_info *sbi, struct inode *inode,
-				nid_t ino, pgoff_t idx, enum page_type type)
+void f2fs_submit_merged_write_cond(struct f2fs_sb_info *sbi,
+				struct inode *inode, struct page *page,
+				nid_t ino, enum page_type type)
 {
 	enum page_type btype = PAGE_TYPE_OF_BIO(type);
 	enum temp_type temp;
-	struct f2fs_bio_info *io;
-	bool ret = false;
 
 	for (temp = HOT; temp < NR_TEMP_TYPE; temp++) {
-		io = sbi->write_io[btype] + temp;
+		struct f2fs_bio_info *io = sbi->write_io[btype] + temp;
 
-		down_read(&io->io_rwsem);
-		ret = __has_merged_page(io, inode, ino, idx);
-		up_read(&io->io_rwsem);
+		down_write(&io->io_rwsem);
 
-		/* TODO: use HOT temp only for meta pages now. */
-		if (ret || btype == META)
-			break;
-	}
-	return ret;
-}
+		/* Switch the checkpoint's final metadata BIO to a cache barrier. */
+		if (type >= META_FLUSH) {
+			io->fio.type = META_FLUSH;
+			io->fio.op = REQ_OP_WRITE;
+			io->fio.op_flags = REQ_META | REQ_PRIO | REQ_SYNC;
+			if (!test_opt(sbi, NOBARRIER) ||
+			    is_sbi_flag_set(sbi, SBI_CP_TRANSITION))
+				io->fio.op_flags |= REQ_PREFLUSH | REQ_FUA;
+		}
+		if ((!inode && !page && !ino) ||
+		    has_merged_page(io, inode, page, ino))
+			__submit_merged_bio(io);
 
-static void __f2fs_submit_merged_write(struct f2fs_sb_info *sbi,
-				enum page_type type, enum temp_type temp)
-{
-	enum page_type btype = PAGE_TYPE_OF_BIO(type);
-	struct f2fs_bio_info *io = sbi->write_io[btype] + temp;
-
-	down_write(&io->io_rwsem);
-
-	/* change META to META_FLUSH in the checkpoint procedure */
-	if (type >= META_FLUSH) {
-		io->fio.type = META_FLUSH;
-		io->fio.op = REQ_OP_WRITE;
-		io->fio.op_flags = REQ_META | REQ_PRIO | REQ_SYNC;
-		if (!test_opt(sbi, NOBARRIER) ||
-		    is_sbi_flag_set(sbi, SBI_CP_TRANSITION))
-			io->fio.op_flags |= REQ_PREFLUSH | REQ_FUA;
-	}
-	__submit_merged_bio(io);
-	up_write(&io->io_rwsem);
-}
-
-static void __submit_merged_write_cond(struct f2fs_sb_info *sbi,
-				struct inode *inode, nid_t ino, pgoff_t idx,
-				enum page_type type, bool force)
-{
-	enum temp_type temp;
-
-	if (!force && !has_merged_page(sbi, inode, ino, idx, type))
-		return;
-
-	for (temp = HOT; temp < NR_TEMP_TYPE; temp++) {
-
-		__f2fs_submit_merged_write(sbi, type, temp);
-
-		/* TODO: use HOT temp only for meta pages now. */
-		if (type >= META)
+		up_write(&io->io_rwsem);
+		if (btype == META)
 			break;
 	}
 }
 
 void f2fs_submit_merged_write(struct f2fs_sb_info *sbi, enum page_type type)
 {
-	__submit_merged_write_cond(sbi, NULL, 0, 0, type, true);
-}
-
-void f2fs_submit_merged_write_cond(struct f2fs_sb_info *sbi,
-				struct inode *inode, nid_t ino, pgoff_t idx,
-				enum page_type type)
-{
-	__submit_merged_write_cond(sbi, inode, ino, idx, type, false);
+	f2fs_submit_merged_write_cond(sbi, NULL, NULL, 0, type);
 }
 
 void f2fs_flush_merged_writes(struct f2fs_sb_info *sbi)
@@ -1945,7 +1900,7 @@ out:
 	}
 
 	if (wbc->for_reclaim) {
-		f2fs_submit_merged_write_cond(sbi, inode, 0, page->index, DATA);
+		f2fs_submit_merged_write_cond(sbi, NULL, page, 0, DATA);
 		clear_inode_flag(inode, FI_HOT_DATA);
 		remove_dirty_inode(inode);
 		submitted = NULL;
@@ -2002,7 +1957,7 @@ static int f2fs_write_cache_pages(struct address_space *mapping,
 	pgoff_t index;
 	pgoff_t end;		/* Inclusive */
 	pgoff_t done_index;
-	pgoff_t last_idx = ULONG_MAX;
+	bool submitted_data = false;
 	int cycled;
 	int range_whole = 0;
 	int tag;
@@ -2106,7 +2061,7 @@ continue_unlock:
 				done = 1;
 				break;
 			} else if (submitted) {
-				last_idx = page->index;
+				submitted_data = true;
 			}
 
 			/* give a priority to WB_SYNC threads */
@@ -2130,9 +2085,9 @@ continue_unlock:
 	if (wbc->range_cyclic || (range_whole && wbc->nr_to_write > 0))
 		mapping->writeback_index = done_index;
 
-	if (last_idx != ULONG_MAX)
+	if (submitted_data)
 		f2fs_submit_merged_write_cond(F2FS_M_SB(mapping), mapping->host,
-						0, last_idx, DATA);
+						NULL, 0, DATA);
 
 	return ret;
 }
