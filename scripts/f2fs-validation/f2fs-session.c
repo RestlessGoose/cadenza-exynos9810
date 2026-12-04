@@ -18,6 +18,7 @@
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -84,6 +85,17 @@ static uint64_t now_ns(void)
     struct timespec ts;
     check(clock_gettime(CLOCK_MONOTONIC, &ts) == 0, "monotonic clock");
     return (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+/* API 24 Bionic has no wrappers for these calls. The ARM64 kernel has both. */
+static int fixture_syncfs(int fd)
+{
+    return syscall(SYS_syncfs, fd);
+}
+
+static int submit_range_writeback(int fd, off_t offset, off_t length)
+{
+    return syscall(SYS_sync_file_range, fd, offset, length, SYNC_FILE_RANGE_WRITE);
 }
 
 static void child_lifetime(pid_t parent)
@@ -583,8 +595,7 @@ static void backing(bool create, int value)
 
 static bool query_quota(unsigned type, unsigned id, struct quota *q)
 {
-    extern int quotactl(int, const char *, int, char *);
-    return quotactl(QCMD(0x800007U, type), dev, id, (char *)q) == 0;
+    return syscall(SYS_quotactl, QCMD(0x800007U, type), dev, id, q) == 0;
 }
 
 static bool get_quota(struct quota *q) { return query_quota(0, TEST_UID, q); }
@@ -605,7 +616,7 @@ static void quota_orphan(void)
     check(query_quota(1, TEST_UID, &group_after) &&
           group_after.space >= group_before.space + 16 * BS &&
           group_after.inodes == group_before.inodes + 1, "charged group quota");
-    check(unlinkat(root, "orphan", 0) == 0 && syncfs(root) == 0, "checkpoint open orphan");
+    check(unlinkat(root, "orphan", 0) == 0 && fixture_syncfs(root) == 0, "checkpoint open orphan");
     uint32_t how = 2;
     verify_mount();
     check(ioctl(root, SHUTDOWN, &how) == 0, "no-sync shutdown of test filesystem");
@@ -639,7 +650,7 @@ static void gc_races(void)
     int spare = open_file("gc-spare", O_RDWR | O_CREAT | O_DIRECT);
     seed_gc_file(fd, 8);
     seed_gc_file(spare, 8);
-    check(syncfs(root) == 0, "checkpoint partially valid GC segments");
+    check(fixture_syncfs(root) == 0, "checkpoint partially valid GC segments");
     int ready[2];
     check(pipe(ready) == 0, "create GC start handshake");
     pid_t parent = getpid();
@@ -780,7 +791,7 @@ static void fsync_race(unsigned rounds)
             write_page(peer, i * BS, 0x56);
             if (i == 0 && write(started[1], "w", 1) != 1)
                 _exit(2);
-            check(sync_file_range(peer, i * BS, BS, SYNC_FILE_RANGE_WRITE) == 0,
+            check(submit_range_writeback(peer, i * BS, BS) == 0,
                   "submit asynchronous writeback");
             if (i % 8 == 0)
                 check(fsync(peer) == 0 && ioctl(root, CP) == 0, "peer fsync/checkpoint");
@@ -1398,7 +1409,7 @@ static void benchmark_contention(int fd, bool gc)
                 }
             } else {
                 check(pwrite(peer, buffer, MIB, (off_t)i * MIB) == MIB, "peer writes 1 MiB");
-                check(sync_file_range(peer, (off_t)i * MIB, MIB, SYNC_FILE_RANGE_WRITE) == 0,
+                check(submit_range_writeback(peer, (off_t)i * MIB, MIB) == 0,
                       "peer queues writeback");
                 check(fdatasync(peer) == 0, "peer waits for writeback");
             }
@@ -1596,7 +1607,7 @@ static void correctness(void)
     fsync_race(32);
     stage = "quota-orphan";
     quota_orphan();
-    check(ioctl(root, CP) == 0 && syncfs(root) == 0, "ordinary checkpoint");
+    check(ioctl(root, CP) == 0 && fixture_syncfs(root) == 0, "ordinary checkpoint");
     pass("normal checkpoint and exclusive filesystem operation");
 
     stage = "rollback";
@@ -1615,7 +1626,7 @@ static void correctness(void)
     close(fd);
     int old = open_file("per_boot/zram_swap", O_RDWR | O_DIRECT);
     write_page(old, 3 * BS, 0x71);
-    check(syncfs(root) == 0, "flush overwrite attempt against retained backing");
+    check(fixture_syncfs(root) == 0, "flush overwrite attempt against retained backing");
     read_page(old, 3 * BS, 0x71);
     close(old);
     check(unlinkat(root, "per_boot/zram_swap", 0) == 0, "unlink old pinned backing during pause");
@@ -1628,7 +1639,7 @@ static void correctness(void)
         pass("FITRIM rejected on retained checkpoint");
     else
         skip("cannot exercise paused FITRIM on this loop");
-    check(syncfs(root) == 0, "sync while paused");
+    check(fixture_syncfs(root) == 0, "sync while paused");
     unmount_test();
     struct checkpoint after_pause = dump_checkpoint(1);
     check(same_checkpoint(&retained, &after_pause), "paused GC and allocation did not replace checkpoint");
