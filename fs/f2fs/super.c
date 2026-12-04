@@ -2465,6 +2465,18 @@ static inline bool sanity_check_area_boundary(struct f2fs_sb_info *sbi,
 	return false;
 }
 
+static bool f2fs_super_checksum_valid(struct f2fs_sb_info *sbi,
+					struct f2fs_super_block *raw_super)
+{
+	size_t offset = le32_to_cpu(raw_super->checksum_offset);
+
+	if (!(le32_to_cpu(raw_super->feature) & F2FS_FEATURE_SB_CHKSUM))
+		return true;
+
+	return offset == offsetof(struct f2fs_super_block, crc) &&
+		f2fs_crc_valid(sbi, le32_to_cpu(raw_super->crc), raw_super, offset);
+}
+
 static int sanity_check_raw_super(struct f2fs_sb_info *sbi,
 				struct buffer_head *bh)
 {
@@ -2482,15 +2494,9 @@ static int sanity_check_raw_super(struct f2fs_sb_info *sbi,
 		return 1;
 	}
 
-	if (le32_to_cpu(raw_super->feature) & F2FS_FEATURE_SB_CHKSUM) {
-		size_t offset = le32_to_cpu(raw_super->checksum_offset);
-
-		if (offset != offsetof(struct f2fs_super_block, crc) ||
-		    !f2fs_crc_valid(sbi, le32_to_cpu(raw_super->crc),
-				    raw_super, offset)) {
-			f2fs_msg(sb, KERN_INFO, "Invalid superblock checksum");
-			return 1;
-		}
+	if (!f2fs_super_checksum_valid(sbi, raw_super)) {
+		f2fs_msg(sb, KERN_INFO, "Invalid superblock checksum");
+		return 1;
 	}
 
 	/* Currently, support only 4KB page cache size */
@@ -2866,9 +2872,15 @@ static int read_raw_super_block(struct f2fs_sb_info *sbi,
 			struct f2fs_super_block **raw_super,
 			int *valid_super_block, int *recovery)
 {
+	const u32 supported = F2FS_FEATURE_ENCRYPT | F2FS_FEATURE_BLKZONED |
+		F2FS_FEATURE_ATOMIC_WRITE | F2FS_FEATURE_EXTRA_ATTR |
+		F2FS_FEATURE_PRJQUOTA | F2FS_FEATURE_INODE_CHKSUM |
+		F2FS_FEATURE_FLEXIBLE_INLINE_XATTR | F2FS_FEATURE_QUOTA_INO |
+		F2FS_FEATURE_INODE_CRTIME | F2FS_FEATURE_LOST_FOUND |
+		F2FS_FEATURE_SB_CHKSUM;
 	struct super_block *sb = sbi->sb;
+	struct buffer_head *copies[2] = { NULL, NULL };
 	int block;
-	struct buffer_head *bh;
 	struct f2fs_super_block *super;
 	int err = 0;
 
@@ -2876,14 +2888,34 @@ static int read_raw_super_block(struct f2fs_sb_info *sbi,
 	if (!super)
 		return -ENOMEM;
 
-	for (block = 0; block < 2; block++) {
-		bh = sb_bread(sb, block);
-		if (!bh) {
+	/* Check both copies before any geometry correction or recovery write. */
+	for (block = 0; block < ARRAY_SIZE(copies); block++) {
+		struct f2fs_super_block *disk;
+		u32 unsupported;
+
+		copies[block] = sb_bread(sb, block);
+		if (!copies[block]) {
 			f2fs_msg(sb, KERN_ERR, "Unable to read %dth superblock",
 				block + 1);
 			err = -EIO;
 			continue;
 		}
+		disk = (void *)(copies[block]->b_data + F2FS_SUPER_OFFSET);
+		unsupported = le32_to_cpu(disk->feature) & ~supported;
+		if (unsupported && le32_to_cpu(disk->magic) == F2FS_SUPER_MAGIC &&
+		    f2fs_super_checksum_valid(sbi, disk)) {
+			f2fs_msg(sb, KERN_ERR, "Unsupported superblock features: 0x%x",
+					unsupported);
+			err = -EOPNOTSUPP;
+			goto out;
+		}
+	}
+
+	for (block = 0; block < ARRAY_SIZE(copies); block++) {
+		struct buffer_head *bh = copies[block];
+
+		if (!bh)
+			continue;
 
 		/* sanity checking of raw super */
 		if (sanity_check_raw_super(sbi, bh)) {
@@ -2891,7 +2923,6 @@ static int read_raw_super_block(struct f2fs_sb_info *sbi,
 				"Can't find valid F2FS filesystem in %dth superblock",
 				block + 1);
 			err = -EINVAL;
-			brelse(bh);
 			continue;
 		}
 
@@ -2901,12 +2932,15 @@ static int read_raw_super_block(struct f2fs_sb_info *sbi,
 			*valid_super_block = block;
 			*raw_super = super;
 		}
-		brelse(bh);
 	}
 
 	/* Fail to read any one of the superblocks*/
 	if (err < 0)
 		*recovery = 1;
+
+out:
+	for (block = 0; block < ARRAY_SIZE(copies); block++)
+		brelse(copies[block]);
 
 	/* No valid superblock */
 	if (!*raw_super)
