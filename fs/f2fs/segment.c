@@ -2528,6 +2528,9 @@ int f2fs_trim_fs(struct f2fs_sb_info *sbi, struct fstrim_range *range)
 	unsigned long long trimmed = 0;
 	int err = 0;
 
+	if (is_sbi_flag_set(sbi, SBI_CP_DISABLED))
+		return -EINVAL;
+
 	if (start >= MAX_BLKADDR(sbi) || range->len < sbi->blocksize)
 		return -EINVAL;
 
