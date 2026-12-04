@@ -1716,7 +1716,7 @@ static int f2fs_quota_on_mount(struct f2fs_sb_info *sbi, int type)
 	return err;
 }
 
-int f2fs_enable_quota_files(struct f2fs_sb_info *sbi, bool rdonly)
+static bool f2fs_enable_quota_files(struct f2fs_sb_info *sbi, bool rdonly)
 {
 	int enabled = 0;
 	int i, err;
@@ -2827,6 +2827,74 @@ static void f2fs_tuning_parameters(struct f2fs_sb_info *sbi)
 	}
 }
 
+static int f2fs_recover_mount(struct f2fs_sb_info *sbi, bool retry,
+							bool *need_fsck)
+{
+	struct super_block *sb = sbi->sb;
+	unsigned long flags = sb->s_flags;
+	bool readonly = f2fs_readonly(sb);
+	bool orphans = is_set_ckpt_flags(sbi, CP_ORPHAN_PRESENT_FLAG);
+	bool clean = is_set_ckpt_flags(sbi, CP_UMOUNT_FLAG);
+	bool check_only = test_opt(sbi, DISABLE_ROLL_FORWARD);
+	bool recovered = orphans;
+#ifdef CONFIG_QUOTA
+	bool temporary_quota = false;
+#endif
+	int err;
+
+	if (bdev_read_only(sb->s_bdev) && (orphans || (!check_only && !clean)))
+		return -EROFS;
+
+	if (orphans || (!check_only && retry && !clean)) {
+		/* Keep recovery's quota inodes and writable scope through CP. */
+		sb->s_flags = (flags & ~MS_RDONLY) | MS_ACTIVE;
+#ifdef CONFIG_QUOTA
+		temporary_quota = f2fs_enable_quota_files(sbi, readonly);
+#endif
+	}
+
+	err = recover_orphan_inodes(sbi);
+	if (err)
+		goto out;
+
+	if (*need_fsck)
+		set_sbi_flag(sbi, SBI_NEED_FSCK);
+
+	if (check_only || (retry && !clean)) {
+		err = recover_fsync_data(sbi, check_only, &recovered);
+		if (err < 0) {
+			*need_fsck = true;
+			f2fs_msg(sb, KERN_ERR, "Cannot scan or recover fsync data: %d",
+						err);
+			goto out;
+		}
+		if (check_only && err > 0 && !readonly) {
+			f2fs_msg(sb, KERN_ERR, "Need to recover fsync data");
+			err = -EINVAL;
+			goto out;
+		}
+	}
+
+	err = 0;
+	clear_sbi_flag(sbi, SBI_POR_DOING);
+	if (recovered && !*need_fsck) {
+		struct cp_control cpc = { .reason = CP_RECOVERY };
+
+		err = write_checkpoint(sbi, &cpc);
+		if (err) {
+			*need_fsck = true;
+			set_sbi_flag(sbi, SBI_POR_DOING);
+		}
+	}
+out:
+#ifdef CONFIG_QUOTA
+	if (temporary_quota)
+		f2fs_quota_off_umount(sb);
+#endif
+	sb->s_flags = flags;
+	return err;
+}
+
 static int f2fs_fill_super(struct super_block *sb, void *data, int silent)
 {
 	struct f2fs_sb_info *sbi;
@@ -3119,49 +3187,9 @@ try_onemore:
 		}
 	}
 #endif
-	/* if there are nt orphan nodes free them */
-	err = recover_orphan_inodes(sbi);
+	err = f2fs_recover_mount(sbi, retry, &need_fsck);
 	if (err)
 		goto free_meta;
-
-	/* recover fsynced data */
-	if (!test_opt(sbi, DISABLE_ROLL_FORWARD)) {
-		/*
-		 * mount should be failed, when device has readonly mode, and
-		 * previous checkpoint was not done by clean system shutdown.
-		 */
-		if (bdev_read_only(sb->s_bdev) &&
-				!is_set_ckpt_flags(sbi, CP_UMOUNT_FLAG)) {
-			err = -EROFS;
-			goto free_meta;
-		}
-
-		if (need_fsck)
-			set_sbi_flag(sbi, SBI_NEED_FSCK);
-
-		if (!retry)
-			goto skip_recovery;
-
-		err = recover_fsync_data(sbi, false);
-		if (err < 0) {
-			need_fsck = true;
-			f2fs_msg(sb, KERN_ERR,
-				"Cannot recover all fsync data errno=%d", err);
-			goto free_meta;
-		}
-	} else {
-		err = recover_fsync_data(sbi, true);
-
-		if (!f2fs_readonly(sb) && err > 0) {
-			err = -EINVAL;
-			f2fs_msg(sb, KERN_ERR,
-				"Need to recover fsync data");
-			goto free_meta;
-		}
-	}
-skip_recovery:
-	/* recover_fsync_data() cleared this already */
-	clear_sbi_flag(sbi, SBI_POR_DOING);
 
 	/*
 	 * If filesystem is not mounted as read-only then

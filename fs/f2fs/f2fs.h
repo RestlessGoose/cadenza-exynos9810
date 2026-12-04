@@ -2786,7 +2786,6 @@ void f2fs_inode_synced(struct inode *inode);
 bool f2fs_journalled_quota(struct f2fs_sb_info *sbi);
 int f2fs_flush_quota(struct super_block *sb);
 #endif
-int f2fs_enable_quota_files(struct f2fs_sb_info *sbi, bool rdonly);
 void f2fs_quota_off_umount(struct super_block *sb);
 int f2fs_commit_super(struct f2fs_sb_info *sbi, bool recover);
 int f2fs_sync_fs(struct super_block *sb, int sync);
@@ -3000,7 +2999,8 @@ void build_gc_manager(struct f2fs_sb_info *sbi);
 /*
  * recovery.c
  */
-int recover_fsync_data(struct f2fs_sb_info *sbi, bool check_only);
+int recover_fsync_data(struct f2fs_sb_info *sbi, bool check_only,
+						bool *recovered);
 bool space_for_roll_forward(struct f2fs_sb_info *sbi);
 
 /*

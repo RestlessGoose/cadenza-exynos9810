@@ -45,8 +45,6 @@
  *    But it will fail due to no inode(DF).
  */
 
-static struct kmem_cache *fsync_entry_slab;
-
 bool space_for_roll_forward(struct f2fs_sb_info *sbi)
 {
 	s64 nalloc = percpu_counter_sum_positive(&sbi->alloc_valid_block_count);
@@ -89,7 +87,7 @@ static struct fsync_inode_entry *add_fsync_inode(struct f2fs_sb_info *sbi,
 			goto err_out;
 	}
 
-	entry = f2fs_kmem_cache_alloc(fsync_entry_slab, GFP_F2FS_ZERO);
+	entry = kzalloc(sizeof(*entry), GFP_NOFS | __GFP_NOFAIL);
 	entry->inode = inode;
 	list_add_tail(&entry->list, head);
 
@@ -103,7 +101,7 @@ static void del_fsync_inode(struct fsync_inode_entry *entry)
 {
 	iput(entry->inode);
 	list_del(&entry->list);
-	kmem_cache_free(fsync_entry_slab, entry);
+	kfree(entry);
 }
 
 static int recover_dentry(struct inode *inode, struct page *ipage,
@@ -651,37 +649,13 @@ next:
 	return err;
 }
 
-int recover_fsync_data(struct f2fs_sb_info *sbi, bool check_only)
+int recover_fsync_data(struct f2fs_sb_info *sbi, bool check_only,
+						bool *recovered)
 {
 	struct list_head inode_list;
 	struct list_head dir_list;
 	int err;
 	int ret = 0;
-	unsigned long s_flags = sbi->sb->s_flags;
-	bool need_writecp = false;
-#ifdef CONFIG_QUOTA
-	int quota_enabled;
-#endif
-
-	if (s_flags & MS_RDONLY) {
-		f2fs_msg(sbi->sb, KERN_INFO, "orphan cleanup on readonly fs");
-		sbi->sb->s_flags &= ~MS_RDONLY;
-	}
-
-#ifdef CONFIG_QUOTA
-	/* Needed for iput() to work correctly and not trash data */
-	sbi->sb->s_flags |= MS_ACTIVE;
-	/* Turn on quotas so that they are updated correctly */
-	quota_enabled = f2fs_enable_quota_files(sbi, s_flags & MS_RDONLY);
-#endif
-
-	fsync_entry_slab = f2fs_kmem_cache_create("f2fs_fsync_inode_entry",
-			sizeof(struct fsync_inode_entry));
-	if (!fsync_entry_slab) {
-		err = -ENOMEM;
-		goto out;
-	}
-
 	INIT_LIST_HEAD(&inode_list);
 	INIT_LIST_HEAD(&dir_list);
 
@@ -698,12 +672,12 @@ int recover_fsync_data(struct f2fs_sb_info *sbi, bool check_only)
 		goto skip;
 	}
 
-	need_writecp = true;
-
 	/* step #2: recover data */
 	err = recover_data(sbi, &inode_list, &dir_list);
-	if (!err)
+	if (!err) {
 		f2fs_bug_on(sbi, !list_empty(&inode_list));
+		*recovered = true;
+	}
 skip:
 	destroy_fsync_dnodes(&inode_list);
 
@@ -716,27 +690,10 @@ skip:
 		truncate_inode_pages_final(META_MAPPING(sbi));
 	}
 
-	clear_sbi_flag(sbi, SBI_POR_DOING);
 	mutex_unlock(&sbi->cp_mutex);
 
 	/* let's drop all the directory inodes for clean checkpoint */
 	destroy_fsync_dnodes(&dir_list);
-
-	if (!err && need_writecp) {
-		struct cp_control cpc = {
-			.reason = CP_RECOVERY,
-		};
-		err = write_checkpoint(sbi, &cpc);
-	}
-
-	kmem_cache_destroy(fsync_entry_slab);
-out:
-#ifdef CONFIG_QUOTA
-	/* Turn quotas off */
-	if (quota_enabled)
-		f2fs_quota_off_umount(sbi->sb);
-#endif
-	sbi->sb->s_flags = s_flags; /* Restore MS_RDONLY status */
 
 	return ret ? ret: err;
 }
