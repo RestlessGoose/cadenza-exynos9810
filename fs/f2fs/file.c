@@ -809,6 +809,7 @@ int f2fs_setattr(struct dentry *dentry, struct iattr *attr)
 	if (attr->ia_valid & ATTR_SIZE) {
 		bool shrinking = attr->ia_size <= i_size_read(inode);
 
+		inode_dio_wait(inode);
 		down_write(&F2FS_I(inode)->dio_rwsem[WRITE]);
 		down_write(&F2FS_I(inode)->i_mmap_sem);
 		truncate_setsize(inode, attr->ia_size);
@@ -929,6 +930,7 @@ static int punch_hole(struct inode *inode, loff_t offset, loff_t len)
 	loff_t off_start, off_end;
 	int ret;
 
+	inode_dio_wait(inode);
 	ret = f2fs_convert_inline_inode(inode);
 	if (ret)
 		return ret;
@@ -1306,6 +1308,7 @@ static int f2fs_zero_range(struct inode *inode, loff_t offset, loff_t len,
 	if (ret)
 		return ret;
 
+	inode_dio_wait(inode);
 	ret = f2fs_convert_inline_inode(inode);
 	if (ret)
 		return ret;
