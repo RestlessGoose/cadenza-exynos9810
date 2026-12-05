@@ -138,12 +138,16 @@ int ext4_sync_file(struct file *file, loff_t start, loff_t end, int datasync)
 	 */
 	if (ext4_should_journal_data(inode)) {
 		ret = ext4_force_commit(inode->i_sb);
+		if (!ret && is_journal_aborted(journal))
+			ret = -EIO;
 		goto out;
 	}
 
 	commit_tid = datasync ? ei->i_datasync_tid : ei->i_sync_tid;
-	if (journal->j_flags & JBD2_BARRIER &&
-	    !jbd2_trans_will_send_data_barrier(journal, commit_tid))
+	/* An external journal may commit without flushing this device. */
+	if ((journal->j_flags & JBD2_BARRIER) &&
+	    (journal->j_fs_dev != journal->j_dev ||
+	     !jbd2_trans_will_send_data_barrier(journal, commit_tid)))
 		needs_barrier = true;
 	ret = jbd2_complete_transaction(journal, commit_tid);
 	if (needs_barrier) {
