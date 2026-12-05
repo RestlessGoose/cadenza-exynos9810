@@ -2458,7 +2458,8 @@ extern int ext4_group_add_blocks(handle_t *handle, struct super_block *sb,
 extern int ext4_trim_fs(struct super_block *, struct fstrim_range *,
 				unsigned long blkdev_flags);
 extern ssize_t ext4_mb_freefrag_show(struct ext4_sb_info *sbi, char *buf);
-extern void ext4_process_freed_data(struct super_block *sb, tid_t commit_tid);
+extern void ext4_process_freed_data(struct super_block *sb, tid_t commit_tid,
+				    bool aborted);
 
 /* inode.c */
 int ext4_inode_is_fast_symlink(struct inode *inode);

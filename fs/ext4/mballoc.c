@@ -2923,7 +2923,7 @@ static inline int ext4_issue_discard(struct super_block *sb,
 }
 
 static void ext4_free_data_in_buddy(struct super_block *sb,
-				    struct ext4_free_data *entry)
+				    struct ext4_free_data *entry, bool aborted)
 {
 	struct ext4_buddy e4b;
 	struct ext4_group_info *db;
@@ -2947,9 +2947,9 @@ static void ext4_free_data_in_buddy(struct super_block *sb,
 	ext4_lock_group(sb, entry->efd_group);
 	/* Take it out of per group rb tree */
 	rb_erase(&entry->efd_node, &(db->bb_free_root));
-	mb_free_blocks(NULL, &e4b, entry->efd_start_cluster,
-		       entry->efd_count, false);
-
+	if (!aborted)
+		mb_free_blocks(NULL, &e4b, entry->efd_start_cluster,
+			       entry->efd_count, false);
 
 	if (!db->bb_free_root.rb_node) {
 		/* No more items in the per group rb tree
@@ -2966,10 +2966,11 @@ static void ext4_free_data_in_buddy(struct super_block *sb,
 }
 
 /*
- * This function is called by the jbd2 layer once the commit has finished,
- * so we know we can free the blocks that were released with that commit.
+ * JBD2 also calls the commit callback after an abort. Retire its pending
+ * entries, but the blocks may still be reachable after journal recovery.
  */
-void ext4_process_freed_data(struct super_block *sb, tid_t commit_tid)
+void ext4_process_freed_data(struct super_block *sb, tid_t commit_tid,
+			     bool aborted)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_free_data *entry, *tmp;
@@ -2991,7 +2992,7 @@ void ext4_process_freed_data(struct super_block *sb, tid_t commit_tid)
 				cut_pos);
 	spin_unlock(&sbi->s_md_lock);
 
-	if (test_opt(sb, DISCARD)) {
+	if (!aborted && test_opt(sb, DISCARD)) {
 		list_for_each_entry(entry, &freed_data_list, efd_list) {
 			err = ext4_issue_discard(sb, entry->efd_group,
 					entry->efd_start_cluster,
@@ -3015,7 +3016,7 @@ void ext4_process_freed_data(struct super_block *sb, tid_t commit_tid)
 	}
 
 	list_for_each_entry_safe(entry, tmp, &freed_data_list, efd_list)
-		ext4_free_data_in_buddy(sb, entry);
+		ext4_free_data_in_buddy(sb, entry, aborted);
 }
 
 int __init ext4_init_mballoc(void)
@@ -5320,6 +5321,7 @@ ext4_trim_all_free(struct super_block *sb, ext4_group_t group,
 	ext4_grpblk_t next, count = 0;
 	struct ext4_buddy e4b;
 	struct ext4_group_info *grp;
+	journal_t *journal = EXT4_SB(sb)->s_journal;
 	bool whole_group;
 	int ret;
 
@@ -5334,6 +5336,10 @@ ext4_trim_all_free(struct super_block *sb, ext4_group_t group,
 	grp = e4b.bd_info;
 
 	ext4_lock_group(sb, group);
+	if (journal && is_journal_aborted(journal)) {
+		ret = -EROFS;
+		goto out;
+	}
 	if (EXT4_MB_GRP_BBITMAP_CORRUPT(grp) || grp->bb_free < min_clusters)
 		goto out;
 	if (!blkdev_flags && grp->bb_trim_min_clusters &&
@@ -5371,6 +5377,14 @@ ext4_trim_all_free(struct super_block *sb, ext4_group_t group,
 			ext4_lock_group(sb, group);
 		}
 
+		/*
+		 * Recheck after dropping the lock for I/O or rescheduling.
+		 * An aborted callback can retire pending frees under this lock.
+		 */
+		if (journal && is_journal_aborted(journal)) {
+			ret = -EROFS;
+			break;
+		}
 		if (EXT4_MB_GRP_BBITMAP_CORRUPT(grp))
 			break;
 	}
@@ -5403,6 +5417,9 @@ int ext4_trim_fs(struct super_block *sb, struct fstrim_range *range,
 	ext4_group_t group, first_group, last_group;
 	ext4_grpblk_t first_cluster, last_cluster;
 	int ret = 0;
+
+	if (sbi->s_journal && is_journal_aborted(sbi->s_journal))
+		return -EROFS;
 
 	minlen = (range->minlen >> cluster_bits) +
 		 !!(range->minlen & cluster_mask);
