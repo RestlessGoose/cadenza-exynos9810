@@ -68,8 +68,7 @@ static int ext4_load_journal(struct super_block *, struct ext4_super_block *,
 			     unsigned long journal_devnum);
 static int ext4_show_options(struct seq_file *seq, struct dentry *root);
 static int ext4_commit_super(struct super_block *sb, int sync);
-static void ext4_mark_recovery_complete(struct super_block *sb,
-					struct ext4_super_block *es);
+static int ext4_mark_recovery_complete(struct super_block *sb);
 static void ext4_clear_journal_err(struct super_block *sb,
 				   struct ext4_super_block *es);
 static int ext4_sync_fs(struct super_block *sb, int wait);
@@ -4403,8 +4402,13 @@ no_journal:
 	ext4_orphan_cleanup(sb, es);
 	EXT4_SB(sb)->s_mount_state &= ~EXT4_ORPHAN_FS;
 	if (needs_recovery) {
+		err = ext4_mark_recovery_complete(sb);
+		if (err) {
+			dquot_disable(sb, -1,
+				      DQUOT_USAGE_ENABLED | DQUOT_LIMITS_ENABLED);
+			goto failed_mount8;
+		}
 		ext4_msg(sb, KERN_INFO, "recovery complete");
-		ext4_mark_recovery_complete(sb, es);
 	}
 	if (EXT4_SB(sb)->s_journal) {
 		if (test_opt(sb, DATA_FLAGS) == EXT4_MOUNT_JOURNAL_DATA)
@@ -4447,11 +4451,9 @@ cantfind_ext4:
 		ext4_msg(sb, KERN_ERR, "VFS: Can't find ext4 filesystem");
 	goto failed_mount;
 
-#ifdef CONFIG_QUOTA
 failed_mount8:
 	ext4_unregister_sysfs(sb);
 	kobject_put(&sbi->s_kobj);
-#endif
 failed_mount7:
 	ext4_unregister_li_request(sb);
 failed_mount6:
@@ -4895,27 +4897,33 @@ static int ext4_commit_super(struct super_block *sb, int sync)
  * remounting) the filesystem readonly, then we will end up with a
  * consistent fs on disk.  Record that fact.
  */
-static void ext4_mark_recovery_complete(struct super_block *sb,
-					struct ext4_super_block *es)
+static int ext4_mark_recovery_complete(struct super_block *sb)
 {
 	journal_t *journal = EXT4_SB(sb)->s_journal;
+	int err;
 
-	if (!ext4_has_feature_journal(sb)) {
-		BUG_ON(journal != NULL);
-		return;
-	}
+	if (!journal)
+		return 0;
+
 	jbd2_journal_lock_updates(journal);
-	if (jbd2_journal_flush(journal) < 0)
+	err = jbd2_journal_flush(journal);
+	if (err)
 		goto out;
 
 	if (ext4_has_feature_journal_needs_recovery(sb) &&
 	    sb->s_flags & MS_RDONLY) {
 		ext4_clear_feature_journal_needs_recovery(sb);
-		ext4_commit_super(sb, 1);
+		err = ext4_commit_super(sb, 1);
+		if (err) {
+			ext4_set_feature_journal_needs_recovery(sb);
+			if (err > 0)
+				err = -EIO;
+		}
 	}
 
 out:
 	jbd2_journal_unlock_updates(journal);
+	return err;
 }
 
 /*
@@ -5322,9 +5330,6 @@ static int ext4_remount(struct super_block *sb, int *flags, char *data)
 				goto restore_opts;
 		}
 	}
-	/* The saved names remain owned by rollback until this point. */
-	for (i = 0; i < EXT4_MAXQUOTAS; i++)
-		kfree(old_opts.s_qf_names[i]);
 #endif
 
 	if (make_readonly) {
@@ -5338,12 +5343,29 @@ static int ext4_remount(struct super_block *sb, int *flags, char *data)
 			es->s_state = cpu_to_le16(sbi->s_mount_state);
 
 		if (sbi->s_journal)
-			ext4_mark_recovery_complete(sb, es);
+			err = ext4_mark_recovery_complete(sb);
+		else
+			err = ext4_commit_super(sb, 1);
+		if (err) {
+			/* A failed superblock write may have reached storage. */
+			sb->s_flags &= ~MS_RDONLY;
+			ext4_abort(sb, "Failed to complete read-only remount: %d",
+				   err);
+			if (err > 0)
+				err = -EIO;
+			goto restore_opts;
+		}
 	}
+
+#ifdef CONFIG_QUOTA
+	/* The saved names remain owned by rollback until this point. */
+	for (i = 0; i < EXT4_MAXQUOTAS; i++)
+		kfree(old_opts.s_qf_names[i]);
+#endif
 
 	if (!test_opt(sb, BLOCK_VALIDITY))
 		ext4_release_system_zone(sb);
-	if (!sbi->s_journal && !(old_sb_flags & MS_RDONLY))
+	if (!sbi->s_journal && !(old_sb_flags & MS_RDONLY) && !make_readonly)
 		ext4_commit_super(sb, 1);
 
 	if (sbi->s_journal) {
