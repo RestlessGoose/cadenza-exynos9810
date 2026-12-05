@@ -756,7 +756,7 @@ int jbd2_complete_transaction(journal_t *journal, tid_t tid)
 		need_to_wait = 0;
 	read_unlock(&journal->j_state_lock);
 	if (!need_to_wait)
-		return 0;
+		return is_journal_aborted(journal) ? -EIO : 0;
 wait_commit:
 	return jbd2_log_wait_commit(journal, tid);
 }
@@ -933,6 +933,10 @@ int __jbd2_update_log_tail(journal_t *journal, tid_t tid, unsigned long block)
 		goto out;
 
 	write_lock(&journal->j_state_lock);
+	if (is_journal_aborted(journal)) {
+		write_unlock(&journal->j_state_lock);
+		return -EIO;
+	}
 	freed = block - journal->j_tail;
 	if (block < journal->j_tail)
 		freed += journal->j_last - journal->j_first;
@@ -1337,35 +1341,32 @@ static int journal_reset(journal_t *journal)
 	return jbd2_journal_start_thread(journal);
 }
 
-struct jbd2_sb_write {
-	struct completion done;
-	int error;
-};
-
 static void jbd2_end_superblock_write(struct buffer_head *bh, int uptodate)
 {
-	struct jbd2_sb_write *write = bh->b_private;
+	struct completion *done = bh->b_private;
 
-	bh->b_private = NULL;
-	write->error = uptodate ? 0 : -EIO;
-	end_buffer_write_sync(bh, uptodate);
-	complete(&write->done);
+	if (uptodate) {
+		set_buffer_uptodate(bh);
+	} else {
+		set_buffer_write_io_error(bh);
+		clear_buffer_uptodate(bh);
+	}
+	complete(done);
 }
 
 /*
- * The caller locks the journal superblock buffer before changing its fields.
- * This function releases that lock on the unmapped path or via end I/O.
+ * The caller holds the buffer lock across the write and any rollback.
+ * End I/O signals completion without dropping the lock.
  */
 static int jbd2_write_superblock(journal_t *journal, int write_flags)
 {
 	struct buffer_head *bh = journal->j_sb_buffer;
 	journal_superblock_t *sb = journal->j_superblock;
-	struct jbd2_sb_write write;
+	DECLARE_COMPLETION_ONSTACK(done);
 	int ret;
 
 	/* Buffer got discarded which means block device got invalidated */
 	if (!buffer_mapped(bh)) {
-		unlock_buffer(bh);
 		ret = -EIO;
 		goto out;
 	}
@@ -1389,28 +1390,50 @@ static int jbd2_write_superblock(journal_t *journal, int write_flags)
 		set_buffer_uptodate(bh);
 	}
 	jbd2_superblock_csum_set(journal, sb);
-	init_completion(&write.done);
 	get_bh(bh);
-	bh->b_private = &write;
+	bh->b_private = &done;
 	bh->b_end_io = jbd2_end_superblock_write;
 #ifdef CONFIG_JOURNAL_DATA_TAG
 	if (journal->j_flags & JBD2_JOURNAL_TAG)
 		set_buffer_journal(bh);
 #endif
 	ret = submit_bh(REQ_OP_WRITE, write_flags, bh);
-	/* A later writer can clear BH_Write_EIO as soon as end I/O unlocks. */
-	wait_for_completion_io(&write.done);
-	if (!ret)
-		ret = write.error;
+	wait_for_completion_io(&done);
+	bh->b_private = NULL;
+	put_bh(bh);
+	if (!ret && buffer_write_io_error(bh))
+		ret = -EIO;
 out:
-	if (ret) {
-		printk(KERN_ERR "JBD2: Error %d detected when updating "
-		       "journal superblock for %s.\n", ret,
-		       journal->j_devname);
-		jbd2_journal_abort(journal, ret);
-	}
+	if (ret)
+		pr_err("JBD2: Error %d detected when updating journal superblock for %s.\n",
+		       ret, journal->j_devname);
 
 	return ret;
+}
+
+/* The caller holds j_checkpoint_mutex and the superblock buffer lock. */
+static int jbd2_write_superblock_tail(journal_t *journal, tid_t tid,
+				     unsigned long block, int write_op)
+{
+	journal_superblock_t *sb = journal->j_superblock;
+	__be32 old_sequence = sb->s_sequence;
+	__be32 old_start = sb->s_start;
+	__be32 old_checksum = sb->s_checksum;
+	int err;
+
+	sb->s_sequence = cpu_to_be32(tid);
+	sb->s_start = cpu_to_be32(block);
+	err = jbd2_write_superblock(journal, write_op);
+	if (err) {
+		/* The abort's errno write must not publish the failed update. */
+		sb->s_sequence = old_sequence;
+		sb->s_start = old_start;
+		sb->s_checksum = old_checksum;
+	}
+	unlock_buffer(journal->j_sb_buffer);
+	if (err)
+		jbd2_journal_abort(journal, err);
+	return err;
 }
 
 /**
@@ -1426,7 +1449,6 @@ out:
 int jbd2_journal_update_sb_log_tail(journal_t *journal, tid_t tail_tid,
 				     unsigned long tail_block, int write_op)
 {
-	journal_superblock_t *sb = journal->j_superblock;
 	int ret;
 
 	BUG_ON(!mutex_is_locked(&journal->j_checkpoint_mutex));
@@ -1438,10 +1460,8 @@ int jbd2_journal_update_sb_log_tail(journal_t *journal, tid_t tail_tid,
 	jbd_debug(1, "JBD2: updating superblock (start %lu, seq %u)\n",
 		  tail_block, tail_tid);
 
-	sb->s_sequence = cpu_to_be32(tail_tid);
-	sb->s_start    = cpu_to_be32(tail_block);
-
-	ret = jbd2_write_superblock(journal, write_op);
+	ret = jbd2_write_superblock_tail(journal, tail_tid, tail_block,
+					write_op);
 	if (ret)
 		goto out;
 
@@ -1481,10 +1501,8 @@ static int jbd2_mark_journal_empty(journal_t *journal, int write_op)
 	jbd_debug(1, "JBD2: Marking journal as empty (seq %d)\n",
 		  journal->j_tail_sequence);
 
-	sb->s_sequence = cpu_to_be32(journal->j_tail_sequence);
-	sb->s_start    = cpu_to_be32(0);
-
-	err = jbd2_write_superblock(journal, write_op);
+	err = jbd2_write_superblock_tail(journal, journal->j_tail_sequence,
+					0, write_op);
 	if (err)
 		return err;
 
@@ -1506,6 +1524,7 @@ static int jbd2_mark_journal_empty(journal_t *journal, int write_op)
 void jbd2_journal_update_sb_errno(journal_t *journal)
 {
 	journal_superblock_t *sb = journal->j_superblock;
+	int err;
 
 	lock_buffer(journal->j_sb_buffer);
 	read_lock(&journal->j_state_lock);
@@ -1514,7 +1533,10 @@ void jbd2_journal_update_sb_errno(journal_t *journal)
 	sb->s_errno    = cpu_to_be32(journal->j_errno);
 	read_unlock(&journal->j_state_lock);
 
-	jbd2_write_superblock(journal, WRITE_FUA);
+	err = jbd2_write_superblock(journal, WRITE_FUA);
+	unlock_buffer(journal->j_sb_buffer);
+	if (err)
+		jbd2_journal_abort(journal, err);
 }
 EXPORT_SYMBOL(jbd2_journal_update_sb_errno);
 
@@ -1786,8 +1808,9 @@ int jbd2_journal_destroy(journal_t *journal)
 
 			err = jbd2_mark_journal_empty(journal, WRITE_FLUSH_FUA);
 			mutex_unlock(&journal->j_checkpoint_mutex);
-		} else
+		} else if (!err) {
 			err = -EIO;
+		}
 		brelse(journal->j_sb_buffer);
 	}
 
@@ -2117,40 +2140,27 @@ int jbd2_journal_wipe(journal_t *journal, int write)
  */
 
 /*
- * Quick version for internal journal use (doesn't lock the journal).
- * Aborts hard --- we mark the abort as occurred, but do _nothing_ else,
- * and don't attempt to make any other journal updates.
+ * Record the first abort under j_state_lock, then persist its errno without
+ * holding the state lock across superblock I/O.
  */
-void __jbd2_journal_abort_hard(journal_t *journal)
+static void __journal_abort_soft(journal_t *journal, int errno)
 {
 	transaction_t *transaction;
 
-	if (journal->j_flags & JBD2_ABORT)
-		return;
-
-	printk(KERN_ERR "Aborting journal on device %s.\n",
-	       journal->j_devname);
-
 	write_lock(&journal->j_state_lock);
+	if (is_journal_aborted(journal)) {
+		write_unlock(&journal->j_state_lock);
+		return;
+	}
+	if (!journal->j_errno)
+		journal->j_errno = errno;
 	journal->j_flags |= JBD2_ABORT;
 	transaction = journal->j_running_transaction;
 	if (transaction)
 		__jbd2_log_start_commit(journal, transaction->t_tid);
 	write_unlock(&journal->j_state_lock);
-}
 
-/* Soft abort: record the abort error status in the journal superblock,
- * but don't do any other IO. */
-static void __journal_abort_soft (journal_t *journal, int errno)
-{
-	if (journal->j_flags & JBD2_ABORT)
-		return;
-
-	if (!journal->j_errno)
-		journal->j_errno = errno;
-
-	__jbd2_journal_abort_hard(journal);
-
+	pr_err("Aborting journal on device %s.\n", journal->j_devname);
 	jbd2_journal_update_sb_errno(journal);
 	write_lock(&journal->j_state_lock);
 	journal->j_flags |= JBD2_REC_ERR;
