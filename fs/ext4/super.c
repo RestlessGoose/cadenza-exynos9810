@@ -2149,6 +2149,7 @@ static int ext4_setup_super(struct super_block *sb, struct ext4_super_block *es,
 		ext4_msg(sb, KERN_ERR, "revision level too high, "
 			 "forcing read-only mode");
 		res = MS_RDONLY;
+		goto done;
 	}
 	if (read_only)
 		goto done;
@@ -2181,7 +2182,9 @@ static int ext4_setup_super(struct super_block *sb, struct ext4_super_block *es,
 	if (sbi->s_journal)
 		ext4_set_feature_journal_needs_recovery(sb);
 
-	ext4_commit_super(sb, 1);
+	res = ext4_commit_super(sb, 1);
+	if (res)
+		return res < 0 ? res : -EIO;
 done:
 	if (test_opt(sb, DEBUG))
 		printk(KERN_INFO "[EXT4 FS bs=%lu, gc=%u, "
@@ -4324,8 +4327,13 @@ no_journal:
 		goto failed_mount4;
 	}
 
-	if (ext4_setup_super(sb, es, sb->s_flags & MS_RDONLY))
+	err = ext4_setup_super(sb, es, sb->s_flags & MS_RDONLY);
+	if (err < 0)
+		goto failed_mount4a;
+	if (err) {
 		sb->s_flags |= MS_RDONLY;
+		err = 0;
+	}
 
 	ext4_clamp_want_extra_isize(sb);
 
@@ -5286,8 +5294,10 @@ static int ext4_remount(struct super_block *sb, int *flags, char *data)
 			if (sbi->s_journal)
 				ext4_clear_journal_err(sb, es);
 			sbi->s_mount_state = le16_to_cpu(es->s_state);
-			if (ext4_setup_super(sb, es, 0)) {
-				err = -EROFS;
+			err = ext4_setup_super(sb, es, 0);
+			if (err) {
+				if (err > 0)
+					err = -EROFS;
 				goto restore_opts;
 			}
 			sb->s_flags &= ~MS_RDONLY;
