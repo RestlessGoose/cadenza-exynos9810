@@ -3098,10 +3098,12 @@ static int f2fs_recover_mount(struct f2fs_sb_info *sbi, bool retry,
 	struct super_block *sb = sbi->sb;
 	unsigned long flags = sb->s_flags;
 	bool readonly = f2fs_readonly(sb);
+	bool ro_bdev = bdev_read_only(sb->s_bdev);
 	bool orphans = is_set_ckpt_flags(sbi, CP_ORPHAN_PRESENT_FLAG);
 	bool clean = is_set_ckpt_flags(sbi, CP_UMOUNT_FLAG);
 	bool check_only = test_opt(sbi, DISABLE_ROLL_FORWARD);
 	bool retained = is_sbi_flag_set(sbi, SBI_CP_DISABLED);
+	bool do_fsync_recover = !retained && retry && !ro_bdev && !check_only;
 	bool recovered = orphans;
 #ifdef CONFIG_QUOTA
 	bool temporary_quota = false;
@@ -3112,11 +3114,15 @@ static int f2fs_recover_mount(struct f2fs_sb_info *sbi, bool retry,
 		clear_sbi_flag(sbi, SBI_POR_DOING);
 		return 0;
 	}
-	if (bdev_read_only(sb->s_bdev) &&
-	    (orphans || (!retained && !check_only && !clean)))
-		return -EROFS;
+	if (ro_bdev) {
+		if (orphans || (!retained && !check_only && !clean))
+			return -EROFS;
+		if (!retained && !check_only)
+			f2fs_msg(sb, KERN_INFO,
+				"write access unavailable, skipping recovery");
+	}
 
-	if (orphans || (!retained && !check_only && retry && !clean)) {
+	if (orphans || do_fsync_recover) {
 		err = f2fs_check_rw_quota_config(sb, flags & ~MS_RDONLY);
 		if (err)
 			return err;
@@ -3135,7 +3141,7 @@ static int f2fs_recover_mount(struct f2fs_sb_info *sbi, bool retry,
 	if (*need_fsck)
 		set_sbi_flag(sbi, SBI_NEED_FSCK);
 
-	if (!retained && (check_only || (retry && !clean))) {
+	if (do_fsync_recover || (!retained && check_only)) {
 		err = recover_fsync_data(sbi, check_only, &recovered);
 		if (err < 0) {
 			*need_fsck = true;
