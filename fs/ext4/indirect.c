@@ -132,8 +132,8 @@ static int ext4_block_to_path(struct inode *inode,
  *
  *	Function stops when it stumbles upon zero pointer (absent block)
  *		(pointer to last triple returned, *@err == 0)
- *	or when it gets an IO error reading an indirect block
- *		(ditto, *@err == -EIO)
+ *	or when it fails to read or validate an indirect block
+ *		(ditto, *@err < 0)
  *	or when it reads all @depth-1 indirect blocks successfully and finds
  *	the whole chain, all way to the data (returns %NULL, *err == 0).
  *
@@ -299,6 +299,33 @@ static int ext4_blks_to_allocate(Indirect *branch, int k, unsigned int blks,
 	return count;
 }
 
+/* Release only new blocks. The caller still owns branch[0].bh. */
+static void ext4_free_allocated_branch(handle_t *handle,
+				       struct ext4_allocation_request *ar,
+				       Indirect *branch, int indirect_blks,
+				       int allocated)
+{
+	while (allocated--) {
+		struct buffer_head *bh = NULL;
+		unsigned long count = 1;
+		int flags = 0;
+
+		if (allocated == indirect_blks) {
+			count = ar->len;
+			/* Delalloc data is still reserved, not charged. */
+			if (ar->flags & EXT4_MB_DELALLOC_RESERVED)
+				flags = EXT4_FREE_BLOCKS_NO_QUOT_UPDATE;
+		} else {
+			bh = branch[allocated + 1].bh;
+			if (bh)
+				flags = EXT4_FREE_BLOCKS_FORGET;
+		}
+		ext4_free_blocks(handle, ar->inode, bh,
+				 le32_to_cpu(branch[allocated].key), count,
+				 flags);
+	}
+}
+
 /**
  *	ext4_alloc_branch - allocate and set up a chain of blocks.
  *	@handle: handle for this transaction
@@ -349,6 +376,8 @@ static int ext4_alloc_branch(handle_t *handle,
 			goto failed;
 		}
 		branch[i].key = cpu_to_le32(new_blocks[i]);
+		if (i < indirect_blks)
+			branch[i + 1].bh = NULL;
 		if (i == 0)
 			continue;
 
@@ -385,19 +414,7 @@ static int ext4_alloc_branch(handle_t *handle,
 	}
 	return 0;
 failed:
-	for (; i >= 0; i--) {
-		/*
-		 * We want to ext4_forget() only freshly allocated indirect
-		 * blocks.  Buffer for new_blocks[i-1] is at branch[i].bh and
-		 * buffer at branch[0].bh is indirect block / inode already
-		 * existing before ext4_alloc_branch() was called.
-		 */
-		if (i > 0 && i != indirect_blks && branch[i].bh)
-			ext4_forget(handle, 1, ar->inode, branch[i].bh,
-				    branch[i].bh->b_blocknr);
-		ext4_free_blocks(handle, ar->inode, NULL, new_blocks[i],
-				 (i == indirect_blks) ? ar->len : 1, 0);
-	}
+	ext4_free_allocated_branch(handle, ar, branch, indirect_blks, i + 1);
 	return err;
 }
 
@@ -463,30 +480,22 @@ static int ext4_splice_branch(handle_t *handle,
 		jbd_debug(5, "splicing indirect only\n");
 		BUFFER_TRACE(where->bh, "call ext4_handle_dirty_metadata");
 		err = ext4_handle_dirty_metadata(handle, ar->inode, where->bh);
-		if (err)
-			goto err_out;
 	} else {
 		/*
 		 * OK, we spliced it into the inode itself on a direct block.
 		 */
-		ext4_mark_inode_dirty(handle, ar->inode);
+		err = ext4_mark_inode_dirty(handle, ar->inode);
 		jbd_debug(5, "splicing direct\n");
 	}
-	return err;
+	if (err) {
+		/* Clear the failed splice before releasing its blocks. */
+		memset(where->p, 0, (num ? 1 : ar->len) * sizeof(*where->p));
+		goto err_out;
+	}
+	return 0;
 
 err_out:
-	for (i = 1; i <= num; i++) {
-		/*
-		 * branch[i].bh is newly allocated, so there is no
-		 * need to revoke the block, which is why we don't
-		 * need to set EXT4_FREE_BLOCKS_METADATA.
-		 */
-		ext4_free_blocks(handle, ar->inode, where[i].bh, 0, 1,
-				 EXT4_FREE_BLOCKS_FORGET);
-	}
-	ext4_free_blocks(handle, ar->inode, NULL, le32_to_cpu(where[num].key),
-			 ar->len, 0);
-
+	ext4_free_allocated_branch(handle, ar, where, num, num + 1);
 	return err;
 }
 
@@ -562,7 +571,10 @@ int ext4_ind_map_blocks(handle_t *handle, struct inode *inode,
 		goto got_it;
 	}
 
-	/* Next simple case - plain lookup failed */
+	if (err)
+		goto cleanup;
+
+	/* Next simple case - plain lookup found a hole */
 	if ((flags & EXT4_GET_BLOCKS_CREATE) == 0) {
 		unsigned epb = inode->i_sb->s_blocksize / sizeof(u32);
 		int i;
@@ -583,17 +595,14 @@ int ext4_ind_map_blocks(handle_t *handle, struct inode *inode,
 		goto cleanup;
 	}
 
-	/* Failed read of indirect block */
-	if (err == -EIO)
-		goto cleanup;
-
 	/*
 	 * Okay, we need to do block allocation.
 	*/
 	if (ext4_has_feature_bigalloc(inode->i_sb)) {
 		EXT4_ERROR_INODE(inode, "Can't allocate blocks for "
 				 "non-extent mapped inodes with bigalloc");
-		return -EFSCORRUPTED;
+		err = -EFSCORRUPTED;
+		goto cleanup;
 	}
 
 	/* Set up for the direct block allocation */
