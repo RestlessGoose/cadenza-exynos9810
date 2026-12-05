@@ -558,13 +558,34 @@ static void backing(bool create, int value)
     uint32_t pin = 1, gc = UINT32_MAX;
     if (create)
         check(ftruncate(fd, 16 * MIB) == 0, "size sparse backing file");
-    check(ioctl(fd, PIN, &pin) == 0 && ioctl(fd, GET_PIN, &gc) == 0 && !gc, "pin and GC failure count");
+    errno = 0;
+    int pin_rc = ioctl(fd, PIN, &pin);
+    int pin_errno = errno;
+    errno = 0;
+    int get_pin_rc = ioctl(fd, GET_PIN, &gc);
+    int get_pin_errno = errno;
+    printf("PIN diagnostic: create=%d pin_rc=%d pin_errno=%d "
+           "get_pin_rc=%d get_pin_errno=%d gc=%u\n",
+           create, pin_rc, pin_errno,
+           get_pin_rc, get_pin_errno, gc);
+    check(pin_rc >= 0 && get_pin_rc == 0 &&
+          (uint32_t)pin_rc == gc &&
+          (!create || gc == 0),
+          "pin and GC failure count");
     pin = 0;
     check(ioctl(fd, PIN, &pin) == 0 && fsync(fd) == 0, "unpin");
+    gc = UINT32_MAX;
+    check(ioctl(fd, GET_PIN, &gc) == 0 && gc == 0,
+          "unpin resets GC failure count");
     close(fd);
     fd = open_file(name, O_RDWR);
     pin = 1;
-    check(ioctl(fd, PIN, &pin) == 0, "re-pin after reopening");
+    pin_rc = ioctl(fd, PIN, &pin);
+    gc = UINT32_MAX;
+    get_pin_rc = ioctl(fd, GET_PIN, &gc);
+    check(pin_rc >= 0 && get_pin_rc == 0 &&
+          (uint32_t)pin_rc == gc && gc == 0,
+          "re-pin after reopening starts with zero GC failures");
     check(fstat(fd, &st) == 0 && st.st_blocks * 512 < st.st_size, "backing remains sparse");
     if (create)
         check(st.st_blocks == 0, "new backing has no allocated data extents");
@@ -883,9 +904,31 @@ static void project_recovery(void)
     struct checkpoint stopped = dump_checkpoint(0);
     mount_test(0, NULL);
     fd = open_file("project/member", O_RDONLY | O_DIRECT);
-    check(get_project(fd).fsx_projid == new_id && query_quota(2, new_id, &new) &&
-          new.inodes == 1 && new.space == 2 * BS && query_quota(2, old_id, &old) &&
-          old.inodes == 1, "project and quota persisted without double charging");
+    struct stat st;
+    struct fsxattr recovered = get_project(fd);
+    errno = 0;
+    bool new_ok = query_quota(2, new_id, &new);
+    int new_errno = errno;
+    errno = 0;
+    bool old_ok = query_quota(2, old_id, &old);
+    int old_errno = errno;
+    check(fstat(fd, &st) == 0, "stat recovered project member");
+    printf("PROJECT diagnostic: actual_id=%u expected_id=%u size=%lld\n",
+           recovered.fsx_projid, new_id, (long long)st.st_size);
+    printf("PROJECT new: ok=%d errno=%d inodes=%llu space=%llu\n",
+           new_ok, new_errno,
+           (unsigned long long)new.inodes,
+           (unsigned long long)new.space);
+    printf("PROJECT old: ok=%d errno=%d inodes=%llu space=%llu\n",
+           old_ok, old_errno,
+           (unsigned long long)old.inodes,
+           (unsigned long long)old.space);
+    check(recovered.fsx_projid == new_id &&
+          !(recovered.fsx_xflags & FS_XFLAG_PROJINHERIT) &&
+          st.st_size == 2 * BS && new_ok &&
+          new.inodes == 1 && new.space == 2 * BS &&
+          old_ok && old.inodes == 1,
+          "project, size and quota persisted without double charging");
     read_page(fd, 0, 0x61);
     read_page(fd, BS, 0x62);
     close(fd);
@@ -894,6 +937,75 @@ static void project_recovery(void)
     else
         skip("fsync selected a newer checkpoint; project persistence verified, roll-forward not isolated");
     pass("native fsxattr project transfer, inheritance, quota accounting and persistence");
+
+    /* Metadata-only fsync recovery: no append, truncate, or i_size change. */
+    const unsigned meta_id = 24704;
+    struct quota meta_q = {0}, old_before_meta = {0};
+    fd = open_file("project/meta-only", O_RDWR | O_CREAT | O_EXCL);
+    check(get_project(fd).fsx_projid == old_id, "inherit old project on meta-only file");
+    write_page(fd, 0, 0x73);
+    check(fsync(fd) == 0 && ioctl(root, CP) == 0, "checkpoint meta-only fixture");
+    close(fd);
+    unmount_test();
+    struct checkpoint meta_before = dump_checkpoint(0);
+    mount_test(0, NULL);
+    check(query_quota(2, old_id, &old_before_meta) && old_before_meta.inodes == 2 &&
+          old_before_meta.space >= BS, "baseline old quota before meta-only transfer");
+    fd = open_file("project/meta-only", O_RDWR);
+    struct fsxattr meta_attr = get_project(fd);
+    meta_attr.fsx_projid = meta_id;
+    meta_attr.fsx_xflags &= ~FS_XFLAG_PROJINHERIT;
+    meta_attr.fsx_xflags |= FS_XFLAG_NODUMP;
+    check(ioctl(fd, FS_IOC_FSSETXATTR, &meta_attr) == 0, "metadata-only FS_IOC_FSSETXATTR");
+    check(fsync(fd) == 0, "fsync metadata-only project and flag update");
+    check(query_quota(2, meta_id, &meta_q) && meta_q.inodes == 1 && meta_q.space == BS &&
+          query_quota(2, old_id, &old) && old.inodes == old_before_meta.inodes - 1 &&
+          old.space == old_before_meta.space - BS,
+          "runtime quota reflects metadata-only transfer");
+    check(ioctl(root, SHUTDOWN, &shutdown) == 0, "no-sync shutdown after meta-only fsync");
+    close(fd);
+    unmount_test();
+    struct checkpoint meta_stopped = dump_checkpoint(0);
+    mount_test(0, NULL);
+    for (unsigned pass_idx = 0; pass_idx < 2; pass_idx++) {
+        fd = open_file("project/meta-only", O_RDONLY | O_DIRECT);
+        check(fstat(fd, &st) == 0, "stat recovered meta-only file");
+        struct fsxattr meta_rec = get_project(fd);
+        errno = 0;
+        bool meta_ok = query_quota(2, meta_id, &meta_q);
+        int meta_errno = errno;
+        errno = 0;
+        old_ok = query_quota(2, old_id, &old);
+        old_errno = errno;
+        printf("PROJECT meta-only pass=%u: actual_id=%u expected_id=%u xflags=%#x size=%lld\n",
+               pass_idx, meta_rec.fsx_projid, meta_id, meta_rec.fsx_xflags,
+               (long long)st.st_size);
+        printf("PROJECT meta-only quota: ok=%d errno=%d inodes=%llu space=%llu old_ok=%d old_errno=%d old_inodes=%llu old_space=%llu\n",
+               meta_ok, meta_errno,
+               (unsigned long long)meta_q.inodes,
+               (unsigned long long)meta_q.space,
+               old_ok, old_errno,
+               (unsigned long long)old.inodes,
+               (unsigned long long)old.space);
+        check(meta_rec.fsx_projid == meta_id &&
+              (meta_rec.fsx_xflags & FS_XFLAG_NODUMP) &&
+              !(meta_rec.fsx_xflags & FS_XFLAG_PROJINHERIT) &&
+              st.st_size == BS && meta_ok &&
+              meta_q.inodes == 1 && meta_q.space == BS &&
+              old_ok && old.inodes == old_before_meta.inodes - 1 &&
+              old.space == old_before_meta.space - BS,
+              "metadata-only project, flags, size and quota recovered and persisted");
+        read_page(fd, 0, 0x73);
+        close(fd);
+        if (pass_idx == 0) {
+            unmount_test();
+            mount_test(0, NULL);
+        }
+    }
+    if (meta_before.version == meta_stopped.version)
+        pass("metadata-only project transfer and flag update recovered from fsync without a newer checkpoint");
+    else
+        skip("fsync selected a newer checkpoint; metadata-only persistence verified, roll-forward not isolated");
 
     if (!access(compat_bin, X_OK)) {
         char target[1024];
@@ -1037,7 +1149,11 @@ static void cap_rejection(void)
     memset(buffer, 0x19, MIB);
     for (unsigned i = 0; i < 96; i++)
         check(pwrite(fd, buffer, MIB, (off_t)i * MIB) == MIB, "populate capped fixture");
-    check(fsync(fd) == 0 && ioctl(fd, PIN, &pin) == 0, "pin the cap fixture");
+    check(fsync(fd) == 0, "flush cap fixture");
+    int cap_pin_rc = ioctl(fd, PIN, &pin);
+    uint32_t cap_gc = UINT32_MAX;
+    check(cap_pin_rc >= 0 && ioctl(fd, GET_PIN, &cap_gc) == 0 &&
+          (uint32_t)cap_pin_rc == cap_gc, "pin the cap fixture");
     for (unsigned i = 0; i < 88; i++)
         check(fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
                         (off_t)i * MIB + BS, MIB - BS) == 0, "make holes in closed pinned segments");
@@ -1084,7 +1200,9 @@ static void pin_gc_race(void)
     check(ioctl(root, CP) == 0, "checkpoint GC pin victim");
     check(sys_set("gc_pin_file_thresh", "65535\n"), "keep fixture pinned across bounded trials");
     struct gc_range range = { .sync = 1, .start = first_extent(fd) / BS, .len = 1 };
-    check(ioctl(fd, PIN, &pin) == 0, "pin closed dirty GC victim");
+    int pin_rc = ioctl(fd, PIN, &pin);
+    check(pin_rc >= 0 && ioctl(fd, GET_PIN, &failures) == 0 &&
+          (uint32_t)pin_rc == failures, "pin closed dirty GC victim");
     uint64_t physical = first_extent(fd);
     int ret = ioctl(root, GC_RANGE, &range);
     check(ret == 0 || errno == EAGAIN || errno == ENODATA, "initial pinned victim GC outcome");
