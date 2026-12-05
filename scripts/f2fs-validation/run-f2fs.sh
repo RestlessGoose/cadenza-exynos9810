@@ -45,7 +45,8 @@ cleanup() {
             esac
         done
         [ -n "$live" ] || break
-        attempts=$((attempts + 1))
+        attempts=$((attempts \
+        1))
         if [ "$attempts" -ge 10 ]; then
             echo "FAIL cleanup: attached fixture retained at $work ($live)" | tee -a "$summary"
             return 1
@@ -74,7 +75,9 @@ context() {
     getprop ro.product.cpu.abilist
     df -k /data/local/tmp
     awk '$2 == "/data" { print "staging mount:", $0 }' /proc/self/mounts
-    for file in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor +                /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq +                /sys/class/power_supply/battery/temp; do
+    for file in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor \
+        /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq \
+        /sys/class/power_supply/battery/temp; do
         [ ! -r "$file" ] || printf '%s %s\n' "$file" "$(cat "$file" 2>/dev/null)"
     done
     for zone in /sys/class/thermal/thermal_zone*; do
@@ -104,7 +107,8 @@ for suite in $suites; do
         context > "$results/benchmark-context-before.txt" 2>&1
     fi
     status=0
-    timeout -k 8 "$seconds" "$here/f2fs-session" "$suite" "$work" "$here/f2fs-compat" +        > "$results/$suite.log" 2>&1 &
+    timeout -k 8 "$seconds" "$here/f2fs-session" "$suite" "$work" "$here/f2fs-compat" \
+        > "$results/$suite.log" 2>&1 &
     runner=$!
     wait "$runner" || status=$?
     runner=
@@ -119,7 +123,8 @@ for suite in $suites; do
         failed=1
         fixture=$(awk '/^Fixture device / { n=split($3, p, "/"); print p[n]; exit }' "$results/$suite.log")
         if [ -n "$fixture" ]; then
-            timeout -k 2 5 dmesg 2>&1 | grep -F "F2FS-fs ($fixture)" | tail -n 50 +                > "$results/$suite-dmesg.txt"
+            timeout -k 2 5 dmesg 2>&1 | grep -F "F2FS-fs ($fixture)" | tail -n 50 \
+        > "$results/$suite-dmesg.txt"
         fi
     else
         grep '^RESULT ' "$results/$suite.log" | tee -a "$summary"
