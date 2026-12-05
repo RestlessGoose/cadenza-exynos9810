@@ -2928,7 +2928,7 @@ int ext4_ext_remove_space(struct inode *inode, ext4_lblk_t start,
 	struct ext4_ext_path *path = NULL;
 	long long partial_cluster = 0;
 	handle_t *handle;
-	int i = 0, err = 0;
+	int i = 0, err = 0, stop_err;
 
 	ext_debug("truncate since %u to %u\n", start, end);
 
@@ -3166,9 +3166,8 @@ out:
 	path = NULL;
 	if (err == -EAGAIN)
 		goto again;
-	ext4_journal_stop(handle);
-
-	return err;
+	stop_err = ext4_journal_stop(handle);
+	return err ? err : stop_err;
 }
 
 /*
@@ -4888,7 +4887,7 @@ static long ext4_zero_range(struct file *file, loff_t offset,
 	handle_t *handle = NULL;
 	unsigned int max_blocks;
 	loff_t new_size = 0;
-	int ret = 0;
+	int ret = 0, stop_err;
 	int flags;
 	int credits;
 	int partial_begin, partial_end;
@@ -5021,17 +5020,20 @@ static long ext4_zero_range(struct file *file, loff_t offset,
 		if ((offset + len) > i_size_read(inode))
 			ext4_set_inode_flag(inode, EXT4_INODE_EOFBLOCKS);
 	}
-	ext4_mark_inode_dirty(handle, inode);
+	ret = ext4_mark_inode_dirty(handle, inode);
 
-	/* Zero out partial block at the edges of the range */
-	ret = ext4_zero_partial_blocks(handle, inode, offset, len);
+	/* Zero out partial blocks at the edges of the range. */
+	if (!ret)
+		ret = ext4_zero_partial_blocks(handle, inode, offset, len);
 	if (ret >= 0)
 		ext4_update_inode_fsync_trans(handle, inode, 1);
 
 	if (file->f_flags & O_SYNC)
 		ext4_handle_sync(handle);
 
-	ext4_journal_stop(handle);
+	stop_err = ext4_journal_stop(handle);
+	if (!ret)
+		ret = stop_err;
 out_dio:
 	ext4_inode_resume_unlocked_dio(inode);
 out_mutex:
@@ -5550,7 +5552,8 @@ ext4_ext_shift_extents(struct inode *inode, handle_t *handle,
 		if (!extent) {
 			EXT4_ERROR_INODE(inode, "unexpected hole at %lu",
 					 (unsigned long) *iterator);
-			return -EFSCORRUPTED;
+			ret = -EFSCORRUPTED;
+			goto out;
 		}
 		if (SHIFT == SHIFT_LEFT && *iterator >
 		    le32_to_cpu(extent->ee_block)) {
@@ -5602,7 +5605,7 @@ int ext4_collapse_range(struct inode *inode, loff_t offset, loff_t len)
 	handle_t *handle;
 	unsigned int credits;
 	loff_t new_size, ioffset;
-	int ret;
+	int ret, stop_err;
 
 	/*
 	 * We need to test this early because xfstests assumes that a
@@ -5719,11 +5722,14 @@ int ext4_collapse_range(struct inode *inode, loff_t offset, loff_t len)
 	if (IS_SYNC(inode))
 		ext4_handle_sync(handle);
 	inode->i_mtime = inode->i_ctime = ext4_current_time(inode);
-	ext4_mark_inode_dirty(handle, inode);
-	ext4_update_inode_fsync_trans(handle, inode, 1);
+	ret = ext4_mark_inode_dirty(handle, inode);
+	if (!ret)
+		ext4_update_inode_fsync_trans(handle, inode, 1);
 
 out_stop:
-	ext4_journal_stop(handle);
+	stop_err = ext4_journal_stop(handle);
+	if (!ret)
+		ret = stop_err;
 out_mmap:
 	up_write(&EXT4_I(inode)->i_mmap_sem);
 	ext4_inode_resume_unlocked_dio(inode);
