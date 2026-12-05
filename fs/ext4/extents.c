@@ -5983,41 +5983,21 @@ ext4_swap_extents(handle_t *handle, struct inode *inode1,
 		}
 		ex1 = path1[path1->p_depth].p_ext;
 		ex2 = path2[path2->p_depth].p_ext;
-		/* Do we have somthing to swap ? */
-		if (unlikely(!ex2 || !ex1))
+		if (unlikely(!ex2 || !ex1)) {
+			*erp = -ENODATA;
 			goto finish;
+		}
 
 		e1_blk = le32_to_cpu(ex1->ee_block);
 		e2_blk = le32_to_cpu(ex2->ee_block);
 		e1_len = ext4_ext_get_actual_len(ex1);
 		e2_len = ext4_ext_get_actual_len(ex2);
 
-		/* Hole handling */
+		/* The buffered caller copies or reverses a contiguous prefix. */
 		if (!in_range(lblk1, e1_blk, e1_len) ||
 		    !in_range(lblk2, e2_blk, e2_len)) {
-			ext4_lblk_t next1, next2;
-
-			/* if hole after extent, then go to next extent */
-			next1 = ext4_ext_next_allocated_block(path1);
-			next2 = ext4_ext_next_allocated_block(path2);
-			/* If hole before extent, then shift to that extent */
-			if (e1_blk > lblk1)
-				next1 = e1_blk;
-			if (e2_blk > lblk2)
-				next2 = e1_blk;
-			/* Do we have something to swap */
-			if (next1 == EXT_MAX_BLOCKS || next2 == EXT_MAX_BLOCKS)
-				goto finish;
-			/* Move to the rightest boundary */
-			len = next1 - lblk1;
-			if (len < next2 - lblk2)
-				len = next2 - lblk2;
-			if (len > count)
-				len = count;
-			lblk1 += len;
-			lblk2 += len;
-			count -= len;
-			goto repeat;
+			*erp = -ENODATA;
+			goto finish;
 		}
 
 		/* Prepare left boundary */

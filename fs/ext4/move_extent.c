@@ -440,6 +440,9 @@ repair_branches:
 				       " data will be lost.");
 		*err = -EIO;
 	}
+	/* Drop mappings installed for the swap before attempting a retry. */
+	block_invalidatepage(pagep[0], from,
+			     block_len_in_page << orig_inode->i_blkbits);
 	replaced_count -= repaired;
 	goto unlock_pages;
 }
