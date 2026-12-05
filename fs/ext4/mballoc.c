@@ -2881,15 +2881,34 @@ int ext4_mb_release(struct super_block *sb)
 	return 0;
 }
 
+/* Count only complete allocation clusters in the last group. */
+static ext4_grpblk_t ext4_trim_group_clusters(struct super_block *sb,
+					     ext4_group_t group)
+{
+	ext4_fsblk_t first = ext4_group_first_block_no(sb, group);
+	ext4_fsblk_t blocks = ext4_blocks_count(EXT4_SB(sb)->s_es);
+
+	if (first >= blocks)
+		return 0;
+
+	return min_t(ext4_fsblk_t, EXT4_CLUSTERS_PER_GROUP(sb),
+		     EXT4_B2C(EXT4_SB(sb), blocks - first));
+}
+
 static inline int ext4_issue_discard(struct super_block *sb,
 		ext4_group_t block_group, ext4_grpblk_t cluster, ext4_grpblk_t count_clusters,
 		unsigned long flags, struct bio **biop)
 {
+	ext4_grpblk_t group_clusters = ext4_trim_group_clusters(sb, block_group);
 	ext4_fsblk_t discard_block, count;
 
+	if (cluster < 0 || cluster >= group_clusters || count_clusters <= 0 ||
+	    count_clusters > group_clusters - cluster)
+		return -EINVAL;
+
 	/* Both the starting offset and length are in allocation clusters. */
-	discard_block = (EXT4_C2B(EXT4_SB(sb), cluster) +
-			 ext4_group_first_block_no(sb, block_group));
+	discard_block = EXT4_C2B(EXT4_SB(sb), (ext4_fsblk_t)cluster) +
+			ext4_group_first_block_no(sb, block_group);
 	count = EXT4_C2B(EXT4_SB(sb), (ext4_fsblk_t)count_clusters);
 	trace_ext4_discard_blocks(sb,
 			(unsigned long long) discard_block, count);
@@ -5290,20 +5309,6 @@ __acquires(bitlock)
 	ext4_lock_group(sb, group);
 	mb_free_blocks(NULL, e4b, start, ex.fe_len, true);
 	return ret;
-}
-
-/* Count only complete allocation clusters in the last group. */
-static ext4_grpblk_t ext4_trim_group_clusters(struct super_block *sb,
-					     ext4_group_t group)
-{
-	ext4_fsblk_t first = ext4_group_first_block_no(sb, group);
-	ext4_fsblk_t blocks = ext4_blocks_count(EXT4_SB(sb)->s_es);
-
-	if (first >= blocks)
-		return 0;
-
-	return min_t(ext4_fsblk_t, EXT4_CLUSTERS_PER_GROUP(sb),
-		     EXT4_B2C(EXT4_SB(sb), blocks - first));
 }
 
 /* Scan the requested half-open interval in group-relative clusters. */
