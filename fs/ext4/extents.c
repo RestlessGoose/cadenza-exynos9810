@@ -1028,7 +1028,7 @@ err:
  */
 static int ext4_ext_insert_index(handle_t *handle, struct inode *inode,
 				 struct ext4_ext_path *curp,
-				 int logical, ext4_fsblk_t ptr)
+				 int logical, ext4_fsblk_t ptr, bool *linked)
 {
 	struct ext4_extent_idx *ix;
 	int len, err;
@@ -1080,6 +1080,7 @@ static int ext4_ext_insert_index(handle_t *handle, struct inode *inode,
 	ix->ei_block = cpu_to_le32(logical);
 	ext4_idx_store_pblock(ix, ptr);
 	le16_add_cpu(&curp->p_hdr->eh_entries, 1);
+	*linked = true;
 
 	if (unlikely(ix > EXT_LAST_INDEX(curp->p_hdr))) {
 		EXT4_ERROR_INODE(inode, "ix > EXT_LAST_INDEX!");
@@ -1109,7 +1110,7 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 {
 	struct buffer_head *bh = NULL;
 	struct buffer_head *new_bhs[EXT4_MAX_EXTENT_DEPTH] = {};
-	bool bh_locked = false;
+	bool bh_locked = false, linked = false;
 	gfp_t gfp = GFP_NOFS;
 	int depth = ext_depth(inode);
 	struct ext4_extent_header *neh;
@@ -1327,7 +1328,7 @@ static int ext4_ext_split(handle_t *handle, struct inode *inode,
 
 	/* insert new index */
 	err = ext4_ext_insert_index(handle, inode, path + at,
-				    le32_to_cpu(border), newblock);
+				    le32_to_cpu(border), newblock, &linked);
 
 cleanup:
 	if (bh_locked)
@@ -1335,8 +1336,8 @@ cleanup:
 	for (i = 0; i < depth - at; i++)
 		brelse(new_bhs[i]);
 
-	if (err) {
-		/* free all allocated blocks in error case */
+	if (err && !linked) {
+		/* Only unlinked blocks can be returned to the allocator. */
 		for (i = 0; i < depth; i++) {
 			if (!ablocks[i])
 				continue;
@@ -1358,9 +1359,10 @@ cleanup:
  *   just created block
  */
 static int ext4_ext_grow_indepth(handle_t *handle, struct inode *inode,
-				 unsigned int flags)
+				 unsigned int flags, unsigned int gb_flags)
 {
 	struct ext4_extent_header *neh;
+	struct ext4_iloc iloc;
 	struct buffer_head *bh;
 	ext4_fsblk_t newblock, goal = 0;
 	struct ext4_super_block *es = EXT4_SB(inode->i_sb)->s_es;
@@ -1382,7 +1384,7 @@ static int ext4_ext_grow_indepth(handle_t *handle, struct inode *inode,
 
 	bh = sb_getblk_gfp(inode->i_sb, newblock, __GFP_MOVABLE | GFP_NOFS);
 	if (unlikely(!bh)) {
-		err = -ENOMEM;
+		err = gb_flags & EXT4_EX_NOFAIL ? -EIO : -ENOMEM;
 		goto free_block;
 	}
 	lock_buffer(bh);
@@ -1416,6 +1418,11 @@ static int ext4_ext_grow_indepth(handle_t *handle, struct inode *inode,
 	if (err)
 		goto out;
 
+	/* Reserve the inode buffer before making it point at the new node. */
+	err = ext4_reserve_inode_write(handle, inode, &iloc);
+	if (err)
+		goto out;
+
 	/* Update top-level index: num,max,pointer */
 	neh = ext_inode_hdr(inode);
 	neh->eh_entries = cpu_to_le16(1);
@@ -1432,11 +1439,12 @@ static int ext4_ext_grow_indepth(handle_t *handle, struct inode *inode,
 		  ext4_idx_pblock(EXT_FIRST_INDEX(neh)));
 
 	le16_add_cpu(&neh->eh_depth, 1);
-	ext4_mark_inode_dirty(handle, inode);
+	err = ext4_mark_iloc_dirty(handle, inode, &iloc);
+	brelse(bh);
+	return err;
+
 out:
 	brelse(bh);
-	if (!err)
-		return 0;
 free_block:
 	ext4_free_blocks(handle, inode, NULL, newblock, 1,
 			 EXT4_FREE_BLOCKS_METADATA | EXT4_FREE_BLOCKS_FORGET);
@@ -1486,7 +1494,7 @@ repeat:
 			err = PTR_ERR(path);
 	} else {
 		/* tree is full, time to grow in depth */
-		err = ext4_ext_grow_indepth(handle, inode, mb_flags);
+		err = ext4_ext_grow_indepth(handle, inode, mb_flags, gb_flags);
 		if (err)
 			goto out;
 
@@ -2034,10 +2042,12 @@ out:
  * inserts requested extent as new one into the tree,
  * creating a new leaf in the no-space case. The caller owns *ppath.
  * Growing or splitting the tree may replace it or clear it on error.
+ * When supplied, *inserted records whether the new range became reachable.
  */
 int ext4_ext_insert_extent(handle_t *handle, struct inode *inode,
 				struct ext4_ext_path **ppath,
-				struct ext4_extent *newext, int gb_flags)
+				struct ext4_extent *newext, int gb_flags,
+				bool *inserted)
 {
 	struct ext4_ext_path *path = *ppath;
 	struct ext4_extent_header *eh;
@@ -2048,6 +2058,8 @@ int ext4_ext_insert_extent(handle_t *handle, struct inode *inode,
 	ext4_lblk_t next;
 	int mb_flags = 0, unwritten;
 
+	if (inserted)
+		*inserted = false;
 	if (gb_flags & EXT4_GET_BLOCKS_DELALLOC_RESERVE)
 		mb_flags |= EXT4_MB_DELALLOC_RESERVED;
 	if (unlikely(ext4_ext_get_actual_len(newext) == 0)) {
@@ -2239,6 +2251,8 @@ has_space:
 	nearex->ee_len = newext->ee_len;
 
 merge:
+	if (inserted)
+		*inserted = true;
 	/* try to merge extents */
 	if (!(gb_flags & EXT4_GET_BLOCKS_PRE_IO))
 		ext4_ext_try_to_merge(handle, inode, path, nearex);
@@ -3285,6 +3299,7 @@ static int ext4_split_extent_at(handle_t *handle,
 	struct ext4_extent *ex2 = NULL;
 	unsigned int ee_len, depth;
 	int err = 0, restore_err;
+	bool inserted;
 
 	BUG_ON((split_flag & (EXT4_EXT_DATA_VALID1 | EXT4_EXT_DATA_VALID2)) ==
 	       (EXT4_EXT_DATA_VALID1 | EXT4_EXT_DATA_VALID2));
@@ -3349,7 +3364,10 @@ static int ext4_split_extent_at(handle_t *handle,
 	if (split_flag & EXT4_EXT_MARK_UNWRIT2)
 		ext4_ext_mark_unwritten(ex2);
 
-	err = ext4_ext_insert_extent(handle, inode, ppath, &newex, flags);
+	err = ext4_ext_insert_extent(handle, inode, ppath, &newex, flags,
+				     &inserted);
+	if (inserted)
+		goto out;
 	if (err != -ENOSPC && err != -EDQUOT && err != -ENOMEM)
 		goto out;
 	if (ext4_handle_valid(handle) && is_handle_aborted(handle))
@@ -3507,7 +3525,7 @@ static int ext4_split_extent(handle_t *handle,
 			goto out;
 	}
 
-	ext4_ext_show_leaf(inode, path);
+	ext4_ext_show_leaf(inode, *ppath);
 out:
 	return err ? err : allocated;
 }
@@ -4414,7 +4432,8 @@ int ext4_ext_map_blocks(handle_t *handle, struct inode *inode,
 	struct ext4_extent newex, *ex, *ex2;
 	struct ext4_sb_info *sbi = EXT4_SB(inode->i_sb);
 	ext4_fsblk_t newblock = 0;
-	int free_on_err = 0, err = 0, depth, ret;
+	int err = 0, depth, ret;
+	bool free_on_err = false, inserted = false;
 	unsigned int allocated = 0, offset = 0;
 	unsigned int allocated_clusters = 0;
 	struct ext4_allocation_request ar;
@@ -4612,7 +4631,7 @@ int ext4_ext_map_blocks(handle_t *handle, struct inode *inode,
 		goto out2;
 	ext_debug("allocate new block: goal %llu, found %llu/%u\n",
 		  ar.goal, newblock, allocated);
-	free_on_err = 1;
+	free_on_err = true;
 	allocated_clusters = ar.len;
 	ar.len = EXT4_C2B(sbi, ar.len) - offset;
 	if (ar.len > allocated)
@@ -4634,9 +4653,9 @@ got_allocated_blocks:
 					 path, ar.len);
 	if (!err)
 		err = ext4_ext_insert_extent(handle, inode, &path,
-					     &newex, flags);
+					     &newex, flags, &inserted);
 
-	if (err && free_on_err) {
+	if (err && free_on_err && !inserted) {
 		int fb_flags = flags & EXT4_GET_BLOCKS_DELALLOC_RESERVE ?
 			EXT4_FREE_BLOCKS_NO_QUOT_UPDATE : 0;
 		/* free data blocks we just allocated */
