@@ -263,8 +263,13 @@ static int recover_inode(struct inode *inode, struct page *page)
 	inode->i_mtime.tv_nsec = le32_to_cpu(raw->i_mtime_nsec);
 
 	F2FS_I(inode)->i_advise = raw->i_advise;
+	fi->i_flags = (le32_to_cpu(raw->i_flags) & ~FS_PROJINHERIT_FL) |
+		      (fi->i_flags & FS_PROJINHERIT_FL);
+	f2fs_set_inode_flags(inode);
 
 	recover_inline_flags(inode, raw);
+
+	f2fs_mark_inode_dirty_sync(inode, true);
 
 	if (file_enc_name(inode))
 		name = "<encrypted>";
