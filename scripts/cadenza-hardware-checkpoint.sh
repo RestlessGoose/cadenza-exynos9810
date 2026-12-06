@@ -79,7 +79,11 @@ case "$suffix" in
 esac
 remote_abi=$staging
 for item in ext4-session ext4-compat run-ext4.sh; do
-	"$adb" push "$local_abi/$item" "$remote_abi/$item"
+	local_path=$local_abi/$item
+	case "$adb" in
+		*.[eE][xX][eE]) local_path=$(wslpath -w "$local_path") ;;
+	esac
+	"$adb" push "$local_path" "$remote_abi/$item"
 done
 "$adb" shell -T "chmod 700 $remote_abi/ext4-session $remote_abi/ext4-compat $remote_abi/run-ext4.sh"
 abi=0
