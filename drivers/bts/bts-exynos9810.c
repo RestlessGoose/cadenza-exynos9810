@@ -13,6 +13,7 @@
 #include <linux/init.h>
 #include <linux/dma-mapping.h>
 #include <linux/pm_qos.h>
+#include <linux/math64.h>
 #include <linux/suspend.h>
 #include <linux/syscore_ops.h>
 #include <linux/debugfs.h>
@@ -1690,19 +1691,20 @@ void bts_update_bw(enum bts_bw_type type, struct bts_bw bw)
 	static struct bts_bw ip_bw[BTS_BW_MAX];
 	unsigned int mif_freq;
 	unsigned int int_freq;
-	unsigned int total_bw = 0;
-	unsigned int bw_r = 0;
-	unsigned int bw_w = 0;
-	unsigned int int_bw = 0;
+	unsigned int mif_util, int_util;
+	u64 total_bw;
+	u64 bw_r = 0;
+	u64 bw_w = 0;
+	u64 int_bw = 0;
 	int i;
 
 	if (type >= BTS_BW_MAX)
 		return;
+	mutex_lock(&media_mutex);
 	if (ip_bw[type].peak == bw.peak
 	    && ip_bw[type].read == bw.read
 	    && ip_bw[type].write == bw.write)
-		return;
-	mutex_lock(&media_mutex);
+		goto out;
 
 	ip_bw[type] = bw;
 	for (i = 0; i < BTS_BW_MAX; i++) {
@@ -1717,19 +1719,24 @@ void bts_update_bw(enum bts_bw_type type, struct bts_bw bw)
 	if (int_bw < (bw_r / NUM_CHANNEL))
 		int_bw = bw_r / NUM_CHANNEL;
 
-	/* MIF minimum frequency calculation as per BTS guide */
-	mif_freq = total_bw * 100 / BUS_WIDTH / exynos_mif_util;
-	int_freq = int_bw * 100 / BUS_WIDTH / exynos_int_util;
+	/* Read each writable utilization factor once and handle zero. */
+	mif_util = READ_ONCE(exynos_mif_util) ?: MIF_UTIL;
+	int_util = READ_ONCE(exynos_int_util) ?: INT_UTIL;
+	mif_freq = min_t(u64, div_u64(total_bw * 100 / BUS_WIDTH, mif_util),
+			 INT_MAX);
+	int_freq = min_t(u64, div_u64(int_bw * 100 / BUS_WIDTH, int_util),
+			 INT_MAX);
 
 	pm_qos_update_request(&exynos_mif_bts_qos, mif_freq);
 	pm_qos_update_request(&exynos_int_bts_qos, int_freq);
 
 	BTS_DBG("[BTS] BW(KB/s): type%i bw %up %ur %uw, \
-		int %u total %u, read %u, write %u, \
+		int %llu total %llu, read %llu, write %llu, \
 		freq(Khz): mif %u, int %u\n",
 		type, bw.peak, bw.read, bw.write, int_bw, total_bw,
 		bw_r, bw_w, mif_freq, int_freq);
 
+out:
 	mutex_unlock(&media_mutex);
 }
 
