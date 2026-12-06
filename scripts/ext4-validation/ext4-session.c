@@ -792,6 +792,18 @@ static void abi_suite(const char *compat)
 	unmount_image();
 	mount_image(0);
 	fd = old_file("abi", O_RDONLY);
+	if (status == 0) {
+		struct fsxattr after;
+		int after_flags;
+
+		require(!ioctl(fd, FS_IOC_GETFLAGS, &after_flags) &&
+			!ioctl(fd, FS_IOC_FSGETXATTR, &after) &&
+			after_flags == (flags ^ FS_NODUMP_FL) &&
+			after.fsx_xflags == (fsx.fsx_xflags ^ FS_XFLAG_NODUMP) &&
+			after.fsx_projid == fsx.fsx_projid,
+			"persistent AArch32 FSSETXATTR verified natively");
+		puts("PASS native verification of persistent AArch32 FSSETXATTR");
+	}
 	require(fgetxattr(fd, "user.cadenza", attr, sizeof(attr)) == 5 &&
 		!memcmp(attr, "probe", 5) &&
 		fgetxattr(fd, "system.posix_acl_access", attr, sizeof(attr)) == (ssize_t)sizeof(acl) &&
