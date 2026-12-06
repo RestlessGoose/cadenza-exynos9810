@@ -35,90 +35,66 @@
 
 #define FSYS0	0
 
-static unsigned int ect_find_constraint_freq(struct ect_minlock_domain *ect_domain,
-					unsigned int freq)
-{
-	unsigned int i;
-
-	for (i =0; i < ect_domain->num_of_level; i++)
-		if (ect_domain->level[i].main_frequencies == freq) break;
-
-	return ect_domain->level[i].sub_frequencies;
-}
-
-static int exynos9810_int_constraint_parse(struct exynos_devfreq_data *data,
-		unsigned int min_freq, unsigned int max_freq)
-{
-	int i;
-	int use_level = 0;
-	int const_flag = 1;
-	void *min_block;
-	void *dvfs_block;
-	struct ect_dvfs_domain *dvfs_domain;
-	struct ect_minlock_domain *ect_domain;
 #ifdef CONFIG_EXYNOS_DVFS_MANAGER
-	struct exynos_dm_freq *const_table;
-#endif
-	dvfs_block = ect_get_block(BLOCK_DVFS);
-	if (dvfs_block == NULL)
-		return -ENODEV;
+static int exynos9810_int_constraint_parse(struct exynos_devfreq_data *data)
+{
+	struct ect_minlock_domain *domain;
+	struct exynos_dm_constraint *constraint;
+	struct exynos_dm_freq *table;
+	unsigned int count = 0;
+	int i, j;
 
-	dvfs_domain = ect_dvfs_get_domain(dvfs_block, "dvfs_int");
-	if (dvfs_domain == NULL)
-		return -ENODEV;
-
-	min_block = ect_get_block(BLOCK_MINLOCK);
-	if (min_block == NULL) {
-		dev_info(data->dev, "There is not a min block in ECT\n");
-		const_flag = 0;
+	domain = ect_minlock_get_domain(ect_get_block(BLOCK_MINLOCK),
+					"dvfs_int");
+	if (!domain) {
+		dev_info(data->dev, "No INT MINLOCK domain in ECT\n");
+		return 0;
 	}
 
-	ect_domain = ect_minlock_get_domain(min_block, "dvfs_int");
-	if (ect_domain == NULL) {
-		dev_info(data->dev, "There is not a domain in min block\n");
-		const_flag = 0;
-	}
+	constraint = devm_kzalloc(data->dev, sizeof(*constraint), GFP_KERNEL);
+	if (!constraint)
+		return -ENOMEM;
 
-#ifdef CONFIG_EXYNOS_DVFS_MANAGER
-	if(const_flag) {
-		data->constraint[FSYS0] = kzalloc(sizeof(struct exynos_dm_constraint), GFP_KERNEL);
-		if (data->constraint[FSYS0] == NULL) {
-			dev_err(data->dev, "failed to allocate constraint\n");
-			return -ENOMEM;
-		}
+	table = devm_kcalloc(data->dev, data->max_state, sizeof(*table),
+			    GFP_KERNEL);
+	if (!table)
+		return -ENOMEM;
 
-		const_table = kzalloc(sizeof(struct exynos_dm_freq) * ect_domain->num_of_level, GFP_KERNEL);
-		if (const_table == NULL) {
-			dev_err(data->dev, "failed to allocate constraint\n");
-			kfree(data->constraint[FSYS0]);
-			return -ENOMEM;
-		}
+	for (i = 0; i < data->max_state; i++) {
+		unsigned int freq = data->opp_list[i].freq;
 
-		data->constraint[FSYS0]->guidance = true;
-		data->constraint[FSYS0]->constraint_type = CONSTRAINT_MIN;
-		data->constraint[FSYS0]->constraint_dm_type = DM_FSYS0;
-		data->constraint[FSYS0]->table_length = ect_domain->num_of_level;
-		data->constraint[FSYS0]->freq_table = const_table;
-	}
-#endif
-
-	for (i = 0; i < dvfs_domain->num_of_level; i++) {
-		if (data->opp_list[i].freq > max_freq ||
-				data->opp_list[i].freq < min_freq)
+		if (freq < data->min_freq || freq > data->max_freq)
 			continue;
 
-#ifdef CONFIG_EXYNOS_DVFS_MANAGER
-		if (const_flag) {
-			const_table[use_level].master_freq = data->opp_list[i].freq;
-			const_table[use_level].constraint_freq
-				= ect_find_constraint_freq(ect_domain, data->opp_list[i].freq);
+		for (j = 0; j < domain->num_of_level; j++) {
+			if (domain->level[j].main_frequencies == freq)
+				break;
 		}
-#endif
-		use_level++;
+
+		if (j == domain->num_of_level) {
+			dev_err(data->dev, "No FSYS0 MINLOCK row for INT %u kHz\n",
+				freq);
+			return -EINVAL;
+		}
+
+		table[count].master_freq = freq;
+		table[count].constraint_freq = domain->level[j].sub_frequencies;
+		count++;
 	}
+
+	if (!count)
+		return -EINVAL;
+
+	constraint->guidance = true;
+	constraint->constraint_type = CONSTRAINT_MIN;
+	constraint->constraint_dm_type = DM_FSYS0;
+	constraint->table_length = count;
+	constraint->freq_table = table;
+	data->constraint[FSYS0] = constraint;
 
 	return 0;
 }
+#endif
 
 static int exynos9810_devfreq_int_cmu_dump(struct exynos_devfreq_data *data)
 {
@@ -184,7 +160,7 @@ static int exynos9810_devfreq_int_init_freq_table(struct exynos_devfreq_data *da
 	unsigned long tmp_max, tmp_min;
 	struct dev_pm_opp *target_opp;
 	u32 flags = 0;
-	int i, ret;
+	int i;
 
 	max_freq = (u32)cal_dfs_get_max_freq(data->dfs_id);
 	if (!max_freq) {
@@ -250,14 +226,11 @@ static int exynos9810_devfreq_int_init_freq_table(struct exynos_devfreq_data *da
 	data->devfreq_profile.initial_freq = cal_dfs_get_boot_freq(data->dfs_id);
 	data->devfreq_profile.suspend_freq = cal_dfs_get_resume_freq(data->dfs_id);
 
-	ret = exynos9810_int_constraint_parse(data, min_freq, max_freq);
-	if (ret) {
-		dev_err(data->dev, "failed to parse constraint table\n");
-		return -EINVAL;
-	}
-
-
+#ifdef CONFIG_EXYNOS_DVFS_MANAGER
+	return exynos9810_int_constraint_parse(data);
+#else
 	return 0;
+#endif
 }
 
 static int exynos9810_devfreq_int_get_status(struct exynos_devfreq_data *data)
