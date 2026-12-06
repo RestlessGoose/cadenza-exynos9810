@@ -12,15 +12,7 @@ show_file()
 kernel_errors()
 {
 	printf '\n[Kernel events in retained dmesg]\n'
-	if ! messages=$(dmesg 2>/dev/null); then
-		printf 'dmesg unavailable\n'
-		return
-	fi
-	if [ -z "$messages" ]; then
-		printf 'dmesg empty\n'
-		return
-	fi
-	printf '%s\n' "$messages" | awk -v daily="$daily" '
+	dmesg 2>/dev/null | awk -v daily="$daily" '
 		NR == 1 { first = $0; sub(/\].*/, "]", first) }
 		{ line = tolower($0); last = $0 }
 		line ~ /warning:|kernel bug|oops:|kernel panic|call trace:|rcu.*stall|watchdog.*lockup|pm:.*(failed|early wake)/ { warnings++; report=1 }
@@ -80,14 +72,9 @@ if [ "$daily" -eq 1 ]; then
 	if command -v dumpsys >/dev/null 2>&1; then
 		dumpsys -t 5 battery 2>/dev/null | awk '
 			/^[[:space:]]*(Charge counter|level|scale|temperature|voltage|status):/ { print }'
-		if aggregates=$(dumpsys -t 5 batterystats 2>/dev/null); then
-			printf '%s\n' "$aggregates" | awk '
-				/^[[:space:]]*(Start clock time|Start count|Time on battery|Time on battery screen off|Total run time|Screen on|Screen doze):/ { print; found=1 }
-				END { if (!found) print "No recognized battery aggregates" }'
-		else
-			printf 'batterystats unavailable\n'
-		fi
-		unset aggregates
+		dumpsys -t 5 batterystats 2>/dev/null | awk '
+			/^[[:space:]]*(Start clock time|Start count|Time on battery|Time on battery screen off|Total run time|Screen on|Screen doze):/ { print; found=1 }
+			END { if (!found) print "No recognized battery aggregates" }'
 	fi
 else
 	show_file /proc/version
