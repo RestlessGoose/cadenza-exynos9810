@@ -35,8 +35,8 @@ the Clang bin directory.
 
 All kernel builds use out/. Command-line builds
 keep the template's original permissive boot arguments unless --selinux is
-specified. The wizard defaults to enforcing. Incompatible or unrecognized
-build state in out/ is cleaned automatically. -c and --clean always run
+specified. The wizard defaults to enforcing. Existing build objects are
+preserved unless -c or --clean is explicitly selected. These options run
 Kbuild mrproper in out/ first. Other build directories are left alone.
 Set JOBS to override the number of parallel build jobs.
 EOF
@@ -221,7 +221,7 @@ generate_config() {
 configure() {
     stage=configuration
     local config=$out/.config state=$out/.cadenza-build
-    local inputs previous_config= current_config reason= temp
+    local inputs previous_config= current_config temp
 
     [[ ! -L $config && ! -L $state ]] || die "refusing a symlink for build configuration or state"
     inputs=$(build_inputs | sha256sum) || die "cannot identify build inputs"
@@ -231,29 +231,24 @@ configure() {
     fi
 
     if [[ $clean == true ]]; then
-        reason="clean build requested"
-    elif legacy_output; then
-        reason="obsolete scheduler or workload-hotplug artifacts"
+        clean_output "clean build requested"
+        generate_config
     elif [[ -f $state && -n $previous_config ]] &&
          [[ $(<"$state") == "$inputs ${previous_config%% *}" ]]; then
         "${kmake[@]}" olddefconfig
         current_config=$(sha256sum < "$config")
         if [[ $current_config != "$previous_config" ]]; then
-            reason="Kconfig changed the effective configuration"
+            log "Kconfig changed; preserving existing build objects"
         fi
-    elif [[ -n $(find "$out" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
-        reason="unrecognized or incompatible build configuration"
-    fi
-
-    if [[ -n $reason ]]; then
-        clean_output "$reason"
-        generate_config
-    elif [[ ! -s $config ]]; then
+    else
+        if [[ -n $(find "$out" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
+            log "Build inputs changed or state unrecognized; refreshing configuration without cleaning"
+        fi
         generate_config
     fi
 
     if legacy_output; then
-        die "obsolete scheduler or workload-hotplug state remains in $out"
+        log "Warning: obsolete scheduler or workload-hotplug artifacts detected; preserving output as requested"
     fi
     local option
     for option in SCHED_EMS SCHED_USE_FLUID_RT CGROUP_SCHEDTUNE ARM_EXYNOS_ACME \
@@ -426,7 +421,7 @@ ask() {
 }
 
 wizard() {
-    local kernel branch answer= build_kind='Incremental if compatible' thinlto=Off logs=Off
+    local kernel branch answer= build_kind='Incremental' thinlto=Off logs=Off
     kernel=$(awk -F '[[:space:]]*=[[:space:]]*' '
         $1 == "VERSION" { major = $2 }
         $1 == "PATCHLEVEL" { minor = $2 }
