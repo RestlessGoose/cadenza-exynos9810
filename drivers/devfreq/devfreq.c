@@ -129,22 +129,17 @@ static void devfreq_set_freq_table(struct devfreq *devfreq)
 	rcu_read_unlock();
 }
 
-/**
- * devfreq_update_status() - Update statistics of devfreq behavior
- * @devfreq:	the devfreq instance
- * @freq:	the update target frequency
- */
-int devfreq_update_status(struct devfreq *devfreq, unsigned long freq)
+static int devfreq_account_locked(struct devfreq *devfreq, unsigned long freq)
 {
-	int lev, prev_lev = 0, ret = 0;
-	unsigned long cur_time;
+	unsigned long cur_time = jiffies;
+	unsigned int states = devfreq->profile->max_state;
+	int lev, prev_lev, ret = 0;
 
-	lockdep_assert_held(&devfreq->lock);
-	cur_time = jiffies;
-
-	/* Immediately exit if previous_freq is not initialized yet. */
+	lockdep_assert_held(&devfreq->stats_lock);
 	if (!devfreq->previous_freq)
 		goto out;
+	if (!devfreq->time_in_state || !devfreq->trans_table)
+		return -ENODATA;
 
 	prev_lev = devfreq_get_freq_level(devfreq, devfreq->previous_freq);
 	if (prev_lev < 0) {
@@ -152,29 +147,38 @@ int devfreq_update_status(struct devfreq *devfreq, unsigned long freq)
 		goto out;
 	}
 
-	devfreq->time_in_state[prev_lev] +=
-			 cur_time - devfreq->last_stat_updated;
-
-	lev = devfreq_get_freq_level(devfreq, freq);
-	if (lev < 0) {
-		ret = lev;
-		goto out;
-	}
-
+	devfreq->time_in_state[prev_lev] += cur_time - devfreq->last_stat_updated;
 	if (freq != devfreq->previous_freq) {
-		prev_lev = devfreq_get_freq_level(devfreq,
-						devfreq->previous_freq);
-		if (prev_lev && prev_lev < 0) {
-			pr_err("DEVFREQ: invalid index to update status\n");
-			return -EINVAL;
+		lev = devfreq_get_freq_level(devfreq, freq);
+		if (lev < 0) {
+			ret = lev;
+			goto out;
 		}
-		devfreq->trans_table[(prev_lev *
-				devfreq->profile->max_state) + lev]++;
+		devfreq->trans_table[prev_lev * states + lev]++;
 		devfreq->total_trans++;
 	}
 
 out:
 	devfreq->last_stat_updated = cur_time;
+	return ret;
+}
+
+/**
+ * devfreq_update_status() - Record an applied frequency and its statistics
+ * @devfreq: the devfreq instance
+ * @freq: the frequency returned by the successful target callback
+ */
+int devfreq_update_status(struct devfreq *devfreq, unsigned long freq)
+{
+	int ret = 0;
+
+	/* DM may scale a dependency without holding its devfreq mutex. */
+	mutex_lock(&devfreq->stats_lock);
+	if (devfreq->profile->freq_table)
+		ret = devfreq_account_locked(devfreq, freq);
+	WRITE_ONCE(devfreq->previous_freq, freq);
+	mutex_unlock(&devfreq->stats_lock);
+
 	return ret;
 }
 EXPORT_SYMBOL(devfreq_update_status);
@@ -252,12 +256,8 @@ static int devfreq_frequency_scaler(enum exynos_dm_type dm_type,
 	if (err)
 		return err;
 
-	if (devfreq->profile->freq_table)
-		if (devfreq_update_status(devfreq, freq))
-			dev_err(&devfreq->dev,
-				"Couldn't update frequency transition information.\n");
-
-	devfreq->previous_freq = freq;
+	if (devfreq_update_status(devfreq, freq))
+		dev_err(&devfreq->dev, "Couldn't update frequency transition information.\n");
 
 err_out:
 	return err;
@@ -380,12 +380,8 @@ int update_devfreq(struct devfreq *devfreq)
 	freqs.new = freq;
 	devfreq_notify_transition(devfreq, &freqs, DEVFREQ_POSTCHANGE);
 
-	if (devfreq->profile->freq_table)
-		if (devfreq_update_status(devfreq, freq))
-			dev_err(&devfreq->dev,
-				"Couldn't update frequency transition information.\n");
-
-	devfreq->previous_freq = freq;
+	if (devfreq_update_status(devfreq, freq))
+		dev_err(&devfreq->dev, "Couldn't update frequency transition information.\n");
 #endif
 	return err;
 }
@@ -468,8 +464,10 @@ void devfreq_monitor_suspend(struct devfreq *devfreq)
 		return;
 	}
 
-	devfreq_update_status(devfreq, devfreq->previous_freq);
+	mutex_lock(&devfreq->stats_lock);
+	devfreq_account_locked(devfreq, devfreq->previous_freq);
 	devfreq->stop_polling = true;
+	mutex_unlock(&devfreq->stats_lock);
 	mutex_unlock(&devfreq->lock);
 	cancel_delayed_work_sync(&devfreq->work);
 }
@@ -486,6 +484,7 @@ EXPORT_SYMBOL(devfreq_monitor_suspend);
 void devfreq_monitor_resume(struct devfreq *devfreq)
 {
 	unsigned long freq;
+	bool have_freq = false;
 
 	mutex_lock(&devfreq->lock);
 	if (!devfreq->stop_polling)
@@ -496,12 +495,16 @@ void devfreq_monitor_resume(struct devfreq *devfreq)
 		queue_delayed_work(devfreq_wq, &devfreq->work,
 			msecs_to_jiffies(devfreq->profile->polling_ms));
 
+	if (devfreq->profile->get_cur_freq)
+		have_freq = !devfreq->profile->get_cur_freq(devfreq->dev.parent,
+							  &freq);
+
+	mutex_lock(&devfreq->stats_lock);
 	devfreq->last_stat_updated = jiffies;
 	devfreq->stop_polling = false;
-
-	if (devfreq->profile->get_cur_freq &&
-		!devfreq->profile->get_cur_freq(devfreq->dev.parent, &freq))
-		devfreq->previous_freq = freq;
+	if (have_freq)
+		WRITE_ONCE(devfreq->previous_freq, freq);
+	mutex_unlock(&devfreq->stats_lock);
 
 out:
 	mutex_unlock(&devfreq->lock);
@@ -594,6 +597,7 @@ static void _remove_devfreq(struct devfreq *devfreq)
 	if (devfreq->profile->exit)
 		devfreq->profile->exit(devfreq->dev.parent);
 
+	mutex_destroy(&devfreq->stats_lock);
 	mutex_destroy(&devfreq->lock);
 	kfree(devfreq);
 }
@@ -654,6 +658,7 @@ struct devfreq *devfreq_add_device(struct device *dev,
 	}
 
 	mutex_init(&devfreq->lock);
+	mutex_init(&devfreq->stats_lock);
 	mutex_lock(&devfreq->lock);
 	devfreq->dev.parent = dev;
 	devfreq->dev.class = devfreq_class;
@@ -1151,14 +1156,14 @@ static ssize_t cur_freq_show(struct device *dev, struct device_attribute *attr,
 		!devfreq->profile->get_cur_freq(devfreq->dev.parent, &freq))
 			return sprintf(buf, "%lu\n", freq);
 
-	return sprintf(buf, "%lu\n", devfreq->previous_freq);
+	return sprintf(buf, "%lu\n", READ_ONCE(devfreq->previous_freq));
 }
 static DEVICE_ATTR_RO(cur_freq);
 
 static ssize_t target_freq_show(struct device *dev,
 				struct device_attribute *attr, char *buf)
 {
-	return sprintf(buf, "%lu\n", to_devfreq(dev)->previous_freq);
+	return sprintf(buf, "%lu\n", READ_ONCE(to_devfreq(dev)->previous_freq));
 }
 static DEVICE_ATTR_RO(target_freq);
 
@@ -1246,12 +1251,13 @@ static ssize_t trans_stat_show(struct device *dev,
 		return sprintf(buf, "Not Supported.\n");
 
 	mutex_lock(&devfreq->lock);
-	if (!devfreq->stop_polling &&
-			devfreq_update_status(devfreq, devfreq->previous_freq)) {
-		mutex_unlock(&devfreq->lock);
-		return 0;
+	mutex_lock(&devfreq->stats_lock);
+	if (!devfreq->trans_table || !devfreq->time_in_state ||
+	    (!devfreq->stop_polling &&
+	     devfreq_account_locked(devfreq, devfreq->previous_freq))) {
+		len = 0;
+		goto out;
 	}
-	mutex_unlock(&devfreq->lock);
 
 	len = sprintf(buf, "     From  :   To\n");
 	len += sprintf(buf + len, "           :");
@@ -1279,6 +1285,9 @@ static ssize_t trans_stat_show(struct device *dev,
 
 	len += sprintf(buf + len, "Total transition : %u\n",
 					devfreq->total_trans);
+out:
+	mutex_unlock(&devfreq->stats_lock);
+	mutex_unlock(&devfreq->lock);
 	return len;
 }
 static DEVICE_ATTR_RO(trans_stat);
@@ -1288,18 +1297,24 @@ static ssize_t time_in_state_show(struct device *dev,
 {
 	struct devfreq *devfreq = to_devfreq(dev);
 	ssize_t len = 0;
-	int i, err;
+	int i;
 	unsigned int max_state = devfreq->profile->max_state;
 
-	err = devfreq_update_status(devfreq, devfreq->previous_freq);
-	if (err)
-		return 0;
+	mutex_lock(&devfreq->lock);
+	mutex_lock(&devfreq->stats_lock);
+	if (!devfreq->time_in_state ||
+	    (!devfreq->stop_polling &&
+	     devfreq_account_locked(devfreq, devfreq->previous_freq)))
+		goto out;
 
 	for (i = 0; i < max_state; i++) {
 		len += sprintf(buf + len, "%lu %u\n",
 				devfreq->profile->freq_table[i],
 				jiffies_to_msecs(devfreq->time_in_state[i]));
 	}
+out:
+	mutex_unlock(&devfreq->stats_lock);
+	mutex_unlock(&devfreq->lock);
 	return len;
 }
 static DEVICE_ATTR_RO(time_in_state);

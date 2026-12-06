@@ -153,6 +153,7 @@ struct devfreq_governor {
  * @min_freq:	Limit minimum frequency requested by user (0: none)
  * @max_freq:	Limit maximum frequency requested by user (0: none)
  * @stop_polling:	 devfreq polling status of a device.
+ * @stats_lock: serializes residency and transition accounting
  * @total_trans:	Number of devfreq transitions
  * @trans_table:	Statistics of devfreq transitions
  * @time_in_state:	Statistics of devfreq states
@@ -189,6 +190,7 @@ struct devfreq {
 	bool stop_polling;
 
 	/* information for device frequency transition */
+	struct mutex stats_lock;
 	unsigned int total_trans;
 	unsigned int *trans_table;
 	unsigned long *time_in_state;
