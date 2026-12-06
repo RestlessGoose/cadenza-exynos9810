@@ -90,6 +90,14 @@ struct exynos_dm_constraint {
 	struct exynos_dm_constraint	*sub_constraint;
 };
 
+#ifdef CONFIG_EXYNOS_ACPM
+enum exynos_dm_acpm_policy_state {
+	EXYNOS_DM_ACPM_UNSENT,
+	EXYNOS_DM_ACPM_PENDING,
+	EXYNOS_DM_ACPM_SYNCED,
+};
+#endif
+
 struct exynos_dm_data {
 	bool				available;		/* use for DVFS domain available */
 #ifdef CONFIG_EXYNOS_ACPM
@@ -116,6 +124,8 @@ struct exynos_dm_data {
 	u32				constraint_checked;
 #ifdef CONFIG_EXYNOS_ACPM
 	u32				cal_id;
+	u32				acpm_max_freq;
+	enum exynos_dm_acpm_policy_state	acpm_policy_state;
 #endif
 };
 
@@ -127,6 +137,9 @@ struct exynos_dm_device {
 
 /* External Function call */
 #if defined(CONFIG_EXYNOS_DVFS_MANAGER)
+#ifdef CONFIG_EXYNOS_ACPM
+void exynos_dm_invalidate_acpm_policy(enum exynos_dm_type dm_type);
+#endif
 int exynos_dm_data_init(enum exynos_dm_type dm_type,
 			u32 min_freq, u32 max_freq, u32 cur_freq);
 int register_exynos_dm_constraint_table(enum exynos_dm_type dm_type,

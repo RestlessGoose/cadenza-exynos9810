@@ -1980,6 +1980,7 @@ static int exynos_devfreq_suspend(struct device *dev)
 			mutex_unlock(&data->devfreq->lock);
 			return -EINVAL;
 		}
+		exynos_dm_invalidate_acpm_policy(data->dm_type);
 #endif
 		data->devfreq->str_freq = data->devfreq_profile.suspend_freq;
 		ret = update_devfreq(data->devfreq);
@@ -2068,6 +2069,7 @@ static int exynos_devfreq_resume(struct device *dev)
 			mutex_unlock(&data->devfreq->lock);
 			return -EINVAL;
 		}
+		exynos_dm_invalidate_acpm_policy(data->dm_type);
 #endif
 		data->devfreq->str_freq = 0;
 		ret = update_devfreq(data->devfreq);

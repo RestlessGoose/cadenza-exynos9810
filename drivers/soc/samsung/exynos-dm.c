@@ -415,6 +415,9 @@ int exynos_dm_data_init(enum exynos_dm_type dm_type,
 	exynos_dm->dm_data[dm_type].policy_min_freq = min_freq;
 	exynos_dm->dm_data[dm_type].policy_max_freq = max_freq;
 	exynos_dm->dm_data[dm_type].cur_freq = cur_freq;
+#ifdef CONFIG_EXYNOS_ACPM
+	exynos_dm->dm_data[dm_type].acpm_policy_state = EXYNOS_DM_ACPM_UNSENT;
+#endif
 
 	if (!exynos_dm->dm_data[dm_type].min_freq)
 		exynos_dm->dm_data[dm_type].min_freq = min_freq;
@@ -647,15 +650,58 @@ static bool max_flag = false;
 
 #define POLICY_REQ	4
 
+#ifdef CONFIG_EXYNOS_ACPM
+void exynos_dm_invalidate_acpm_policy(enum exynos_dm_type dm_type)
+{
+	mutex_lock(&exynos_dm->lock);
+	exynos_dm->dm_data[dm_type].acpm_policy_state = EXYNOS_DM_ACPM_PENDING;
+	mutex_unlock(&exynos_dm->lock);
+}
+
+/* Called with the DM lock held. This message carries only the maximum. */
+static void exynos_dm_sync_acpm_max(struct exynos_dm_data *dm, u32 max_freq,
+				   bool policy_changed)
+{
+	unsigned int channel, size;
+	unsigned int cmd[] = { dm->cal_id, max_freq, POLICY_REQ, 0 };
+	struct ipc_config config = {
+		.cmd = cmd,
+		.response = true,
+		.indirection = false,
+	};
+	int ret;
+
+	if (!dm->policy_use)
+		return;
+	if (dm->acpm_policy_state == EXYNOS_DM_ACPM_UNSENT && !policy_changed)
+		return;
+	if (dm->acpm_policy_state == EXYNOS_DM_ACPM_SYNCED &&
+	    dm->acpm_max_freq == max_freq)
+		return;
+
+	/* Retry on the next policy update while AP caps remain in effect. */
+	dm->acpm_policy_state = EXYNOS_DM_ACPM_PENDING;
+	ret = acpm_ipc_request_channel(exynos_dm->dev->of_node, NULL, &channel, &size);
+	if (!ret && size != sizeof(cmd))
+		ret = -EINVAL;
+	if (!ret)
+		ret = acpm_ipc_send_data(channel, &config);
+	if (ret) {
+		dev_err(exynos_dm->dev, "ACPM policy cap %u kHz for %s failed: %d\n",
+			max_freq, dm->dm_type_name, ret);
+		return;
+	}
+
+	dm->acpm_max_freq = max_freq;
+	dm->acpm_policy_state = EXYNOS_DM_ACPM_SYNCED;
+}
+#endif
+
 static int __policy_update_call_to_DM(enum exynos_dm_type dm_type, u32 min_freq, u32 max_freq)
 {
 	struct exynos_dm_data *dm;
 	struct timeval pre, before, after;
-#ifdef CONFIG_EXYNOS_ACPM
-	struct ipc_config config;
-	unsigned int cmd[4];
-	int size, ch_num, ret;
-#endif
+	bool policy_changed;
 	s32 time = 0, pre_time = 0;
 
 	exynos_ss_dm((int)dm_type, min_freq, max_freq, pre_time, time);
@@ -666,38 +712,14 @@ static int __policy_update_call_to_DM(enum exynos_dm_type dm_type, u32 min_freq,
 	min_freq = min(min_freq, max_freq);
 
 	dm = &exynos_dm->dm_data[dm_type];
-	if ((dm->policy_min_freq == min_freq) && (dm->policy_max_freq == max_freq))
-		goto out;
-
-	update_policy_min_max_freq(dm, min_freq, max_freq);
-
-	/* Check dependent domains */
-
-	/*Send policy to FVP*/
+	policy_changed = dm->policy_min_freq != min_freq ||
+			 dm->policy_max_freq != max_freq;
+	if (policy_changed)
+		update_policy_min_max_freq(dm, min_freq, max_freq);
 #ifdef CONFIG_EXYNOS_ACPM
-	if (dm->policy_use) {
-		ret = acpm_ipc_request_channel(exynos_dm->dev->of_node, NULL, &ch_num, &size);
-		if (ret) {
-			dev_err(exynos_dm->dev,
-					"acpm request channel is failed, id:%u, size:%u\n", ch_num, size);
-			goto out;
-		}
-		config.cmd = cmd;
-		config.response = true;
-		config.indirection = false;
-		config.cmd[0] = dm->cal_id;
-		config.cmd[1] = max_freq;
-		config.cmd[2] = POLICY_REQ;
-
-		ret = acpm_ipc_send_data(ch_num, &config);
-		if (ret) {
-			dev_err(exynos_dm->dev, "Failed to send policy data to FVP");
-			goto out;
-		}
-	}
+	exynos_dm_sync_acpm_max(dm, max_freq, policy_changed);
 #endif
 
-out:
 	do_gettimeofday(&after);
 
 	pre_time = (before.tv_sec - pre.tv_sec) * USEC_PER_SEC +
