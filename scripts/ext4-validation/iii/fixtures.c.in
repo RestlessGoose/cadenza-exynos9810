@@ -28,27 +28,53 @@
 #define EXT4_MF_FS_ABORTED 2
 #define EXT4_MOUNT_BLOCK_VALIDITY 2
 #define EXT4_MOUNT_BARRIER 4
+#define EXT4_MOUNT_DEBUG 8
+#define EXT4_MOUNT_DISCARD 16
+#define BLKDEV_DISCARD_SYNC 4
+#define KERN_WARNING 0
+#define EXT4_VALID_FS 1
+#define EXT4_ERROR_FS 2
+#define EXT4_DFL_MAX_MNT_COUNT 20
+#define EXT4_MAX_SUPP_REV 1
+#define ext4_msg(...) do {} while (0)
+#define printk(...) do {} while (0)
 #define JBD2_BARRIER 1
 #define EXT4_MAXQUOTAS 3
 typedef uint64_t u64, sector_t, ext4_fsblk_t;
 typedef uint32_t __u32, __le32, u32, tid_t;
 typedef uint16_t __u16, __le16, u16;
+typedef int16_t __s16;
 typedef uint8_t __u8;
 typedef int ext4_grpblk_t, handle_t;
 typedef unsigned int ext4_group_t;
-typedef struct {int j_flags; void *j_fs_dev, *j_dev;} journal_t;
-struct ext4_super_block {u64 blocks; u32 s_first_data_block; __le16 s_desc_size; __u8 s_uuid[16];};
+typedef struct {int j_flags; void *j_fs_dev, *j_dev; bool aborted;} journal_t;
+struct list_head {struct list_head *next, *prev;};
+struct ext4_free_data {
+	struct list_head efd_list;
+	tid_t efd_tid;
+	unsigned int efd_group;
+	int efd_start_cluster, efd_count;
+};
+struct ext4_super_block {
+	u64 blocks;
+	u32 s_first_data_block, s_rev_level, s_checkinterval, s_lastcheck, s_mtime;
+	__le16 s_desc_size, s_max_mnt_count, s_mnt_count, s_state;
+	__u8 s_uuid[16];
+};
 struct request_queue {struct {unsigned int discard_granularity;} limits;};
 struct super_block;
 struct ext4_sb_info {
 	struct super_block *s_sb;
 	struct ext4_super_block *s_es;
 	int s_cluster_bits, s_inode_size, s_desc_size;
+	unsigned int s_mount_state;
 	unsigned int s_csum_seed, s_mount_opt, s_mount_opt2;
 	unsigned int s_resuid, s_resgid, s_commit_interval, s_min_batch_time, s_max_batch_time;
 	unsigned int s_li_wait_mult, s_want_extra_isize, s_mount_flags, s_jquota_fmt;
 	char *s_qf_names[EXT4_MAXQUOTAS];
 	journal_t *s_journal;
+	struct list_head s_freed_data_list;
+	int s_md_lock;
 	void *rsv_conversion_wq;
 };
 struct super_block {int s_blocksize_bits, s_blocksize, group_clusters; struct request_queue *s_bdev; struct ext4_sb_info *sbi; int s_flags;};
@@ -123,11 +149,10 @@ struct ext4_ext_path {struct ext4_extent_header *p_hdr; struct ext4_extent_idx *
 
 static struct ext4_group_info groups[3];
 static unsigned char maps[3][16], discarded[3][16];
-static bool locked, signal_pending, simulate_free, simulate_overlap;
+static bool locked, signal_pending, simulate_free, simulate_overlap, simulate_abort;
 static int mock_io_error, mock_submit_error, metadata_errors, issue_count;
 static struct bio *active_bio;
-static unsigned int mock_group;
-static int mock_start, mock_count;
+static struct super_block *trim_sb;
 static u64 issued_start, issued_length;
 static unsigned long issued_flags;
 
@@ -149,10 +174,24 @@ static int __blkdev_issue_discard(void *dev, u64 block, u64 len, int gfp, int fl
 		*bio = NULL;
 		return mock_io_error;
 	}
+	/* Both explicit trim and deferred free submit sector ranges.  Decode
+	 * the actual request instead of reusing the last mb_mark_used() range.
+	 * This stub models one BIO per request, not multi-BIO chaining.
+	 */
+	assert(trim_sb);
+	unsigned int shift = trim_sb->s_blocksize_bits - 9;
+	unsigned int cluster_shift = shift + trim_sb->sbi->s_cluster_bits;
+	u64 first = (u64)trim_sb->sbi->s_es->s_first_data_block << shift;
+	u64 cluster_sectors = 1ULL << cluster_shift;
+	assert(block >= first && !((block - first) % cluster_sectors));
+	assert(len && !(len % cluster_sectors));
+	u64 cluster = (block - first) >> cluster_shift;
+	assert(cluster / trim_sb->group_clusters < 3);
 	*bio = &mock;
-	mock.group = mock_group;
-	mock.start = mock_start;
-	mock.count = mock_count;
+	mock.group = cluster / trim_sb->group_clusters;
+	mock.start = cluster % trim_sb->group_clusters;
+	mock.count = len >> cluster_shift;
+	assert(mock.count > 0 && mock.start + mock.count <= trim_sb->group_clusters);
 	issued_start = block;
 	issued_length = len;
 	issued_flags = flags;
@@ -189,6 +228,36 @@ static bool fatal_signal_pending(void *unused) {return signal_pending;}
 static bool need_resched(void) {return false;}
 static void cond_resched(void) {}
 static void *current;
+static bool is_journal_aborted(journal_t *journal) {return journal->aborted;}
+static void spin_lock(int *lock) {assert(!(*lock)++);}
+static void spin_unlock(int *lock) {assert((*lock)-- == 1);}
+static void INIT_LIST_HEAD(struct list_head *head) { head->next = head->prev = head; }
+static void list_cut_position(struct list_head *dest, struct list_head *head, struct list_head *last)
+{
+	struct list_head *next = last->next;
+	dest->next = head->next; dest->next->prev = dest;
+	dest->prev = last; last->next = dest;
+	head->next = next; next->prev = head;
+}
+#define list_for_each_entry(pos, head, member) \
+	for (struct list_head *cursor = (head)->next; \
+	     cursor != (head) && ((pos) = (void *)cursor); cursor = cursor->next)
+#define list_for_each_entry_safe(pos, tmp, head, member) \
+	for (struct list_head *cursor = (head)->next, *next; \
+	     cursor != (head) && ((pos) = (void *)cursor) && \
+	     ((next = cursor->next), (tmp) = (void *)next, 1); cursor = next)
+static int retired, published;
+static void ext4_free_data_in_buddy(struct super_block *sb, struct ext4_free_data *entry,
+				     bool aborted)
+{
+	assert(entry->efd_count == 1);
+	assert(!active_bio && maps[entry->efd_group][entry->efd_start_cluster]);
+	retired++;
+	if (!aborted) {
+		maps[entry->efd_group][entry->efd_start_cluster] = 0;
+		published++;
+	}
+}
 static void invalidate_trim(struct ext4_buddy *e4b, bool trim_done)
 {
 @INVALIDATE@
@@ -199,9 +268,6 @@ static inline int ext4_issue_discard(struct super_block *, unsigned, int, int, u
 static void mb_mark_used(struct ext4_buddy *e4b, struct ext4_free_extent *ex)
 {
 	assert(locked);
-	mock_group = ex->fe_group;
-	mock_start = ex->fe_start;
-	mock_count = ex->fe_len;
 	for (int i = ex->fe_start; i < ex->fe_start + ex->fe_len; i++) {
 		assert(!e4b->bd_bitmap[i]);
 		e4b->bd_bitmap[i] = 1;
@@ -219,7 +285,6 @@ static void mb_free_blocks(struct inode *inode, struct ext4_buddy *e4b,
 }
 static void blk_start_plug(struct blk_plug *plug) {}
 static void blk_finish_plug(struct blk_plug *plug) {assert(!active_bio);}
-static struct super_block *trim_sb;
 static int submit_bio_wait(struct bio *bio)
 {
 	unsigned group = bio->group;
@@ -237,6 +302,10 @@ static int submit_bio_wait(struct bio *bio)
 		maps[group][0] = 0;
 		invalidate_trim(&e4b, false);
 		ext4_unlock_group(trim_sb, group);
+	}
+	if (simulate_abort) {
+		simulate_abort = false;
+		trim_sb->sbi->s_journal->aborted = true;
 	}
 	if (simulate_overlap) {
 		simulate_overlap = false;
@@ -334,13 +403,67 @@ static int jbd2_journal_flush(journal_t *j) {assert(journal_locks == 1); return 
 static bool ext4_has_feature_journal_needs_recovery(struct super_block *sb) {return need_replay;}
 static void ext4_set_feature_journal_needs_recovery(struct super_block *sb) {need_replay = true;}
 static void ext4_clear_feature_journal_needs_recovery(struct super_block *sb) {need_replay = false;}
+static bool setup_super;
 static int ext4_commit_super(struct super_block *sb, int sync)
 {
-	assert(journal_locks == 1 && sync && !need_replay);
+	assert(sync);
+	if (setup_super)
+		assert(!journal_locks && need_replay);
+	else
+		assert(journal_locks == 1 && !need_replay);
 	super_writes++;
 	return super_error;
 }
 @RECOVERY@
+static unsigned long get_seconds(void) {return 123;}
+static void ext4_update_dynamic_rev(struct super_block *sb) {}
+static void cleancache_init_fs(struct super_block *sb) {}
+@SETUP_SUPER@
+static int mount_admit(struct super_block *sb)
+{
+	struct ext4_super_block *es = sb->sbi->s_es;
+	int err;
+@MOUNT_ADMIT@
+	return err;
+failed_mount4a:
+	return err;
+}
+static int remount_admit(struct super_block *sb)
+{
+	struct ext4_super_block *es = sb->sbi->s_es;
+	int err;
+@REMOUNT_ADMIT@
+	return err;
+restore_opts:
+	assert(sb->s_flags & MS_RDONLY);
+	return err;
+}
+static void test_writable_admission(struct super_block *sb)
+{
+	journal_t j = {0};
+	sb->sbi->s_journal = &j;
+	setup_super = true;
+	super_writes = 0;
+	sb->s_flags = 0;
+	need_replay = false;
+	super_error = -ENXIO;
+	assert(mount_admit(sb) == -ENXIO && need_replay && super_writes == 1);
+	super_error = 1;
+	assert(mount_admit(sb) == -EIO && super_writes == 2);
+	sb->s_flags = MS_RDONLY;
+	super_error = -EIO;
+	assert(remount_admit(sb) == -EIO && super_writes == 3);
+	assert(sb->s_flags & MS_RDONLY);
+	assert(!mount_admit(sb) && super_writes == 3);
+	super_error = 0;
+	assert(!remount_admit(sb) && !(sb->s_flags & MS_RDONLY));
+	assert(super_writes == 4);
+	sb->sbi->s_es->s_rev_level = EXT4_MAX_SUPP_REV + 1;
+	assert(!mount_admit(sb) && (sb->s_flags & MS_RDONLY));
+	assert(remount_admit(sb) == -EROFS && super_writes == 4);
+	sb->sbi->s_journal = NULL;
+	puts("PASS writable admission propagates dirty-marker failures and preserves read-only refusal");
+}
 
 static int trim(struct super_block *sb, u64 start, u64 len, u64 minimum, unsigned long flags, u64 expected)
 {
@@ -431,6 +554,53 @@ static void test_trim(struct super_block *sb)
 	assert(!ext4_issue_discard(sb, 0, 2, 1, 0, NULL));
 	assert(issued_start == 3*8 && issued_length == 8);
 	puts("PASS clusters, guarded neighbors, range clamp, short groups, trim cache, unsupported/I/O errors");
+}
+
+static void test_aborted_discard(struct super_block *sb)
+{
+	journal_t journal = {0};
+	struct ext4_sb_info *sbi = sb->sbi;
+	struct list_head *head = &sbi->s_freed_data_list;
+	struct ext4_free_data entry = {.efd_tid = 0, .efd_group = 1,
+				       .efd_start_cluster = 3, .efd_count = 1};
+	const u64 block = 4096;
+	int requests;
+
+	sbi->s_journal = &journal;
+	sbi->s_mount_opt = EXT4_MOUNT_DISCARD;
+	sbi->s_cluster_bits = 0;
+	sbi->s_es->blocks = 20;
+	sbi->s_es->s_first_data_block = 1;
+	sb->group_clusters = 8;
+	reset_trim(8);
+	/* A deferred free is still reserved in the buddy until commit. */
+	maps[entry.efd_group][entry.efd_start_cluster] = 1;
+	simulate_abort = true;
+	requests = issue_count;
+	assert(trim(sb, block, 8 * block, block, 0, 0) == -EROFS);
+	assert(journal.aborted && issue_count == requests + 1);
+	assert(!groups[0].bb_trim_min_clusters);
+	requests = issue_count;
+	assert(trim(sb, block, 8 * block, block, 0, 0) == -EROFS);
+	assert(issue_count == requests);
+
+	entry.efd_list.next = entry.efd_list.prev = head;
+	head->next = head->prev = &entry.efd_list;
+	ext4_process_freed_data(sb, 0, journal.aborted);
+	assert(retired == 1 && !published && head->next == head && issue_count == requests);
+	assert(maps[1][3] && !discarded[1][3]);
+	entry.efd_list.next = entry.efd_list.prev = head;
+	head->next = head->prev = &entry.efd_list;
+	journal.aborted = false;
+	ext4_process_freed_data(sb, 0, journal.aborted);
+	assert(retired == 2 && published == 1 && issue_count == requests + 1);
+	assert(!maps[1][3] && discarded[1][3] == 1);
+	assert(!discarded[1][2] && !discarded[1][4]);
+	assert(issued_start == 12 * 8 && issued_length == 8);
+
+	sbi->s_mount_opt = 0;
+	sbi->s_journal = NULL;
+	puts("PASS aborted deferred frees and trim interrupted by journal abort");
 }
 
 static void test_meta(struct super_block *sb)
@@ -579,7 +749,9 @@ int main(void)
 	struct super_block sb = {.s_blocksize_bits=12,.s_blocksize=4096,.s_bdev=&q,.sbi=&sbi};
 	sbi.s_sb = &sb;
 	test_trim(&sb);
+	test_aborted_discard(&sb);
 	test_meta(&sb);
 	test_quota(&sb);
 	test_sync(&sb);
+	test_writable_admission(&sb);
 }
