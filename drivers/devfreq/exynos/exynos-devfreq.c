@@ -828,6 +828,9 @@ static int exynos_devfreq_parse_ect(struct exynos_devfreq_data *data, const char
 	dvfs_domain = ect_dvfs_get_domain(dvfs_block, (char *)dvfs_domain_name);
 	if (dvfs_domain == NULL)
 		return -ENODEV;
+	if (dvfs_domain->num_of_level <= 0 ||
+	    dvfs_domain->num_of_level > ARRAY_SIZE(data->opp_list))
+		return -EINVAL;
 
 	data->max_state = dvfs_domain->num_of_level;
 	for (i = 0; i < dvfs_domain->num_of_level; ++i) {
@@ -1432,7 +1435,7 @@ static int exynos_init_freq_table(struct exynos_devfreq_data *data)
 		ret = dev_pm_opp_add(data->dev, freq, volt);
 		if (ret) {
 			dev_err(data->dev, "failed to add opp entries %uKhz\n", freq);
-			return ret;
+			goto remove_opps;
 		} else {
 			dev_info(data->dev, "DEVFREQ : %8uKhz, %8uuV\n", freq, volt);
 		}
@@ -1442,11 +1445,16 @@ static int exynos_init_freq_table(struct exynos_devfreq_data *data)
 		ret = data->ops.init_freq_table(data);
 		if (ret) {
 			dev_err(data->dev, "failed init frequency table\n");
-			return ret;
+			goto remove_opps;
 		}
 	}
 
 	return 0;
+
+remove_opps:
+	while (i--)
+		dev_pm_opp_remove(data->dev, data->opp_list[i].freq);
+	return ret;
 }
 
 static int exynos_devfreq_tmu_notifier(struct notifier_block *nb, unsigned long event, void *v)
@@ -2080,6 +2088,7 @@ static int exynos_devfreq_resume(struct device *dev)
 static int exynos_devfreq_probe(struct platform_device *pdev)
 {
 	int ret = 0;
+	int i;
 	struct exynos_devfreq_data *data;
 	struct dev_pm_opp *init_opp;
 	unsigned long init_freq = 0;
@@ -2360,12 +2369,12 @@ err_devfreq_init:
 	devfreq_remove_device(data->devfreq);
 err_devfreq:
 #ifdef CONFIG_EXYNOS_DVFS_MANAGER
-	for (; nr_constraint >= 0; nr_constraint--) {
+err_dm_table:
+	while (nr_constraint--) {
 		if (data->constraint[nr_constraint])
 			unregister_exynos_dm_constraint_table(data->dm_type,
 				data->constraint[nr_constraint]);
 	}
-err_dm_table:
 err_dm_data_init:
 err_get_dm_type:
 #endif
@@ -2377,7 +2386,10 @@ err_old_idx:
 			regulator_put(data->vdd);
 	}
 err_regulator:
+	devfreq_data[data->devfreq_type] = NULL;
 	platform_set_drvdata(pdev, NULL);
+	for (i = 0; i < data->max_state; i++)
+		dev_pm_opp_remove(data->dev, data->opp_list[i].freq);
 err_init_table:
 	kfree(data->devfreq_profile.freq_table);
 err_freqtable:

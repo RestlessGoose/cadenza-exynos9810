@@ -40,126 +40,150 @@
 
 #define INT	0
 
-static unsigned int ect_find_constraint_freq(struct ect_minlock_domain *ect_domain,
-					unsigned int freq)
-{
-	unsigned int i;
-
-	for (i =0; i < ect_domain->num_of_level; i++)
-		if (ect_domain->level[i].main_frequencies == freq) break;
-
-	return ect_domain->level[i].sub_frequencies;
-}
-
-static int exynos9810_mif_constraint_parse(struct exynos_devfreq_data *data,
-		unsigned int min_freq, unsigned int max_freq)
+static int exynos9810_mif_find_minlock(const struct ect_minlock_domain *domain,
+				      u32 freq, u32 *constraint)
 {
 	int i;
-	int ret;
-	int ch_num;
-	int size;
-	int use_level = 0;
-	int const_flag = 1;
+
+	for (i = 0; i < domain->num_of_level; i++) {
+		if (domain->level[i].main_frequencies == freq) {
+			*constraint = domain->level[i].sub_frequencies;
+			return 0;
+		}
+	}
+
+	return -EINVAL;
+}
+
+static int exynos9810_mif_upload_table(struct exynos_devfreq_data *data,
+				      const struct exynos_dm_freq *table,
+				      unsigned int count, bool finalize)
+{
+	unsigned int i, channel, size;
 	unsigned int cmd[4];
-	struct ipc_config config;
-	void *min_block;
-	void *dvfs_block;
-	struct ect_dvfs_domain *dvfs_domain;
-	struct ect_minlock_domain *ect_domain;
-#ifdef CONFIG_EXYNOS_DVFS_MANAGER
-	struct exynos_dm_freq *const_table;
-#endif
-	dvfs_block = ect_get_block(BLOCK_DVFS);
-	if (dvfs_block == NULL)
-		return -ENODEV;
+	struct ipc_config config = {
+		.cmd = cmd,
+		.response = true,
+		.indirection = false,
+	};
+	int ret;
 
-	dvfs_domain = ect_dvfs_get_domain(dvfs_block, "dvfs_mif");
-	if (dvfs_domain == NULL)
-		return -ENODEV;
-
-	/* Although there is not any constraint, MIF table should be sent to FVP */
-	min_block = ect_get_block(BLOCK_MINLOCK);
-	if (min_block == NULL) {
-		dev_info(data->dev, "There is not a min block in ECT\n");
-		const_flag = 0;
-	}
-
-	ect_domain = ect_minlock_get_domain(min_block, "dvfs_mif");
-	if (ect_domain == NULL) {
-		dev_info(data->dev, "There is not a domain in min block\n");
-		const_flag = 0;
-	}
-
-#ifdef CONFIG_EXYNOS_DVFS_MANAGER
-	if(const_flag) {
-		data->constraint[INT] = kzalloc(sizeof(struct exynos_dm_constraint), GFP_KERNEL);
-		if (data->constraint[INT] == NULL) {
-			dev_err(data->dev, "failed to allocate constraint\n");
-			return -ENOMEM;
-		}
-
-		const_table = kzalloc(sizeof(struct exynos_dm_freq) * ect_domain->num_of_level, GFP_KERNEL);
-		if (const_table == NULL) {
-			dev_err(data->dev, "failed to allocate constraint\n");
-			kfree(data->constraint[INT]);
-			return -ENOMEM;
-		}
-
-		data->constraint[INT]->guidance = true;
-		data->constraint[INT]->constraint_type = CONSTRAINT_MIN;
-		data->constraint[INT]->constraint_dm_type = DM_INT;
-		data->constraint[INT]->table_length = ect_domain->num_of_level;
-		data->constraint[INT]->freq_table = const_table;
-	}
-#endif
-	ret = acpm_ipc_request_channel(data->dev->of_node, NULL, &ch_num, &size);
+	ret = acpm_ipc_request_channel(data->dev->of_node, NULL, &channel, &size);
 	if (ret) {
-		dev_err(data->dev, "acpm request channel is failed, id:%u, size:%u\n", ch_num, size);
+		dev_err(data->dev, "Failed to look up MIF ACPM channel: %d\n", ret);
+		return ret;
+	}
+	if (size != sizeof(cmd)) {
+		dev_err(data->dev, "Unexpected MIF ACPM command size: %u\n", size);
 		return -EINVAL;
 	}
 
-	config.cmd = cmd;
-	config.response = true;
-	config.indirection = false;
+	for (i = 0; i < count; i++) {
+		cmd[0] = i;
+		cmd[1] = table[i].master_freq;
+		cmd[2] = DATA_INIT;
+		cmd[3] = table[i].constraint_freq;
+		ret = acpm_ipc_send_data(channel, &config);
+		if (ret) {
+			dev_err(data->dev, "MIF ACPM row %u (%u kHz) failed: %d\n",
+				i, table[i].master_freq, ret);
+			return ret;
+		}
+	}
 
-	for (i = 0; i < dvfs_domain->num_of_level; i++) {
-		if (data->opp_list[i].freq > max_freq ||
-				data->opp_list[i].freq < min_freq)
+	if (finalize) {
+		cmd[0] = count;
+		cmd[1] = data->devfreq_profile.initial_freq;
+		cmd[2] = DATA_INIT;
+		cmd[3] = SET_CONST;
+		ret = acpm_ipc_send_data(channel, &config);
+		if (ret)
+			dev_err(data->dev, "Failed to finalize MIF ACPM table: %d\n", ret);
+	}
+
+	return ret;
+}
+
+static int exynos9810_mif_init_constraints(struct exynos_devfreq_data *data,
+					   u32 cal_min, u32 cal_max)
+{
+	struct ect_minlock_domain *domain;
+	struct exynos_dm_constraint *constraint = NULL;
+	struct exynos_dm_freq *table;
+	unsigned int fw_count = 0, ap_count = 0;
+	int i, ret;
+
+	domain = ect_minlock_get_domain(ect_get_block(BLOCK_MINLOCK), "dvfs_mif");
+	if (!domain)
+		dev_info(data->dev, "No MIF MINLOCK domain in ECT\n");
+
+	if (IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER) && domain) {
+		constraint = devm_kzalloc(data->dev, sizeof(*constraint), GFP_KERNEL);
+		if (!constraint)
+			return -ENOMEM;
+
+		constraint->freq_table = devm_kcalloc(data->dev, data->max_state,
+						     sizeof(*table), GFP_KERNEL);
+		if (!constraint->freq_table)
+			return -ENOMEM;
+	}
+
+	table = kcalloc(data->max_state, sizeof(*table), GFP_KERNEL);
+	if (!table)
+		return -ENOMEM;
+
+	/*
+	 * FVP uses the full CAL range. DM uses only the subset admitted by
+	 * the AP policy. Validate all firmware rows before writing any.
+	 */
+	for (i = 0; i < data->max_state; i++) {
+		u32 freq = data->opp_list[i].freq;
+		struct exynos_dm_freq *row;
+
+		if (freq < cal_min || freq > cal_max)
 			continue;
 
-		config.cmd[0] = use_level;
-		config.cmd[1] = data->opp_list[i].freq;
-		config.cmd[2] = DATA_INIT;
-		config.cmd[3] = 0;
-#ifdef CONFIG_EXYNOS_DVFS_MANAGER
-		if (const_flag) {
-			const_table[use_level].master_freq = data->opp_list[i].freq;
-			const_table[use_level].constraint_freq
-				= ect_find_constraint_freq(ect_domain, data->opp_list[i].freq);
-			config.cmd[3] = const_table[use_level].constraint_freq;
+		row = &table[fw_count++];
+		row->master_freq = freq;
+		if (constraint) {
+			ret = exynos9810_mif_find_minlock(domain, freq,
+							  &row->constraint_freq);
+			if (ret) {
+				dev_err(data->dev, "No INT MINLOCK row for MIF %u kHz\n", freq);
+				goto out;
+			}
 		}
-#endif
-		ret = acpm_ipc_send_data(ch_num, &config);
-		if (ret) {
-			dev_err(data->dev, "make constraint table is failed");
-			return -EINVAL;
-		}
-		use_level++;
-	}
-	/* Send MIF initial freq and the number of constraint data to FVP */
-	if (const_flag) {
-		config.cmd[0] = use_level;
-		config.cmd[1] = (unsigned int)data->devfreq_profile.initial_freq;
-		config.cmd[2] = DATA_INIT;
-		config.cmd[3] = SET_CONST;
 
-		ret = acpm_ipc_send_data(ch_num, &config);
-		if (ret) {
-			dev_err(data->dev, "failed to send nr_constraint and init freq");
-			return -EINVAL;
-		}
+		if (freq < data->min_freq || freq > data->max_freq)
+			continue;
+
+		if (constraint)
+			constraint->freq_table[ap_count] = *row;
+		ap_count++;
 	}
-	return 0;
+
+	if (!ap_count) {
+		dev_err(data->dev, "No MIF OPP in the CAL and AP ranges\n");
+		ret = -EINVAL;
+		goto out;
+	}
+
+	ret = exynos9810_mif_upload_table(data, table, fw_count, domain != NULL);
+	if (ret)
+		goto out;
+
+#ifdef CONFIG_EXYNOS_DVFS_MANAGER
+	if (constraint) {
+		constraint->guidance = true;
+		constraint->constraint_type = CONSTRAINT_MIN;
+		constraint->constraint_dm_type = DM_INT;
+		constraint->table_length = ap_count;
+		data->constraint[INT] = constraint;
+	}
+#endif
+out:
+	kfree(table);
+	return ret;
 }
 
 static int exynos9810_devfreq_mif_cmu_dump(struct exynos_devfreq_data *data)
@@ -298,20 +322,17 @@ static int exynos9810_devfreq_mif_init_freq_table(struct exynos_devfreq_data *da
 
 	for (i = 0; i < data->max_state; i++) {
 		if (data->opp_list[i].freq > data->max_freq ||
-			data->opp_list[i].freq < data->min_freq)
-			dev_pm_opp_disable(data->dev, (unsigned long)data->opp_list[i].freq);
+		    data->opp_list[i].freq < data->min_freq) {
+			ret = dev_pm_opp_disable(data->dev, data->opp_list[i].freq);
+			if (ret)
+				return ret;
+		}
 	}
 
 	data->devfreq_profile.initial_freq = cal_dfs_get_boot_freq(data->dfs_id);
 	data->devfreq_profile.suspend_freq = cal_dfs_get_resume_freq(data->dfs_id);
 
-	ret = exynos9810_mif_constraint_parse(data, min_freq, max_freq);
-	if (ret) {
-		dev_err(data->dev, "failed to parse constraint table\n");
-		return -EINVAL;
-	}
-
-	return 0;
+	return exynos9810_mif_init_constraints(data, min_freq, max_freq);
 }
 
 static int exynos9810_devfreq_mif_um_register(struct exynos_devfreq_data *data)
