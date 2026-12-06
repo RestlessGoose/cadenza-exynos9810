@@ -298,14 +298,21 @@ void dpu_bts_update_bw(struct decon_device *decon, struct decon_reg_data *regs,
 		u32 is_after)
 {
 	struct bts_bw bw = { 0, };
-	struct displayport_device *displayport = get_displayport_drvdata();
-	videoformat cur = displayport->cur_video;
-	__u64 pixelclock = supported_videos[cur].dv_timings.bt.pixelclock;
+	struct displayport_device *displayport;
+	bool fixed_disp_qos = false;
 
 	DPU_DEBUG_BTS("%s +\n", __func__);
 
 	if (!decon->bts.enabled)
 		return;
+
+	displayport = get_displayport_drvdata();
+	if (displayport && READ_ONCE(displayport->state) == DISPLAYPORT_STATE_ON) {
+		videoformat cur = READ_ONCE(displayport->cur_video);
+
+		fixed_disp_qos = supported_videos[cur].dv_timings.bt.pixelclock
+			>= UHD_60HZ_PIXEL_CLOCK;
+	}
 
 	/* update peak & read bandwidth per DPU port */
 	bw.peak = decon->bts.peak;
@@ -316,28 +323,29 @@ void dpu_bts_update_bw(struct decon_device *decon, struct decon_reg_data *regs,
 		bw.peak = 0;
 
 	if (is_after) { /* after DECON h/w configuration */
-		if (decon->bts.total_bw <= decon->bts.prev_total_bw)
+		if (bw.read < decon->bts.prev_total_bw ||
+		    bw.peak < decon->bts.prev_peak)
 			bts_update_bw(decon->bts.type, bw);
 
-		if ((displayport->state == DISPLAYPORT_STATE_ON)
-			&& (pixelclock >= UHD_60HZ_PIXEL_CLOCK)) /* 4K DP case */
-			return;
-
-		if (decon->bts.max_disp_freq <= decon->bts.prev_max_disp_freq)
-			pm_qos_update_request(&decon->bts.disp_qos,
+		decon->bts.prev_total_bw = bw.read;
+		decon->bts.prev_peak = bw.peak;
+		if (!fixed_disp_qos) {
+			if (decon->bts.max_disp_freq <= decon->bts.prev_max_disp_freq)
+				pm_qos_update_request(&decon->bts.disp_qos,
 					decon->bts.max_disp_freq);
-
-		decon->bts.prev_total_bw = decon->bts.total_bw;
-		decon->bts.prev_max_disp_freq = decon->bts.max_disp_freq;
+			decon->bts.prev_max_disp_freq = decon->bts.max_disp_freq;
+		}
 	} else {
-		if (decon->bts.total_bw > decon->bts.prev_total_bw)
+		if (bw.read > decon->bts.prev_total_bw ||
+		    bw.peak > decon->bts.prev_peak) {
+			/* Keep each component sufficient for both frames. */
+			bw.read = max(bw.read, decon->bts.prev_total_bw);
+			bw.peak = max(bw.peak, decon->bts.prev_peak);
 			bts_update_bw(decon->bts.type, bw);
+		}
 
-		if ((displayport->state == DISPLAYPORT_STATE_ON)
-			&& (pixelclock >= UHD_60HZ_PIXEL_CLOCK)) /* 4K DP case */
-			return;
-
-		if (decon->bts.max_disp_freq > decon->bts.prev_max_disp_freq)
+		if (!fixed_disp_qos &&
+		    decon->bts.max_disp_freq > decon->bts.prev_max_disp_freq)
 			pm_qos_update_request(&decon->bts.disp_qos,
 					decon->bts.max_disp_freq);
 	}
@@ -403,6 +411,7 @@ void dpu_bts_release_bw(struct decon_device *decon)
 	if (decon->dt.out_type == DECON_OUT_DSI) {
 		bts_update_bw(decon->bts.type, bw);
 		decon->bts.prev_total_bw = 0;
+		decon->bts.prev_peak = 0;
 		pm_qos_update_request(&decon->bts.disp_qos, 0);
 		decon->bts.prev_max_disp_freq = 0;
 	} else if (decon->dt.out_type == DECON_OUT_DP) {

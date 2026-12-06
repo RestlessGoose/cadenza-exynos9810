@@ -1067,6 +1067,7 @@ struct decon_bts {
 	/* each decon must know other decon's BW to get overall BW */
 	u32 ch_bw[3][BTS_DPU_MAX];
 	u32 peak;
+	u32 prev_peak;
 	u32 total_bw;
 	u32 prev_total_bw;
 	u32 max_disp_freq;
