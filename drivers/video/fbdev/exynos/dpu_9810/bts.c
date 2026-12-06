@@ -44,47 +44,22 @@ u64 dpu_bts_calc_aclk_disp(struct decon_device *decon,
 	return aclk_disp;
 }
 
-static void dpu_bts_sum_all_decon_bw(struct decon_device *decon, u32 ch_bw[])
+static DEFINE_SPINLOCK(dpu_bw_lock);
+static u32 dpu_ch_bw[MAX_DECON_CNT][BTS_DPU_MAX];
+
+static void dpu_bts_sum_all_decon_bw(int id, u32 ch_bw[])
 {
-	int id = decon->id;
+	int i, ch;
 
-	/* store current bw for each channel */
-	decon->bts.ch_bw[id][BTS_DPU0] = ch_bw[BTS_DPU0];
-	decon->bts.ch_bw[id][BTS_DPU1] = ch_bw[BTS_DPU1];
-	decon->bts.ch_bw[id][BTS_DPU2] = ch_bw[BTS_DPU2];
-
-	switch (id) {
-	case 0:
-		/* sum with bw of other decons */
-		ch_bw[BTS_DPU0] += decon->bts.ch_bw[1][BTS_DPU0]
-						+ decon->bts.ch_bw[2][BTS_DPU0];
-		ch_bw[BTS_DPU1] += decon->bts.ch_bw[1][BTS_DPU1]
-						+ decon->bts.ch_bw[2][BTS_DPU1];
-		ch_bw[BTS_DPU2] += decon->bts.ch_bw[1][BTS_DPU2]
-						+ decon->bts.ch_bw[2][BTS_DPU2];
-		break;
-	case 1:
-		/* sum with bw of other decons */
-		ch_bw[BTS_DPU0] += decon->bts.ch_bw[0][BTS_DPU0]
-						+ decon->bts.ch_bw[2][BTS_DPU0];
-		ch_bw[BTS_DPU1] += decon->bts.ch_bw[0][BTS_DPU1]
-						+ decon->bts.ch_bw[2][BTS_DPU1];
-		ch_bw[BTS_DPU2] += decon->bts.ch_bw[0][BTS_DPU2]
-						+ decon->bts.ch_bw[2][BTS_DPU2];
-		break;
-	case 2:
-		/* sum with bw of other decons */
-		ch_bw[BTS_DPU0] += decon->bts.ch_bw[0][BTS_DPU0]
-						+ decon->bts.ch_bw[1][BTS_DPU0];
-		ch_bw[BTS_DPU1] += decon->bts.ch_bw[0][BTS_DPU1]
-						+ decon->bts.ch_bw[1][BTS_DPU1];
-		ch_bw[BTS_DPU2] += decon->bts.ch_bw[0][BTS_DPU2]
-						+ decon->bts.ch_bw[1][BTS_DPU2];
-		break;
-	default:
-		decon_warn("[%s] undefined decon id(%d)!\n", __func__, id);
-		break;
+	spin_lock(&dpu_bw_lock);
+	memcpy(dpu_ch_bw[id], ch_bw, sizeof(dpu_ch_bw[id]));
+	for (i = 0; i < MAX_DECON_CNT; i++) {
+		if (i == id)
+			continue;
+		for (ch = 0; ch < BTS_DPU_MAX; ch++)
+			ch_bw[ch] += dpu_ch_bw[i][ch];
 	}
+	spin_unlock(&dpu_bw_lock);
 }
 
 /* bus utilization 75% */
@@ -111,7 +86,7 @@ static void dpu_bts_find_max_disp_freq(struct decon_device *decon,
 	disp_ch_bw[BTS_DPU2] = decon->bts.bw[BTS_DPP1] + decon->bts.bw[BTS_DPP3];
 
 	/* must be considered other decon's bw */
-	dpu_bts_sum_all_decon_bw(decon, disp_ch_bw);
+	dpu_bts_sum_all_decon_bw(decon->id, disp_ch_bw);
 
 	for (i = 0; i < BTS_DPU_MAX; ++i)
 		if (disp_ch_bw[i])
@@ -157,74 +132,6 @@ static void dpu_bts_find_max_disp_freq(struct decon_device *decon,
 			decon->bts.max_disp_freq = 400 * KHZ;
 
 	DPU_DEBUG_BTS("\tMAX DISP CH FREQ = %d\n", decon->bts.max_disp_freq);
-}
-
-static void dpu_bts_share_bw_info(int id)
-{
-	int i;
-	struct decon_device *decon[3];
-
-	for (i = 0; i < 3; i++)
-		decon[i] = get_decon_drvdata(i);
-
-	switch (id) {
-	case 0:
-		if (decon[1] != NULL) {
-			decon[1]->bts.ch_bw[id][BTS_DPU0] =
-				decon[id]->bts.ch_bw[id][BTS_DPU0];
-			decon[1]->bts.ch_bw[id][BTS_DPU1] =
-				decon[id]->bts.ch_bw[id][BTS_DPU1];
-			decon[1]->bts.ch_bw[id][BTS_DPU2] =
-				decon[id]->bts.ch_bw[id][BTS_DPU2];
-		}
-		if (decon[2] != NULL) {
-			decon[2]->bts.ch_bw[id][BTS_DPU0] =
-				decon[id]->bts.ch_bw[id][BTS_DPU0];
-			decon[2]->bts.ch_bw[id][BTS_DPU1] =
-				decon[id]->bts.ch_bw[id][BTS_DPU1];
-			decon[2]->bts.ch_bw[id][BTS_DPU2] =
-				decon[id]->bts.ch_bw[id][BTS_DPU2];
-		}
-		break;
-	case 1:
-		if (decon[0] != NULL) {
-			decon[0]->bts.ch_bw[id][BTS_DPU0] =
-				decon[id]->bts.ch_bw[id][BTS_DPU0];
-			decon[0]->bts.ch_bw[id][BTS_DPU1] =
-				decon[id]->bts.ch_bw[id][BTS_DPU1];
-			decon[0]->bts.ch_bw[id][BTS_DPU2] =
-				decon[id]->bts.ch_bw[id][BTS_DPU2];
-		}
-		if (decon[2] != NULL) {
-			decon[2]->bts.ch_bw[id][BTS_DPU0] =
-				decon[id]->bts.ch_bw[id][BTS_DPU0];
-			decon[2]->bts.ch_bw[id][BTS_DPU1] =
-				decon[id]->bts.ch_bw[id][BTS_DPU1];
-			decon[2]->bts.ch_bw[id][BTS_DPU2] =
-				decon[id]->bts.ch_bw[id][BTS_DPU2];
-		}
-		break;
-	case 2:
-		if (decon[0] != NULL) {
-			decon[0]->bts.ch_bw[id][BTS_DPU0] =
-				decon[id]->bts.ch_bw[id][BTS_DPU0];
-			decon[0]->bts.ch_bw[id][BTS_DPU1] =
-				decon[id]->bts.ch_bw[id][BTS_DPU1];
-			decon[0]->bts.ch_bw[id][BTS_DPU2] =
-				decon[id]->bts.ch_bw[id][BTS_DPU2];
-		}
-		if (decon[1] != NULL) {
-			decon[1]->bts.ch_bw[id][BTS_DPU0] =
-				decon[id]->bts.ch_bw[id][BTS_DPU0];
-			decon[1]->bts.ch_bw[id][BTS_DPU1] =
-				decon[id]->bts.ch_bw[id][BTS_DPU1];
-			decon[1]->bts.ch_bw[id][BTS_DPU2] =
-				decon[id]->bts.ch_bw[id][BTS_DPU2];
-		}
-		break;
-	default:
-		break;
-	}
 }
 
 void dpu_bts_calc_bw(struct decon_device *decon, struct decon_reg_data *regs)
@@ -287,9 +194,6 @@ void dpu_bts_calc_bw(struct decon_device *decon, struct decon_reg_data *regs)
 			decon->bts.total_bw);
 
 	dpu_bts_find_max_disp_freq(decon, regs);
-
-	/* update bw for other decons */
-	dpu_bts_share_bw_info(decon->id);
 
 	DPU_DEBUG_BTS("%s -\n", __func__);
 }
@@ -356,9 +260,8 @@ void dpu_bts_update_bw(struct decon_device *decon, struct decon_reg_data *regs,
 void dpu_bts_acquire_bw(struct decon_device *decon)
 {
 #if defined(CONFIG_DECON_BTS_LEGACY)
-	struct displayport_device *displayport = get_displayport_drvdata();
-	videoformat cur = displayport->cur_video;
-	__u64 pixelclock = supported_videos[cur].dv_timings.bt.pixelclock;
+	struct displayport_device *displayport;
+	u64 pixelclock;
 
 	DPU_DEBUG_BTS("%s +\n", __func__);
 
@@ -367,6 +270,11 @@ void dpu_bts_acquire_bw(struct decon_device *decon)
 
 	if (decon->dt.out_type != DECON_OUT_DP)
 		return;
+
+	displayport = get_displayport_drvdata();
+	if (!displayport)
+		return;
+	pixelclock = supported_videos[READ_ONCE(displayport->cur_video)].dv_timings.bt.pixelclock;
 
 	if (pixelclock >= UHD_60HZ_PIXEL_CLOCK) {
 		if (pm_qos_request_active(&decon->bts.mif_qos))
@@ -408,13 +316,17 @@ void dpu_bts_release_bw(struct decon_device *decon)
 	if (!decon->bts.enabled)
 		return;
 
-	if (decon->dt.out_type == DECON_OUT_DSI) {
-		bts_update_bw(decon->bts.type, bw);
-		decon->bts.prev_total_bw = 0;
-		decon->bts.prev_peak = 0;
-		pm_qos_update_request(&decon->bts.disp_qos, 0);
-		decon->bts.prev_max_disp_freq = 0;
-	} else if (decon->dt.out_type == DECON_OUT_DP) {
+	spin_lock(&dpu_bw_lock);
+	memset(dpu_ch_bw[decon->id], 0, sizeof(dpu_ch_bw[decon->id]));
+	spin_unlock(&dpu_bw_lock);
+
+	bts_update_bw(decon->bts.type, bw);
+	decon->bts.prev_total_bw = 0;
+	decon->bts.prev_peak = 0;
+	decon->bts.prev_max_disp_freq = 0;
+	pm_qos_update_request(&decon->bts.disp_qos, 0);
+
+	if (decon->dt.out_type == DECON_OUT_DP) {
 #if defined(CONFIG_DECON_BTS_LEGACY)
 		if (pm_qos_request_active(&decon->bts.mif_qos))
 			pm_qos_update_request(&decon->bts.mif_qos, 0);
@@ -423,11 +335,6 @@ void dpu_bts_release_bw(struct decon_device *decon)
 
 		if (pm_qos_request_active(&decon->bts.int_qos))
 			pm_qos_update_request(&decon->bts.int_qos, 0);
-		else
-			DPU_ERR_BTS("%s int qos setting error\n", __func__);
-
-		if (pm_qos_request_active(&decon->bts.disp_qos))
-			pm_qos_update_request(&decon->bts.disp_qos, 0);
 		else
 			DPU_ERR_BTS("%s int qos setting error\n", __func__);
 
@@ -443,8 +350,6 @@ void dpu_bts_release_bw(struct decon_device *decon)
 
 void dpu_bts_init(struct decon_device *decon)
 {
-	int i;
-
 	DPU_DEBUG_BTS("%s +\n", __func__);
 
 	decon->bts.enabled = false;
@@ -460,9 +365,6 @@ void dpu_bts_init(struct decon_device *decon)
 		decon->bts.type = BTS_BW_DECON2;
 	else
 		decon->bts.type = BTS_BW_DECON0;
-
-	for (i = 0; i < BTS_DPU_MAX; i++)
-		decon->bts.ch_bw[decon->id][i] = 0;
 
 	DPU_DEBUG_BTS("BTS_BW_TYPE(%d) -\n", decon->bts.type);
 
