@@ -1,0 +1,531 @@
+/* SPDX-License-Identifier: GPL-2.0 */
+#include <assert.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef uint32_t u32;
+typedef unsigned long long u64;
+#define U32_MAX UINT32_MAX
+#define NSEC_PER_SEC 1000000000ULL
+#define MS 1000000ULL
+#define M3_REF @REFERENCE@
+#define M3_MAX 2314000U
+#define M3_LOW 598000U
+#define CONFIG_CPU_FREQ_GOV_PRAGMATICA 1
+#define CPUFREQ_RELATION_L 0
+#define CPUFREQ_BOOST_FREQ 1
+#define PRAGMATICA_MAX_FAILURE_SHIFT 4
+#define HRTIMER_MODE_ABS 0
+#define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
+#define min(a, b) ((a) < (b) ? (a) : (b))
+#define max(a, b) ((a) > (b) ? (a) : (b))
+#define min_t(t, a, b) min((t)(a), (t)(b))
+#define clamp_val(v, lo, hi) max((u32)(lo), min((v), (u32)(hi)))
+#define clamp(v, lo, hi) max((lo), min((v), (hi)))
+#define div_u64(a, b) ((a) / (b))
+#define div64_ul(a, b) ((a) / (b))
+#define READ_ONCE(x) (x)
+#define container_of(ptr, type, member) ((type *)((char *)(ptr) - __builtin_offsetof(type, member)))
+#define cpufreq_for_each_valid_entry(entry, table) \
+	for ((entry) = (table); (entry)->frequency; (entry)++)
+#define list_for_each_entry(p, head, node) \
+	for ((p) = *(head); (p); (p) = (p)->node)
+#define WARN_ON(x) (x)
+#define unlikely(x) (x)
+#define rcu_read_lock_sched() do { } while (0)
+#define rcu_read_unlock_sched() do { } while (0)
+#define rcu_dereference_sched(x) (x)
+#define per_cpu(x, cpu) (x)
+#define ns_to_ktime(x) (x)
+#define lockdep_assert_held(lock) assert(*(lock))
+#define raw_spin_lock_irqsave(lock, flags) do { assert(!*(lock)); *(lock) = true; } while (0)
+#define raw_spin_unlock_irqrestore(lock, flags) do { assert(*(lock)); *(lock) = false; } while (0)
+#define trace_pragmatica_turbo_budget_enabled() false
+#define trace_pragmatica_turbo_budget(...) do { } while (0)
+#define trace_pragmatica_deferred_update(...) do { } while (0)
+
+enum { PRAGMATICA_NATIVE, PRAGMATICA_COMPAT };
+enum { PRAGMATICA_OPTIMAL, PRAGMATICA_POWERSAVE, PRAGMATICA_NR_PROFILES };
+enum hrtimer_restart { HRTIMER_NORESTART };
+struct hrtimer { unsigned int starts; u64 at; };
+struct cpufreq_frequency_table { u32 frequency, flags; };
+struct pragmatica_freq_table {
+	const struct cpufreq_frequency_table *source;
+	unsigned int nr_all, nr_normal;
+	unsigned int rates[24];
+};
+struct cpufreq_policy {
+	const struct cpufreq_frequency_table *freq_table;
+	struct { u32 max_freq; } cpuinfo;
+	u32 cpu, cur, min, max;
+	bool transition_ongoing;
+	void *transition_task;
+	int transition_wait;
+};
+struct cpufreq_freqs { u32 old, new; };
+struct pragmatica_domain { bool power_uw; };
+struct pragmatica_opp { u32 core[2], shared; };
+struct pragmatica_demand { unsigned long peak_util, peak_capacity; bool deadline, burst; };
+struct pragmatica_load { int unused; };
+struct device_node { bool m3; };
+@STATE@
+
+struct pragmatica_policy_params {
+	u32 demand_pct, high_demand_pct, race_pct, energy_weight;
+	struct pragmatica_turbo_params turbo;
+};
+
+struct sugov_policy {
+	struct cpufreq_policy *policy;
+	struct pragmatica_update update;
+	struct pragmatica_turbo turbo;
+	struct pragmatica_load load;
+	struct pragmatica_demand demand;
+	struct sugov_policy *profile_node;
+	const struct pragmatica_policy_params *pragmatica_params;
+	struct pragmatica_freq_table *pragmatica_freqs;
+	u32 thermal_ceiling, thermal_epoch, thermal_profile, sustainable, request_profile;
+	bool demand_valid, reselect, pragmatica, update_lock, work_lock;
+	int work;
+};
+
+static struct { struct sugov_policy *qos_policy; } sugov_exynos;
+static struct sugov_policy *pragmatica_policies;
+static struct pragmatica_policy_params profiles[PRAGMATICA_NR_PROFILES];
+static struct cpufreq_frequency_table freq_table[24];
+static const u32 model[][3] = {
+@MODEL@
+};
+static bool pragmatica_profile_sem, paused;
+static unsigned int pragmatica_profile_seq, time_reads, queued, attempts;
+static unsigned int system_unbound_wq;
+static int driver_ret;
+static u64 elapsed_in_driver, now;
+static void (*post_hook)(void);
+static struct sugov_policy sg;
+static struct cpufreq_policy policy;
+
+static u64 ktime_get_ns(void)
+{
+	time_reads++;
+	return now;
+}
+
+static bool pragmatica_read_domain(const struct cpufreq_policy *policy,
+				  struct pragmatica_domain *domain)
+{
+	domain->power_uw = true;
+	return true;
+}
+
+static bool pragmatica_read_opp(const struct pragmatica_domain *domain, u32 khz,
+			       struct pragmatica_opp *opp)
+{
+	for (unsigned int i = 0; i < ARRAY_SIZE(model); i++) {
+		if (model[i][0] != khz)
+			continue;
+		/* Shared and core proxies sum to the DT aggregate for each class. */
+		opp->shared = model[i][2] / 4;
+		opp->core[0] = model[i][1] - opp->shared;
+		opp->core[1] = model[i][2] - opp->shared;
+		return true;
+	}
+	return false;
+}
+
+static int of_property_read_u32(struct device_node *node, const char *name, u32 *result)
+{
+	if (!node->m3 || strcmp(name, "cadenza,pragmatica-turbo-reference-khz"))
+		return -EINVAL;
+	*result = M3_REF;
+	return 0;
+}
+
+static void mutex_lock(bool *lock) { assert(!*lock); *lock = true; }
+static void mutex_unlock(bool *lock) { assert(*lock); *lock = false; }
+static void down_read(bool *lock) { mutex_lock(lock); }
+static void up_read(bool *lock) { mutex_unlock(lock); }
+static void wake_up(int *wait) { }
+static unsigned int pragmatica_profile(unsigned int sequence) { return sequence & 1; }
+static unsigned int pragmatica_thermal_epoch(void) { return 0; }
+static bool pragmatica_thermal_paused(void) { return paused; }
+static bool pragmatica_thermal_enabled(void) { return true; }
+static bool policy_is_shared(const struct cpufreq_policy *policy) { return true; }
+static bool idle_cpu(unsigned int cpu) { return false; }
+static bool arch_scale_freq_invariant(void) { return true; }
+static u64 sched_clock_cpu(unsigned int cpu) { return now; }
+static void sugov_next_freq_shared(struct sugov_policy *policy, u64 time) { }
+static void pragmatica_begin_load(void *freqs, struct pragmatica_load *load) { }
+static void pragmatica_prepare_energy(struct cpufreq_policy *policy, void *freqs) { }
+static void scale_freq_capacity(struct cpufreq_policy *policy, u32 freq, bool max) { }
+static void pragmatica_thermal_transition(struct cpufreq_policy *policy, u32 freq) { }
+
+static void cpufreq_notify_post_transition(struct cpufreq_policy *policy,
+					  struct cpufreq_freqs *freqs, int failed)
+{
+	policy->cur = freqs->new;
+	if (post_hook)
+		post_hook();
+	if (failed)
+		policy->cur = freqs->old;
+}
+
+static void hrtimer_start(struct hrtimer *timer, u64 at, int mode)
+{
+	assert(sg.update_lock && !paused && mode == HRTIMER_MODE_ABS);
+	timer->at = at;
+	timer->starts++;
+}
+
+static void queue_work(int wq, int *work)
+{
+	assert(!sg.update_lock && wq == system_unbound_wq && work == &sg.work);
+	queued++;
+}
+
+static void cpufreq_driver_get_freq_limits(struct cpufreq_policy *policy,
+					  u32 *lower, u32 *upper)
+{
+	*lower = policy->min;
+	*upper = policy->max;
+}
+
+static u32 cpufreq_driver_resolve_freq(struct cpufreq_policy *policy, u32 target)
+{
+	assert(0 && "tests use a populated OPP table");
+	return 0;
+}
+
+static bool cpufreq_boost_enabled(void) { return false; }
+
+static u32 pragmatica_energy_freq(struct cpufreq_policy *policy, void *freqs,
+				 const struct pragmatica_load *load,
+				 u32 ceiling, u32 floor, u32 *fit)
+{
+	assert(0 && "work tests run with energy weighting disabled");
+	return 0;
+}
+
+static u32 pragmatica_weight_freq(struct cpufreq_policy *policy, void *freqs,
+				 u32 demand, u32 energy, u32 weight)
+{
+	assert(0 && "work tests run with energy weighting disabled");
+	return 0;
+}
+
+static int __cpufreq_driver_target(struct cpufreq_policy *policy, u32 target,
+				   unsigned int relation);
+@DT@
+@TURBO@
+@RESOLVE@
+@SCHED@
+@TRANSITION@
+
+static int __cpufreq_driver_target(struct cpufreq_policy *policy, u32 target,
+				   unsigned int relation)
+{
+	struct cpufreq_freqs freqs = { .old = policy->cur, .new = target };
+
+	assert(sg.work_lock && !sg.update_lock && relation == CPUFREQ_RELATION_L);
+	attempts++;
+	now += elapsed_in_driver;
+	policy->transition_ongoing = true;
+	cpufreq_freq_transition_end(policy, &freqs, driver_ret);
+	assert(!policy->transition_ongoing);
+	return driver_ret;
+}
+
+static void apply(u32 freq, int ret)
+{
+	struct cpufreq_freqs freqs = { .old = policy.cur, .new = freq };
+
+	policy.transition_ongoing = true;
+	cpufreq_freq_transition_end(&policy, &freqs, ret);
+}
+
+static void setup(void)
+{
+	struct device_node m3 = { .m3 = true };
+	unsigned int i, nr = 0;
+
+	memset(profiles, 0, sizeof(profiles));
+	pragmatica_turbo_read_dt(&m3, profiles);
+	assert(profiles[0].turbo.capacity_uj == 12000 && profiles[0].turbo.recharge_mw == 40);
+	assert(profiles[1].turbo.capacity_uj == 6000 && profiles[1].turbo.recharge_mw == 20);
+	profiles[0].demand_pct = 25;
+	profiles[1].demand_pct = 10;
+
+	for (i = 0; i < ARRAY_SIZE(model); i++)
+		if (model[i][0] <= M3_MAX)
+			freq_table[nr++].frequency = model[i][0];
+	assert(nr < ARRAY_SIZE(freq_table));
+	freq_table[nr].frequency = 0;
+	policy = (struct cpufreq_policy){
+		.cpu = 4, .cur = M3_LOW, .max = M3_MAX, .min = M3_LOW,
+		.cpuinfo.max_freq = M3_MAX, .freq_table = freq_table,
+	};
+	sg = (struct sugov_policy){
+		.policy = &policy, .pragmatica = true, .pragmatica_params = profiles,
+		.update = { .active = true, .interval_ns = 5 * MS },
+		.demand = { .peak_util = 1024, .peak_capacity = 1024 },
+		.demand_valid = true,
+	};
+	sugov_exynos.qos_policy = &sg;
+	pragmatica_policies = &sg;
+	paused = false;
+	post_hook = NULL;
+	driver_ret = 0;
+	pragmatica_profile_seq = queued = attempts = elapsed_in_driver = 0;
+	now = 1000 * MS;
+	sg.update.next_run = now;
+	assert(pragmatica_ceiling(&sg, 0) == 0);
+}
+
+static void arm(void)
+{
+	raw_spin_lock_irqsave(&sg.update_lock, flags);
+	pragmatica_arm(&sg);
+	raw_spin_unlock_irqrestore(&sg.update_lock, flags);
+}
+
+static void fire_timer(void)
+{
+	assert(pragmatica_timer(&sg.update.timer) == HRTIMER_NORESTART);
+}
+
+static void test_charge_and_long_idle(void)
+{
+	setup();
+	assert(sg.turbo.reference_uw == 709755 && sg.turbo.peak_ceiling == M3_MAX - 1);
+	assert(pragmatica_target(&sg, 0) == M3_MAX);
+	sg.demand.peak_util = 960;
+	assert(pragmatica_target(&sg, 0) < M3_MAX);
+	sg.update.requested = M3_MAX;
+	arm();
+	now += 4 * MS;
+	assert(!attempts && sg.turbo.credit == sg.turbo.capacity);
+	fire_timer();
+	assert(queued == 1);
+	elapsed_in_driver = 3 * MS;
+	sg.demand.peak_util = 1024;
+	pragmatica_work(&sg);
+	assert(attempts == 1 && policy.cur == M3_MAX);
+	assert(sg.turbo.stamp == now && sg.turbo.credit == sg.turbo.capacity);
+	assert(sg.turbo.spend_uw == 777257 && sg.turbo.deadline - now == 15438909);
+	u64 start = now, credit = sg.turbo.credit;
+	now += 5 * MS;
+	apply(M3_LOW, 0);
+	assert(sg.turbo.credit == credit - 5 * MS * 777257);
+	pragmatica_turbo_account(&sg.turbo, start);
+	assert(sg.turbo.stamp == now);
+	now += 10 * MS;
+	apply(M3_MAX, 0);
+	assert(sg.turbo.credit == credit - 5 * MS * 777257 + 10 * MS * 40000);
+	now += 2 * MS;
+	apply(M3_LOW, 0);
+	now += 60ULL * 60 * NSEC_PER_SEC;
+	pragmatica_turbo_account(&sg.turbo, now);
+	assert(sg.turbo.credit == sg.turbo.capacity);
+	puts("PASS short bursts, delayed dispatch, monotonic time and long idle");
+}
+
+static void test_deadline_and_rearm(void)
+{
+	setup();
+	sg.update.next_run = now + 80 * MS;
+	apply(M3_MAX, 0);
+	u64 deadline = sg.turbo.deadline;
+	assert(sg.update.timer_at == deadline);
+	sg.update.requested = M3_REF;
+	sg.update.handled = M3_REF;
+	sg.update.resolved = M3_REF;
+	sg.update.applied = M3_MAX;
+	now = deadline;
+	fire_timer();
+	assert(queued == 1 && sg.turbo.locked && sg.turbo.expired);
+	pragmatica_work(&sg);
+	assert(attempts == 1 && policy.cur == M3_REF && !sg.turbo.expired);
+	assert(sg.turbo.rearm_at == now + 225 * MS);
+	u64 stamp = sg.turbo.stamp;
+	now = sg.turbo.rearm_at - 1;
+	assert(pragmatica_target(&sg, 0) == M3_REF && sg.turbo.stamp == stamp);
+	now++;
+	assert(pragmatica_target(&sg, 0) == M3_MAX && !sg.turbo.locked);
+	assert(!sg.turbo.rearm_at && sg.turbo.credit == sg.turbo.capacity * 3 / 4);
+	puts("PASS sustained turbo, imminent expiry overrides cadence, lazy 75 percent rearm");
+}
+
+static void test_coalescing_and_qos_floor(void)
+{
+	setup();
+	sg.update.next_run = now + 5 * MS;
+	sg.update.requested = M3_MAX;
+	arm();
+	u64 service = sg.update.timer_at;
+	now += MS;
+	sg.update.requested = 2002000;
+	arm();
+	assert(sg.update.timer_at == service && sg.update.timer.starts == 1);
+	now = service;
+	fire_timer();
+	sg.update.requested = 1586000;
+	pragmatica_work(&sg);
+	assert(attempts == 1 && policy.cur == 1586000 && !sg.turbo.spend_uw);
+
+	apply(M3_MAX, 0);
+	policy.min = M3_MAX;
+	now = sg.turbo.deadline;
+	fire_timer();
+	pragmatica_work(&sg);
+	assert(attempts == 1 && policy.cur == M3_MAX && sg.turbo.locked);
+	assert(!sg.update.armed && !sg.turbo.credit);
+	puts("PASS coalesced target selection and live QoS floor overriding governor ceiling");
+}
+
+static void test_early_timer_and_failures(void)
+{
+	setup();
+	apply(M3_MAX, 0);
+	u64 parked = sg.update.timer_at;
+	now += MS;
+	apply(M3_LOW, 0);
+	sg.update.next_run = now + 80 * MS;
+	sg.update.requested = M3_MAX;
+	now = parked;
+	fire_timer();
+	assert(!queued && sg.update.timer_at == sg.update.next_run);
+	now = sg.update.next_run;
+	fire_timer();
+	assert(queued == 1);
+	driver_ret = -EIO;
+	elapsed_in_driver = 12 * MS;
+	pragmatica_work(&sg);
+	assert(attempts == 1 && policy.cur == M3_LOW && sg.turbo.applied == M3_LOW);
+	now = sg.update.timer_at;
+	fire_timer();
+	pragmatica_work(&sg);
+	assert(attempts == 2 && !sg.update.armed && !sg.turbo.deadline);
+	assert(!sg.turbo.locked && !sg.turbo.spend_uw);
+	puts("PASS stale timer respects cadence and failed upshift retains prior OPP");
+}
+
+static void change_profile_during_failure(void)
+{
+	assert(policy.cur == M3_LOW);
+	assert(pragmatica_ceiling(&sg, 1) == 0);
+	assert(sg.turbo.applied == M3_MAX && sg.turbo.spend_uw == 777257);
+	assert(sg.turbo.credit == sg.turbo.capacity && sg.turbo.recharge_uw == 20000);
+}
+
+static void test_failed_down_and_profiles(void)
+{
+	setup();
+	apply(M3_MAX, 0);
+	now += 2 * MS;
+	post_hook = change_profile_during_failure;
+	apply(M3_LOW, -EIO);
+	assert(policy.cur == M3_MAX && sg.turbo.applied == M3_MAX);
+	assert(sg.turbo.credit == 6000 * NSEC_PER_SEC);
+	post_hook = NULL;
+	pragmatica_profile_seq = 1;
+	now = sg.turbo.deadline;
+	fire_timer();
+	driver_ret = -EIO;
+	elapsed_in_driver = 2 * MS;
+	pragmatica_work(&sg);
+	assert(policy.cur == M3_MAX && sg.turbo.locked && sg.turbo.credit == 0);
+	assert(sg.update.timer_at == sg.update.next_run && sg.update.failures == 1);
+	now = sg.update.next_run;
+	fire_timer();
+	pragmatica_work(&sg);
+	assert(attempts == 2 && !sg.update.armed && sg.turbo.locked);
+	unsigned int reads = time_reads;
+	assert(pragmatica_target(&sg, 1) == M3_REF);
+	assert(time_reads == reads);
+	apply(M3_LOW, 0);
+	assert(sg.turbo.rearm_at == now + 225 * MS);
+	now += 110 * MS;
+	assert(pragmatica_ceiling(&sg, 2) == M3_REF);
+	assert(sg.turbo.credit == 2200 * NSEC_PER_SEC);
+	assert(sg.turbo.rearm_at == now + 170 * MS);
+	apply(M3_MAX, 0);
+	assert(sg.turbo.locked && sg.turbo.expired && !sg.turbo.rearm_at);
+	assert(sg.update.timer_at <= now);
+	puts("PASS failed downshift, profile cutover, no repeated turbo retry, forced re-entry");
+}
+
+static void test_thermal_and_suspend(void)
+{
+	setup();
+	sg.thermal_ceiling = 2106000;
+	assert(pragmatica_target(&sg, 0) == 2106000);
+	policy.max = 2002000;
+	assert(pragmatica_target(&sg, 0) == 2002000);
+	apply(2002000, 0);
+	u64 deadline = sg.turbo.deadline;
+	paused = true;
+	now = deadline;
+	fire_timer();
+	assert(!queued && sg.turbo.expired && !sg.update.armed);
+
+	paused = false;
+	pragmatica_resume_updates();
+	assert(sg.update.armed && sg.update.timer_at == now);
+	fire_timer();
+	assert(queued == 1);
+	pragmatica_work(&sg);
+	assert(policy.cur == M3_REF && sg.turbo.locked && !sg.turbo.credit);
+	now += 100 * MS;
+	pragmatica_turbo_stop(&sg.turbo, now);
+	u64 credit = sg.turbo.credit;
+	assert(credit == 4000 * NSEC_PER_SEC);
+	now += 100 * NSEC_PER_SEC;
+	pragmatica_turbo_account(&sg.turbo, now);
+	assert(sg.turbo.credit == credit && !sg.turbo.stamp && !sg.turbo.rearm_at);
+	pragmatica_ceiling(&sg, 0);
+	assert(sg.turbo.credit == credit && sg.turbo.rearm_at == now + 125 * MS);
+	puts("PASS thermal and policy caps, PM pause rearm and stopped-time accounting");
+}
+
+static void begin_stop_during_transition(void)
+{
+	assert(sg.work_lock && !sg.update_lock);
+	sg.update.active = false;
+}
+
+static void test_stop_with_inflight_transition(void)
+{
+	setup();
+	apply(M3_MAX, 0);
+	u64 credit = sg.turbo.credit;
+
+	now += 3 * MS;
+	sg.update.requested = M3_LOW;
+	arm();
+	fire_timer();
+	post_hook = begin_stop_during_transition;
+	elapsed_in_driver = 4 * MS;
+	pragmatica_work(&sg);
+	assert(attempts == 1 && policy.cur == M3_LOW && sg.turbo.applied == M3_LOW);
+	assert(sg.turbo.credit == credit - 7 * MS * 777257);
+	assert(!sg.update.active && !sg.update.armed);
+	pragmatica_turbo_stop(&sg.turbo, now);
+	assert(!sg.turbo.stamp && !sg.turbo.deadline);
+	puts("PASS stop disables new work and accounts the in-flight committed OPP");
+}
+
+int main(void)
+{
+	test_charge_and_long_idle();
+	test_deadline_and_rearm();
+	test_early_timer_and_failures();
+	test_coalescing_and_qos_floor();
+	test_failed_down_and_profiles();
+	test_thermal_and_suspend();
+	test_stop_with_inflight_transition();
+	return 0;
+}
