@@ -11,7 +11,7 @@ struct pragmatica_turbo_params {
 struct pragmatica_turbo {
 	struct pragmatica_domain domain;
 	/* Credit units are µW·ns, so short updates retain fractional µJ. */
-	u64 credit, capacity, stamp, deadline;
+	u64 credit, capacity, stamp, deadline, rearm_at;
 	u32 reference_uw, recharge_uw, spend_uw, peak_ceiling;
 	u32 applied, profile;
 	bool checked, locked, expired;
