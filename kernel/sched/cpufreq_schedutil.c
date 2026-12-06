@@ -12,7 +12,9 @@
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
 #include <linux/cpufreq.h>
+#include <linux/debugfs.h>
 #include <linux/hrtimer.h>
+#include <linux/seq_file.h>
 #include <linux/slab.h>
 #include <linux/of.h>
 #include <linux/pragmatica.h>
@@ -431,6 +433,54 @@ void pragmatica_resume_updates(void)
 	}
 	up_read(&pragmatica_profile_sem);
 }
+
+static int pragmatica_turbo_show(struct seq_file *m, void *unused)
+{
+	struct sugov_policy *sg_policy;
+
+	down_read(&pragmatica_profile_sem);
+	list_for_each_entry(sg_policy, &pragmatica_policies, profile_node) {
+		struct pragmatica_turbo turbo;
+		unsigned long flags;
+		unsigned int cpu;
+		u64 now;
+
+		raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
+		turbo = sg_policy->turbo;
+		cpu = READ_ONCE(sg_policy->policy->cpu);
+		now = ktime_get_ns();
+		raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
+
+		if (!turbo.stamp)
+			continue;
+		/* Project the current credit without changing governor state. */
+		pragmatica_turbo_account(&turbo, now);
+		seq_printf(m, "policy_cpu=%u profile=%s applied_khz=%u now_ns=%llu\n",
+			   cpu, pragmatica_profile(turbo.profile) == PRAGMATICA_OPTIMAL ?
+			   "optimal" : "powersave", turbo.applied, now);
+		seq_printf(m, "credit_uj=%llu capacity_uj=%llu spend_uw=%u recharge_uw=%u\n",
+			   div_u64(turbo.credit, NSEC_PER_SEC),
+			   div_u64(turbo.capacity, NSEC_PER_SEC),
+			   turbo.spend_uw, turbo.recharge_uw);
+		seq_printf(m, "deadline_ns=%llu rearm_ns=%llu locked=%u expired=%u\n",
+			   turbo.deadline, turbo.rearm_at, turbo.locked,
+			   turbo.expired);
+	}
+	up_read(&pragmatica_profile_sem);
+	return 0;
+}
+
+static int pragmatica_turbo_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, pragmatica_turbo_show, NULL);
+}
+
+static const struct file_operations pragmatica_turbo_fops = {
+	.open = pragmatica_turbo_open,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
 #endif
 
 static void sugov_update_commit(struct sugov_policy *sg_policy, u64 time,
@@ -1866,8 +1916,13 @@ static int __init sugov_register(void)
 
 	ret = cpufreq_register_governor(&schedutil_gov);
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	if (!ret && cpufreq_register_governor(&pragmatica_gov))
-		pr_warn("failed to register Pragmatica\n");
+	if (!ret) {
+		if (cpufreq_register_governor(&pragmatica_gov))
+			pr_warn("failed to register Pragmatica\n");
+		else
+			debugfs_create_file("pragmatica_turbo", 0444, NULL, NULL,
+					    &pragmatica_turbo_fops);
+	}
 #endif
 	return ret;
 }

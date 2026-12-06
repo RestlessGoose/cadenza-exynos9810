@@ -9,10 +9,22 @@ show_file()
 	cat "$1"
 }
 
-printf 'Cadenza bus performance snapshot %s\n' "${1:-unlabeled}"
+printf 'Cadenza performance snapshot %s\n' "${1:-unlabeled}"
 date -u '+%Y-%m-%dT%H:%M:%SZ'
 uname -r
 show_file /proc/uptime
+show_file /proc/sys/kernel/sched_pelt_multiplier
+
+for policy in /sys/devices/system/cpu/cpufreq/policy*; do
+	[ -d "$policy" ] || continue
+	for attr in related_cpus scaling_governor scaling_min_freq scaling_max_freq \
+		scaling_cur_freq scaling_available_frequencies cpuinfo_transition_latency \
+		stats/time_in_state stats/total_trans pragmatica/profile \
+		pragmatica/demand_headroom_pct pragmatica/high_demand_headroom_pct \
+		pragmatica/race_to_idle_pct pragmatica/energy_weight_pct; do
+		show_file "$policy/$attr"
+	done
+done
 
 for domain in mif int disp fsys0; do
 	for dev in /sys/class/devfreq/*."devfreq_$domain"; do
@@ -43,7 +55,14 @@ for dm in /sys/devices/platform/*exynos-dm*/exynos_dm; do
 done
 
 debug=/sys/kernel/debug
+show_file "$debug/pragmatica_turbo"
+show_file "$debug/pragmatica_thermal"
+show_file "$debug/ems/model"
 if [ -d "$debug/pm_qos" ]; then
+	for cluster in cluster0 cluster1; do
+		show_file "$debug/pm_qos/${cluster}_freq_min"
+		show_file "$debug/pm_qos/${cluster}_freq_max"
+	done
 	for class in bus device display fsys0 cam intcam; do
 		show_file "$debug/pm_qos/${class}_throughput"
 		show_file "$debug/pm_qos/${class}_throughput_max"
