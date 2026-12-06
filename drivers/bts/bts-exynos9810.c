@@ -842,7 +842,7 @@ static void find_qmax(unsigned int freq, unsigned int *read_mo,
 	spin_unlock_irqrestore(&qmax_lock, flags);
 }
 
-static void exynos_bts_mif_update(unsigned int freq)
+static void exynos_bts_mif_update(unsigned int freq, bool restore)
 {
 	unsigned long i;
 	unsigned int read_mo;
@@ -850,7 +850,7 @@ static void exynos_bts_mif_update(unsigned int freq)
 
 	find_qmax(freq, &read_mo, &write_mo);
 	for (i = 0; i < ARRAY_SIZE(trex_snode); i++)
-		if (trex_snode[i].read != read_mo ||
+		if (restore || trex_snode[i].read != read_mo ||
 		    trex_snode[i].write != write_mo) {
 			bts_set_qmax(trex_snode[i].va_base,
 				     read_mo * trex_snode[i].value,
@@ -870,7 +870,7 @@ void bts_update_scen(enum bts_scen_type scen, unsigned int val)
 
 	switch (scen) {
 	case BS_MIF_CHANGE:
-		exynos_bts_mif_update(val);
+		exynos_bts_mif_update(val, false);
 		break;
 	default:
 		spin_lock(&bts_lock);
@@ -1312,7 +1312,7 @@ static ssize_t exynos_qmax_r_write(struct file *file, const char __user *buf, si
 	exynos_nqmax_r = ntokens;
 	spin_unlock_irqrestore(&qmax_lock, flags);
 
-	exynos_bts_mif_update(exynos_mif_freq);
+	exynos_bts_mif_update(exynos_mif_freq, false);
 
 out:
 	kfree(buf_data);
@@ -1382,7 +1382,7 @@ static ssize_t exynos_qmax_w_write(struct file *file, const char __user *buf, si
 	exynos_nqmax_w = ntokens;
 	spin_unlock_irqrestore(&qmax_lock, flags);
 
-	exynos_bts_mif_update(exynos_mif_freq);
+	exynos_bts_mif_update(exynos_mif_freq, false);
 
 out:
 	kfree(buf_data);
@@ -1577,7 +1577,8 @@ static void bts_initialize_domains(void)
 		bts_set_ip_table(bts);
 	}
 	spin_unlock(&bts_lock);
-	exynos_bts_mif_update(exynos_mif_freq);
+	/* Reapply the hardware state even when the cached limits match. */
+	exynos_bts_mif_update(exynos_mif_freq, true);
 }
 
 static int exynos_bts_syscore_suspend(void)

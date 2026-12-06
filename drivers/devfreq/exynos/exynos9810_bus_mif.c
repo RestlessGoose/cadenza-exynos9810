@@ -240,11 +240,25 @@ static int exynos9810_devfreq_mif_get_freq(struct device *dev, u32 *cur_freq,
 static int exynos9810_devfreq_mif_set_freq(struct device *dev, u32 new_freq,
 		struct clk *clk, struct exynos_devfreq_data *data)
 {
-	if (cal_dfs_set_rate(data->dfs_id, (unsigned long)new_freq)) {
-		dev_err(dev, "failed set frequency to CAL (%uKhz)\n",
-				new_freq);
-		return -EINVAL;
+	u32 old_freq = data->old_freq;
+	int ret;
+
+	if (new_freq < old_freq)
+		bts_update_scen(BS_MIF_CHANGE, new_freq);
+
+	ret = cal_dfs_set_rate(data->dfs_id, new_freq);
+	if (ret) {
+		u32 actual_freq = cal_dfs_get_rate(data->dfs_id);
+
+		bts_update_scen(BS_MIF_CHANGE, actual_freq ?: old_freq);
+		dev_err(dev, "MIF CAL request for %u kHz failed: %d (readback %u kHz)\n",
+			new_freq, ret, actual_freq);
+		return ret;
 	}
+
+	if (new_freq > old_freq)
+		bts_update_scen(BS_MIF_CHANGE, new_freq);
+
 	return 0;
 }
 
@@ -389,20 +403,6 @@ static int exynos9810_devfreq_mif_get_status(struct exynos_devfreq_data *data)
 	return 0;
 }
 
-static int exynos9810_devfreq_mif_set_freq_prepare(struct exynos_devfreq_data *data)
-{
-	if (data->new_freq < data->old_freq)
-		bts_update_scen(BS_MIF_CHANGE, data->new_freq);
-	return 0;
-}
-
-static int exynos9810_devfreq_mif_set_freq_post(struct exynos_devfreq_data *data)
-{
-	if (data->new_freq > data->old_freq)
-		bts_update_scen(BS_MIF_CHANGE, data->new_freq);
-	return 0;
-}
-
 static int __init exynos9810_devfreq_mif_init_prepare(struct exynos_devfreq_data *data)
 {
 	data->ops.um_register = exynos9810_devfreq_mif_um_register;
@@ -415,8 +415,6 @@ static int __init exynos9810_devfreq_mif_init_prepare(struct exynos_devfreq_data
 	data->ops.reboot = exynos9810_devfreq_mif_reboot;
 	data->ops.resume = exynos9810_devfreq_mif_resume;
 	data->ops.cmu_dump = exynos9810_devfreq_mif_cmu_dump;
-	data->ops.set_freq_prepare = exynos9810_devfreq_mif_set_freq_prepare;
-	data->ops.set_freq_post = exynos9810_devfreq_mif_set_freq_post;
 
 	return 0;
 }
