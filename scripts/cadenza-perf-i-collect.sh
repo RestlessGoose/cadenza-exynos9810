@@ -9,7 +9,7 @@ show_file()
 	cat "$1"
 }
 
-printf 'PERF-I snapshot %s\n' "${1:-unlabeled}"
+printf 'Cadenza bus performance snapshot %s\n' "${1:-unlabeled}"
 date -u '+%Y-%m-%dT%H:%M:%SZ'
 uname -r
 show_file /proc/uptime
@@ -26,11 +26,17 @@ for domain in mif int disp fsys0; do
 			trans_stat interactive/use_delay_time interactive/delay_time; do
 			show_file "$dev/$attr"
 		done
+		if [ "$domain" = mif ]; then
+			for attr in last_monitor_period um_cur_freq interactive/target_load \
+				interactive/hold_sample_time; do
+				show_file "$dev/$attr"
+			done
+		fi
 	done
 done
 
 for dm in /sys/devices/platform/*exynos-dm*/exynos_dm; do
-	for domain in mif int disp fsys0; do
+	for domain in cpu_cl0 cpu_cl1 mif int disp fsys0; do
 		show_file "$dm/dm_policy_dm_$domain"
 		show_file "$dm/constraint_tables_dm_$domain"
 	done
@@ -51,6 +57,14 @@ for attr in scenario qos qmax_read qmax_write qbusy idq mif_util int_util; do
 done
 
 show_file "$debug/ect/minlock_table"
+show_file "$debug/asv_summary"
+ect="$debug/ect/dvfs_table"
+if [ -r "$ect" ]; then
+	printf '\n[%s, MIF levels and limits]\n' "$ect"
+	awk '/\[DOMAIN NAME\]/ { show = $NF == "dvfs_mif"; if (show) print; next }
+	     show && /\[(BOOT LEVEL IDX|RESUME LEVEL IDX|MAX FREQ|MIN FREQ|NUM OF LEVEL|LEVEL)\]/ { print }' "$ect"
+fi
+
 ect="$debug/ect/general_parameter"
 if [ -r "$ect" ]; then
 	printf '\n[%s, bus MINMAX rows]\n' "$ect"
@@ -79,4 +93,4 @@ for log in "$debug"/decon/event[0-2]; do
 done
 
 printf '\n[Recent display, clock and UFS kernel messages]\n'
-dmesg | grep -Ei 'underrun|shadow update timeout|hibern8|ufs.*(gear|power mode|link|error|reset)|exynos-devfreq|acpm.*(fail|timeout)' | tail -n 100
+dmesg | grep -Ei 'underrun|shadow update timeout|hibern8|ufs.*(gear|power mode|link|error|reset)|exynos-devfreq|acpm.*(fail|timeout)|acpm_noti_mif_callback|MIF CAL request' | tail -n 100
