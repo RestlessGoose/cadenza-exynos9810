@@ -53,7 +53,7 @@ prompt()
 	IFS= read -r reply || fail 'Checkpoint interrupted.'
 }
 
-release=$("$adb" shell -T uname -r)
+release=$("$adb" shell -T uname -r | tr -d '\r')
 [ "$release" = "$1" ] || fail "Expected kernel $1, got $release."
 [ "$("$adb" shell -T getprop sys.boot_completed)" = 1 ] || fail 'Android boot is incomplete.'
 [ "$(as_root 'id -u')" = 0 ] || fail 'Existing root access is required for the EXT4 ABI gate.'
