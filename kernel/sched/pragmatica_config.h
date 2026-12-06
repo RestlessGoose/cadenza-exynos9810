@@ -70,6 +70,7 @@ static inline enum pragmatica_profile pragmatica_profile(unsigned int seq)
 
 extern struct pragmatica_params pragmatica_params;
 void pragmatica_profiles_changed(void);
+void pragmatica_resume_updates(void);
 void pragmatica_params_snapshot(struct pragmatica_params *params, unsigned int *generation);
 bool pragmatica_params_read_dt(struct device_node *node);
 struct gov_attr_set *pragmatica_attrs_get(struct cpufreq_policy *policy, struct list_head *hook,

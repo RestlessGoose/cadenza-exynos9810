@@ -303,23 +303,25 @@ static bool pragmatica_pending(struct sugov_policy *sg_policy)
 static void pragmatica_arm(struct sugov_policy *sg_policy)
 {
 	struct pragmatica_update *update = &sg_policy->update;
-	u64 at = update->next_run;
+	u64 at = sg_policy->turbo.deadline;
 
 	lockdep_assert_held(&sg_policy->update_lock);
 	if (!update->active || pragmatica_thermal_paused() ||
 	    (update->armed && !update->timer_at))
 		return;
 
-	if (!pragmatica_pending(sg_policy)) {
-		if (!sg_policy->turbo.deadline)
-			return;
-		at = max(at, sg_policy->turbo.deadline);
-	}
+	/* Only a fresh exhaustion can bring work ahead of the service cadence. */
+	if (sg_policy->turbo.expired)
+		at = ktime_get_ns();
+	else if (pragmatica_pending(sg_policy))
+		at = at ? min(at, update->next_run) : update->next_run;
+	else if (!at)
+		return;
 
 	/*
-	 * One owner from timer arm through worker completion. A request can
-	 * bring a parked turbo deadline forward to the PRAG-I service slot.
-	 * New demand never delays an already armed timer.
+	 * One owner from timer arm through worker completion. The timer can
+	 * service a request or an earlier credit deadline. New demand never
+	 * delays an already armed timer.
 	 */
 	if (update->armed && at >= update->timer_at)
 		return;
@@ -354,10 +356,12 @@ static enum hrtimer_restart pragmatica_timer(struct hrtimer *timer)
 	update->timer_at = 0;
 	if (sg_policy->turbo.deadline && now >= sg_policy->turbo.deadline)
 		pragmatica_turbo_account(&sg_policy->turbo, now);
-	pending = pragmatica_pending(sg_policy);
+	pending = (sg_policy->turbo.expired || now >= update->next_run) &&
+		  pragmatica_pending(sg_policy);
 	if (!pending) {
 		/* Bound timer churn when demand returns to the current OPP. */
-		pragmatica_set_deadline(update);
+		if (now >= update->next_run)
+			pragmatica_set_deadline(update);
 		update->armed = false;
 		pragmatica_arm(sg_policy);
 	}
@@ -412,6 +416,20 @@ void pragmatica_profiles_changed(void)
 
 	list_for_each_entry(sg_policy, &pragmatica_policies, profile_node)
 		pragmatica_reselect(sg_policy);
+}
+
+void pragmatica_resume_updates(void)
+{
+	struct sugov_policy *sg_policy;
+	unsigned long flags;
+
+	down_read(&pragmatica_profile_sem);
+	list_for_each_entry(sg_policy, &pragmatica_policies, profile_node) {
+		raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
+		pragmatica_arm(sg_policy);
+		raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
+	}
+	up_read(&pragmatica_profile_sem);
 }
 #endif
 
@@ -880,8 +898,8 @@ static void pragmatica_work(struct sugov_policy *sg_policy)
 	 * constraints still match. A retry has no handled outcome.
 	 */
 	attempt = target && target != before &&
-		  (force || !update->handled || update->resolved != target ||
-		   update->applied != before);
+		  (force || expired || !update->handled ||
+		   update->resolved != target || update->applied != before);
 	raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
 
 	if (attempt)

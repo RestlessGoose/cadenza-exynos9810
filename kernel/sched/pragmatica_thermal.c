@@ -798,6 +798,7 @@ static int thermal_pm_event(struct notifier_block *nb, unsigned long action, voi
 		}
 		spin_unlock(&sample_lock);
 		mutex_unlock(&model_lock);
+		pragmatica_resume_updates();
 		break;
 	}
 	return NOTIFY_OK;
