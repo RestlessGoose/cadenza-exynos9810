@@ -213,11 +213,19 @@ static void attach_image(void)
 	index = ioctl(ctl, LOOP_CTL_GET_FREE);
 	close(ctl);
 	require(index >= 0, "find unused loop");
-	snprintf(device, sizeof(device), "/dev/block/loop%d", index);
-	loop_fd = open(device, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
-	if (loop_fd < 0) {
+	/* Android ueventd may create the node after LOOP_CTL_GET_FREE returns. */
+	for (int tries = 0; tries < 100; tries++) {
+		snprintf(device, sizeof(device), "/dev/block/loop%d", index);
+		loop_fd = open(device, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+		if (loop_fd >= 0)
+			break;
+		if (errno != ENOENT)
+			break;
 		snprintf(device, sizeof(device), "/dev/loop%d", index);
 		loop_fd = open(device, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+		if (loop_fd >= 0 || errno != ENOENT)
+			break;
+		usleep(50000);
 	}
 	require(loop_fd >= 0 && !fstat(loop_fd, &loop_id) &&
 		S_ISBLK(loop_id.st_mode) && major(loop_id.st_rdev) == 7 &&
@@ -771,12 +779,16 @@ static void abi_suite(const char *compat)
 	snprintf(expected, sizeof(expected), "%u", (unsigned int)flags);
 	char *args[] = {(char *)compat, "abi", expected, NULL};
 	int status = command(args);
+	/* Close the test file before an assertion can enter atexit cleanup. */
+	int sync_status = fsync(fd);
+	int sync_errno = errno;
+	close(fd);
 	if (status == 126)
 		puts("SKIP compat executable unavailable on this ROM");
 	else
 		require(status == 0, "AArch32 ioctl results match native");
-	require(!fsync(fd), "sync xattrs and ACL");
-	close(fd);
+	errno = sync_errno;
+	require(!sync_status, "sync xattrs and ACL");
 	unmount_image();
 	mount_image(0);
 	fd = old_file("abi", O_RDONLY);

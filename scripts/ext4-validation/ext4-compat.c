@@ -14,9 +14,18 @@ int main(int argc, char **argv)
 	if (argc != 3 || sizeof(void *) != 4)
 		return 2;
 	fd = open(argv[1], O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-	if (fd < 0 || ioctl(fd, FS_IOC_GETFLAGS, &flags) ||
-	    ioctl(fd, FS_IOC_FSGETXATTR, &attr)) {
-		perror("compat ioctl");
+	if (fd < 0) {
+		perror("compat open");
+		return 1;
+	}
+	if (ioctl(fd, FS_IOC_GETFLAGS, &flags)) {
+		perror("compat FS_IOC_GETFLAGS");
+		close(fd);
+		return 1;
+	}
+	if (ioctl(fd, FS_IOC_FSGETXATTR, &attr)) {
+		perror("compat FS_IOC_FSGETXATTR");
+		close(fd);
 		return 1;
 	}
 	close(fd);
