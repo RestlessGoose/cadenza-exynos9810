@@ -381,11 +381,14 @@ static void pragmatica_reselect(struct sugov_policy *sg_policy)
 	unsigned int profile;
 
 	raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
+	if (!sg_policy->update.active)
+		goto out;
 	profile = READ_ONCE(pragmatica_profile_seq);
 	if (sg_policy->turbo.stamp && sg_policy->turbo.profile != profile)
 		pragmatica_ceiling(sg_policy, profile);
 	sg_policy->reselect = true;
 	pragmatica_arm(sg_policy);
+out:
 	raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
 }
 
@@ -402,7 +405,7 @@ void pragmatica_turbo_transition(struct cpufreq_policy *policy,
 	if (sg_policy && sg_policy->policy == policy && sg_policy->pragmatica &&
 	    READ_ONCE(sg_policy->turbo.stamp)) {
 		raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
-		if (sg_policy->update.active && sg_policy->turbo.stamp) {
+		if (sg_policy->turbo.stamp) {
 			pragmatica_turbo_applied(&sg_policy->turbo, khz,
 						ktime_get_ns());
 			pragmatica_arm(sg_policy);
@@ -492,6 +495,8 @@ static void sugov_update_commit(struct sugov_policy *sg_policy, u64 time,
 	if (sg_policy->pragmatica) {
 		unsigned int profile = READ_ONCE(pragmatica_profile_seq);
 
+		if (!sg_policy->update.active)
+			return;
 		sg_policy->demand_valid = true;
 		sg_policy->request_profile = profile;
 		sg_policy->update.requested =
@@ -1477,12 +1482,16 @@ static void sugov_stop(struct cpufreq_policy *policy)
 
 		raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
 		sg_policy->update.active = false;
+		raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
+
+		/* Include the result of any worker already changing the OPP. */
+		down_write(&pragmatica_profile_sem);
+		list_del(&sg_policy->profile_node);
+		raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
 		if (sg_policy->turbo.stamp)
 			pragmatica_turbo_stop(&sg_policy->turbo,
 					      ktime_get_ns());
 		raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
-		down_write(&pragmatica_profile_sem);
-		list_del(&sg_policy->profile_node);
 		up_write(&pragmatica_profile_sem);
 	}
 #endif
