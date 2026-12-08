@@ -13,7 +13,7 @@ bool esg_range(const struct esg_opp *rows, unsigned int count,
 {
 	unsigned int i;
 
-	range->first = count;
+	range->first = range->last = count;
 	range->boost = boost;
 	for (i = 0; i < count && rows[i].freq <= max_freq; i++) {
 		if (rows[i].boost && !boost)
@@ -22,16 +22,10 @@ bool esg_range(const struct esg_opp *rows, unsigned int count,
 		if (range->first == count && rows[i].freq >= min_freq)
 			range->first = i;
 	}
-	if (range->first != count)
-		return true;
-	while (i) {
-		i--;
-		if (!rows[i].boost || boost) {
-			range->first = range->last = i;
-			return true;
-		}
-	}
-	return false;
+	/* If the floor is impossible, keep the highest OPP under the ceiling. */
+	if (range->first == count)
+		range->first = range->last;
+	return range->last != count;
 }
 
 unsigned int esg_ceil(const struct esg_opp *rows, const struct esg_range *range,
@@ -62,17 +56,22 @@ unsigned int esg_step_util(const struct esg_opp *rows, const struct esg_range *r
 	} else if (step->generation != part->generation) {
 		step->generation = part->generation;
 		step->previous = step->util;
+		step->cached = false;
 	}
 
-	/* Re-evaluate the same step from its original input when bounds move. */
-	base = esg_ceil(rows, range, div_u64((u64)step->previous * freq, capacity));
-	budget = (u64)rows[base].power + power;
-	for (i = base; i < range->last; i++)
-		if ((!rows[i].boost || range->boost) && rows[i].power >= budget)
-			break;
+	if (!step->cached || !esg_same_range(&step->range, range)) {
+		/* Re-evaluate from the original input when bounds move. */
+		base = esg_ceil(rows, range, div_u64((u64)step->previous * freq, capacity));
+		budget = (u64)rows[base].power + power;
+		for (i = base; i < range->last; i++)
+			if ((!rows[i].boost || range->boost) && rows[i].power >= budget)
+				break;
 
-	occupancy = (part->history[0] + part->history[1]) / 2;
-	step->util = ((u64)rows[i].capacity * occupancy) >> SCHED_CAPACITY_SHIFT;
+		occupancy = (part->history[0] + part->history[1]) / 2;
+		step->util = ((u64)rows[i].capacity * occupancy) >> SCHED_CAPACITY_SHIFT;
+		step->range = *range;
+		step->cached = true;
+	}
 	if (patient > part->completed)
 		return 0;
 	for (i = 0; i < patient; i++)

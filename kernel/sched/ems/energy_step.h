@@ -17,7 +17,8 @@ struct esg_range {
 struct esg_step {
 	u64 epoch, generation;
 	unsigned int previous, util;
-	bool valid;
+	struct esg_range range;
+	bool valid, cached;
 };
 
 struct esg_io {
@@ -39,6 +40,12 @@ unsigned int esg_measured_demand(struct rq *rq, const struct ems_group *group,
 #define ESG_PATIENT	0
 #define ESG_MARGIN	25
 #define ESG_NO_WORK	100
+
+static inline bool esg_same_range(const struct esg_range *a,
+				  const struct esg_range *b)
+{
+	return a->first == b->first && a->last == b->last && a->boost == b->boost;
+}
 
 bool esg_range(const struct esg_opp *rows, unsigned int count,
 	       unsigned int min_freq, unsigned int max_freq, bool boost,
