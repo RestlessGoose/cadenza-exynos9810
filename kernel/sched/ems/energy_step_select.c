@@ -80,29 +80,37 @@ unsigned int esg_step_util(const struct esg_opp *rows, const struct esg_range *r
 	return part->running ? step->util : 0;
 }
 
-void esg_io_update(struct esg_io *io, u64 now, bool event, unsigned int floor)
+bool esg_io_update(struct esg_io *io, u64 now, bool event, unsigned int floor)
 {
+	bool changed = false;
+
 	if (now - io->stamp > TICK_NSEC) {
-		io->ratio = 0;
-		io->pending = false;
+		changed = io->vote || io->pending;
+		/* Expire the published vote before a new callback refreshes stamp. */
+		*io = (struct esg_io) {};
 	}
 	if (event && !io->pending) {
 		io->ratio = io->ratio ? min_t(unsigned int, io->ratio * 2, SCHED_CAPACITY_SCALE) : floor;
 		io->pending = true;
+		changed = true;
 	}
 	io->stamp = now;
+	return changed;
 }
 
-unsigned int esg_io_util(struct esg_io *io, u64 now, unsigned int floor)
+unsigned int esg_io_util(struct esg_io *io, u64 now, unsigned int floor, bool advance)
 {
 	if (now - io->stamp > TICK_NSEC) {
-		io->ratio = 0;
-		io->pending = false;
+		*io = (struct esg_io) {};
+		return 0;
 	}
-	if (!io->pending && (io->ratio >>= 1) < floor)
-		io->ratio = 0;
-	io->pending = false;
-	return io->ratio;
+	if (advance) {
+		if (!io->pending && (io->ratio >>= 1) < floor)
+			io->ratio = 0;
+		io->pending = false;
+		io->vote = io->ratio;
+	}
+	return io->vote;
 }
 
 unsigned int esg_target_util(unsigned int measured, unsigned int part,

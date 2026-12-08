@@ -14,15 +14,20 @@
 
 #define ESG_IDLE_SAMPLE_NS (2 * PART_PERIOD_NS)
 
+struct esg_demand {
+	unsigned int measured, forecast, fork_floor;
+	int boost;
+	bool deadline;
+};
+
 struct esg_cpu {
 	struct update_util_data hook;
 	struct esg_policy *esg;
 	struct ems_part_snapshot part;
 	struct esg_step step;
 	struct esg_io io;
-	unsigned int cpu, measured, forecast, fork_floor, io_vote;
-	int boost;
-	bool deadline;
+	struct esg_demand demand;
+	unsigned int cpu;
 };
 
 struct esg_policy {
@@ -36,21 +41,29 @@ struct esg_policy {
 	struct esg_opp *rates, *calibrated;
 	struct esg_cpu *samples;
 	unsigned int count, reference, io_floor, step_power;
-	u64 last_decision, sampled_at;
+	u64 last_decision, sampled_at, idle_recheck_at, sample_recheck_at;
 	struct esg_range range;
-	bool have_range, have_samples, model_checked;
+	unsigned int min_freq, max_freq;
+	bool have_range, have_samples, model_checked, range_checked;
 };
 
 static bool esg_refresh_range(struct esg_policy *esg)
 {
 	unsigned int min_freq, max_freq;
 	struct esg_range range = {};
+	bool boost = cpufreq_boost_enabled();
 	bool valid, changed;
 
 	/* ACME reads its policy, PM QoS and electrical limits without sleeping. */
 	cpufreq_driver_get_freq_limits(esg->policy, &min_freq, &max_freq);
-	valid = esg_range(esg->rates, esg->count, min_freq, max_freq,
-			  cpufreq_boost_enabled(), &range);
+	if (esg->range_checked && min_freq == esg->min_freq &&
+	    max_freq == esg->max_freq && boost == esg->range.boost)
+		return false;
+
+	esg->min_freq = min_freq;
+	esg->max_freq = max_freq;
+	esg->range_checked = true;
+	valid = esg_range(esg->rates, esg->count, min_freq, max_freq, boost, &range);
 	changed = valid != esg->have_range ||
 		  (valid && !esg_same_range(&esg->range, &range));
 	esg->have_range = valid;
@@ -71,13 +84,14 @@ static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 
 	for_each_cpu(cpu, esg->policy->cpus) {
 		struct esg_cpu *sample = &esg->samples[cpu];
+		const struct esg_demand *local = &sample->demand;
 		unsigned int step = 0, io, util;
 		u64 expires = sample->part.stamp + ESG_IDLE_SAMPLE_NS;
 
 		/* Running samples are refreshed locally and retired on idle entry. */
 		if (!sample->part.valid || (!sample->part.running && now >= expires))
 			continue;
-		if (sample->part.running && sample->deadline) {
+		if (local->deadline) {
 			*urgent = true;
 			*recheck = 0;
 			return rows[esg->range.last].freq;
@@ -86,15 +100,11 @@ static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 			step = esg_step_util(rows, &esg->range, &sample->step, &sample->part,
 					     fref, esg->reference, esg->step_power, ESG_PATIENT);
 
-		if (sample_io)
-			sample->io_vote = esg_io_util(&sample->io, now, esg->io_floor);
-		io = now - sample->io.stamp <= TICK_NSEC ? sample->io_vote : 0;
-		util = esg_target_util(sample->measured,
-				       max(sample->forecast, sample->fork_floor),
-				       step, io, esg->reference, sample->part.running,
-				       sample->boost);
-		trace_energy_step_sample(cpu, sample->measured, sample->forecast,
-					 sample->fork_floor, step, io, util, !!esg->group);
+		io = esg_io_util(&sample->io, now, esg->io_floor, sample_io);
+		util = esg_target_util(local->measured, max(local->forecast, local->fork_floor),
+				       step, io, esg->reference, sample->part.running, local->boost);
+		trace_energy_step_sample(cpu, local->measured, local->forecast,
+					 local->fork_floor, step, io, util, !!esg->group);
 		if (sample->part.running)
 			running_demand = max(running_demand, util);
 		else if (util && (!*recheck || expires < *recheck))
@@ -108,6 +118,15 @@ static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 			    div_u64((u64)demand * fref, esg->reference))].freq;
 }
 
+static void esg_recheck(struct esg_policy *esg)
+{
+	u64 at = esg->sample_recheck_at;
+
+	if (esg->idle_recheck_at && (!at || esg->idle_recheck_at < at))
+		at = esg->idle_recheck_at;
+	cpufreq_deferred_recheck_at(&esg->deferred, at);
+}
+
 /*
  * Publish from the latest samples even when called as a resolver. An intervening
  * driver transition or live cap can change the distance of the same request.
@@ -119,8 +138,10 @@ static unsigned int esg_request(struct esg_policy *esg, u64 now)
 	bool urgent, evaluate_io = now - esg->sampled_at >= ESG_INTERVAL_NS;
 	u64 at = 0, recheck;
 
-	if (evaluate_io)
-		esg->sampled_at = now;
+	if (evaluate_io) {
+		WRITE_ONCE(esg->sampled_at, now);
+		esg->sample_recheck_at = 0;
+	}
 	target = esg_select(esg, now, evaluate_io, &urgent, &recheck);
 	if (!urgent && target && cur <= esg->rates[esg->range.last].freq)
 		at = esg_eligible_at(esg->rates, &esg->range, cur, target,
@@ -128,8 +149,9 @@ static unsigned int esg_request(struct esg_policy *esg, u64 now)
 	if (target && target == esg->rates[esg->range.first].freq)
 		recheck = 0;
 
+	esg->idle_recheck_at = recheck;
 	cpufreq_deferred_request_at(deferred, target, at);
-	cpufreq_deferred_recheck_at(deferred, recheck);
+	esg_recheck(esg);
 	trace_energy_step_target(esg->policy->cpu, esg->reference, esg->step_power,
 				 !!esg->group, target, cur, at);
 	return target;
@@ -170,9 +192,8 @@ static void esg_prepare_model(struct work_struct *work)
 			esg->samples[cpu].part.valid = false;
 			esg->samples[cpu].step.valid = false;
 			esg->samples[cpu].io = (struct esg_io) {};
-			esg->samples[cpu].io_vote = 0;
 		}
-		esg->sampled_at = 0;
+		WRITE_ONCE(esg->sampled_at, 0);
 		esg->have_samples = false;
 		cpufreq_deferred_request(&esg->deferred, 0);
 		cpufreq_deferred_invalidate(&esg->deferred);
@@ -180,7 +201,9 @@ static void esg_prepare_model(struct work_struct *work)
 		 * A fallback transition may still complete. Give running CPUs a
 		 * chance to publish in the new units and reconcile even if all idle.
 		 */
-		cpufreq_deferred_recheck_at(&esg->deferred, ktime_get_ns() + ESG_IDLE_SAMPLE_NS);
+		esg->sample_recheck_at = 0;
+		esg->idle_recheck_at = ktime_get_ns() + ESG_IDLE_SAMPLE_NS;
+		esg_recheck(esg);
 	}
 	raw_spin_unlock_irqrestore(&esg->lock, flags);
 	if (ret)
@@ -199,10 +222,12 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 {
 	struct esg_policy *esg = sample->esg;
 	struct rq *rq = this_rq();
+	struct ems_part_snapshot part;
+	struct esg_demand demand = {};
+	const struct esg_demand *old = &sample->demand;
 	unsigned long irqflags, forecast, basis;
-	unsigned int cur;
-	u64 now;
-	bool fork, changed;
+	u64 now, next;
+	bool fork, limits_changed, local_event, changed, urgent;
 
 	lockdep_assert_held(&rq->lock);
 	raw_spin_lock_irqsave(&esg->lock, irqflags);
@@ -216,33 +241,51 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 		irq_work_queue(&esg->model_irq_work);
 	}
 
-	sample->measured = esg_measured_demand(rq, esg->group, esg->reference);
-	forecast = sample->measured;
+	demand.measured = esg_measured_demand(rq, esg->group, esg->reference);
+	forecast = demand.measured;
 	basis = esg->reference;
-	fork = ems_part_sample(rq, now, &sample->part, max(2, ESG_PATIENT),
-			       &forecast, &basis);
-	esg->have_samples |= sample->part.valid;
-	sample->part.running = !idle && rq->nr_running != 0;
-	sample->boost = schedtune_cpu_boost(sample->cpu);
-	sample->deadline = (flags & SCHED_CPUFREQ_DL) || rq->dl.dl_nr_running;
-	sample->fork_floor = fork ? DIV_ROUND_UP_ULL((u64)forecast * esg->reference, basis) : 0;
-	sample->forecast = 0;
-	cur = READ_ONCE(esg->policy->cur);
-	if (!fork && (forecast != sample->measured || basis != esg->reference)) {
+	fork = ems_part_sample(rq, now, &part, max(2, ESG_PATIENT), &forecast, &basis);
+	esg->have_samples |= part.valid;
+	part.running = !idle && rq->nr_running != 0;
+	demand.boost = schedtune_cpu_boost(sample->cpu);
+	demand.deadline = part.valid && part.running &&
+			  ((flags & SCHED_CPUFREQ_DL) || rq->dl.dl_nr_running);
+	if (fork) {
+		demand.fork_floor = DIV_ROUND_UP_ULL((u64)forecast * esg->reference, basis);
+	} else if (forecast != demand.measured || basis != esg->reference) {
+		unsigned int cur = READ_ONCE(esg->policy->cur);
 		unsigned int fref = esg->rates[esg->count - 1].freq;
 		unsigned int delivered = div_u64((u64)esg->reference * min(cur, fref), fref);
 
-		sample->forecast = DIV_ROUND_UP_ULL((u64)forecast * delivered, basis);
+		demand.forecast = DIV_ROUND_UP_ULL((u64)forecast * delivered, basis);
 	}
-	esg_io_update(&sample->io, now, flags & SCHED_CPUFREQ_IOWAIT, esg->io_floor);
+	local_event = esg_io_update(&sample->io, now, flags & SCHED_CPUFREQ_IOWAIT,
+				    esg->io_floor);
+	local_event |= part.valid != sample->part.valid || part.running != sample->part.running;
+	urgent = demand.deadline && (!old->deadline || !sample->part.valid);
+	changed = (esg->group && (part.epoch != sample->part.epoch ||
+				 part.generation != sample->part.generation)) ||
+		   demand.measured != old->measured || demand.forecast != old->forecast ||
+		   demand.fork_floor != old->fork_floor || demand.boost != old->boost ||
+		   demand.deadline != old->deadline;
+	sample->part = part;
+	sample->demand = demand;
 
-	changed = esg_refresh_range(esg);
-	if (now - esg->sampled_at < ESG_INTERVAL_NS && !changed &&
-	    !esg->deferred.armed && !sample->deadline && sample->part.running)
-		goto unlock;
-	esg_request(esg, now);
-	if (changed)
-		cpufreq_deferred_invalidate(&esg->deferred);
+	limits_changed = esg_refresh_range(esg);
+	next = esg->sampled_at + ESG_INTERVAL_NS;
+	if (now >= next || limits_changed || urgent) {
+		esg_request(esg, now);
+		if (limits_changed)
+			cpufreq_deferred_invalidate(&esg->deferred);
+	} else if (esg->have_range && !esg->sample_recheck_at &&
+		   (local_event || (changed && esg->deferred.armed))) {
+		/*
+		 * Busy ticks cover steady demand. Follow up on idle and I/O
+		 * events, or after a publication races pending driver service.
+		 */
+		esg->sample_recheck_at = next;
+		esg_recheck(esg);
+	}
 unlock:
 	raw_spin_unlock_irqrestore(&esg->lock, irqflags);
 }
@@ -278,9 +321,15 @@ void energy_step_refresh(struct rq *rq)
 void energy_step_tick(struct rq *rq)
 {
 	struct esg_cpu *sample = esg_local_sample(rq);
+	u64 now;
+
+	if (!sample)
+		return;
 
 	/* Fair/RT accounting can already have published on this tick. */
-	if (sample && ktime_get_ns() - sample->part.stamp >= PART_PERIOD_NS)
+	now = ktime_get_ns();
+	if (now >= READ_ONCE(sample->esg->sampled_at) + ESG_INTERVAL_NS ||
+	    now - sample->part.stamp >= PART_PERIOD_NS)
 		esg_update_sample(sample, 0, false);
 }
 
@@ -370,7 +419,10 @@ static int esg_start(struct cpufreq_policy *policy)
 
 	raw_spin_lock_irqsave(&esg->lock, flags);
 	esg->last_decision = 0;
-	esg->sampled_at = 0;
+	WRITE_ONCE(esg->sampled_at, 0);
+	esg->idle_recheck_at = 0;
+	esg->sample_recheck_at = 0;
+	esg->range_checked = false;
 	esg->have_range = false;
 	esg->have_samples = false;
 	if (!esg->group) {

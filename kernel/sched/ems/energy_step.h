@@ -23,7 +23,7 @@ struct esg_step {
 
 struct esg_io {
 	u64 stamp;
-	unsigned int ratio;
+	unsigned int ratio, vote;
 	bool pending;
 };
 
@@ -56,8 +56,8 @@ unsigned int esg_step_util(const struct esg_opp *rows, const struct esg_range *r
 			   struct esg_step *step, const struct ems_part_snapshot *part,
 			   unsigned int freq, unsigned int capacity, unsigned int power,
 			   unsigned int patient);
-void esg_io_update(struct esg_io *io, u64 now, bool event, unsigned int floor);
-unsigned int esg_io_util(struct esg_io *io, u64 now, unsigned int floor);
+bool esg_io_update(struct esg_io *io, u64 now, bool event, unsigned int floor);
+unsigned int esg_io_util(struct esg_io *io, u64 now, unsigned int floor, bool advance);
 unsigned int esg_target_util(unsigned int measured, unsigned int part,
 			    unsigned int step, unsigned int io, unsigned int capacity,
 			    bool running, int boost);
