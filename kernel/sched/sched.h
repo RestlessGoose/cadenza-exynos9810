@@ -2243,9 +2243,9 @@ static inline void cpufreq_update_this_cpu(struct rq *rq, unsigned int flags) {}
 #endif /* CONFIG_CPU_FREQ */
 
 #ifdef CONFIG_CPU_FREQ_GOV_SCHEDUTIL
-void sugov_refresh_demand(struct rq *rq, bool estimate_changed);
+void sugov_refresh_demand(struct rq *rq);
 #else
-static inline void sugov_refresh_demand(struct rq *rq, bool estimate_changed) {}
+static inline void sugov_refresh_demand(struct rq *rq) {}
 #endif
 
 #ifdef arch_scale_freq_capacity

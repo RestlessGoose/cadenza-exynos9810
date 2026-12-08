@@ -5028,7 +5028,6 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 #ifdef CONFIG_SMP
 	int task_new = flags & ENQUEUE_WAKEUP_NEW;
 	int task_wakeup = flags & ENQUEUE_WAKEUP;
-	int boost_before = 0;
 	bool estimate_changed;
 
 	util_est_account(p, true);
@@ -5096,8 +5095,6 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	 * Thus, for the time being we go for the simple solution and boost
 	 * also for throttled RQs.
 	 */
-	if (IS_ENABLED(CONFIG_CPU_FREQ_GOV_PRAGMATICA))
-		boost_before = schedtune_cpu_boost(cpu_of(rq));
 	schedtune_enqueue_task(p, cpu_of(rq));
 
 	if (!se) {
@@ -5118,11 +5115,8 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 		if (task_new || task_wakeup)
 			update_capacity_of(cpu_of(rq));
 		estimate_changed = task_wakeup && p->se.util_est_enqueued && sched_feat(UTIL_EST);
-		if (estimate_changed ||
-		    (IS_ENABLED(CONFIG_CPU_FREQ_GOV_PRAGMATICA) &&
-		     (task_wakeup || task_new) &&
-		     boost_before != schedtune_cpu_boost(cpu_of(rq))))
-			sugov_refresh_demand(rq, estimate_changed);
+		if (estimate_changed)
+			sugov_refresh_demand(rq);
 		if (ems_native_enabled())
 			ems_pressure_update_cpu(rq);
 	}
@@ -5146,7 +5140,6 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 
 #ifdef CONFIG_SMP
 	bool estimate_changed = p->se.util_est_enqueued && sched_feat(UTIL_EST);
-	int boost_before = 0;
 
 	util_est_account(p, false);
 #endif
@@ -5208,8 +5201,6 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	 * boost value of the current task is accounted for in the
 	 * selection of the OPP.
 	 */
-	if (IS_ENABLED(CONFIG_CPU_FREQ_GOV_PRAGMATICA))
-		boost_before = schedtune_cpu_boost(cpu_of(rq));
 	schedtune_dequeue_task(p, cpu_of(rq));
 	if (task_sleep)
 		util_est_update(p);
@@ -5230,10 +5221,8 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 				update_capacity_of(cpu_of(rq));
 			else if (sched_freq())
 				set_cfs_cpu_capacity(cpu_of(rq), false, 0);
-			if (estimate_changed ||
-			    (IS_ENABLED(CONFIG_CPU_FREQ_GOV_PRAGMATICA) &&
-			     boost_before != schedtune_cpu_boost(cpu_of(rq))))
-				sugov_refresh_demand(rq, estimate_changed);
+			if (estimate_changed)
+				sugov_refresh_demand(rq);
 		}
 	}
 

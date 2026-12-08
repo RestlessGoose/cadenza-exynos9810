@@ -221,9 +221,6 @@ struct thermal_zone_device {
 	int polling_delay;
 	int temperature;
 	int last_temperature;
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	u64 temperature_boot_ns;
-#endif
 	int emul_temperature;
 	int passive;
 	int prev_low_trip;
@@ -532,9 +529,6 @@ void thermal_cooling_device_unregister(struct thermal_cooling_device *);
 struct thermal_zone_device *thermal_zone_get_zone_by_name(const char *name);
 struct thermal_zone_device *thermal_zone_get_zone_by_cool_np(struct device_node *cool_np);
 int thermal_zone_get_temp(struct thermal_zone_device *tz, int *temp);
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-int thermal_zone_read_cached(const char *name, int *temp, u64 *boot_ns);
-#endif
 int thermal_zone_get_slope(struct thermal_zone_device *tz);
 int thermal_zone_get_offset(struct thermal_zone_device *tz);
 

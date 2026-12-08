@@ -603,10 +603,6 @@ static void update_temperature(struct thermal_zone_device *tz)
 	mutex_lock(&tz->lock);
 	tz->last_temperature = tz->temperature;
 	tz->temperature = temp;
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	tz->temperature_boot_ns = IS_ENABLED(CONFIG_THERMAL_EMULATION) &&
-				  tz->emul_temperature ? 0 : ktime_get_boot_ns();
-#endif
 	mutex_unlock(&tz->lock);
 
 	trace_thermal_temperature(tz);
@@ -2184,34 +2180,6 @@ exit:
 }
 EXPORT_SYMBOL_GPL(thermal_zone_get_zone_by_name);
 
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-int thermal_zone_read_cached(const char *name, int *temp, u64 *boot_ns)
-{
-	struct thermal_zone_device *zone, *match = NULL;
-	int ret = -ENODEV;
-
-	mutex_lock(&thermal_list_lock);
-	list_for_each_entry(zone, &thermal_tz_list, node) {
-		if (strncasecmp(name, zone->type, THERMAL_NAME_LENGTH))
-			continue;
-		if (match) {
-			ret = -EEXIST;
-			goto out;
-		}
-		match = zone;
-	}
-	if (match) {
-		mutex_lock(&match->lock);
-		*temp = match->temperature;
-		*boot_ns = match->temperature_boot_ns;
-		mutex_unlock(&match->lock);
-		ret = *boot_ns ? 0 : -EAGAIN;
-	}
-out:
-	mutex_unlock(&thermal_list_lock);
-	return ret;
-}
-#endif
 
 struct thermal_zone_device *
 thermal_zone_get_zone_by_cool_np(struct device_node *cool_np)

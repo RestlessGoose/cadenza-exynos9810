@@ -23,7 +23,6 @@ extern unsigned int sysctl_sched_cstate_aware;
 #if defined(CONFIG_SMP) && !defined(CONFIG_SCHED_HMP)
 struct ctl_table;
 extern int sysctl_sched_pelt_multiplier;
-void sched_pelt_set_multiplier(int value, void (*commit)(void));
 int sched_pelt_multiplier_handler(struct ctl_table *table, int write,
 				 void __user *buffer, size_t *lenp, loff_t *ppos);
 #endif

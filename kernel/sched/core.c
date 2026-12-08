@@ -127,8 +127,7 @@ void update_rq_clock(struct rq *rq)
 		advance_rq_clock(rq);
 }
 
-#if defined(CONFIG_SMP) && \
-	(defined(CONFIG_SYSCTL) || defined(CONFIG_CPU_FREQ_GOV_PRAGMATICA))
+#if defined(CONFIG_SMP) && defined(CONFIG_SYSCTL)
 static DEFINE_MUTEX(pelt_multiplier_mutex);
 
 static void update_pelt_multiplier(int value)
@@ -154,18 +153,6 @@ static void update_pelt_multiplier(int value)
 	WRITE_ONCE(sysctl_sched_pelt_multiplier, value);
 }
 
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-/* Publish the profile after the last runqueue, before another writer. */
-void sched_pelt_set_multiplier(int value, void (*commit)(void))
-{
-	mutex_lock(&pelt_multiplier_mutex);
-	update_pelt_multiplier(value);
-	commit();
-	mutex_unlock(&pelt_multiplier_mutex);
-}
-#endif
-
-#ifdef CONFIG_SYSCTL
 int sched_pelt_multiplier_handler(struct ctl_table *table, int write,
 				 void __user *buffer, size_t *lenp, loff_t *ppos)
 {
@@ -181,7 +168,6 @@ int sched_pelt_multiplier_handler(struct ctl_table *table, int write,
 	mutex_unlock(&pelt_multiplier_mutex);
 	return ret;
 }
-#endif
 #endif
 
 /*

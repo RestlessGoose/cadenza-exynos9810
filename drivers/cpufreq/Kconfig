@@ -138,14 +138,6 @@ config CPU_FREQ_DEFAULT_GOV_SCHEDUTIL
 	  have a look at the help section of that governor. The fallback
 	  governor will be 'performance'.
 
-config CPU_FREQ_DEFAULT_GOV_PRAGMATICA
-	bool "pragmatica"
-	depends on SMP && !SCHED_HMP
-	select CPU_FREQ_GOV_SCHEDUTIL
-	select CPU_FREQ_GOV_PRAGMATICA
-	help
-	  Use Pragmatica by default. Schedutil remains selectable.
-
 endchoice
 
 config CPU_FREQ_GOV_PERFORMANCE
@@ -277,13 +269,6 @@ config CPU_FREQ_GOV_SCHEDUTIL
 	  both cases.
 
 	  If in doubt, say N.
-
-config CPU_FREQ_GOV_PRAGMATICA
-	bool "'pragmatica' cpufreq policy governor"
-	depends on CPU_FREQ_GOV_SCHEDUTIL && !SCHED_HMP
-	help
-	  Use the scheduler's demand signal with coalesced frequency updates
-	  on a shared, transition-latency-based cadence.
 
 config FREQVAR_TUNE
 	bool "CPU frequency variant tuner"

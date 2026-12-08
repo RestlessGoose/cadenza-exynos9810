@@ -35,7 +35,6 @@
 #include <linux/sched_ems.h>
 #endif
 #include <linux/ologk.h>
-#include <linux/pragmatica.h>
 #include <trace/events/power.h>
 
 static LIST_HEAD(cpufreq_policy_list);
@@ -497,10 +496,6 @@ void cpufreq_freq_transition_end(struct cpufreq_policy *policy,
 		trace_cpu_capacity(capacity_curr_of(cpu), cpu);
 #endif
 	cpufreq_notify_post_transition(policy, freqs, transition_failed);
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	pragmatica_turbo_transition(policy, applied);
-	pragmatica_thermal_transition(policy, applied);
-#endif
 
 	policy->transition_ongoing = false;
 	policy->transition_task = NULL;
