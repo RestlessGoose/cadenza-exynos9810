@@ -161,13 +161,15 @@ static void esg_update(struct update_util_data *hook, u64 time, unsigned int fla
 	struct rq *rq = this_rq();
 	unsigned long irqflags, forecast, basis;
 	unsigned int target, cur;
-	u64 now = ktime_get_ns(), at;
+	u64 now, at;
 	bool fork, changed, urgent, evaluate_io;
 
 	lockdep_assert_held(&rq->lock);
 	raw_spin_lock_irqsave(&esg->lock, irqflags);
 	if (!esg->deferred.active)
 		goto unlock;
+	/* Order timestamps with peer publications under the policy lock. */
+	now = ktime_get_ns();
 	if (!esg->model_checked && ems_model_get()) {
 		esg->model_checked = true;
 		queue_work(system_unbound_wq, &esg->model_work);
