@@ -387,13 +387,13 @@ static void check_shared_and_rt(void)
     sugov_cpu[2] = (struct sugov_cpu) { .util = 198, .max = 198, .last_update = 30,
                                       .flags = SCHED_CPUFREQ_DL };
     sugov_cpu[3] = (struct sugov_cpu) { .util = 120, .max = 198, .last_update = 10 };
-    assert(sugov_next_freq_shared(&sugov_cpu[0], 30) == 715000);
+    assert(sugov_next_freq_shared(&sg, 30) == 715000);
     assert(last_util == 120 && last_max == 198 && sugov_cpu[1].iowait_boost == 0);
     idle_mask |= 1 << 3;
-    sugov_next_freq_shared(&sugov_cpu[0], 30);
+    sugov_next_freq_shared(&sg, 30);
     assert(last_util == 40);
     sugov_cpu[1].last_update = 32; /* A remote clock sample can be ahead. */
-    assert(sugov_next_freq_shared(&sugov_cpu[0], 30) == 1794000);
+    assert(sugov_next_freq_shared(&sg, 30) == 1794000);
 
     current_cpu = 0;
     runqueues[0].rt.avg.util_avg = 80;
