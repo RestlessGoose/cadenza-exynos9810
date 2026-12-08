@@ -127,7 +127,7 @@ static void request(unsigned int target)
 	unsigned long flags;
 
 	raw_spin_lock_irqsave(&state_lock, flags);
-	cpufreq_deferred_request(&update, target, now);
+	cpufreq_deferred_request(&update, target);
 	raw_spin_unlock_irqrestore(&state_lock, flags);
 }
 

@@ -5,7 +5,13 @@
 
 #define CPUFREQ_DEFERRED_MAX_FAILURE_SHIFT 4
 
-bool cpufreq_deferred_pending(struct cpufreq_deferred *update)
+struct cpufreq_deferred_attempt {
+	u64 constraints;
+	unsigned int requested, resolved, before;
+	bool submit;
+};
+
+static bool cpufreq_deferred_pending(struct cpufreq_deferred *update)
 {
 	unsigned int cur = READ_ONCE(update->policy->cur);
 
@@ -17,8 +23,10 @@ bool cpufreq_deferred_pending(struct cpufreq_deferred *update)
 		   cur != update->applied)));
 }
 
-void cpufreq_deferred_arm(struct cpufreq_deferred *update, u64 at)
+static void cpufreq_deferred_arm(struct cpufreq_deferred *update)
 {
+	u64 at = update->next_run;
+
 	lockdep_assert_held(update->state_lock);
 	/* Preserve ownership while queued or running, and never push out a timer. */
 	if (!update->active ||
@@ -31,17 +39,17 @@ void cpufreq_deferred_arm(struct cpufreq_deferred *update, u64 at)
 	hrtimer_start(&update->timer, ns_to_ktime(update->timer_at), HRTIMER_MODE_ABS);
 }
 
-void cpufreq_deferred_request(struct cpufreq_deferred *update, unsigned int target, u64 now)
+void cpufreq_deferred_request(struct cpufreq_deferred *update, unsigned int target)
 {
 	lockdep_assert_held(update->state_lock);
 	if (!update->active)
 		return;
 	if (target != update->requested) {
 		update->requested = target;
-		update->requested_at = now;
+		update->requested_at = ktime_get_ns();
 	}
 	if (cpufreq_deferred_pending(update))
-		cpufreq_deferred_arm(update, update->next_run);
+		cpufreq_deferred_arm(update);
 }
 
 void cpufreq_deferred_invalidate(struct cpufreq_deferred *update)
@@ -51,10 +59,10 @@ void cpufreq_deferred_invalidate(struct cpufreq_deferred *update)
 		return;
 	update->constraints++;
 	if (cpufreq_deferred_pending(update))
-		cpufreq_deferred_arm(update, update->next_run);
+		cpufreq_deferred_arm(update);
 }
 
-bool cpufreq_deferred_timer_due(struct cpufreq_deferred *update, u64 now)
+static bool cpufreq_deferred_timer_due(struct cpufreq_deferred *update, u64 now)
 {
 	lockdep_assert_held(update->state_lock);
 	if (!update->active || !update->timer_at || now < update->timer_at)
@@ -64,15 +72,8 @@ bool cpufreq_deferred_timer_due(struct cpufreq_deferred *update, u64 now)
 	return true;
 }
 
-void cpufreq_deferred_schedule_next(struct cpufreq_deferred *update, u64 now)
-{
-	lockdep_assert_held(update->state_lock);
-	update->next_run = now + (update->interval_ns << update->failures);
-	update->armed = false;
-}
-
-struct cpufreq_deferred_attempt cpufreq_deferred_begin(struct cpufreq_deferred *update,
-						     unsigned int target, bool force)
+static struct cpufreq_deferred_attempt
+cpufreq_deferred_begin(struct cpufreq_deferred *update, unsigned int target)
 {
 	struct cpufreq_deferred_attempt attempt = {
 		.constraints = update->constraints,
@@ -86,22 +87,14 @@ struct cpufreq_deferred_attempt cpufreq_deferred_begin(struct cpufreq_deferred *
 	if (attempt.before != update->applied)
 		update->applied_at = update->serviced_at;
 	attempt.submit = update->active && target && target != attempt.before &&
-		(force || update->retry_pending || !update->handled ||
+		(update->retry_pending || !update->handled ||
 		 update->handled_constraints != attempt.constraints ||
 		 update->resolved != target || update->applied != attempt.before);
 	return attempt;
 }
 
-int cpufreq_deferred_apply(struct cpufreq_deferred *update,
-			   const struct cpufreq_deferred_attempt *attempt)
-{
-	lockdep_assert_held(update->work_lock);
-	return attempt->submit ?
-		__cpufreq_driver_target(update->policy, attempt->resolved, CPUFREQ_RELATION_L) : 0;
-}
-
-bool cpufreq_deferred_complete(struct cpufreq_deferred *update,
-			       const struct cpufreq_deferred_attempt *attempt, int ret)
+static void cpufreq_deferred_complete(struct cpufreq_deferred *update,
+				      const struct cpufreq_deferred_attempt *attempt, int ret)
 {
 	unsigned int applied = READ_ONCE(update->policy->cur);
 	u64 now = ktime_get_ns();
@@ -125,8 +118,8 @@ bool cpufreq_deferred_complete(struct cpufreq_deferred *update,
 	update->handled = attempt->requested;
 	update->handled_constraints = attempt->constraints;
 	update->retry_pending = retry;
-	cpufreq_deferred_schedule_next(update, now);
-	return retry;
+	update->next_run = now + (update->interval_ns << update->failures);
+	update->armed = false;
 }
 
 static enum hrtimer_restart cpufreq_deferred_timer(struct hrtimer *timer)
@@ -159,13 +152,14 @@ static void cpufreq_deferred_work(struct work_struct *work)
 		goto unlock;
 	}
 
-	attempt = cpufreq_deferred_begin(update, update->resolve(update, update->requested), false);
+	attempt = cpufreq_deferred_begin(update, update->resolve(update, update->requested));
 	raw_spin_unlock_irqrestore(update->state_lock, flags);
-	ret = cpufreq_deferred_apply(update, &attempt);
+	ret = attempt.submit ? __cpufreq_driver_target(update->policy, attempt.resolved,
+						       CPUFREQ_RELATION_L) : 0;
 	raw_spin_lock_irqsave(update->state_lock, flags);
 	cpufreq_deferred_complete(update, &attempt, ret);
 	if (cpufreq_deferred_pending(update))
-		cpufreq_deferred_arm(update, update->next_run);
+		cpufreq_deferred_arm(update);
 unlock:
 	raw_spin_unlock_irqrestore(update->state_lock, flags);
 	mutex_unlock(update->work_lock);
