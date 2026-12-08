@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: GPL-2.0
+/* Real governor decisions and deferred worker, with scripted rq publications. */
+#define CONFIG_SCHED_EMS_PART 1
+#define SCHED_CAPACITY_SHIFT 10
+#define SCHED_CAPACITY_SCALE 1024
+#define NSEC_PER_MSEC MS
+#define TICK_NSEC (4 * MS)
+#define div_u64(a, b) ((a) / (b))
+#define min_t(t, a, b) min((t)(a), (t)(b))
+#define clamp(v, l, h) min(max(v, l), h)
+#define for_each_cpu(cpu, mask) for ((cpu) = 0; (cpu) < (mask); (cpu)++)
+#define cpumask_first(mask) 0
+#define cpumask_equal(mask, other) (*(mask) == (other))
+#define trace_energy_step_sample(...) do {} while (0)
+#define trace_energy_step_target(...) do {} while (0)
+#define pr_info(...) do {} while (0)
+
+@part.h@
+@energy_step.h@
+@energy_step_select.c@
+
+struct ems_group { unsigned int possible_cpus; };
+
+static struct ems_group model = { .possible_cpus = 2 };
+static unsigned int floor_freq, ceiling_freq;
+static bool model_ready, model_valid;
+
+static bool cpufreq_boost_enabled(void) { return false; }
+static const struct ems_group *ems_model_get(void) { return model_ready ? &model : NULL; }
+static const struct ems_group *ems_group_for_cpu(const struct ems_group *group, int cpu)
+{
+	return group;
+}
+
+static void cpufreq_driver_get_freq_limits(struct cpufreq_policy *p,
+					  unsigned int *floor, unsigned int *ceiling)
+{
+	*floor = floor_freq;
+	*ceiling = ceiling_freq;
+}
+
+static void cpufreq_policy_apply_limits(struct cpufreq_policy *p)
+{
+	assert(fixture_work_lock->held && !fixture_lock->held);
+	if (p->cur > ceiling_freq)
+		p->cur = ceiling_freq;
+}
+
+int esg_map_power(const struct ems_group *g, const struct esg_opp *rates,
+		  struct esg_opp *rows, unsigned int count)
+{
+	if (!model_valid)
+		return -ENODATA;
+	for (unsigned int i = 0; i < count; i++)
+		rows[i] = (struct esg_opp) { rates[i].freq, (i + 1) * 300, (i + 1) * 100 };
+	return 0;
+}
+
+@GOVERNOR@
+
+static struct esg_opp rates[] = {{300}, {500}, {800}};
+static struct esg_opp calibrated[3];
+static struct esg_cpu samples[2];
+static struct esg_policy governor;
+
+static void governor_setup(void)
+{
+	unsigned long flags;
+
+	setup();
+	governor = (struct esg_policy) {
+		.policy = &policy, .rates = rates, .calibrated = calibrated,
+		.count = 3, .samples = samples, .reference = 1024,
+	};
+	samples[0] = (struct esg_cpu) {};
+	samples[1] = (struct esg_cpu) {};
+	floor_freq = 300;
+	ceiling_freq = 800;
+	policy.cpus = policy.related_cpus = 2;
+	policy.governor_data = &governor;
+	tested = &governor.deferred;
+	fixture_lock = &governor.lock;
+	fixture_work_lock = &governor.work_lock;
+	cpufreq_deferred_init(tested, &policy, fixture_lock, fixture_work_lock, esg_resolve);
+	raw_spin_lock_irqsave(tested->state_lock, flags);
+	cpufreq_deferred_start(tested, ESG_INTERVAL_NS);
+	esg_refresh_range(&governor);
+	raw_spin_unlock_irqrestore(tested->state_lock, flags);
+}
+
+static void publish(unsigned int cpu, unsigned int util, bool running)
+{
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(tested->state_lock, flags);
+	samples[cpu].part = (struct ems_part_snapshot) {
+		.running = running, .valid = true, .stamp = now,
+	};
+	samples[cpu].measured = util;
+	governor.have_samples = true;
+	if (esg_refresh_range(&governor))
+		cpufreq_deferred_invalidate(tested);
+	esg_request(&governor, now);
+	raw_spin_unlock_irqrestore(tested->state_lock, flags);
+}
+
+static void adopt_during_driver(void)
+{
+	esg_prepare_model(&governor.model_work);
+	during_driver = NULL;
+}
+
+static void test_governor(void)
+{
+	unsigned long flags;
+	u64 published;
+
+	/* Nearby OPP, delayed work, and a different CPU's newer sample. */
+	governor_setup();
+	published = now;
+	governor.last_decision = now;
+	publish(0, 400, true);
+	assert(tested->eligible_at == published + 19 * MS);
+	now += 12 * MS;
+	publish(1, 100, true);
+	now = tested->timer.at;
+	expire();
+	now += 10 * MS;
+	run_queued();
+	assert(calls == 1 && policy.cur == 500);
+
+	/* A live ceiling can eliminate the whole range during a pending update. */
+	publish(0, 900, true);
+	assert(tested->timer.at);
+	ceiling_freq = 299;
+	service();
+	assert(calls == 1 && !tested->requested && !tested->armed);
+	ceiling_freq = 800;
+	esg_limits(&policy);
+	service();
+	assert(calls == 2 && policy.cur == 800);
+
+	/* Limits change the applied OPP while a frequency request is pending. */
+	publish(0, 400, true);
+	publish(1, 900, true);
+	ceiling_freq = 500;
+	esg_limits(&policy);
+	assert(policy.cur == 500 && tested->requested == 500);
+	service();
+	assert(calls == 2 && tested->applied == 500 && !tested->armed);
+
+	/* The same request moves out when the applied OPP changes its distance. */
+	governor_setup();
+	published = now;
+	governor.last_decision = now;
+	publish(0, 900, true);
+	assert(tested->timer.at == published + 15 * MS);
+	policy.cur = 500;
+	service();
+	assert(!calls && tested->timer.at == published + 19 * MS);
+	service();
+	assert(calls == 1 && policy.cur == 800);
+
+	/* Last idle vote equals the applied rate; expiry still gets one pass. */
+	governor_setup();
+	policy.cur = 500;
+	published = now;
+	publish(0, 400, false);
+	assert(tested->requested == 500 && tested->timer.at == published + ESG_IDLE_SAMPLE_NS);
+	service();
+	assert(calls == 1 && policy.cur == 300 && !tested->armed);
+
+	/* Wakeup replaces idle expiry; the old hrtimer may fire without queuing. */
+	governor_setup();
+	policy.cur = 500;
+	publish(0, 400, false);
+	now += 5 * MS;
+	publish(0, 400, true);
+	assert(!tested->recheck_at);
+	now = tested->timer.at;
+	expire();
+	assert(!tested->work.queued && !tested->armed && !calls);
+
+	/* Model failure retains the sample; adoption discards the old units. */
+	governor_setup();
+	publish(0, 400, true);
+	model_ready = true;
+	model_valid = false;
+	esg_prepare_model(&governor.model_work);
+	assert(!governor.group && samples[0].part.valid);
+	model_valid = true;
+	esg_prepare_model(&governor.model_work);
+	assert(governor.group == &model && governor.reference == 900);
+	assert(!samples[0].part.valid && !tested->requested && tested->recheck_at);
+	publish(0, 350, true);
+	service();
+	assert(calls == 1 && policy.cur == 500 && !tested->recheck_at);
+
+	/* A fallback transition completing after adoption cannot strand an idle vote. */
+	governor_setup();
+	publish(0, 900, true);
+	during_driver = adopt_during_driver;
+	service();
+	assert(calls == 1 && policy.cur == 800 && !tested->requested);
+	assert(governor.group == &model && tested->recheck_at);
+	service();
+	assert(calls == 2 && policy.cur == 300 && !tested->armed);
+
+	/* Stop while an idle recheck is queued, with model setup still possible. */
+	governor_setup();
+	policy.cur = 500;
+	publish(0, 400, false);
+	now = tested->timer.at;
+	expire();
+	raw_spin_lock_irqsave(tested->state_lock, flags);
+	cpufreq_deferred_disable(tested);
+	raw_spin_unlock_irqrestore(tested->state_lock, flags);
+	esg_prepare_model(&governor.model_work);
+	run_queued();
+	cpufreq_deferred_drain(tested);
+	assert(!governor.group && !calls && !tested->armed && !tested->timer.at);
+	puts("PASS Energy Step resolver with delayed and idle peers, live caps, model adoption and stop");
+}

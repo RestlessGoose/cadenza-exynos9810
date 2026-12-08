@@ -11,7 +11,8 @@ typedef uint64_t u64;
 #define SCHED_CAPACITY_SCALE 1024L
 #define NSEC_PER_MSEC 1000000ULL
 #define TICK_NSEC (4 * NSEC_PER_MSEC)
-#define div_u64(a, b) ((a) / (b))
+static unsigned int divisions;
+#define div_u64(a, b) (divisions++, (a) / (b))
 #define DIV_ROUND_UP_ULL(a, b) (((a) + (b) - 1) / (b))
 #define div64_u64(a, b) ((a) / (b))
 #define max(a, b) ((a) > (b) ? (a) : (b))
@@ -94,19 +95,28 @@ static void test_step(void)
 		.completed = 2, .generation = 1, .history = {1024, 1024} };
 	struct esg_step step = {};
 	struct esg_range range;
+	unsigned int before;
 
 	assert(esg_range(rows, 5, 0, 2314000, false, &range));
 	assert(esg_ceil(rows, &range, 550) == 3);
 	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 200);
+	before = divisions;
 	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 200);
+	part.running = false;
+	assert(!esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0));
+	assert(divisions == before);
+	part.running = true;
 	part.generation += 10;
 	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 400);
-	assert(esg_range(rows, 5, 600, 800, false, &range));
-	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 400);
+	assert(esg_range(rows, 5, 600, 550, false, &range));
+	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 200);
+	assert(step.previous == 200);
 	assert(esg_range(rows, 5, 0, 2314000, false, &range));
 	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 400);
+	part.generation++;
 	part.history[0] = 950;
 	assert(!esg_step_util(rows, &range, &step, &part, 800, 400, 50, 1));
+	part.generation++;
 	part.history[0] = 951;
 	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 1));
 	part.epoch++;
@@ -117,7 +127,11 @@ static void test_step(void)
 	assert(!esg_step_util(rows, &range, &step, &part, 800, 400, 50, 2));
 	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 100);
 	assert(esg_range(rows, 5, 900, 601, false, &range) && range.first == 1 && range.last == 1);
+	assert(esg_range(rows, 5, 501, 799, false, &range) && range.first == 1 && range.last == 1);
+	assert(esg_range(rows, 5, 501, 799, true, &range) && range.first == 2 && range.last == 2);
 	assert(!esg_range(rows, 5, 0, 299, false, &range));
+	assert(!esg_range(rows, 0, 0, 2314000, true, &range));
+	assert(!esg_range(rows + 2, 1, 0, 600, false, &range));
 	assert(esg_range(rows, 5, 0, 2314000, true, &range));
 	assert(esg_ceil(rows, &range, 2314000) == 4);
 	assert(esg_eligible_at(rows, &range, 300, 500, 10, true) == 10 + 19 * NSEC_PER_MSEC);

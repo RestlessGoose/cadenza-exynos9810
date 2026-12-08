@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0
-"""Exercise the actual backend with deterministic kernel primitive stubs."""
+"""Exercise the backend and Energy Step resolver with deterministic kernel stubs."""
 
 import os
 from pathlib import Path
@@ -21,6 +21,17 @@ def without_includes(path):
 source = (here / "deferred.c.in").read_text()
 source = source.replace("@HEADER@", without_includes(sched / "cpufreq_deferred.h"))
 source = source.replace("@BACKEND@", without_includes(sched / "cpufreq_deferred.c"))
+ems = sched / "ems"
+integration = (here / "integration.c.in").read_text()
+for name in ("part.h", "energy_step.h", "energy_step_select.c"):
+    integration = integration.replace(f"@{name}@", without_includes(ems / name))
+governor = without_includes(ems / "energy_step.c")
+decisions = governor.split("static void esg_update_sample", 1)[0]
+limits = governor[governor.index("static void esg_limits("):].split(
+    "\nstatic struct cpufreq_governor", 1
+)[0]
+integration = integration.replace("@GOVERNOR@", decisions + limits)
+source = source.replace("@INTEGRATION@", integration)
 with tempfile.TemporaryDirectory(prefix="cadenza-deferred-") as work:
     path = Path(work) / "fixture.c"
     binary = path.with_suffix("")

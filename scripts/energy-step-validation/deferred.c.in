@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 #include <assert.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -9,7 +10,11 @@
 typedef uint64_t u64;
 typedef struct { bool held; } raw_spinlock_t;
 struct mutex { bool held; };
-struct cpufreq_policy { unsigned int cur; };
+struct cpufreq_policy {
+	unsigned int cur, cpu, cpus, related_cpus;
+	void *governor_data;
+};
+struct update_util_data { int unused; };
 enum hrtimer_restart { HRTIMER_NORESTART };
 struct hrtimer {
 	enum hrtimer_restart (*function)(struct hrtimer *);
@@ -23,6 +28,8 @@ struct work_struct {
 #define HRTIMER_MODE_ABS 0
 #define CPUFREQ_RELATION_L 0
 #define MS 1000000ULL
+#define U64_MAX UINT64_MAX
+#define min(a, b) ((a) < (b) ? (a) : (b))
 #define READ_ONCE(x) (x)
 #define max(a, b) ((a) > (b) ? (a) : (b))
 #define max_t(type, a, b) ((type)(a) > (type)(b) ? (type)(a) : (type)(b))
@@ -35,7 +42,9 @@ struct work_struct {
 
 static struct cpufreq_policy policy;
 static raw_spinlock_t state_lock;
+static raw_spinlock_t *fixture_lock = &state_lock;
 static struct mutex work_lock;
+static struct mutex *fixture_work_lock = &work_lock;
 static u64 now;
 static const int system_unbound_wq = 1;
 
@@ -50,7 +59,7 @@ static void hrtimer_init(struct hrtimer *timer, int clock, int mode)
 
 static void hrtimer_start(struct hrtimer *timer, u64 at, int mode)
 {
-	assert(state_lock.held);
+	assert(fixture_lock->held);
 	timer->at = at;
 }
 
@@ -77,6 +86,7 @@ static int __cpufreq_driver_target(struct cpufreq_policy *, unsigned int, unsign
 @HEADER@
 @BACKEND@
 
+static struct cpufreq_deferred *tested;
 static struct cpufreq_deferred update;
 static unsigned int cap, driver_cap, calls, last;
 static int driver_error;
@@ -97,7 +107,7 @@ static unsigned int resolve(struct cpufreq_deferred *pending, unsigned int targe
 static int __cpufreq_driver_target(struct cpufreq_policy *p, unsigned int target,
 				   unsigned int relation)
 {
-	assert(work_lock.held && !state_lock.held && relation == CPUFREQ_RELATION_L);
+	assert(fixture_work_lock->held && !tested->state_lock->held && relation == CPUFREQ_RELATION_L);
 	last = target;
 	calls++;
 	now += MS;
@@ -121,6 +131,9 @@ static void setup(void)
 {
 	assert(!state_lock.held && !work_lock.held);
 	now = 1000 * MS;
+	fixture_lock = &state_lock;
+	fixture_work_lock = &work_lock;
+	tested = &update;
 	policy.cur = 300;
 	calls = last = driver_error = 0;
 	cap = driver_cap = 2500;
@@ -159,22 +172,22 @@ static void disable(void)
 
 static void expire(void)
 {
-	assert(update.timer.at && now >= update.timer.at);
-	update.timer.at = 0;
-	assert(update.timer.function(&update.timer) == HRTIMER_NORESTART);
+	assert(tested->timer.at && now >= tested->timer.at);
+	tested->timer.at = 0;
+	assert(tested->timer.function(&tested->timer) == HRTIMER_NORESTART);
 }
 
 static void run_queued(void)
 {
-	assert(update.work.queued);
-	update.work.queued = false;
-	update.work.function(&update.work);
+	assert(tested->work.queued);
+	tested->work.queued = false;
+	tested->work.function(&tested->work);
 }
 
 static void service(void)
 {
-	assert(update.timer.at >= now);
-	now = update.timer.at;
+	assert(tested->timer.at >= now);
+	now = tested->timer.at;
 	expire();
 	run_queued();
 }
@@ -352,6 +365,8 @@ static void test_eligible_time(void)
 	puts("PASS delayed eligibility replaces armed, queued and resolved requests");
 }
 
+@INTEGRATION@
+
 int main(void)
 {
 	test_latest();
@@ -359,5 +374,6 @@ int main(void)
 	test_caps();
 	test_failures();
 	test_lifecycle_model();
+	test_governor();
 	return 0;
 }
