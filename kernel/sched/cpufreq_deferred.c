@@ -153,6 +153,7 @@ static void cpufreq_deferred_work(struct work_struct *work)
 	struct cpufreq_deferred *update = container_of(work, struct cpufreq_deferred, work);
 	struct cpufreq_deferred_attempt attempt;
 	unsigned long flags;
+	unsigned int target;
 	int ret;
 
 	mutex_lock(update->work_lock);
@@ -162,13 +163,14 @@ static void cpufreq_deferred_work(struct work_struct *work)
 		goto unlock;
 	}
 
-	if (ktime_get_ns() < update->eligible_at) {
-		update->armed = false;
-		cpufreq_deferred_arm(update);
-		goto unlock;
-	}
+	if (ktime_get_ns() < update->eligible_at)
+		goto postpone;
+	target = update->resolve(update, update->requested);
+	/* The resolver can postpone a newly selected target. */
+	if (ktime_get_ns() < update->eligible_at)
+		goto postpone;
 
-	attempt = cpufreq_deferred_begin(update, update->resolve(update, update->requested));
+	attempt = cpufreq_deferred_begin(update, target);
 	raw_spin_unlock_irqrestore(update->state_lock, flags);
 	ret = attempt.submit ? __cpufreq_driver_target(update->policy, attempt.resolved,
 						       CPUFREQ_RELATION_L) : 0;
@@ -176,6 +178,10 @@ static void cpufreq_deferred_work(struct work_struct *work)
 	cpufreq_deferred_complete(update, &attempt, ret);
 	if (cpufreq_deferred_pending(update))
 		cpufreq_deferred_arm(update);
+	goto unlock;
+postpone:
+	update->armed = false;
+	cpufreq_deferred_arm(update);
 unlock:
 	raw_spin_unlock_irqrestore(update->state_lock, flags);
 	mutex_unlock(update->work_lock);
