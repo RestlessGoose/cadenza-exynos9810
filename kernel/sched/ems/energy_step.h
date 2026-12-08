@@ -40,4 +40,21 @@ unsigned int esg_measured_demand(struct rq *rq, const struct ems_group *group,
 #define ESG_MARGIN	25
 #define ESG_NO_WORK	100
 
+bool esg_range(const struct esg_opp *rows, unsigned int count,
+	       unsigned int min_freq, unsigned int max_freq, bool boost,
+	       struct esg_range *range);
+unsigned int esg_ceil(const struct esg_opp *rows, const struct esg_range *range,
+		     unsigned int freq);
+unsigned int esg_step_util(const struct esg_opp *rows, const struct esg_range *range,
+			   struct esg_step *step, const struct ems_part_snapshot *part,
+			   unsigned int freq, unsigned int capacity, unsigned int power,
+			   unsigned int patient);
+void esg_io_update(struct esg_io *io, u64 now, bool event, unsigned int floor);
+unsigned int esg_io_util(struct esg_io *io, u64 now, unsigned int floor);
+unsigned int esg_target_util(unsigned int measured, unsigned int part,
+			    unsigned int step, unsigned int io, unsigned int capacity,
+			    bool running, int boost);
+u64 esg_eligible_at(const struct esg_opp *rows, const struct esg_range *range,
+		    unsigned int cur, unsigned int target, u64 last, bool margin);
+
 #endif
