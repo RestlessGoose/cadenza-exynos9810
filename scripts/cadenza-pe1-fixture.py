@@ -37,24 +37,26 @@ with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
         + section(freq_table, "int cpufreq_frequency_table_verify(",
                   "EXPORT_SYMBOL_GPL(cpufreq_frequency_table_verify);")
         + section(acme, "static unsigned int\nexynos_cpufreq_opp_floor",
+                  "unsigned int exynos_cpufreq_effective_max")
+        + section(acme, "static int exynos_cpufreq_verify(",
                   "static int __exynos_cpufreq_target")
         + section(acme, "static bool exynos_cpufreq_rate_valid",
                   "static int exynos_cpufreq_extra_opp_index")
     )
     source = (root / "arch/arm64/boot/dts/samsung/exynos9810-crownlte_eur_open_26.dts").read_text()
-    domain = re.search(r"\bdomain@1 \{([^}]*cadenza,opp-max-khz[^}]+)", source)[1]
+    domain = re.search(r"\bdomain@1 \{([^}]*cadenza,protected-m3-ceilings-khz[^}]+)", source)[1]
     values = [int(re.search(rf"\b{key} = <(\w+)>;", domain)[1], 0)
-              for key in ("max-freq", "policy-max", "cadenza,opp-max-khz")]
+              for key in ("max-freq", "policy-max")]
     revision = int(re.search(r"model_info-hw_rev = <(\w+)>;", source)[1], 0)
     crown_v06 = int(bool(re.search(r'compatible = "Samsung, Crown rev0\.6"', source)))
     ceilings = [int(x, 0) for x in re.search(
         r"cadenza,protected-m3-ceilings-khz = <([^>]+)>;", domain)[1].split()]
     assert revision == 26 and len(ceilings) == 4
-    supported = (values[0], values[1], revision, crown_v06, values[2], *ceilings)
+    supported = (values[0], values[1], revision, crown_v06, *ceilings)
     # A synthetic earlier board still checks unsupported-board behavior.
-    boards = [(1794000, 1794000, 25, 0, 0, 0, 0, 0, 0), supported]
+    boards = [(1794000, 1794000, 25, 0, 0, 0, 0, 0), supported]
     (scratch / "boards.inc").write_text(
-        "static const unsigned int board_caps[][9] = { " +
+        "static const unsigned int board_caps[][8] = { " +
         ", ".join("{ " + ", ".join(map(str, row)) + " }" for row in boards) + " };\n"
     )
     (scratch / "backend.inc").write_text(

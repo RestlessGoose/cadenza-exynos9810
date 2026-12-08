@@ -15,9 +15,9 @@ struct notifier_block { int unused; };
 static struct cpumask pe_cpus = { 0xf0 }, online = { 0x1f };
 static const struct cpumask *cpu_online_mask = &online;
 static unsigned int pe_limits[] = { 1794000, 2704000, 2314000, 1794000, 1794000 };
-static unsigned int pe_board_max = 1924000, pe_safe_limit = 1794000, pe_cal_id;
-static unsigned int pe_dt_max, pe_dt_policy_max, pe_cal_max = 2704000;
-static unsigned int pe_opp_max, pe_table_max = 2704000, pe_dt_ceilings[4];
+static unsigned int pe_safe_limit = 1794000, pe_cal_id;
+static unsigned int pe_dt_max, pe_dt_policy_max = 1924000, pe_cal_max = 2704000;
+static unsigned int pe_table_max = 2704000, pe_dt_ceilings[4];
 static unsigned int pe_count;
 static int pe_rejected;
 static struct cpumask pe_reserved;
@@ -31,6 +31,8 @@ static unsigned long jiffies;
 static int system_state;
 
 #define nr_cpu_ids 8
+#define PM_QOS_CLUSTER1_FREQ_MAX 3
+#define PM_QOS_CLUSTER0_FREQ_MAX 4
 #define SYSTEM_BOOTING 0
 #define CPU_UP_PREPARE 1
 #define CPU_ONLINE 2
@@ -59,9 +61,9 @@ struct mock_dm_list { bool empty; };
 struct exynos_cpufreq_domain {
 	struct cpufreq_frequency_table *freq_table;
 	struct mock_dm_list dm_list;
-	unsigned int pm_qos_min_class, pm_qos_max_class, dm_type;
+	unsigned int pm_qos_min_class, pm_qos_max_class, dm_type, policy_max_freq;
 };
-static struct exynos_cpufreq_domain domain;
+static struct exynos_cpufreq_domain domain = { .policy_max_freq = 2314000 };
 static struct exynos_cpufreq_domain *find_domain(unsigned int cpu) { return &domain; }
 #define cpufreq_for_each_valid_entry(pos, table)				\
 	for (pos = table; pos->frequency != CPUFREQ_TABLE_END; pos++)	\
@@ -125,7 +127,7 @@ static void pe_notify(void) {}
 #define PM_QOS_CPU_ONLINE_MIN 0
 #define PM_QOS_CPU_ONLINE_MAX 1
 #define PM_QOS_M3_MIN 2
-#define PM_QOS_M3_MAX 3
+#define PM_QOS_M3_MAX PM_QOS_CLUSTER1_FREQ_MAX
 #define PM_QOS_CPU_ONLINE_MIN_DEFAULT_VALUE 1
 #define PM_QOS_CPU_ONLINE_MAX_DEFAULT_VALUE nr_cpu_ids
 #define UPDATE_ONLINE_CPU 1
@@ -298,8 +300,10 @@ static void test_dm_demand(const unsigned int *targets)
 	assert(dm_demand == 1690000);
 	/* Preserve demand semantics for domains outside the electrical provider. */
 	policy.cpu = 0;
+	domain.pm_qos_max_class = PM_QOS_CLUSTER0_FREQ_MAX;
 	assert(!exynos_cpufreq_target(&policy, 1950000, 0));
 	assert(dm_upper == 1794000 && dm_demand == 1950000);
+	domain.pm_qos_max_class = PM_QOS_M3_MAX;
 	qos = UINT_MAX;
 	freq_min = 0;
 }
@@ -327,13 +331,10 @@ static void test_candidate(void)
 
 		pe_dt_max = board_caps[board][0];
 		pe_dt_policy_max = board_caps[board][1];
-		pe_board_max = min(pe_dt_max, pe_dt_policy_max);
-		pe_opp_max = board_caps[board][4];
-		memcpy(pe_dt_ceilings, &board_caps[board][5], sizeof(pe_dt_ceilings));
-		assert(pe_board_max == (revision == 26 ? 1924000 : 1794000));
-		assert(pe_opp_max == (revision == 26 ? 2314000 : 0));
+		memcpy(pe_dt_ceilings, &board_caps[board][4], sizeof(pe_dt_ceilings));
+		assert(pe_dt_policy_max == (revision == 26 ? 2314000 : 1794000));
 		pe_table_max = exynos_cpufreq_cal_floor(rates, nr_rates, 650000,
-						pe_opp_max ? pe_opp_max : pe_cal_max);
+						       min(pe_dt_max, pe_cal_max));
 		for (i = 0; i < nr_rates; i++)
 			table[i].frequency = exynos_cpufreq_rate_valid(rates[i], 650000, pe_table_max) ?
 					     rates[i] : CPUFREQ_ENTRY_INVALID;
@@ -341,14 +342,14 @@ static void test_candidate(void)
 		for (mode = 0; mode < 2; mode++) {
 			memcpy(pe_limits, stock, sizeof(pe_limits));
 			pe_admission = pe_select_profile(mode, crown_v06, revision,
-				pe_opp_max ? 0 : -ENOENT, pe_opp_max ? 4 : -ENOENT, table);
+				crown_v06 ? 4 : -ENOENT, table);
 			assert(pe_admission == (!mode ? PE_NOT_REQUESTED :
 					       revision == 26 ? PE_ADMITTED : PE_UNSUPPORTED_BOARD));
 			for (count = 1; count <= 4; count++) {
 				online.bits = (1U << (4 + count)) - 1;
 				pe_track(-1, false);
 				assert(cadenza_pe_ceiling(4) == (pe_admission == PE_ADMITTED ?
-				       candidate[count] : min(stock[count], pe_board_max)));
+				       candidate[count] : pe_safe_limit));
 			}
 		}
 	}
@@ -364,37 +365,39 @@ static void test_candidate(void)
 		assert(rows[1].master_freq == 2106000 && rows[1].constraint_freq == ROW_2106);
 	}
 	memcpy(pe_limits, stock, sizeof(pe_limits));
-	pe_admission = pe_select_profile(true, true, 26, -ENOENT, 4, table);
+	pe_admission = pe_select_profile(true, true, 26, -ENOENT, table);
 	assert(pe_admission == PE_MISSING_DT && cadenza_pe_ceiling(4) == 1794000);
-	assert(pe_select_profile(true, true, 26, 0, -ENOENT, table) == PE_MISSING_DT);
-	assert(pe_select_profile(true, true, 26, -EINVAL, 4, table) == PE_INVALID_DT);
-	assert(pe_select_profile(true, true, 26, 0, -EINVAL, table) == PE_INVALID_DT);
-	assert(pe_select_profile(true, true, 26, 0, 3, table) == PE_INVALID_DT);
-	assert(pe_select_profile(true, true, 26, 0, 5, table) == PE_INVALID_DT);
+	assert(pe_select_profile(true, true, 26, -EINVAL, table) == PE_INVALID_DT);
+	assert(pe_select_profile(true, true, 26, 3, table) == PE_INVALID_DT);
+	assert(pe_select_profile(true, true, 26, 5, table) == PE_INVALID_DT);
 	pe_dt_ceilings[1] = 0;
-	assert(pe_select_profile(true, true, 26, 0, 4, table) == PE_INVALID_DT);
+	assert(pe_select_profile(true, true, 26, 4, table) == PE_INVALID_DT);
 	pe_dt_ceilings[1] = 2496000;
-	assert(pe_select_profile(true, true, 26, 0, 4, table) == PE_INVALID_DT);
+	assert(pe_select_profile(true, true, 26, 4, table) == PE_INVALID_DT);
 	pe_dt_ceilings[1] = 2106000;
 	pe_dt_ceilings[0] = 2496000;
-	assert(pe_select_profile(true, true, 26, 0, 4, table) == PE_INVALID_DT);
+	assert(pe_select_profile(true, true, 26, 4, table) == PE_INVALID_DT);
 	pe_dt_ceilings[0] = 2314000;
 
-	pe_dt_policy_max = pe_board_max = 1690000;
-	pe_admission = pe_select_profile(true, true, 26, 0, 4, table);
-	assert(pe_admission == PE_STATIC_POLICY_MISMATCH && cadenza_pe_ceiling(4) == 1690000);
-	pe_dt_policy_max = pe_board_max = 1924000;
-	assert(pe_select_profile(true, false, 26, 0, 4, table) == PE_UNSUPPORTED_BOARD);
+	pe_dt_policy_max = 1690000;
+	pe_admission = pe_select_profile(true, true, 26, 4, table);
+	assert(pe_admission == PE_ADMITTED && cadenza_pe_ceiling(4) == 1690000);
+	memcpy(pe_limits, stock, sizeof(stock));
+	pe_admission = PE_NOT_REQUESTED;
+	pe_dt_policy_max = 2314000;
+	assert(pe_select_profile(true, false, 26, 4, table) == PE_UNSUPPORTED_BOARD);
 
-	assert(pe_select_profile(true, true, 26, -ENODATA, 4, table) == PE_MISSING_OPP &&
+	table[ROW_TOP].frequency = CPUFREQ_ENTRY_INVALID;
+	assert(pe_select_profile(true, true, 26, 4, table) == PE_MISSING_OPP &&
 	       pe_missing_opp == 2314000);
+	table[ROW_TOP].frequency = 2314000;
 	table[ROW_2106].frequency = CPUFREQ_ENTRY_INVALID;
-	pe_admission = pe_select_profile(true, true, 26, 0, 4, table);
+	pe_admission = pe_select_profile(true, true, 26, 4, table);
 	assert(pe_admission == PE_MISSING_OPP && pe_missing_opp == 2106000 &&
 	       cadenza_pe_ceiling(4) == 1794000);
 	table[ROW_2106].frequency = 2106000;
 	table[ROW_SAFE].frequency = CPUFREQ_ENTRY_INVALID;
-	assert(pe_select_profile(true, true, 26, 0, 4, table) == PE_MISSING_OPP &&
+	assert(pe_select_profile(true, true, 26, 4, table) == PE_MISSING_OPP &&
 	       pe_missing_opp == 1794000);
 	table[ROW_SAFE].frequency = 1794000;
 
@@ -404,6 +407,7 @@ static void test_candidate(void)
 		struct cpufreq_policy legacy = policy;
 
 		domain.freq_table = table;
+		domain.pm_qos_max_class = PM_QOS_M3_MAX;
 		assert(!cpufreq_frequency_table_verify(&legacy, table) && legacy.max == 1794000);
 		assert(!exynos_cpufreq_verify(&policy) && policy.min == 1690000 &&
 		       policy.max == 1690000);
@@ -413,7 +417,7 @@ static void test_candidate(void)
 
 		online.bits = 0xff;
 		pe_track(-1, false);
-		pe_admission = pe_select_profile(true, true, 26, 0, 4, table);
+		pe_admission = pe_select_profile(true, true, 26, 4, table);
 		assert(pe_admission == PE_ADMITTED && !pe_missing_opp &&
 		       cadenza_pe_ceiling(4) == 2002000);
 		policy.min = 650000;
@@ -491,6 +495,7 @@ int main(void)
 	assert(cadenza_pe_validate_scale(4, 650000) == -ERANGE);
 
 	pe_ready = true;
+	pe_admission = PE_ADMITTED;
 	/* Match the old nominal online-count curve before the board clamp. */
 	for (count = 1; count <= 4; count++) {
 		online.bits = (1U << (4 + count)) - 1;
@@ -501,12 +506,12 @@ int main(void)
 		assert(cadenza_pe_ceiling(4) <= pe_limits[count]);
 	}
 
-	pe_board_max = 1794000;
+	pe_dt_policy_max = 1794000;
 	for (count = 0; count <= 4; count++) {
 		pe_count = count;
 		assert(cadenza_pe_ceiling(4) == 1794000);
 	}
-	pe_board_max = 1924000;
+	pe_dt_policy_max = 1924000;
 	online.bits = 0x0f;
 	pe_track(-1, false);
 	assert(cadenza_pe_ceiling(4) == 1794000);
