@@ -5117,6 +5117,8 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 		estimate_changed = task_wakeup && p->se.util_est_enqueued && sched_feat(UTIL_EST);
 		if (estimate_changed)
 			sugov_refresh_demand(rq);
+		if (task_wakeup || task_new)
+			energy_step_refresh(rq);
 		if (ems_native_enabled())
 			ems_pressure_update_cpu(rq);
 	}
@@ -5223,6 +5225,7 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 				set_cfs_cpu_capacity(cpu_of(rq), false, 0);
 			if (estimate_changed)
 				sugov_refresh_demand(rq);
+			energy_step_refresh(rq);
 		}
 	}
 

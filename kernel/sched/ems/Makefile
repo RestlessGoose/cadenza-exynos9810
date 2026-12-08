@@ -7,3 +7,4 @@ endif
 obj-$(CONFIG_SCHED_EMS_USS_SSE) += class.o
 obj-$(CONFIG_SCHED_EMS_PART) += part.o
 obj-$(CONFIG_SCHED_EMS_CL1_BUDGET) += cl1-budget.o
+obj-$(CONFIG_CPU_FREQ_GOV_ENERGY_STEP) += energy_step.o energy_step_model.o energy_step_select.o

@@ -38,6 +38,36 @@ DEFINE_EVENT(cpu, cpu_idle,
 	TP_ARGS(state, cpu_id)
 );
 
+TRACE_EVENT(energy_step_sample,
+	TP_PROTO(int cpu, unsigned int measured, unsigned int forecast,
+		 unsigned int fork_floor, unsigned int step, unsigned int io,
+		 unsigned int util, bool calibrated),
+	TP_ARGS(cpu, measured, forecast, fork_floor, step, io, util, calibrated),
+	TP_STRUCT__entry(
+		__field(int, cpu)
+		__field(unsigned int, measured)
+		__field(unsigned int, forecast)
+		__field(unsigned int, fork_floor)
+		__field(unsigned int, step)
+		__field(unsigned int, io)
+		__field(unsigned int, util)
+		__field(bool, calibrated)
+	),
+	TP_fast_assign(
+		__entry->cpu = cpu;
+		__entry->measured = measured;
+		__entry->forecast = forecast;
+		__entry->fork_floor = fork_floor;
+		__entry->step = step;
+		__entry->io = io;
+		__entry->util = util;
+		__entry->calibrated = calibrated;
+	),
+	TP_printk("cpu=%d measured=%u forecast=%u fork=%u step=%u io_q10=%u util=%u calibrated=%d",
+		  __entry->cpu, __entry->measured, __entry->forecast, __entry->fork_floor,
+		  __entry->step, __entry->io, __entry->util, __entry->calibrated)
+);
+
 TRACE_EVENT(sugov_slack_func,
 
 	TP_PROTO(int cpu),

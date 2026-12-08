@@ -88,7 +88,7 @@ void esg_io_update(struct esg_io *io, u64 now, bool event, unsigned int floor)
 		io->pending = false;
 	}
 	if (event && !io->pending) {
-		io->ratio = io->ratio ? min(io->ratio * 2, SCHED_CAPACITY_SCALE) : floor;
+		io->ratio = io->ratio ? min_t(unsigned int, io->ratio * 2, SCHED_CAPACITY_SCALE) : floor;
 		io->pending = true;
 	}
 	io->stamp = now;

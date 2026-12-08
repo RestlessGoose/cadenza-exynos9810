@@ -34,6 +34,7 @@ void ems_part_restart(struct rq *rq);
 void ems_part_transition(struct rq *rq, bool running);
 void ems_part_fork(struct rq *rq);
 bool ems_part_sample(struct rq *rq, u64 now, struct ems_part_snapshot *sample,
+		     unsigned int depth,
 		     unsigned long *util, unsigned long *max);
 bool ems_part_apply(struct rq *rq, unsigned long *util, unsigned long *max);
 #else

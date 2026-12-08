@@ -252,6 +252,18 @@ config CPU_FREQ_GOV_INTERACTIVE
 
 	  If in doubt, say N.
 
+config CPU_FREQ_DEFERRED
+	bool
+
+config CPU_FREQ_GOV_ENERGY_STEP
+	bool "'energy_step' CPUFreq policy governor"
+	depends on ARM_EXYNOS_ACME && SMP && !SCHED_HMP
+	depends on SCHED_EMS_USS_SSE && SCHED_EMS_PART
+	select CPU_FREQ_DEFERRED
+	help
+	  Select frequencies using Samsung's Energy Step policy with
+	  native EMS calibration and deferred CPUFreq transitions.
+
 config CPU_FREQ_GOV_SCHEDUTIL
 	bool "'schedutil' cpufreq policy governor"
 	depends on CPU_FREQ && SMP

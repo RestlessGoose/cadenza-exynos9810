@@ -277,6 +277,7 @@ bool ems_part_apply(struct rq *rq, unsigned long *util, unsigned long *max)
 
 /* Snapshot and forecast describe the same local runqueue instant. */
 bool ems_part_sample(struct rq *rq, u64 now, struct ems_part_snapshot *sample,
+		     unsigned int depth,
 		     unsigned long *util, unsigned long *max)
 {
 	struct ems_part *part = &rq->part;
@@ -295,7 +296,7 @@ bool ems_part_sample(struct rq *rq, u64 now, struct ems_part_snapshot *sample,
 	sample->epoch = part->epoch;
 	sample->stamp = part->updated;
 	sample->completed = min_t(u64, part->generation, PART_HISTORY_SIZE);
-	for (i = 0; i < sample->completed; i++)
+	for (i = 0; i < min(depth, sample->completed); i++)
 		sample->history[i] = part->history[(part->last + PART_HISTORY_SIZE - i) %
 						   PART_HISTORY_SIZE];
 

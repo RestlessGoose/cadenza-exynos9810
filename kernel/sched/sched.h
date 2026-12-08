@@ -1628,6 +1628,12 @@ static inline void sched_update_tick_dependency(struct rq *rq)
 static inline void sched_update_tick_dependency(struct rq *rq) { }
 #endif
 
+#ifdef CONFIG_CPU_FREQ_GOV_ENERGY_STEP
+void energy_step_refresh(struct rq *rq);
+#else
+static inline void energy_step_refresh(struct rq *rq) {}
+#endif
+
 static inline void __add_nr_running(struct rq *rq, unsigned count)
 {
 	unsigned prev_nr = rq->nr_running;
@@ -1635,6 +1641,8 @@ static inline void __add_nr_running(struct rq *rq, unsigned count)
 	if (!prev_nr && count)
 		ems_part_transition(rq, true);
 	rq->nr_running = prev_nr + count;
+	if (!prev_nr && count)
+		energy_step_refresh(rq);
 
 	if (prev_nr < 2 && rq->nr_running >= 2) {
 #ifdef CONFIG_SMP
@@ -1651,6 +1659,8 @@ static inline void __sub_nr_running(struct rq *rq, unsigned count)
 	if (count && rq->nr_running == count)
 		ems_part_transition(rq, false);
 	rq->nr_running -= count;
+	if (!rq->nr_running && count)
+		energy_step_refresh(rq);
 	/* Check if we still need preemption */
 	sched_update_tick_dependency(rq);
 }
