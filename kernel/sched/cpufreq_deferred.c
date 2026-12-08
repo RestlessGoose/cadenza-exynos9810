@@ -25,7 +25,7 @@ static bool cpufreq_deferred_pending(struct cpufreq_deferred *update)
 
 static void cpufreq_deferred_arm(struct cpufreq_deferred *update)
 {
-	u64 at = update->next_run;
+	u64 at = max(update->next_run, update->eligible_at);
 
 	lockdep_assert_held(update->state_lock);
 	/* Preserve ownership while queued or running, and never push out a timer. */
@@ -39,17 +39,23 @@ static void cpufreq_deferred_arm(struct cpufreq_deferred *update)
 	hrtimer_start(&update->timer, ns_to_ktime(update->timer_at), HRTIMER_MODE_ABS);
 }
 
-void cpufreq_deferred_request(struct cpufreq_deferred *update, unsigned int target)
+void cpufreq_deferred_request_at(struct cpufreq_deferred *update, unsigned int target, u64 at)
 {
 	lockdep_assert_held(update->state_lock);
 	if (!update->active)
 		return;
+	update->eligible_at = at;
 	if (target != update->requested) {
 		update->requested = target;
 		update->requested_at = ktime_get_ns();
 	}
 	if (cpufreq_deferred_pending(update))
 		cpufreq_deferred_arm(update);
+}
+
+void cpufreq_deferred_request(struct cpufreq_deferred *update, unsigned int target)
+{
+	cpufreq_deferred_request_at(update, target, 0);
 }
 
 void cpufreq_deferred_invalidate(struct cpufreq_deferred *update)
@@ -129,10 +135,14 @@ static enum hrtimer_restart cpufreq_deferred_timer(struct hrtimer *timer)
 
 	raw_spin_lock_irqsave(update->state_lock, flags);
 	if (cpufreq_deferred_timer_due(update, ktime_get_ns())) {
-		if (cpufreq_deferred_pending(update))
-			queue_work(system_unbound_wq, &update->work);
-		else
+		if (!cpufreq_deferred_pending(update)) {
 			update->armed = false;
+		} else if (ktime_get_ns() < update->eligible_at) {
+			update->armed = false;
+			cpufreq_deferred_arm(update);
+		} else {
+			queue_work(system_unbound_wq, &update->work);
+		}
 	}
 	raw_spin_unlock_irqrestore(update->state_lock, flags);
 	return HRTIMER_NORESTART;
@@ -149,6 +159,12 @@ static void cpufreq_deferred_work(struct work_struct *work)
 	raw_spin_lock_irqsave(update->state_lock, flags);
 	if (!cpufreq_deferred_pending(update)) {
 		update->armed = false;
+		goto unlock;
+	}
+
+	if (ktime_get_ns() < update->eligible_at) {
+		update->armed = false;
+		cpufreq_deferred_arm(update);
 		goto unlock;
 	}
 
@@ -187,6 +203,7 @@ void cpufreq_deferred_start(struct cpufreq_deferred *update, u64 interval_ns)
 	update->interval_ns = interval_ns;
 	update->next_run = now;
 	update->timer_at = 0;
+	update->eligible_at = 0;
 	update->requested_at = 0;
 	update->serviced_at = 0;
 	update->applied_at = now;
