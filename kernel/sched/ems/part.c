@@ -111,6 +111,7 @@ static void part_account(struct ems_part *part, u64 now)
 
 	if (periods) {
 		part_push_history(part, periods);
+		part->generation += periods;
 		part->active_ns = part->running ? remainder : 0;
 		part->recent = part_ratio(part->active_ns);
 		part->period_start = now - remainder;
@@ -161,7 +162,7 @@ void ems_part_fork(struct rq *rq)
 
 void ems_part_stop(struct rq *rq)
 {
-	rq->part = (struct ems_part) { .offline = true };
+	rq->part = (struct ems_part) { .epoch = rq->part.epoch + 1, .offline = true };
 }
 
 void ems_part_restart(struct rq *rq)
@@ -169,7 +170,7 @@ void ems_part_restart(struct rq *rq)
 	unsigned long flags;
 
 	raw_spin_lock_irqsave(&rq->lock, flags);
-	rq->part = (struct ems_part) {};
+	rq->part = (struct ems_part) { .epoch = rq->part.epoch + 1 };
 	raw_spin_unlock_irqrestore(&rq->lock, flags);
 }
 
@@ -272,6 +273,35 @@ bool ems_part_apply(struct rq *rq, unsigned long *util, unsigned long *max)
 	part_account(part, ktime_get_ns());
 	return part_demand(part, READ_ONCE(part_policy),
 			   PART_LIMIT(config), PART_BOOST(config), util, max);
+}
+
+/* Snapshot and forecast describe the same local runqueue instant. */
+bool ems_part_sample(struct rq *rq, u64 now, struct ems_part_snapshot *sample,
+		     unsigned long *util, unsigned long *max)
+{
+	struct ems_part *part = &rq->part;
+	unsigned int config, i;
+
+	lockdep_assert_held(&rq->lock);
+	*sample = (struct ems_part_snapshot) {};
+	if (part->offline)
+		return false;
+	if (!part->initialized)
+		part_begin(part, now, rq->nr_running != 0);
+	part_account(part, now);
+	sample->valid = true;
+	sample->running = part->running;
+	sample->generation = part->generation;
+	sample->epoch = part->epoch;
+	sample->stamp = part->updated;
+	sample->completed = min_t(u64, part->generation, PART_HISTORY_SIZE);
+	for (i = 0; i < sample->completed; i++)
+		sample->history[i] = part->history[(part->last + PART_HISTORY_SIZE - i) %
+						   PART_HISTORY_SIZE];
+
+	config = READ_ONCE(per_cpu(part_config, cpu_of(rq)));
+	return config && part_demand(part, READ_ONCE(part_policy),
+				     PART_LIMIT(config), PART_BOOST(config), util, max);
 }
 
 /*
