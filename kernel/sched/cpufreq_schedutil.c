@@ -25,6 +25,7 @@
 #include "sched.h"
 #include "tune.h"
 #include "util_est.h"
+#include "cpufreq_deferred.h"
 #include "cpufreq_pragmatica.h"
 #include "pragmatica_thermal.h"
 #include "pragmatica_budget.h"
@@ -50,25 +51,6 @@ struct sugov_tunables {
 	unsigned int down_rate_limit_us;
 };
 
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-/* Bound backoff at sixteen service intervals under sustained rejection. */
-#define PRAGMATICA_MAX_FAILURE_SHIFT 4
-
-struct pragmatica_update {
-	struct hrtimer timer;
-	u64 interval_ns;
-	u64 next_run;
-	u64 timer_at;
-	unsigned int requested;
-	unsigned int resolved;
-	unsigned int applied;
-	unsigned int handled;
-	unsigned int failures;
-	bool active;
-	bool armed;
-};
-#endif
-
 struct sugov_policy {
 	struct cpufreq_policy *policy;
 
@@ -93,7 +75,7 @@ struct sugov_policy {
 	bool pragmatica;
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	struct pragmatica_update update;
+	struct cpufreq_deferred update;
 	struct gov_attr_set *pragmatica_attrs;
 	const struct pragmatica_policy_params *pragmatica_params;
 	struct pragmatica_freq_table *pragmatica_freqs;
@@ -285,7 +267,7 @@ static unsigned int pragmatica_target(struct sugov_policy *sg_policy, unsigned i
 /* All deferred state except the timer itself is protected by update_lock. */
 static bool pragmatica_pending(struct sugov_policy *sg_policy)
 {
-	struct pragmatica_update *update = &sg_policy->update;
+	struct cpufreq_deferred *update = &sg_policy->update;
 	unsigned int cur = READ_ONCE(sg_policy->policy->cur);
 
 	lockdep_assert_held(&sg_policy->update_lock);
@@ -298,13 +280,13 @@ static bool pragmatica_pending(struct sugov_policy *sg_policy)
 
 	return sg_policy->reselect ||
 	       (update->requested && update->requested != cur &&
-		(update->requested != update->handled ||
+		(update->retry_pending || update->requested != update->handled ||
 		 cur != update->applied));
 }
 
 static void pragmatica_arm(struct sugov_policy *sg_policy)
 {
-	struct pragmatica_update *update = &sg_policy->update;
+	struct cpufreq_deferred *update = &sg_policy->update;
 	u64 at = sg_policy->turbo.deadline;
 
 	lockdep_assert_held(&sg_policy->update_lock);
@@ -320,42 +302,24 @@ static void pragmatica_arm(struct sugov_policy *sg_policy)
 	else if (!at)
 		return;
 
-	/*
-	 * One owner from timer arm through worker completion. The timer can
-	 * service a request or an earlier credit deadline. New demand never
-	 * delays an already armed timer.
-	 */
-	if (update->armed && at >= update->timer_at)
-		return;
-
-	update->armed = true;
-	update->timer_at = at;
-	hrtimer_start(&update->timer, ns_to_ktime(at), HRTIMER_MODE_ABS);
-}
-
-static void pragmatica_set_deadline(struct pragmatica_update *update)
-{
-	update->next_run = ktime_get_ns() +
-			   (update->interval_ns << update->failures);
+	cpufreq_deferred_arm(update, at);
 }
 
 static enum hrtimer_restart pragmatica_timer(struct hrtimer *timer)
 {
-	struct pragmatica_update *update;
+	struct cpufreq_deferred *update;
 	struct sugov_policy *sg_policy;
 	unsigned long flags;
 	bool pending = false;
 	u64 now;
 
-	update = container_of(timer, struct pragmatica_update, timer);
+	update = container_of(timer, struct cpufreq_deferred, timer);
 	sg_policy = container_of(update, struct sugov_policy, update);
 	raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
 	now = ktime_get_ns();
 	/* A concurrent rearm can leave a callback from the old expiry. */
-	if (!update->timer_at || now < update->timer_at)
+	if (!cpufreq_deferred_timer_due(update, now))
 		goto out;
-
-	update->timer_at = 0;
 	if (sg_policy->turbo.deadline && now >= sg_policy->turbo.deadline)
 		pragmatica_turbo_account(&sg_policy->turbo, now);
 	pending = (sg_policy->turbo.expired || now >= update->next_run) &&
@@ -363,7 +327,7 @@ static enum hrtimer_restart pragmatica_timer(struct hrtimer *timer)
 	if (!pending) {
 		/* Bound timer churn when demand returns to the current OPP. */
 		if (now >= update->next_run)
-			pragmatica_set_deadline(update);
+			cpufreq_deferred_schedule_next(update, ktime_get_ns());
 		update->armed = false;
 		pragmatica_arm(sg_policy);
 	}
@@ -371,7 +335,7 @@ out:
 	raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
 
 	if (pending)
-		queue_work(system_unbound_wq, &sg_policy->work);
+		queue_work(system_unbound_wq, &update->work);
 	return HRTIMER_NORESTART;
 }
 
@@ -499,8 +463,11 @@ static void sugov_update_commit(struct sugov_policy *sg_policy, u64 time,
 			return;
 		sg_policy->demand_valid = true;
 		sg_policy->request_profile = profile;
-		sg_policy->update.requested =
-			pragmatica_target(sg_policy, profile);
+		next_freq = pragmatica_target(sg_policy, profile);
+		if (next_freq != sg_policy->update.requested) {
+			sg_policy->update.requested = next_freq;
+			sg_policy->update.requested_at = ktime_get_ns();
+		}
 		pragmatica_arm(sg_policy);
 		return;
 	}
@@ -893,9 +860,11 @@ void sugov_refresh_demand(struct rq *rq, bool estimate_changed)
 }
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-static void pragmatica_work(struct sugov_policy *sg_policy)
+static void pragmatica_work(struct work_struct *work)
 {
-	struct pragmatica_update *update = &sg_policy->update;
+	struct cpufreq_deferred *update = container_of(work, struct cpufreq_deferred, work);
+	struct sugov_policy *sg_policy = container_of(update, struct sugov_policy, update);
+	struct cpufreq_deferred_attempt transition;
 	struct cpufreq_policy *policy = sg_policy->policy;
 	unsigned int profile, requested, target = 0, before, applied;
 	unsigned int ceiling = 0;
@@ -915,8 +884,7 @@ static void pragmatica_work(struct sugov_policy *sg_policy)
 		pragmatica_turbo_account(&sg_policy->turbo, ktime_get_ns());
 	if (!pragmatica_pending(sg_policy)) {
 		/* Demand may have returned to the applied OPP. */
-		pragmatica_set_deadline(update);
-		update->armed = false;
+		cpufreq_deferred_schedule_next(update, ktime_get_ns());
 		pragmatica_arm(sg_policy);
 		goto unlock;
 	}
@@ -946,41 +914,17 @@ static void pragmatica_work(struct sugov_policy *sg_policy)
 					       sg_policy->pragmatica_freqs,
 					       requested, ceiling);
 	}
-	before = READ_ONCE(policy->cur);
-	/*
-	 * A different scheduler request can still resolve to the same
-	 * driver target. Reuse its outcome while the applied OPP and
-	 * constraints still match. A retry has no handled outcome.
-	 */
-	attempt = target && target != before &&
-		  (force || expired || !update->handled ||
-		   update->resolved != target || update->applied != before);
+	transition = cpufreq_deferred_begin(update, target, force || expired);
+	before = transition.before;
+	attempt = transition.submit;
 	raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
 
-	if (attempt)
-		ret = __cpufreq_driver_target(policy, target, CPUFREQ_RELATION_L);
+	ret = cpufreq_deferred_apply(update, &transition);
 	pragmatica_prepare_energy(policy, sg_policy->pragmatica_freqs);
 
 	raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
-	applied = READ_ONCE(policy->cur);
-	update->resolved = target;
-	update->applied = applied;
-	update->handled = requested;
-	if (ret) {
-		/*
-		 * One automatic retry per failure streak. A new target can
-		 * still get an attempt, with backoff, after the retry fails.
-		 */
-		retry = !update->failures;
-		if (retry)
-			update->handled = 0;
-		if (update->failures < PRAGMATICA_MAX_FAILURE_SHIFT)
-			update->failures++;
-	} else if (attempt && applied != before) {
-		update->failures = 0;
-	}
-	pragmatica_set_deadline(update);
-	update->armed = false;
+	retry = cpufreq_deferred_complete(update, &transition, ret);
+	applied = update->applied;
 	/* Keep any newer target or forced reselection published during I/O. */
 	pragmatica_arm(sg_policy);
 unlock:
@@ -1010,12 +954,6 @@ static void sugov_work(struct work_struct *work)
 	unsigned int target;
 	int ret;
 
-#ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
-	if (sg_policy->pragmatica) {
-		pragmatica_work(sg_policy);
-		return;
-	}
-#endif
 	target = READ_ONCE(sg_policy->next_freq);
 	mutex_lock(&sg_policy->work_lock);
 	ret = target ? __cpufreq_driver_target(policy, target, CPUFREQ_RELATION_L) : -ERANGE;
@@ -1270,9 +1208,10 @@ static int sugov_init(struct cpufreq_policy *policy)
 			goto disable_fast_switch;
 		}
 		sg_policy->pragmatica = true;
-		hrtimer_init(&sg_policy->update.timer, CLOCK_MONOTONIC,
-			     HRTIMER_MODE_ABS);
+		cpufreq_deferred_init(&sg_policy->update, policy,
+				      &sg_policy->update_lock, &sg_policy->work_lock, NULL);
 		sg_policy->update.timer.function = pragmatica_timer;
+		INIT_WORK(&sg_policy->update.work, pragmatica_work);
 		policy->governor_data = sg_policy;
 		return 0;
 	}
@@ -1384,7 +1323,7 @@ static int sugov_start(struct cpufreq_policy *policy)
 	sg_policy->cached_raw_freq = 0;
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	if (sg_policy->pragmatica) {
-		struct pragmatica_update *update = &sg_policy->update;
+		struct cpufreq_deferred *update = &sg_policy->update;
 		unsigned int latency = policy->cpuinfo.transition_latency;
 
 		/*
@@ -1396,14 +1335,6 @@ static int sugov_start(struct cpufreq_policy *policy)
 			latency = 0;
 		update->interval_ns = max_t(u64, TICK_NSEC,
 					  (u64)latency * UP_LATENCY_MULTIPLIER);
-		update->next_run = ktime_get_ns();
-		update->timer_at = 0;
-		update->requested = 0;
-		update->resolved = 0;
-		update->applied = READ_ONCE(policy->cur);
-		update->handled = 0;
-		update->failures = 0;
-		update->armed = false;
 		pragmatica_free_freqs(sg_policy->pragmatica_freqs);
 		sg_policy->pragmatica_freqs = pragmatica_prepare_freqs(policy);
 		pragmatica_prepare_energy(policy, sg_policy->pragmatica_freqs);
@@ -1432,7 +1363,7 @@ static int sugov_start(struct cpufreq_policy *policy)
 		unsigned long flags;
 
 		raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
-		sg_policy->update.active = true;
+		cpufreq_deferred_start(&sg_policy->update, sg_policy->update.interval_ns);
 		raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
 	}
 #endif
@@ -1481,7 +1412,7 @@ static void sugov_stop(struct cpufreq_policy *policy)
 		unsigned long flags;
 
 		raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
-		sg_policy->update.active = false;
+		cpufreq_deferred_disable(&sg_policy->update);
 		raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
 
 		/* Include the result of any worker already changing the OPP. */
@@ -1506,11 +1437,13 @@ static void sugov_stop(struct cpufreq_policy *policy)
 
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	if (sg_policy->pragmatica)
-		hrtimer_cancel(&sg_policy->update.timer);
+		cpufreq_deferred_drain(&sg_policy->update);
 	else
 #endif
+	{
 		irq_work_sync(&sg_policy->irq_work);
-	cancel_work_sync(&sg_policy->work);
+		cancel_work_sync(&sg_policy->work);
+	}
 #ifdef CONFIG_CPU_FREQ_GOV_PRAGMATICA
 	if (sg_policy->pragmatica)
 		pragmatica_thermal_stop(policy);

@@ -21,6 +21,8 @@ def declaration(source, signature, end="\n}"):
 turbo = read("kernel/sched/pragmatica_turbo.c")
 header = read("kernel/sched/pragmatica_turbo.h")
 sched = read("kernel/sched/cpufreq_schedutil.c")
+deferred = read("kernel/sched/cpufreq_deferred.c")
+deferred_header = read("kernel/sched/cpufreq_deferred.h")
 config = read("kernel/sched/pragmatica_config.c")
 selection = read("kernel/sched/cpufreq_pragmatica.c")
 core = read("drivers/cpufreq/cpufreq.c")
@@ -39,7 +41,9 @@ parts = {
     "STATE": "\n".join([
         declaration(header, "struct pragmatica_turbo_params {", "\n};"),
         declaration(header, "struct pragmatica_turbo {", "\n};"),
-        declaration(sched, "struct pragmatica_update {", "\n};"),
+        declaration(deferred_header, "struct cpufreq_deferred {", "\n};"),
+        declaration(deferred_header, "struct cpufreq_deferred_attempt {", "\n};"),
+        next(line for line in deferred.splitlines() if line.startswith("#define CPUFREQ_DEFERRED_MAX_FAILURE_SHIFT ")),
     ]),
     "MODEL": "\n".join(f"\t{{ {freq}, {native}, {compat} }}," for freq, native, compat in rows),
     "REFERENCE": reference,
@@ -51,6 +55,14 @@ parts = {
         "static void pragmatica_freq_limits(",
         "unsigned int pragmatica_resolve_freq(",
     ]),
+    "DEFERRED": functions(deferred, [
+        "void cpufreq_deferred_arm(",
+        "bool cpufreq_deferred_timer_due(",
+        "void cpufreq_deferred_schedule_next(",
+        "struct cpufreq_deferred_attempt cpufreq_deferred_begin(",
+        "int cpufreq_deferred_apply(",
+        "bool cpufreq_deferred_complete(",
+    ]),
     "SCHED": functions(sched, [
         "static unsigned int pragmatica_policy_ceiling(",
         "static unsigned int pragmatica_demand_freq(",
@@ -58,7 +70,6 @@ parts = {
         "static unsigned int pragmatica_target(",
         "static bool pragmatica_pending(",
         "static void pragmatica_arm(",
-        "static void pragmatica_set_deadline(",
         "static enum hrtimer_restart pragmatica_timer(",
         "void pragmatica_turbo_transition(",
         "void pragmatica_resume_updates(",
