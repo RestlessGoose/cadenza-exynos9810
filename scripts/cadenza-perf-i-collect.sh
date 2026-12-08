@@ -52,8 +52,6 @@ for zram in /sys/block/zram*; do
 		show_file "$zram/$attr"
 	done
 done
-show_file "$debug/pragmatica_turbo"
-show_file "$debug/pragmatica_thermal"
 
 if [ "$daily" -eq 1 ]; then
 	for attr in capacity status temp charge_counter charge_full current_now voltage_now; do
@@ -88,9 +86,7 @@ for policy in /sys/devices/system/cpu/cpufreq/policy*; do
 	[ -d "$policy" ] || continue
 	for attr in related_cpus scaling_governor scaling_min_freq scaling_max_freq \
 		scaling_cur_freq scaling_available_frequencies cpuinfo_transition_latency \
-		stats/time_in_state stats/total_trans pragmatica/profile \
-		pragmatica/demand_headroom_pct pragmatica/high_demand_headroom_pct \
-		pragmatica/race_to_idle_pct pragmatica/energy_weight_pct; do
+		stats/time_in_state stats/total_trans; do
 		show_file "$policy/$attr"
 	done
 done

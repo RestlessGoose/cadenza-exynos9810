@@ -10,29 +10,6 @@
 	model_info-hw_rev = <0x1a>;
 	model_info-hw_rev_end = <0xff>;
 
-	/* Initial thermal estimates for observation only. */
-	pragmatica-thermal {
-		compatible = "cadenza,pragmatica-thermal";
-		sustainable-update-ms = <5000>;
-		sustainable-power-pct = <100>;
-		powersave-sustainable-power-pct = <80>;
-		powersave-turbo-full-headroom-pct = <70>;
-		thermal-sample-ms = <100>;
-		sensor-max-age-ms = <6000>;
-		turbo-full-headroom-pct = <38>;
-		turbo-recovery-pct = <6>;
-		soc-capacity-mj-per-k = <350>;
-		chassis-capacity-mj-per-k = <27000>;
-		soc-chassis-mw-per-k = <160>;
-		soc-chassis-slope-mw-per-k2 = <1>;
-		chassis-ambient-mw-per-k = <115>;
-		ambient-millicelsius = <25000>;
-		soc-limit-millicelsius = <80000>;
-		chassis-limit-millicelsius = <45000>;
-		soc-thermal-zones = "BIG", "LITTLE";
-		battery-power-supply = "battery";
-	};
-
 	reserved-memory {
 		#address-cells = <0x2>;
 		#size-cells = <0x1>;
@@ -6697,16 +6674,11 @@
 / {
 	cpufreq {
 		domain@0 {
-			cadenza,pragmatica-energy-weight-pct = <0>;
-			cadenza,pragmatica-demand-headroom-pct = <40>;
-			cadenza,pragmatica-high-demand-headroom-pct = <35>;
-			cadenza,pragmatica-powersave-high-demand-headroom-pct = <10>;
 			cadenza,extra-low-opp-khz = <208000 299000>;
 			cadenza,extra-high-opp-khz = <1950000 2002000>;
 		};
 
 		domain@1 {
-			cadenza,pragmatica-turbo-reference-khz = <1794000>;
 			max-freq = <2314000>;
 			policy-max = <2314000>;
 			cadenza,extra-low-opp-khz = <598000>;
