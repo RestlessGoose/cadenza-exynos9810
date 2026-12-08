@@ -10,8 +10,10 @@
 typedef uint64_t u64;
 typedef struct { bool held; } raw_spinlock_t;
 struct mutex { bool held; };
+struct cpufreq_cpuinfo { unsigned int capacity_ref_freq; };
 struct cpufreq_policy {
 	unsigned int cur, cpu, cpus, related_cpus;
+	struct cpufreq_cpuinfo cpuinfo;
 	void *governor_data;
 };
 struct update_util_data { int unused; };

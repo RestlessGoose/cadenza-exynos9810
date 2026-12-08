@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -185,6 +186,7 @@ int main(void)
 SHIMS = {
     "cpumask.h": "typedef struct cpumask { unsigned long bits; } cpumask_t;\n",
     "sched.h": """#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 typedef uint64_t u64;
 typedef uint8_t u8;
@@ -214,6 +216,28 @@ struct idle_state { unsigned long power; };
 }
 
 
+def run_capacity_fixture(cc, tmp, binary):
+    util = (EMS / "util.h").read_text()
+    debug = (EMS / "debug.c").read_text()
+    helpers = (
+        util[util.index("static inline unsigned long ems_remove_util("):
+             util.index("static inline unsigned int ems_task_util(")]
+        + util[util.index("struct ems_cpu_limits {"):util.index("static inline bool ems_sample_range(")]
+        + util[util.index("static inline unsigned int ems_capacity_for_class("):
+               util.index("static inline unsigned int ems_task_capacity(")]
+        + util[util.index("static inline unsigned int ems_legacy_demand("):
+               util.index("enum ems_ontime_action {")]
+        + debug[debug.index("static void ems_show_capacity("):debug.index("static int ems_model_show(")]
+    )
+    (tmp / "capacity.inc").write_text(helpers)
+    subprocess.run(
+        cc + ["-std=gnu11", "-O2", "-DCONFIG_SCHED_EMS_USS_SSE", "-I", tmp, "-I", EMS,
+              ROOT / "scripts/cadenza-ems-capacity-fixture.c", EMS / "energy.c", "-o", binary],
+        check=True,
+    )
+    subprocess.run([binary], check=True)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="cadenza-ems-") as path:
         tmp = Path(path)
@@ -238,6 +262,9 @@ def main():
             check=True,
         )
         subprocess.run([binary], check=True)
+        run_capacity_fixture(cc, tmp, binary)
+        if sys.argv[1:] == ["--capacity"]:
+            return
 
         text = (EMS / "migration.c").read_text()
         types = text[text.index("enum ems_balance_reason {"):text.index("#define CREATE_TRACE_POINTS")]

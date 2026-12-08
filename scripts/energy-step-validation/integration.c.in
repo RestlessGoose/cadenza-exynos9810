@@ -55,7 +55,14 @@ static void irq_work_sync(struct irq_work *work)
 	}
 }
 
+static void cpufreq_add_update_util_hook(unsigned int cpu, struct update_util_data *hook,
+					 void (*update)(struct update_util_data *, u64, unsigned int)) {}
 static void cpufreq_remove_update_util_hook(unsigned int cpu) {}
+static unsigned long arch_scale_cpu_capacity_ref(int cpu) { return 1024; }
+static unsigned int cpufreq_capacity_ref_freq(const struct cpufreq_cpuinfo *info)
+{
+	return info->capacity_ref_freq;
+}
 static void synchronize_sched(void) {}
 
 struct rq {
@@ -311,6 +318,31 @@ static void test_selection_gate(void)
 	puts("PASS gated selection, latest samples, I/O follow-up and deadline urgency");
 }
 
+static void test_fallback_reference(void)
+{
+	governor_setup();
+	esg_stop(&policy);
+	model_ready = false;
+	policy.cpuinfo.capacity_ref_freq = 1000;
+	ceiling_freq = 500;
+	assert(!esg_start(&policy));
+	assert(!governor.group && governor.reference == 819);
+	esg_stop(&policy);
+
+	ceiling_freq = 800;
+	assert(!esg_start(&policy));
+	assert(!governor.group && governor.reference == 819);
+	model_ready = true;
+	model_valid = true;
+	sample_from_rq();
+	irq_work_sync(&governor.model_irq_work);
+	governor.model_work.queued = false;
+	governor.model_work.function(&governor.model_work);
+	assert(governor.group == &model && governor.reference == 900);
+	esg_stop(&policy);
+	puts("PASS generic reference is stable across capped starts and replaced on model adoption");
+}
+
 static void test_governor(void)
 {
 	unsigned long flags;
@@ -423,4 +455,5 @@ static void test_governor(void)
 	puts("PASS Energy Step resolver with delayed and idle peers, live caps, model adoption and stop");
 	test_model_irq_handoff();
 	test_selection_gate();
+	test_fallback_reference();
 }
