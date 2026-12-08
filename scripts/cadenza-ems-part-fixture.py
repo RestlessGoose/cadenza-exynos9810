@@ -284,10 +284,33 @@ static void check_split_bridge(void)
     assert(sugov_fair_demand(&split_rq) == 198);
 }
 
+static void check_snapshot(void)
+{
+    struct ems_part_snapshot a, b;
+    struct rq rq = { .nr_running = 1 };
+    unsigned long util = 0, cap = 1024;
+
+    now = 100 * PART_PERIOD_NS;
+    ems_part_sample(&rq, now, &a, 2, &util, &cap);
+    assert(a.valid && a.running && !a.generation && !a.completed);
+    now += PART_HISTORY_SIZE * PART_PERIOD_NS;
+    ems_part_sample(&rq, now, &b, 2, &util, &cap);
+    assert(b.generation == PART_HISTORY_SIZE && b.epoch == a.epoch);
+    assert(b.completed == PART_HISTORY_SIZE && b.history[0] == 1024 &&
+           b.history[1] == 1024 && !b.history[2]);
+    ems_part_stop(&rq);
+    ems_part_sample(&rq, now, &b, 2, &util, &cap);
+    assert(!b.valid);
+    ems_part_restart(&rq);
+    ems_part_sample(&rq, now, &b, 2, &util, &cap);
+    assert(b.valid && !b.generation && b.epoch != a.epoch);
+}
+
 int main(void)
 {
     check_dt_ratio();
     check_history();
+    check_snapshot();
     check_policy();
     check_split_bridge();
     puts("PASS: PART window accounting, idle and hotplug, fork boost and schedutil policies");

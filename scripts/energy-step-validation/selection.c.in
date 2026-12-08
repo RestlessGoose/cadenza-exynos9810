@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-2.0
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <errno.h>
+#include <stdio.h>
+
+typedef uint64_t u64;
+#define CONFIG_SCHED_EMS_PART 1
+#define SCHED_CAPACITY_SHIFT 10
+#define SCHED_CAPACITY_SCALE 1024L
+#define NSEC_PER_MSEC 1000000ULL
+#define TICK_NSEC (4 * NSEC_PER_MSEC)
+#define div_u64(a, b) ((a) / (b))
+#define DIV_ROUND_UP_ULL(a, b) (((a) + (b) - 1) / (b))
+#define div64_u64(a, b) ((a) / (b))
+#define max(a, b) ((a) > (b) ? (a) : (b))
+#define min(a, b) ((a) < (b) ? (a) : (b))
+#define max_t(t, a, b) max((t)(a), (t)(b))
+#define min_t(t, a, b) min((t)(a), (t)(b))
+#define clamp(v, l, h) min(max(v, l), h)
+#define READ_ONCE(v) (v)
+enum { EMS_USS, EMS_SSE, EMS_CLASS_COUNT };
+
+@part.h@
+@class.h@
+@energy_step.h@
+
+struct ems_opp {
+	unsigned int freq, class_capacity[2], class_core_power[2];
+};
+struct ems_group {
+	bool calibrated;
+	unsigned int nr_opps, class_max[2];
+	const struct ems_opp *opps;
+};
+struct rq {
+	unsigned int cpu, estimate;
+	struct ems_class_util classes;
+	struct { struct { unsigned long util_avg; } avg; } cfs, rt;
+};
+static unsigned int sched_rt_remove_ratio_for_freq;
+static struct ems_class_util classes;
+#define cpu_of(rq) ((rq)->cpu)
+#define cfs_util_est(rq, p) ((rq)->estimate)
+static bool ems_group_calibrated(const struct ems_group *g) { return g && g->calibrated; }
+static struct ems_class_util ems_cfs_class_demand(const struct ems_group *g, int cpu, void *p)
+{
+	return classes;
+}
+static unsigned int ems_legacy_demand(const struct ems_group *g, unsigned long rt)
+{
+	return rt * 2;
+}
+
+@energy_step_model.c@
+@energy_step_select.c@
+
+static void test_model(void)
+{
+	struct ems_opp data[] = {
+		{ 300, { 100, 80 }, { 100, 90 } },
+		{ 600, { 200, 160 }, { 100, 240 } },
+		{ 1000, { 300, 240 }, { 350, 310 } },
+	};
+	struct esg_opp rates[] = { { .freq = 300 }, { .freq = 600 }, { .freq = 1000 } };
+	struct esg_opp rows[3];
+	struct ems_group g = { true, 3, { 500, 400 }, data };
+	struct rq rq = { .estimate = 24, .rt.avg.util_avg = 10 };
+
+	assert(esg_map_power(NULL, rates, rows, 3) == -ENODATA);
+	assert(esg_measured_demand(&rq, NULL, 300) == 34);
+	assert(!esg_map_power(&g, rates, rows, 3));
+	assert(rows[0].power == 100 && rows[1].power == 100 && rows[2].capacity == 300);
+	classes = (struct ems_class_util) { { 20, 100 } };
+	assert(esg_measured_demand(&rq, &g, 300) == 165);
+	sched_rt_remove_ratio_for_freq = 50;
+	assert(esg_measured_demand(&rq, &g, 300) == 155);
+	assert(esg_measured_demand(&rq, &g, 100) == 100);
+	data[2].class_core_power[EMS_USS] = 99;
+	assert(esg_map_power(&g, rates, rows, 3) == -EINVAL);
+	rates[1].freq = 700;
+	assert(esg_map_power(&g, rates, rows, 3) == -ENODATA);
+	puts("PASS native scalar table, flat/invalid/missing rows and split/generic demand");
+}
+
+static void test_step(void)
+{
+	const struct esg_opp rows[] = {
+		{300, 100, 50}, {500, 200, 100}, {600, 300, 150, true},
+		{800, 400, 230}, {2314000, 512, 300},
+	};
+	struct ems_part_snapshot part = { .valid = true, .running = true,
+		.completed = 2, .generation = 1, .history = {1024, 1024} };
+	struct esg_step step = {};
+	struct esg_range range;
+
+	assert(esg_range(rows, 5, 0, 2314000, false, &range));
+	assert(esg_ceil(rows, &range, 550) == 3);
+	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 200);
+	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 200);
+	part.generation += 10;
+	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 400);
+	assert(esg_range(rows, 5, 600, 800, false, &range));
+	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 400);
+	assert(esg_range(rows, 5, 0, 2314000, false, &range));
+	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 400);
+	part.history[0] = 950;
+	assert(!esg_step_util(rows, &range, &step, &part, 800, 400, 50, 1));
+	part.history[0] = 951;
+	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 1));
+	part.epoch++;
+	part.generation = 1;
+	part.completed = 1;
+	part.history[0] = 1024;
+	part.history[1] = 0;
+	assert(!esg_step_util(rows, &range, &step, &part, 800, 400, 50, 2));
+	assert(esg_step_util(rows, &range, &step, &part, 800, 400, 50, 0) == 100);
+	assert(esg_range(rows, 5, 900, 601, false, &range) && range.first == 1 && range.last == 1);
+	assert(!esg_range(rows, 5, 0, 299, false, &range));
+	assert(esg_range(rows, 5, 0, 2314000, true, &range));
+	assert(esg_ceil(rows, &range, 2314000) == 4);
+	assert(esg_eligible_at(rows, &range, 300, 500, 10, true) == 10 + 19 * NSEC_PER_MSEC);
+	assert(esg_eligible_at(rows, &range, 300, 500, 10, false) == 10 + TICK_NSEC);
+	assert(esg_eligible_at(rows, &range, 300, 500, 5000000000ULL, true) ==
+	       5019000000ULL);
+	puts("PASS recurrence, patient threshold, same-history caps, eligible rows and delays");
+}
+
+static void test_demand(void)
+{
+	struct esg_io io = {};
+
+	esg_io_update(&io, 20, true, 128);
+	esg_io_update(&io, 21, true, 128);
+	assert(esg_io_util(&io, 21, 128) == 128);
+	esg_io_update(&io, 22, true, 128);
+	assert(esg_io_util(&io, 22, 128) == 256);
+	assert(esg_io_util(&io, 23, 128) == 128);
+	assert(!esg_io_util(&io, 24, 128));
+	esg_io_update(&io, 25, true, 128);
+	assert(!esg_io_util(&io, 26 + TICK_NSEC, 128));
+	assert(esg_target_util(100, 160, 0, 0, 400, true, 25) == 220);
+	assert(esg_target_util(100, 0, 0, 0, 400, false, -20) == 100);
+	assert(esg_target_util(50, 0, 0, 512, 400, true, 0) == 250);
+	assert(esg_target_util(400, 0, 0, 0, 400, true, 0) == 400);
+	puts("PASS I/O pending, expiry and decay, PART floor, PELT and single signed boost");
+}
+
+int main(void)
+{
+	test_model();
+	test_step();
+	test_demand();
+	return 0;
+}

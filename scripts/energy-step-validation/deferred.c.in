@@ -24,6 +24,7 @@ struct work_struct {
 #define CPUFREQ_RELATION_L 0
 #define MS 1000000ULL
 #define READ_ONCE(x) (x)
+#define max(a, b) ((a) > (b) ? (a) : (b))
 #define max_t(type, a, b) ((type)(a) > (type)(b) ? (type)(a) : (type)(b))
 #define container_of(ptr, type, member) ((type *)((char *)(ptr) - offsetof(type, member)))
 #define lockdep_assert_held(lock) assert((lock)->held)
@@ -79,11 +80,17 @@ static int __cpufreq_driver_target(struct cpufreq_policy *, unsigned int, unsign
 static struct cpufreq_deferred update;
 static unsigned int cap, driver_cap, calls, last;
 static int driver_error;
+static bool postpone_in_resolver;
 static void (*during_driver)(void);
 
 static unsigned int resolve(struct cpufreq_deferred *pending, unsigned int target)
 {
 	assert(state_lock.held && work_lock.held);
+	if (postpone_in_resolver) {
+		postpone_in_resolver = false;
+		cpufreq_deferred_request_at(pending, 1400, now + 8 * MS);
+		return 0;
+	}
 	return target < cap ? target : cap;
 }
 
@@ -118,6 +125,7 @@ static void setup(void)
 	calls = last = driver_error = 0;
 	cap = driver_cap = 2500;
 	during_driver = NULL;
+	postpone_in_resolver = false;
 	cpufreq_deferred_init(&update, &policy, &state_lock, &work_lock, resolve);
 	start();
 }
@@ -307,9 +315,47 @@ static void test_lifecycle_model(void)
 	puts("PASS modeled timer/work drain, in-flight stop, no rearm and restart epochs");
 }
 
+static void test_eligible_time(void)
+{
+	unsigned long flags;
+	u64 early;
+
+	setup();
+	request(600);
+	early = update.timer.at;
+	raw_spin_lock_irqsave(&state_lock, flags);
+	cpufreq_deferred_request_at(&update, 800, now + 8 * MS);
+	raw_spin_unlock_irqrestore(&state_lock, flags);
+	assert(update.timer.at == early);
+	expire();
+	assert(!update.work.queued && update.timer.at == now + 8 * MS);
+	service();
+	assert(calls == 1 && last == 800);
+	request(1000);
+	now = update.timer.at;
+	expire();
+	raw_spin_lock_irqsave(&state_lock, flags);
+	cpufreq_deferred_request_at(&update, 1200, now + 6 * MS);
+	raw_spin_unlock_irqrestore(&state_lock, flags);
+	run_queued();
+	assert(calls == 1 && update.timer.at == now + 6 * MS);
+	service();
+	assert(calls == 2 && last == 1200);
+	request(1300);
+	now = update.timer.at;
+	expire();
+	postpone_in_resolver = true;
+	run_queued();
+	assert(calls == 2 && update.timer.at == now + 8 * MS);
+	service();
+	assert(calls == 3 && last == 1400);
+	puts("PASS delayed eligibility replaces armed, queued and resolved requests");
+}
+
 int main(void)
 {
 	test_latest();
+	test_eligible_time();
 	test_caps();
 	test_failures();
 	test_lifecycle_model();
