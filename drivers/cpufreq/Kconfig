@@ -266,6 +266,7 @@ config CPU_FREQ_GOV_ENERGY_STEP
 	depends on ARM_EXYNOS_ACME && SMP && !SCHED_HMP
 	depends on SCHED_EMS_USS_SSE && SCHED_EMS_PART
 	select CPU_FREQ_DEFERRED
+	select IRQ_WORK
 	help
 	  Select frequencies using Samsung's Energy Step policy with
 	  native EMS calibration and deferred CPUFreq transitions.

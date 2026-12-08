@@ -5,6 +5,9 @@
 #define SCHED_CAPACITY_SCALE 1024
 #define NSEC_PER_MSEC MS
 #define TICK_NSEC (4 * MS)
+#define SCHED_CPUFREQ_DL 1
+#define SCHED_CPUFREQ_IOWAIT 2
+#define DIV_ROUND_UP_ULL(a, b) (((a) + (b) - 1) / (b))
 #define div_u64(a, b) ((a) / (b))
 #define min_t(t, a, b) min((t)(a), (t)(b))
 #define clamp(v, l, h) min(max(v, l), h)
@@ -24,6 +27,58 @@ struct ems_group { unsigned int possible_cpus; };
 static struct ems_group model = { .possible_cpus = 2 };
 static unsigned int floor_freq, ceiling_freq;
 static bool model_ready, model_valid;
+
+/* Model a local IRQ handoff and sync without emulating real interrupts. */
+struct irq_work {
+	void (*func)(struct irq_work *);
+	bool pending;
+};
+
+static void init_irq_work(struct irq_work *work, void (*func)(struct irq_work *))
+{
+	*work = (struct irq_work) { .func = func };
+}
+
+static void irq_work_queue(struct irq_work *work)
+{
+	assert(fixture_lock->held && fixture_rq_lock->held && !work->pending);
+	work->pending = true;
+}
+
+static void irq_work_sync(struct irq_work *work)
+{
+	assert(!fixture_lock->held && !fixture_rq_lock->held);
+	if (work->pending) {
+		work->pending = false;
+		work->func(work);
+	}
+}
+
+static void cpufreq_remove_update_util_hook(unsigned int cpu) {}
+static void synchronize_sched(void) {}
+
+struct rq {
+	raw_spinlock_t lock;
+	unsigned int nr_running;
+	struct { unsigned int dl_nr_running; } dl;
+};
+
+static struct rq runqueue = { .nr_running = 1 };
+static struct rq *this_rq(void) { return &runqueue; }
+static int schedtune_cpu_boost(unsigned int cpu) { return 0; }
+
+unsigned int esg_measured_demand(struct rq *rq, const struct ems_group *group,
+				 unsigned int reference)
+{
+	return 400;
+}
+
+bool ems_part_sample(struct rq *rq, u64 now, struct ems_part_snapshot *sample,
+		     unsigned int depth, unsigned long *util, unsigned long *max)
+{
+	*sample = (struct ems_part_snapshot) { .valid = true, .stamp = now };
+	return false;
+}
 
 static bool cpufreq_boost_enabled(void) { return false; }
 static const struct ems_group *ems_model_get(void) { return model_ready ? &model : NULL; }
@@ -72,8 +127,11 @@ static void governor_setup(void)
 		.policy = &policy, .rates = rates, .calibrated = calibrated,
 		.count = 3, .samples = samples, .reference = 1024,
 	};
-	samples[0] = (struct esg_cpu) {};
-	samples[1] = (struct esg_cpu) {};
+	samples[0] = (struct esg_cpu) { .esg = &governor, .cpu = 0 };
+	samples[1] = (struct esg_cpu) { .esg = &governor, .cpu = 1 };
+	fixture_rq_lock = &runqueue.lock;
+	init_irq_work(&governor.model_irq_work, esg_queue_model_work);
+	INIT_WORK(&governor.model_work, esg_prepare_model);
 	floor_freq = 300;
 	ceiling_freq = 800;
 	policy.cpus = policy.related_cpus = 2;
@@ -108,6 +166,45 @@ static void adopt_during_driver(void)
 {
 	esg_prepare_model(&governor.model_work);
 	during_driver = NULL;
+}
+
+static void sample_from_rq(void)
+{
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(&runqueue.lock, flags);
+	esg_update_sample(&samples[0], 0, false);
+	raw_spin_unlock_irqrestore(&runqueue.lock, flags);
+}
+
+static void test_model_irq_handoff(void)
+{
+	governor_setup();
+	model_ready = true;
+	model_valid = true;
+	sample_from_rq();
+	sample_from_rq();
+	assert(governor.model_checked && governor.model_irq_work.pending);
+	assert(!governor.model_work.queued);
+
+	/* The workqueue wakeup can publish a new rq sample synchronously. */
+	wake_queued_worker = sample_from_rq;
+	irq_work_sync(&governor.model_irq_work);
+	wake_queued_worker = NULL;
+	assert(governor.model_work.queued && !governor.model_irq_work.pending);
+	governor.model_work.queued = false;
+	governor.model_work.function(&governor.model_work);
+	assert(governor.group == &model);
+	esg_stop(&policy);
+
+	/* Stop drains the publishing IRQ before canceling its process work. */
+	governor_setup();
+	sample_from_rq();
+	assert(governor.model_irq_work.pending);
+	esg_stop(&policy);
+	assert(!governor.model_irq_work.pending && !governor.model_work.queued);
+	assert(!governor.group && !tested->armed);
+	puts("PASS late model IRQ handoff, rq wakeup reentry and stop ordering");
 }
 
 static void test_governor(void)
@@ -220,4 +317,5 @@ static void test_governor(void)
 	cpufreq_deferred_drain(tested);
 	assert(!governor.group && !calls && !tested->armed && !tested->timer.at);
 	puts("PASS Energy Step resolver with delayed and idle peers, live caps, model adoption and stop");
+	test_model_irq_handoff();
 }

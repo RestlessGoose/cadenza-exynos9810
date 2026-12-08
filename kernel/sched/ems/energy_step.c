@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /* Energy Step CPUFreq integration for native Exynos 9810 EMS. */
 #include <linux/cpufreq.h>
+#include <linux/irq_work.h>
 #include <linux/slab.h>
 #include <linux/sort.h>
 #include <trace/events/power.h>
@@ -29,6 +30,7 @@ struct esg_policy {
 	struct cpufreq_deferred deferred;
 	raw_spinlock_t lock;
 	struct mutex work_lock;
+	struct irq_work model_irq_work;
 	struct work_struct model_work;
 	const struct ems_group *group;
 	struct esg_opp *rates, *calibrated;
@@ -186,6 +188,13 @@ static void esg_prepare_model(struct work_struct *work)
 			esg->policy->cpu, ret);
 }
 
+static void esg_queue_model_work(struct irq_work *work)
+{
+	struct esg_policy *esg = container_of(work, struct esg_policy, model_irq_work);
+
+	queue_work(system_unbound_wq, &esg->model_work);
+}
+
 static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool idle)
 {
 	struct esg_policy *esg = sample->esg;
@@ -203,7 +212,8 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 	now = ktime_get_ns();
 	if (!esg->model_checked && ems_model_get()) {
 		esg->model_checked = true;
-		queue_work(system_unbound_wq, &esg->model_work);
+		/* Workqueue wakeups can take rq locks and re-enter the governor. */
+		irq_work_queue(&esg->model_irq_work);
 	}
 
 	sample->measured = esg_measured_demand(rq, esg->group, esg->reference);
@@ -345,6 +355,7 @@ static int esg_init(struct cpufreq_policy *policy)
 			esg->rates[count - 1].freq));
 	raw_spin_lock_init(&esg->lock);
 	mutex_init(&esg->work_lock);
+	init_irq_work(&esg->model_irq_work, esg_queue_model_work);
 	INIT_WORK(&esg->model_work, esg_prepare_model);
 	cpufreq_deferred_init(&esg->deferred, policy, &esg->lock, &esg->work_lock, esg_resolve);
 	policy->governor_data = esg;
@@ -388,6 +399,7 @@ static void esg_stop(struct cpufreq_policy *policy)
 	for_each_cpu(cpu, policy->cpus)
 		cpufreq_remove_update_util_hook(cpu);
 	synchronize_sched();
+	irq_work_sync(&esg->model_irq_work);
 	cancel_work_sync(&esg->model_work);
 	cpufreq_deferred_drain(&esg->deferred);
 }

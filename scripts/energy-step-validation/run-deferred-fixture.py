@@ -26,11 +26,14 @@ integration = (here / "integration.c.in").read_text()
 for name in ("part.h", "energy_step.h", "energy_step_select.c"):
     integration = integration.replace(f"@{name}@", without_includes(ems / name))
 governor = without_includes(ems / "energy_step.c")
-decisions = governor.split("static void esg_update_sample", 1)[0]
+decisions = governor.split("static void esg_update(struct", 1)[0]
+stop = governor[governor.index("static void esg_stop("):].split(
+    "static void esg_exit(", 1
+)[0]
 limits = governor[governor.index("static void esg_limits("):].split(
     "\nstatic struct cpufreq_governor", 1
 )[0]
-integration = integration.replace("@GOVERNOR@", decisions + limits)
+integration = integration.replace("@GOVERNOR@", decisions + stop + limits)
 source = source.replace("@INTEGRATION@", integration)
 with tempfile.TemporaryDirectory(prefix="cadenza-deferred-") as work:
     path = Path(work) / "fixture.c"

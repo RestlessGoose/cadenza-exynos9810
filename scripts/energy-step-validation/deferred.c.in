@@ -42,11 +42,13 @@ struct work_struct {
 
 static struct cpufreq_policy policy;
 static raw_spinlock_t state_lock;
+static raw_spinlock_t *fixture_rq_lock;
 static raw_spinlock_t *fixture_lock = &state_lock;
 static struct mutex work_lock;
 static struct mutex *fixture_work_lock = &work_lock;
 static u64 now;
 static const int system_unbound_wq = 1;
+static void (*wake_queued_worker)(void);
 
 static void mutex_lock(struct mutex *lock) { assert(!lock->held); lock->held = true; }
 static void mutex_unlock(struct mutex *lock) { assert(lock->held); lock->held = false; }
@@ -72,7 +74,10 @@ static void hrtimer_cancel(struct hrtimer *timer)
 static void queue_work(int wq, struct work_struct *work)
 {
 	assert(wq == system_unbound_wq && !work->queued);
+	assert(!fixture_lock->held && (!fixture_rq_lock || !fixture_rq_lock->held));
 	work->queued = true;
+	if (wake_queued_worker)
+		wake_queued_worker();
 }
 
 static void cancel_work_sync(struct work_struct *work)
@@ -132,12 +137,14 @@ static void setup(void)
 	assert(!state_lock.held && !work_lock.held);
 	now = 1000 * MS;
 	fixture_lock = &state_lock;
+	fixture_rq_lock = NULL;
 	fixture_work_lock = &work_lock;
 	tested = &update;
 	policy.cur = 300;
 	calls = last = driver_error = 0;
 	cap = driver_cap = 2500;
 	during_driver = NULL;
+	wake_queued_worker = NULL;
 	postpone_in_resolver = false;
 	cpufreq_deferred_init(&update, &policy, &state_lock, &work_lock, resolve);
 	start();
@@ -197,6 +204,22 @@ static void replace_during_driver(void)
 	request(calls == 1 ? 900 : 1600);
 	if (calls == 2)
 		during_driver = NULL;
+}
+
+static void replace_during_wakeup(void)
+{
+	request(800);
+	wake_queued_worker = NULL;
+}
+
+static void test_timer_worker_wakeup(void)
+{
+	setup();
+	request(600);
+	wake_queued_worker = replace_during_wakeup;
+	service();
+	assert(calls == 1 && last == 800 && !update.armed);
+	puts("PASS timer publishes work outside the policy lock and accepts a wakeup vote");
 }
 
 static void test_latest(void)
@@ -370,6 +393,7 @@ static void test_eligible_time(void)
 int main(void)
 {
 	test_latest();
+	test_timer_worker_wakeup();
 	test_eligible_time();
 	test_caps();
 	test_failures();

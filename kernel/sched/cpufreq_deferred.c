@@ -151,6 +151,7 @@ static enum hrtimer_restart cpufreq_deferred_timer(struct hrtimer *timer)
 {
 	struct cpufreq_deferred *update = container_of(timer, struct cpufreq_deferred, timer);
 	unsigned long flags;
+	bool queue = false;
 	u64 now;
 
 	raw_spin_lock_irqsave(update->state_lock, flags);
@@ -160,10 +161,14 @@ static enum hrtimer_restart cpufreq_deferred_timer(struct hrtimer *timer)
 			update->armed = false;
 			cpufreq_deferred_arm(update);
 		} else {
-			queue_work(system_unbound_wq, &update->work);
+			queue = true;
 		}
 	}
 	raw_spin_unlock_irqrestore(update->state_lock, flags);
+
+	/* A worker wakeup can run the governor hook while enqueueing the task. */
+	if (queue)
+		queue_work(system_unbound_wq, &update->work);
 	return HRTIMER_NORESTART;
 }
 
@@ -254,6 +259,7 @@ void cpufreq_deferred_disable(struct cpufreq_deferred *update)
 
 void cpufreq_deferred_drain(struct cpufreq_deferred *update)
 {
+	/* The timer can still publish work after dropping state_lock. */
 	hrtimer_cancel(&update->timer);
 	cancel_work_sync(&update->work);
 }
