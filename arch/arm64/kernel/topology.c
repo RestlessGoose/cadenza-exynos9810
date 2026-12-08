@@ -41,6 +41,12 @@ unsigned long scale_cpu_capacity(struct sched_domain *sd, int cpu)
 #endif
 }
 
+/* DT capacity before any CPUFreq policy cap. */
+unsigned long arch_scale_cpu_capacity_ref(int cpu)
+{
+	return READ_ONCE(per_cpu(cpu_scale, cpu));
+}
+
 static void set_capacity_scale(unsigned int cpu, unsigned long capacity)
 {
 	per_cpu(cpu_scale, cpu) = capacity;

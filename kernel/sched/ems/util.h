@@ -250,20 +250,29 @@ static inline unsigned int ems_service_demand(const struct ems_group *group,
 	return legacy;
 }
 
-static inline unsigned int ems_task_capacity(const struct ems_group *group,
-					      struct task_struct *p,
-					      const struct ems_state_range *range,
-					      unsigned int capacity)
+/* Express a USS capacity or reservation budget in the task's class units. */
+static inline unsigned int ems_capacity_for_class(const struct ems_group *group,
+						  const struct ems_opp *opp,
+						  enum ems_exec_class class,
+						  unsigned int capacity)
 {
 #ifdef CONFIG_SCHED_EMS_USS_SSE
-	if (ems_group_calibrated(group) && READ_ONCE(p->se.ems_class) == EMS_SSE) {
-		const unsigned int *caps = range ? group->opps[range->last].class_capacity :
-						    group->class_max;
+	if (class == EMS_SSE && ems_group_calibrated(group)) {
+		const unsigned int *caps = opp ? opp->class_capacity : group->class_max;
 
 		return div_u64((u64)capacity * caps[EMS_SSE], caps[EMS_USS]);
 	}
 #endif
 	return capacity;
+}
+
+static inline unsigned int ems_task_capacity(const struct ems_group *group,
+					      struct task_struct *p,
+					      const struct ems_state_range *range,
+					      unsigned int capacity)
+{
+	return ems_capacity_for_class(group, range ? &group->opps[range->last] : NULL,
+				      ems_task_class(group, p), capacity);
 }
 
 static inline unsigned int ems_legacy_demand(const struct ems_group *group,
@@ -279,9 +288,10 @@ struct ems_cpu_budget {
 };
 
 /*
- * The OPP ceiling and RT PELT are both absolute demand units. DL avg_bw is
- * Q20 system bandwidth, converted to generic Q10 before model conversion.
- * Account each reservation once; cached generic rq capacity is independent.
+ * ARM64's generic RT PELT combines applied/policy-max frequency scaling
+ * with policy-max/reference CPU scaling. Convert its reference demand once.
+ * DL avg_bw is Q20 system bandwidth. Account both against the reachable OPP
+ * without reusing the already reduced generic rq capacity.
  */
 static inline struct ems_cpu_budget
 ems_cpu_budget(const struct ems_group *group, struct rq *rq,

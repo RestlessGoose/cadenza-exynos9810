@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #include <linux/cpu.h>
+#include <linux/cpufreq.h>
 #include <linux/debugfs.h>
 #include <linux/init.h>
 #include <linux/seq_file.h>
 
 #include "../sched.h"
 #include "native.h"
+#include "util.h"
 
 static void ems_show_states(struct seq_file *m, const char *name,
 			    const struct ems_energy_states *states)
@@ -72,6 +74,42 @@ static void ems_show_split(struct seq_file *m, const struct ems_model *model,
 }
 #endif
 
+static void ems_show_capacity(struct seq_file *m, const struct ems_group *group, int cpu)
+{
+	struct ems_cpu_limits limits;
+	struct ems_cpu_budget budget;
+	const struct ems_opp *reachable, *delivered;
+	unsigned int applied;
+
+	if (!ems_read_cpu_limits(group, cpu, &limits))
+		goto unavailable;
+
+	/* ACME's target driver exposes the last reported rate through CPUFreq. */
+	applied = cpufreq_quick_get(cpu);
+	delivered = ems_opp_at_frequency(group, applied);
+	reachable = &group->opps[limits.range.last];
+	budget = ems_cpu_budget(group, cpu_rq(cpu), &limits.range, 0);
+	if (!ems_cpu_limits_valid(group, cpu, &limits))
+		goto unavailable;
+
+	seq_printf(m, "  capacity_cpu=%d reference_uss=%u reference_sse=%u"
+		   " reachable_khz=%u reachable_uss=%u reachable_sse=%u"
+		   " applied_khz=%u delivered_known=%d delivered_uss=%u delivered_sse=%u"
+		   " available_uss=%u available_sse=%u rt_uss=%u dl_uss=%u\n",
+		   cpu, ems_reference_capacity(group, EMS_USS),
+		   ems_reference_capacity(group, EMS_SSE),
+		   reachable->freq, limits.range.ceiling,
+		   ems_opp_class_capacity(group, reachable, EMS_SSE),
+		   applied, !!delivered, delivered ? ems_opp_capacity(group, delivered) : 0,
+		   delivered ? ems_opp_class_capacity(group, delivered, EMS_SSE) : 0,
+		   budget.fair, ems_capacity_for_class(group, reachable, EMS_SSE, budget.fair),
+		   budget.rt, budget.dl);
+	return;
+
+unavailable:
+	seq_printf(m, "  capacity_cpu=%d limits=unavailable\n", cpu);
+}
+
 static int ems_model_show(struct seq_file *m, void *unused)
 {
 	const struct ems_model *model;
@@ -103,6 +141,7 @@ static int ems_model_show(struct seq_file *m, void *unused)
 		const struct ems_group *group = &model->groups[i];
 		const struct cpumask *cpus = &group->possible_cpus;
 		unsigned int j;
+		int cpu;
 
 		seq_printf(m, "group=%u possible=%*pbl", i, cpumask_pr_args(cpus));
 		cpumask_and(&mask, cpus, cpu_online_mask);
@@ -112,6 +151,9 @@ static int ems_model_show(struct seq_file *m, void *unused)
 		ret = ems_group_check_policy(cpus);
 		seq_printf(m, " policy=%s\n", !ret ? "available" :
 			   ret == -EAGAIN ? "unavailable" : "mismatch");
+		if (!ret)
+			for_each_cpu_and(cpu, cpus, cpu_online_mask)
+				ems_show_capacity(m, group, cpu);
 
 		ems_show_states(m, "core", &group->core);
 		ems_show_states(m, "shared", &group->shared);

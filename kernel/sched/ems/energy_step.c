@@ -10,7 +10,7 @@
 #include "../cpufreq_deferred.h"
 #include "../tune.h"
 #include "energy_step.h"
-#include "model.h"
+#include "energy.h"
 
 #define ESG_IDLE_SAMPLE_NS (2 * PART_PERIOD_NS)
 
@@ -255,7 +255,7 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 	} else if (forecast != demand.measured || basis != esg->reference) {
 		unsigned int cur = READ_ONCE(esg->policy->cur);
 		unsigned int fref = esg->rates[esg->count - 1].freq;
-		unsigned int delivered = div_u64((u64)esg->reference * min(cur, fref), fref);
+		unsigned int delivered = ems_capacity_at_frequency(esg->reference, cur, fref);
 
 		demand.forecast = DIV_ROUND_UP_ULL((u64)forecast * delivered, basis);
 	}
@@ -426,8 +426,13 @@ static int esg_start(struct cpufreq_policy *policy)
 	esg->have_range = false;
 	esg->have_samples = false;
 	if (!esg->group) {
+		unsigned int capacity = arch_scale_cpu_capacity_ref(policy->cpu);
+		unsigned int top = esg->rates[esg->count - 1].freq;
+
 		esg->model_checked = false;
-		esg->reference = max_t(unsigned long, 1, capacity_orig_of(policy->cpu));
+		/* Generic PELT is normalized to the architecture's reference OPP. */
+		esg->reference = max(1U, ems_capacity_at_frequency(capacity, top,
+					cpufreq_capacity_ref_freq(&policy->cpuinfo)));
 	}
 	for_each_cpu(cpu, policy->cpus)
 		esg->samples[cpu] = (struct esg_cpu) { .esg = esg, .cpu = cpu };

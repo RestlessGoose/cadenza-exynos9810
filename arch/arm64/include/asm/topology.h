@@ -40,6 +40,7 @@ extern unsigned long cpufreq_scale_max_freq_capacity(int cpu);
 #endif
 #define arch_scale_cpu_capacity scale_cpu_capacity
 extern unsigned long scale_cpu_capacity(struct sched_domain *sd, int cpu);
+unsigned long arch_scale_cpu_capacity_ref(int cpu);
 
 #include <asm-generic/topology.h>
 

@@ -51,6 +51,19 @@ enum ems_limit_issue ems_group_range(const struct ems_group *group,
 				     const struct ems_limit_sample *limits,
 				     struct ems_state_range *range);
 
+const struct ems_opp *ems_opp_at_frequency(const struct ems_group *group,
+					  unsigned int freq);
+
+/* Convert an uncapped reference to the capacity of a known frequency. */
+static inline unsigned int ems_capacity_at_frequency(unsigned int capacity,
+						      unsigned int freq,
+						      unsigned int reference)
+{
+	if (!reference)
+		return 0;
+	return div_u64((u64)capacity * min(freq, reference), reference);
+}
+
 static inline unsigned int ems_convert_demand(unsigned long util, unsigned int from,
 					       unsigned int to)
 {

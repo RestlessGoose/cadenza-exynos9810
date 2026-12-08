@@ -21,6 +21,20 @@ static unsigned int ems_opp_bound(const struct ems_group *group, unsigned int fr
 	return lo;
 }
 
+/* An applied rate can be outside the current policy range during a transition. */
+const struct ems_opp *ems_opp_at_frequency(const struct ems_group *group,
+					  unsigned int freq)
+{
+	unsigned int index;
+
+	if (!group || !freq)
+		return NULL;
+	index = ems_opp_bound(group, freq, false);
+	if (index == group->nr_opps || group->opps[index].freq != freq)
+		return NULL;
+	return &group->opps[index];
+}
+
 enum ems_limit_issue ems_group_range(const struct ems_group *group,
 				     const struct ems_limit_sample *limits,
 				     struct ems_state_range *range)

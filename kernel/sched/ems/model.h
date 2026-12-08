@@ -133,23 +133,37 @@ static inline unsigned int ems_legacy_capacity(const struct ems_group *group)
 	return group->core.cap_states[group->core.nr_cap_states - 1].cap;
 }
 
-static inline unsigned int ems_max_capacity(const struct ems_group *group)
+/* Original model reference, independent of the admitted or live OPP range. */
+static inline unsigned int ems_reference_capacity(const struct ems_group *group,
+						  enum ems_exec_class class)
 {
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	if (ems_group_calibrated(group))
-		return group->class_max[EMS_USS];
+		return group->class_max[class];
 #endif
 	return ems_legacy_capacity(group);
+}
+
+static inline unsigned int ems_max_capacity(const struct ems_group *group)
+{
+	return ems_reference_capacity(group, EMS_USS);
+}
+
+static inline unsigned int ems_opp_class_capacity(const struct ems_group *group,
+						  const struct ems_opp *opp,
+						  enum ems_exec_class class)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(group))
+		return opp->class_capacity[class];
+#endif
+	return opp->capacity;
 }
 
 static inline unsigned int ems_opp_capacity(const struct ems_group *group,
 					    const struct ems_opp *opp)
 {
-#ifdef CONFIG_SCHED_EMS_USS_SSE
-	if (ems_group_calibrated(group))
-		return opp->class_capacity[EMS_USS];
-#endif
-	return opp->capacity;
+	return ems_opp_class_capacity(group, opp, EMS_USS);
 }
 
 /* The complete model and its boot-time tables live for the kernel lifetime. */
