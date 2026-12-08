@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""Exercise the actual backend with deterministic kernel primitive stubs."""
+
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+
+here = Path(__file__).resolve().parent
+sched = here.parents[1] / "kernel/sched"
+
+
+def without_includes(path):
+    return "\n".join(
+        line for line in path.read_text().splitlines() if not line.startswith("#include ")
+    )
+
+
+source = (here / "deferred.c.in").read_text()
+source = source.replace("@HEADER@", without_includes(sched / "cpufreq_deferred.h"))
+source = source.replace("@BACKEND@", without_includes(sched / "cpufreq_deferred.c"))
+with tempfile.TemporaryDirectory(prefix="cadenza-deferred-") as work:
+    path = Path(work) / "fixture.c"
+    binary = path.with_suffix("")
+    path.write_text(source)
+    subprocess.run(
+        [*shlex.split(os.environ.get("CC", "cc")), "-std=gnu11", "-O1", "-g",
+         "-fno-omit-frame-pointer", "-fno-pie", "-no-pie",
+         "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+         str(path), "-o", str(binary)],
+        check=True, timeout=60,
+    )
+    subprocess.run([str(binary)], check=True, timeout=15)
