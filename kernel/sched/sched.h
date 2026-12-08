@@ -1630,8 +1630,12 @@ static inline void sched_update_tick_dependency(struct rq *rq) { }
 
 #ifdef CONFIG_CPU_FREQ_GOV_ENERGY_STEP
 void energy_step_refresh(struct rq *rq);
+void energy_step_tick(struct rq *rq);
+void energy_step_idle(struct rq *rq);
 #else
 static inline void energy_step_refresh(struct rq *rq) {}
+static inline void energy_step_tick(struct rq *rq) {}
+static inline void energy_step_idle(struct rq *rq) {}
 #endif
 
 static inline void __add_nr_running(struct rq *rq, unsigned count)

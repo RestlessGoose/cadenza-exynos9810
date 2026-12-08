@@ -17,7 +17,7 @@ struct cpufreq_deferred {
 	struct mutex *work_lock;
 	unsigned int (*resolve)(struct cpufreq_deferred *, unsigned int);
 
-	u64 interval_ns, next_run, timer_at, eligible_at;
+	u64 interval_ns, next_run, timer_at, eligible_at, recheck_at;
 	u64 requested_at, serviced_at, applied_at;
 	u64 constraints, handled_constraints;
 	unsigned int requested, resolved, applied, handled;
@@ -43,6 +43,11 @@ void cpufreq_deferred_start(struct cpufreq_deferred *update, u64 interval_ns);
 void cpufreq_deferred_disable(struct cpufreq_deferred *update);
 void cpufreq_deferred_request(struct cpufreq_deferred *update, unsigned int target);
 void cpufreq_deferred_request_at(struct cpufreq_deferred *update, unsigned int target, u64 at);
+/*
+ * Request one resolver pass even if the vote equals the applied rate. Zero
+ * withdraws the deadline. The resolver still owns transition eligibility.
+ */
+void cpufreq_deferred_recheck_at(struct cpufreq_deferred *update, u64 at);
 void cpufreq_deferred_invalidate(struct cpufreq_deferred *update);
 /* After disabling and quiescing external publishers, drain without either lock. */
 void cpufreq_deferred_drain(struct cpufreq_deferred *update);

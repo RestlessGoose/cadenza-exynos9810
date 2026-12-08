@@ -68,6 +68,35 @@ TRACE_EVENT(energy_step_sample,
 		  __entry->step, __entry->io, __entry->util, __entry->calibrated)
 );
 
+TRACE_EVENT(energy_step_target,
+	TP_PROTO(unsigned int policy_cpu, unsigned int reference, unsigned int step_power,
+		 bool calibrated, unsigned int requested, unsigned int applied,
+		 u64 eligible_ns),
+	TP_ARGS(policy_cpu, reference, step_power, calibrated, requested, applied, eligible_ns),
+	TP_STRUCT__entry(
+		__field(unsigned int, policy_cpu)
+		__field(unsigned int, reference)
+		__field(unsigned int, step_power)
+		__field(bool, calibrated)
+		__field(unsigned int, requested)
+		__field(unsigned int, applied)
+		__field(u64, eligible_ns)
+	),
+	TP_fast_assign(
+		__entry->policy_cpu = policy_cpu;
+		__entry->reference = reference;
+		__entry->step_power = step_power;
+		__entry->calibrated = calibrated;
+		__entry->requested = requested;
+		__entry->applied = applied;
+		__entry->eligible_ns = eligible_ns;
+	),
+	TP_printk("policy_cpu=%u ref=%u step_power=%u calibrated=%d requested_khz=%u applied_khz=%u eligible_ns=%llu",
+		  __entry->policy_cpu, __entry->reference, __entry->step_power,
+		  __entry->calibrated, __entry->requested, __entry->applied,
+		  __entry->eligible_ns)
+);
+
 TRACE_EVENT(sugov_slack_func,
 
 	TP_PROTO(int cpu),

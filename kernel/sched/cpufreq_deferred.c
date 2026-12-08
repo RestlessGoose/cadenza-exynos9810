@@ -23,13 +23,24 @@ static bool cpufreq_deferred_pending(struct cpufreq_deferred *update)
 		   cur != update->applied)));
 }
 
+static u64 cpufreq_deferred_run_at(struct cpufreq_deferred *update)
+{
+	u64 at = U64_MAX;
+
+	if (cpufreq_deferred_pending(update))
+		at = update->eligible_at;
+	if (update->recheck_at)
+		at = min(at, update->recheck_at);
+	return max(at, update->next_run);
+}
+
 static void cpufreq_deferred_arm(struct cpufreq_deferred *update)
 {
-	u64 at = max(update->next_run, update->eligible_at);
+	u64 at = cpufreq_deferred_run_at(update);
 
 	lockdep_assert_held(update->state_lock);
 	/* Preserve ownership while queued or running, and never push out a timer. */
-	if (!update->active ||
+	if (!update->active || at == U64_MAX ||
 	    (update->armed && (!update->timer_at || at >= update->timer_at)))
 		return;
 
@@ -49,8 +60,7 @@ void cpufreq_deferred_request_at(struct cpufreq_deferred *update, unsigned int t
 		update->requested = target;
 		update->requested_at = ktime_get_ns();
 	}
-	if (cpufreq_deferred_pending(update))
-		cpufreq_deferred_arm(update);
+	cpufreq_deferred_arm(update);
 }
 
 void cpufreq_deferred_request(struct cpufreq_deferred *update, unsigned int target)
@@ -64,7 +74,16 @@ void cpufreq_deferred_invalidate(struct cpufreq_deferred *update)
 	if (!update->active)
 		return;
 	update->constraints++;
-	if (cpufreq_deferred_pending(update))
+	cpufreq_deferred_arm(update);
+}
+
+void cpufreq_deferred_recheck_at(struct cpufreq_deferred *update, u64 at)
+{
+	lockdep_assert_held(update->state_lock);
+	if (!update->active || update->recheck_at == at)
+		return;
+	update->recheck_at = at;
+	if (at)
 		cpufreq_deferred_arm(update);
 }
 
@@ -132,12 +151,12 @@ static enum hrtimer_restart cpufreq_deferred_timer(struct hrtimer *timer)
 {
 	struct cpufreq_deferred *update = container_of(timer, struct cpufreq_deferred, timer);
 	unsigned long flags;
+	u64 now;
 
 	raw_spin_lock_irqsave(update->state_lock, flags);
-	if (cpufreq_deferred_timer_due(update, ktime_get_ns())) {
-		if (!cpufreq_deferred_pending(update)) {
-			update->armed = false;
-		} else if (ktime_get_ns() < update->eligible_at) {
+	now = ktime_get_ns();
+	if (cpufreq_deferred_timer_due(update, now)) {
+		if (now < cpufreq_deferred_run_at(update)) {
 			update->armed = false;
 			cpufreq_deferred_arm(update);
 		} else {
@@ -154,17 +173,16 @@ static void cpufreq_deferred_work(struct work_struct *work)
 	struct cpufreq_deferred_attempt attempt;
 	unsigned long flags;
 	unsigned int target;
+	u64 now;
 	int ret;
 
 	mutex_lock(update->work_lock);
 	raw_spin_lock_irqsave(update->state_lock, flags);
-	if (!cpufreq_deferred_pending(update)) {
-		update->armed = false;
-		goto unlock;
-	}
-
-	if (ktime_get_ns() < update->eligible_at)
+	now = ktime_get_ns();
+	if (!update->active || now < cpufreq_deferred_run_at(update))
 		goto postpone;
+	if (update->recheck_at && now >= update->recheck_at)
+		update->recheck_at = 0;
 	target = update->resolve(update, update->requested);
 	/* The resolver can postpone a newly selected target. */
 	if (ktime_get_ns() < update->eligible_at)
@@ -176,8 +194,7 @@ static void cpufreq_deferred_work(struct work_struct *work)
 						       CPUFREQ_RELATION_L) : 0;
 	raw_spin_lock_irqsave(update->state_lock, flags);
 	cpufreq_deferred_complete(update, &attempt, ret);
-	if (cpufreq_deferred_pending(update))
-		cpufreq_deferred_arm(update);
+	cpufreq_deferred_arm(update);
 	goto unlock;
 postpone:
 	update->armed = false;
@@ -210,6 +227,7 @@ void cpufreq_deferred_start(struct cpufreq_deferred *update, u64 interval_ns)
 	update->next_run = now;
 	update->timer_at = 0;
 	update->eligible_at = 0;
+	update->recheck_at = 0;
 	update->requested_at = 0;
 	update->serviced_at = 0;
 	update->applied_at = now;
@@ -231,6 +249,7 @@ void cpufreq_deferred_disable(struct cpufreq_deferred *update)
 	update->active = false;
 	update->armed = false;
 	update->timer_at = 0;
+	update->recheck_at = 0;
 }
 
 void cpufreq_deferred_drain(struct cpufreq_deferred *update)
