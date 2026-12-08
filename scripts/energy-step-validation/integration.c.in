@@ -15,7 +15,8 @@
 #define cpumask_first(mask) 0
 #define cpumask_equal(mask, other) (*(mask) == (other))
 #define trace_energy_step_sample(...) do {} while (0)
-#define trace_energy_step_target(...) do {} while (0)
+static unsigned int selections;
+#define trace_energy_step_target(...) do { selections++; } while (0)
 #define pr_info(...) do {} while (0)
 
 @part.h@
@@ -25,7 +26,7 @@
 struct ems_group { unsigned int possible_cpus; };
 
 static struct ems_group model = { .possible_cpus = 2 };
-static unsigned int floor_freq, ceiling_freq;
+static unsigned int floor_freq, ceiling_freq, measured = 400;
 static bool model_ready, model_valid;
 
 /* Model a local IRQ handoff and sync without emulating real interrupts. */
@@ -70,7 +71,7 @@ static int schedtune_cpu_boost(unsigned int cpu) { return 0; }
 unsigned int esg_measured_demand(struct rq *rq, const struct ems_group *group,
 				 unsigned int reference)
 {
-	return 400;
+	return measured;
 }
 
 bool ems_part_sample(struct rq *rq, u64 now, struct ems_part_snapshot *sample,
@@ -125,7 +126,7 @@ static void governor_setup(void)
 	setup();
 	governor = (struct esg_policy) {
 		.policy = &policy, .rates = rates, .calibrated = calibrated,
-		.count = 3, .samples = samples, .reference = 1024,
+		.count = 3, .samples = samples, .reference = 1024, .io_floor = 512,
 	};
 	samples[0] = (struct esg_cpu) { .esg = &governor, .cpu = 0 };
 	samples[1] = (struct esg_cpu) { .esg = &governor, .cpu = 1 };
@@ -134,6 +135,7 @@ static void governor_setup(void)
 	INIT_WORK(&governor.model_work, esg_prepare_model);
 	floor_freq = 300;
 	ceiling_freq = 800;
+	selections = 0;
 	policy.cpus = policy.related_cpus = 2;
 	policy.governor_data = &governor;
 	tested = &governor.deferred;
@@ -154,7 +156,7 @@ static void publish(unsigned int cpu, unsigned int util, bool running)
 	samples[cpu].part = (struct ems_part_snapshot) {
 		.running = running, .valid = true, .stamp = now,
 	};
-	samples[cpu].measured = util;
+	samples[cpu].demand.measured = util;
 	governor.have_samples = true;
 	if (esg_refresh_range(&governor))
 		cpufreq_deferred_invalidate(tested);
@@ -168,13 +170,18 @@ static void adopt_during_driver(void)
 	during_driver = NULL;
 }
 
+static void sample_from_rq_flags(unsigned int flags)
+{
+	unsigned long irqflags;
+
+	raw_spin_lock_irqsave(&runqueue.lock, irqflags);
+	esg_update_sample(&samples[0], flags, false);
+	raw_spin_unlock_irqrestore(&runqueue.lock, irqflags);
+}
+
 static void sample_from_rq(void)
 {
-	unsigned long flags;
-
-	raw_spin_lock_irqsave(&runqueue.lock, flags);
-	esg_update_sample(&samples[0], 0, false);
-	raw_spin_unlock_irqrestore(&runqueue.lock, flags);
+	sample_from_rq_flags(0);
 }
 
 static void test_model_irq_handoff(void)
@@ -205,6 +212,103 @@ static void test_model_irq_handoff(void)
 	assert(!governor.model_irq_work.pending && !governor.model_work.queued);
 	assert(!governor.group && !tested->armed);
 	puts("PASS late model IRQ handoff, rq wakeup reentry and stop ordering");
+}
+
+static void publish_during_driver(void)
+{
+	measured = 100;
+	sample_from_rq();
+	during_driver = NULL;
+}
+
+static void test_selection_gate(void)
+{
+	u64 first;
+
+	governor_setup();
+	model_ready = false;
+	first = now;
+	governor.last_decision = now;
+	sample_from_rq();
+	assert(selections == 1 && tested->eligible_at == first + 19 * MS);
+	/* Deferred postponement should not turn repeated callbacks into scans. */
+	for (int i = 0; i < 30; i++)
+		sample_from_rq();
+	assert(selections == 1 && !tested->recheck_at);
+	now += MS;
+	measured = 900;
+	sample_from_rq();
+	assert(samples[0].demand.measured == 900 && selections == 1);
+	assert(tested->timer.at == first + ESG_INTERVAL_NS);
+	service();
+	assert(selections == 2 && tested->requested == 800 && !calls);
+	service();
+	assert(calls == 1 && policy.cur == 800);
+
+	/* Publications during a driver call survive its completion. */
+	governor_setup();
+	sample_from_rq();
+	during_driver = publish_during_driver;
+	service();
+	assert(calls == 1 && tested->recheck_at);
+	service();
+	assert(tested->requested == 300 && samples[0].demand.measured == 100);
+	service();
+	assert(calls == 2 && policy.cur == 300 && !tested->armed);
+
+	/* A limits service before the gate does not consume or lose an I/O event. */
+	governor_setup();
+	sample_from_rq();
+	first = now;
+	now += MS;
+	sample_from_rq_flags(SCHED_CPUFREQ_IOWAIT);
+	assert(selections == 1 && samples[0].io.pending);
+	esg_limits(&policy);
+	assert(selections == 2 && tested->recheck_at == first + ESG_INTERVAL_NS);
+	expire();
+	run_queued();
+	assert(samples[0].io.pending && tested->recheck_at == first + ESG_INTERVAL_NS);
+	service();
+	assert(!samples[0].io.pending && samples[0].io.vote == 512);
+	assert(tested->requested == 500);
+
+	/* Routine running updates use the next tick or callback, with no timer. */
+	governor_setup();
+	sample_from_rq();
+	measured = 350;
+	now += MS;
+	sample_from_rq();
+	assert(selections == 1 && samples[0].demand.measured == 350 && !tested->timer.at);
+	now += 3 * MS;
+	sample_from_rq();
+	assert(selections == 2 && tested->requested == 500);
+	measured = 100;
+
+	/* Idle entry inside the gate still retires the old vote without a tick. */
+	governor_setup();
+	policy.cur = 800;
+	measured = 900;
+	sample_from_rq();
+	first = now;
+	now += MS;
+	runqueue.nr_running = 0;
+	sample_from_rq();
+	assert(selections == 1 && tested->timer.at == first + ESG_INTERVAL_NS);
+	service();
+	assert(tested->timer.at == first + MS + ESG_IDLE_SAMPLE_NS);
+	service();
+	assert(calls == 1 && policy.cur == 300 && !tested->armed);
+	runqueue.nr_running = 1;
+	measured = 100;
+
+	/* New deadline urgency still bypasses the front gate. */
+	governor_setup();
+	sample_from_rq();
+	now += MS;
+	sample_from_rq_flags(SCHED_CPUFREQ_DL);
+	assert(selections == 2 && tested->requested == 800 && !tested->eligible_at);
+	measured = 400;
+	puts("PASS gated selection, latest samples, I/O follow-up and deadline urgency");
 }
 
 static void test_governor(void)
@@ -318,4 +422,5 @@ static void test_governor(void)
 	assert(!governor.group && !calls && !tested->armed && !tested->timer.at);
 	puts("PASS Energy Step resolver with delayed and idle peers, live caps, model adoption and stop");
 	test_model_irq_handoff();
+	test_selection_gate();
 }

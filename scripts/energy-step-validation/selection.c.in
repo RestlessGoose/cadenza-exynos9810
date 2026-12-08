@@ -147,13 +147,20 @@ static void test_demand(void)
 
 	esg_io_update(&io, 20, true, 128);
 	esg_io_update(&io, 21, true, 128);
-	assert(esg_io_util(&io, 21, 128) == 128);
+	assert(esg_io_util(&io, 21, 128, true) == 128);
 	esg_io_update(&io, 22, true, 128);
-	assert(esg_io_util(&io, 22, 128) == 256);
-	assert(esg_io_util(&io, 23, 128) == 128);
-	assert(!esg_io_util(&io, 24, 128));
+	assert(esg_io_util(&io, 22, 128, true) == 256);
+	assert(esg_io_util(&io, 23, 128, true) == 128);
+	assert(!esg_io_util(&io, 24, 128, true));
 	esg_io_update(&io, 25, true, 128);
-	assert(!esg_io_util(&io, 26 + TICK_NSEC, 128));
+	assert(!esg_io_util(&io, 26 + TICK_NSEC, 128, true));
+	esg_io_update(&io, 37 + TICK_NSEC, true, 128);
+	assert(esg_io_util(&io, 37 + TICK_NSEC, 128, true) == 128);
+	assert(esg_io_update(&io, 38 + 2 * TICK_NSEC, false, 128));
+	assert(!esg_io_util(&io, 38 + 2 * TICK_NSEC, 128, false));
+	esg_io_update(&io, 39 + 2 * TICK_NSEC, true, 128);
+	assert(!esg_io_util(&io, 39 + 2 * TICK_NSEC, 128, false));
+	assert(esg_io_util(&io, 39 + 2 * TICK_NSEC, 128, true) == 128);
 	assert(esg_target_util(100, 160, 0, 0, 400, true, 25) == 220);
 	assert(esg_target_util(100, 0, 0, 0, 400, false, -20) == 100);
 	assert(esg_target_util(50, 0, 0, 512, 400, true, 0) == 250);
