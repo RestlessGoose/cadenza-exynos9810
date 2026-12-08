@@ -138,6 +138,12 @@ config CPU_FREQ_DEFAULT_GOV_SCHEDUTIL
 	  have a look at the help section of that governor. The fallback
 	  governor will be 'performance'.
 
+config CPU_FREQ_DEFAULT_GOV_ENERGY_STEP
+	bool "energy_step"
+	depends on CPU_FREQ_GOV_ENERGY_STEP
+	help
+	  Use Samsung's Energy Step policy as the default CPUFreq governor.
+
 endchoice
 
 config CPU_FREQ_GOV_PERFORMANCE

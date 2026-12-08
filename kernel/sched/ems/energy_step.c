@@ -427,6 +427,13 @@ static struct cpufreq_governor energy_step_gov = {
 	.limits = esg_limits,
 };
 
+#ifdef CONFIG_CPU_FREQ_DEFAULT_GOV_ENERGY_STEP
+struct cpufreq_governor *cpufreq_default_governor(void)
+{
+	return &energy_step_gov;
+}
+#endif
+
 static int __init esg_register(void)
 {
 	return cpufreq_register_governor(&energy_step_gov);
