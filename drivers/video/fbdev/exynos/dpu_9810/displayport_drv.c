@@ -2383,7 +2383,6 @@ static int displayport_enable(struct displayport_device *displayport)
 #else
 	displayport_runtime_resume(displayport->dev);
 #endif
-	enable_irq(displayport->res.irq);
 
 	displayport_info("%s video: %s\n", __func__, supported_videos[displayport->cur_video].name);
 
@@ -2409,6 +2408,7 @@ static int displayport_enable(struct displayport_device *displayport)
 	displayport_reg_start();
 
 	displayport->state = DISPLAYPORT_STATE_ON;
+	enable_irq(displayport->res.irq);
 	wake_up_interruptible(&displayport->dp_wait);
 	hdcp_start(displayport);
 	mutex_unlock(&displayport->cmd_lock);
@@ -2426,11 +2426,13 @@ static int displayport_disable(struct displayport_device *displayport)
 		return 0;
 	}
 
+	/* Drain the handler before shutting down the video registers. */
+	disable_irq(displayport->res.irq);
+
 	hdcp13_info.auth_state = HDCP13_STATE_NOT_AUTHENTICATED;
 
 	displayport_reg_set_video_bist_mode(0);
 	displayport_reg_deinit();
-	disable_irq(displayport->res.irq);
 
 	if (displayport_reg_get_link_bw() == LINK_RATE_5_4Gbps) {
 		if (pm_qos_request_active(&displayport->fsys0_qos)) {
