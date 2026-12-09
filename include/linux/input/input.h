@@ -84,8 +84,7 @@ int hmp_boost_value = INIT_ZERO;
 			printk("[Input Booster2] ******      ERROR : set_ehmp unexpected enable request happened ( %s )\n", __FUNCTION__); \
 		} else { \
 			pr_booster("[Input Booster2] ******      set_ehmp : %d ( %s )\n", enable, __FUNCTION__); \
-			request_kernel_prefer_perf(STUNE_TOPAPP, enable); \
-			request_kernel_prefer_perf(STUNE_FOREGROUND, enable); \
+			set_kernel_prefer_perf(KERNEL_PERF_TOUCH, enable); \
 			if (enable) { \
 				hmp_boost_value++; \
 			} else { \

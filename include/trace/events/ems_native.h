@@ -5,25 +5,42 @@
 #if !defined(_TRACE_EMS_NATIVE_H) || defined(TRACE_HEADER_MULTI_READ)
 #define _TRACE_EMS_NATIVE_H
 
+#include <linux/exynos_sched_boost.h>
 #include <linux/tracepoint.h>
 
+#define EMS_WAKE_GLOBAL_ACTIVE	(1U << 3)
+#define EMS_WAKE_PREF_SELECTED	(1U << 4)
+#define EMS_WAKE_GLOBAL_SELECTED	(1U << 5)
+
+TRACE_DEFINE_ENUM(KERNEL_PERF_TOUCH);
+TRACE_DEFINE_ENUM(KERNEL_PERF_UFC);
+
 TRACE_EVENT(ems_native_wake,
-	TP_PROTO(pid_t pid, int prev, int cpu, const char *policy),
-	TP_ARGS(pid, prev, cpu, policy),
+	TP_PROTO(pid_t pid, int prev, int cpu, const char *policy, unsigned int reasons),
+	TP_ARGS(pid, prev, cpu, policy, reasons),
 	TP_STRUCT__entry(
 		__field(pid_t, pid)
 		__field(int, prev)
 		__field(int, cpu)
 		__string(policy, policy)
+		__field(unsigned int, reasons)
 	),
 	TP_fast_assign(
 		__entry->pid = pid;
 		__entry->prev = prev;
 		__entry->cpu = cpu;
 		__assign_str(policy, policy);
+		__entry->reasons = reasons;
 	),
-	TP_printk("pid=%d prev=%d cpu=%d policy=%s",
-		  __entry->pid, __entry->prev, __entry->cpu, __get_str(policy))
+	TP_printk("pid=%d prev=%d cpu=%d policy=%s reasons=%s",
+		  __entry->pid, __entry->prev, __entry->cpu, __get_str(policy),
+		  __print_flags(__entry->reasons, "|",
+			{ 1U << KERNEL_PERF_TOUCH, "touch" },
+			{ 1U << KERNEL_PERF_UFC, "ufc" },
+			{ SCHEDTUNE_PERF_USER, "schedtune" },
+			{ EMS_WAKE_GLOBAL_ACTIVE, "global_active" },
+			{ EMS_WAKE_PREF_SELECTED, "prefer_perf_selected" },
+			{ EMS_WAKE_GLOBAL_SELECTED, "global_selected" }))
 );
 
 TRACE_EVENT(ems_native_ontime,

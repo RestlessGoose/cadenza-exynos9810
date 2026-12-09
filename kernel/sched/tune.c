@@ -674,46 +674,59 @@ int schedtune_prefer_idle(struct task_struct *p)
 	return prefer_idle;
 }
 
-#if defined(CONFIG_SCHED_EMS)
-static atomic_t kernel_prefer_perf_req[BOOSTGROUPS_COUNT];
+#ifdef CONFIG_SCHED_EMS
+static unsigned long kernel_perf_sources;
+
+static unsigned int kernel_prefer_perf_sources(int group)
+{
+	if (group != STUNE_FOREGROUND && group != STUNE_TOPAPP)
+		return 0;
+
+	return READ_ONCE(kernel_perf_sources);
+}
+
 int kernel_prefer_perf(int grp_idx)
 {
-	if (grp_idx >= BOOSTGROUPS_COUNT)
+	if ((unsigned int)grp_idx >= BOOSTGROUPS_COUNT)
 		return -EINVAL;
 
-	return atomic_read(&kernel_prefer_perf_req[grp_idx]);
+	return hweight32(kernel_prefer_perf_sources(grp_idx));
 }
 
-void request_kernel_prefer_perf(int grp_idx, int enable)
+void set_kernel_prefer_perf(enum kernel_perf_source source, bool enable)
 {
-	if (grp_idx >= BOOSTGROUPS_COUNT)
-		return;
-
 	if (enable)
-		atomic_inc(&kernel_prefer_perf_req[grp_idx]);
+		set_bit(source, &kernel_perf_sources);
 	else
-		BUG_ON(atomic_dec_return(&kernel_prefer_perf_req[grp_idx]) < 0);
+		clear_bit(source, &kernel_perf_sources);
 }
 #else
-static inline int kernel_prefer_perf(int grp_idx) { return 0; }
+static unsigned int kernel_prefer_perf_sources(int group) { return 0; }
 #endif
 
-
-int schedtune_prefer_perf(struct task_struct *p)
+int schedtune_prefer_perf_sources(struct task_struct *p, unsigned int *sources)
 {
 	struct schedtune *st;
+	unsigned int kernel_sources;
 	int prefer_perf;
 
 	if (!unlikely(schedtune_initialized))
 		return 0;
 
-	/* Get prefer_perf value */
 	rcu_read_lock();
 	st = task_schedtune(p);
-	prefer_perf = max(st->prefer_perf, kernel_prefer_perf(st->idx));
+	prefer_perf = READ_ONCE(st->prefer_perf);
+	kernel_sources = kernel_prefer_perf_sources(st->idx);
+	if (sources)
+		*sources = kernel_sources | (prefer_perf > 0 ? SCHEDTUNE_PERF_USER : 0);
 	rcu_read_unlock();
 
-	return prefer_perf;
+	return max(prefer_perf, (int)hweight32(kernel_sources));
+}
+
+int schedtune_prefer_perf(struct task_struct *p)
+{
+	return schedtune_prefer_perf_sources(p, NULL);
 }
 
 int schedtune_need_group_balance(struct task_struct *p)

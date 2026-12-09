@@ -42,11 +42,18 @@ static inline int find_second_max_cap(void) { return -EINVAL; }
 static inline void gb_qos_update_request(struct gb_qos_request *req, u32 new_value) { }
 #endif
 
+enum kernel_perf_source {
+	KERNEL_PERF_TOUCH,
+	KERNEL_PERF_UFC,
+};
+
+#define SCHEDTUNE_PERF_USER	(1U << 2)
+
 #if defined(CONFIG_CGROUP_SCHEDTUNE) && defined(CONFIG_SCHED_EMS)
 int kernel_prefer_perf(int grp_idx);
-void request_kernel_prefer_perf(int grp_idx, int enable);
+void set_kernel_prefer_perf(enum kernel_perf_source source, bool enable);
 #else
-static inline void request_kernel_prefer_perf(int grp_idx, int enable) { }
+static inline void set_kernel_prefer_perf(enum kernel_perf_source source, bool enable) { }
 #endif
 
 #endif /* _LINUX_EXYNOS_SCHED_BOOST_H */

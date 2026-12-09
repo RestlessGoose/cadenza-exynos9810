@@ -31,6 +31,7 @@ bool schedtune_process_band(struct task_struct *p);
 bool schedtune_ontime_enabled(struct task_struct *p);
 #endif
 int schedtune_prefer_perf(struct task_struct *tsk);
+int schedtune_prefer_perf_sources(struct task_struct *p, unsigned int *sources);
 
 void schedtune_exit_task(struct task_struct *tsk);
 

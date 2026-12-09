@@ -335,7 +335,7 @@ static int ems_native_ontime_wake(const struct ems_model *model,
 
 static int ems_native_select(struct task_struct *p, int prev, bool sync,
 			     struct sched_domain *sd, const struct ems_model *model,
-			     const char **policy)
+			     const char **policy, unsigned int *reasons)
 {
 	int source = task_cpu(p), target = -1;
 	unsigned int task = ems_wake_task_util(p);
@@ -356,7 +356,7 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 		return -1;
 
 #ifdef CONFIG_CGROUP_SCHEDTUNE
-	pref = schedtune_prefer_perf(p);
+	pref = schedtune_prefer_perf_sources(p, reasons);
 	idle = schedtune_prefer_idle(p) > 0;
 #endif
 	if (pref > 0 && model->nr_services) {
@@ -380,6 +380,8 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 					     EMS_PICK_PERFORMANCE, 0, NULL);
 		if (target >= 0) {
 			*policy = "performance";
+			if (reasons)
+				*reasons |= EMS_WAKE_PREF_SELECTED;
 			return target;
 		}
 	}
@@ -395,6 +397,8 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 					     EMS_PICK_PERFORMANCE, 0, NULL);
 		if (target >= 0) {
 			*policy = "performance";
+			if (reasons)
+				*reasons |= EMS_WAKE_GLOBAL_SELECTED;
 			return target;
 		}
 	}
@@ -440,12 +444,15 @@ int ems_native_wakeup(struct task_struct *p, int prev, bool sync)
 	const struct ems_model *model = ems_model_get();
 	struct sched_domain *sd;
 	const char *policy = "generic_fallback";
+	bool trace = trace_ems_native_wake_enabled();
+	unsigned int reasons = 0;
 	int cpu = -1;
 
 	rcu_read_lock();
 	sd = rcu_dereference(per_cpu(sd_ea, prev));
 	if (sd && model)
-		cpu = ems_native_select(p, prev, sync, sd, model, &policy);
+		cpu = ems_native_select(p, prev, sync, sd, model, &policy,
+					trace ? &reasons : NULL);
 	if (cpu >= 0 &&
 	    (sd != rcu_dereference(per_cpu(sd_ea, prev)) ||
 	     !cpu_active(cpu) || !cpu_online(cpu) ||
@@ -453,9 +460,14 @@ int ems_native_wakeup(struct task_struct *p, int prev, bool sync)
 	     !ems_cpu_eligible(p, sd, READ_ONCE(cpu_rq(prev)->rd), cpu))) {
 		cpu = -1;
 		policy = "generic_fallback";
+		reasons &= ~(EMS_WAKE_PREF_SELECTED | EMS_WAKE_GLOBAL_SELECTED);
 	}
 	rcu_read_unlock();
-	trace_ems_native_wake(p->pid, prev, cpu, policy);
+	if (trace) {
+		if (global_boost())
+			reasons |= EMS_WAKE_GLOBAL_ACTIVE;
+		trace_ems_native_wake(p->pid, prev, cpu, policy, reasons);
+	}
 	return cpu;
 }
 

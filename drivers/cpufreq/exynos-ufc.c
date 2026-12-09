@@ -102,20 +102,6 @@ static ssize_t show_cpufreq_min_limit(struct kobject *kobj,
 
 /* Serialize the boosted sysfs request and its placement vote. */
 static DEFINE_MUTEX(ufc_min_lock);
-static bool boosted;
-static inline void control_boost(bool enable)
-{
-	if (boosted && !enable) {
-		request_kernel_prefer_perf(STUNE_TOPAPP, 0);
-		request_kernel_prefer_perf(STUNE_FOREGROUND, 0);
-		boosted = false;
-	} else if (!boosted && enable) {
-		request_kernel_prefer_perf(STUNE_TOPAPP, 1);
-		request_kernel_prefer_perf(STUNE_FOREGROUND, 1);
-		boosted = true;
-	}
-}
-
 static ssize_t store_cpufreq_min_limit(struct kobject *kobj,
 				struct kobj_attribute *attr, const char *buf,
 				size_t count)
@@ -220,7 +206,7 @@ static ssize_t store_cpufreq_min_limit(struct kobject *kobj,
 
 	/* With no usable policy a positive write did not replace the request. */
 	if (input <= 0 || scale >= 0)
-		control_boost(set_max);
+		set_kernel_prefer_perf(KERNEL_PERF_UFC, set_max);
 	mutex_unlock(&ufc_min_lock);
 	return count;
 }
