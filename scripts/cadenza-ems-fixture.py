@@ -238,12 +238,39 @@ def run_capacity_fixture(cc, tmp, binary):
     subprocess.run([binary], check=True)
 
 
+def run_placement_fixture(cc, tmp, binary):
+    def without_includes(path):
+        return "\n".join(line for line in path.read_text().splitlines()
+                         if not line.startswith("#include "))
+
+    native = (EMS / "native.c").read_text()
+    energy = native[native.index("static int ems_native_energy("):
+                    native.index("static int ems_native_ontime_wake(")]
+    select = native[native.index("static int ems_native_select("):
+                    native.index("int ems_native_wakeup(")]
+    source = (ROOT / "scripts/cadenza-ems-placement-fixture.c.in").read_text()
+    source = source.replace("@PLACEMENT_HEADER@", without_includes(EMS / "placement.h"))
+    source = source.replace("@PLACEMENT@", without_includes(EMS / "placement.c"))
+    source = source.replace("@NATIVE@", energy + select)
+    path = tmp / "placement-fixture.c"
+    path.write_text(source)
+    subprocess.run(
+        cc + ["-std=gnu11", "-O2", "-DCONFIG_SCHED_EMS_USS_SSE", "-I", tmp, "-I", EMS,
+              path, EMS / "energy.c", "-o", binary],
+        check=True,
+    )
+    subprocess.run([binary], check=True)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="cadenza-ems-") as path:
         tmp = Path(path)
         (tmp / "linux").mkdir()
         for name, content in SHIMS.items():
             (tmp / "linux" / name).write_text(content)
+        if sys.argv[1:] == ["--placement"]:
+            run_placement_fixture(shlex.split(os.environ.get("CC", "cc")), tmp, tmp / "fixture")
+            return
         source = tmp / "fixture.c"
         cpufreq = (ROOT / "include/linux/cpufreq.h").read_text()
         info = cpufreq[cpufreq.index("struct cpufreq_cpuinfo {"):
