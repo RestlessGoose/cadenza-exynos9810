@@ -1002,7 +1002,8 @@ static int bbd_suspend(pm_message_t state)
 	if (pssp_driver->driver.pm && pssp_driver->driver.pm->suspend)
 		pssp_driver->driver.pm->suspend(&dummy_spi.dev);
 #endif
-	mdelay(20);
+	/* The blocking PM notifier can sleep while the sensor hub settles. */
+	msleep(20);
 
 	pr_info("[SSPBBD]: %s --\n", __func__);
 	return 0;
