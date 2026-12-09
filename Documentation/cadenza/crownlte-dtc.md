@@ -18,6 +18,19 @@ among nodes sharing a name or compatible matched. The serialized
 ordering of unrelated nodes and properties can differ. The packaged
 DTBH entry retains the original revision bounds of 26 through 255.
 
+TUNE-IIb restored the original `/argos/boot_device@1` through
+`boot_device@9` names after static inspection showed that FloydROM Build
+22's daemon discovers entries by those paths. The board still builds one
+rev26 DTB. The names add nine expected `unit_address_vs_reg` diagnostics
+when that check is enabled. A before/after compiled-tree comparison
+verified that the correction preserves the full table data and child
+order. Run the ABI check on the current artifact with:
+
+```sh
+python3 scripts/tune-iib-validation/check-argos-dtb.py \
+    out/arch/arm64/boot/dts/samsung/exynos9810-crownlte_eur_open_26.dtb
+```
+
 Baseline `b7f9d398103e` has 128 DTC warnings on each supported
 crownlte revision. The eight matching Samsung N960F EUR QQ OSRC
 warning logs are identical to Cadenza's baseline logs. Samsung N770F
@@ -72,9 +85,10 @@ without that suppression and did not change the default.
   preserved.
 - **ARGOS, nine children** (`602207993bd3`).
   `drivers/staging/samsung/sec_argos.c` iterates children and selects
-  records by `net_boost,label`. Child names do not supply device or
-  interface names. The parent, entry order, labels, path properties
-  and boost data are preserved.
+  records by `net_boost,label`. The kernel lookup survived the
+  historical rename. FloydROM's userspace discovery required the original
+  names, which TUNE-IIb restored. The parent, entry order, labels,
+  path properties and boost data are preserved.
 
 The audit searched exact node names and full paths, name/path/child
 lookup calls, direct OF name comparisons, DTS references and the
