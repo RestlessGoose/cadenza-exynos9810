@@ -298,10 +298,10 @@ static int update_freq(struct exynos_cpufreq_domain *domain,
 		return -EINVAL;
 
 	/*
-	 * For an M3 maximum, do not let the generic policy minimum or a
-	 * static governor short-circuit the reduction. Keep DM in the path.
+	 * A maximum is mandatory even when the generic CPUFreq minimum or
+	 * a static governor would short-circuit the reduction.
 	 */
-	if (qos_max && domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX) {
+	if (qos_max) {
 		ret = exynos_cpufreq_target(policy, freq, CPUFREQ_RELATION_H);
 		/* DM may report a target even if its scaler failed. */
 		if (!ret && !exynos_cpufreq_check_hardware_max(policy->cpu, freq))
@@ -390,21 +390,28 @@ unsigned int exynos_cpufreq_effective_max(struct exynos_cpufreq_domain *domain)
 static int exynos_cpufreq_verify(struct cpufreq_policy *policy)
 {
 	struct exynos_cpufreq_domain *domain = find_domain(policy->cpu);
-	unsigned int ceiling, max_opp;
+	unsigned int ceiling = policy->max, max_opp;
 
 	if (!domain)
 		return -EINVAL;
 
 	if (domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX) {
-		/* Generic verification can round an unavailable maximum up. */
-		ceiling = min(domain->policy_max_freq, cadenza_pe_ceiling(policy->cpu));
-		max_opp = exynos_cpufreq_opp_floor(domain->freq_table,
-						  min(policy->max, ceiling));
-		if (!max_opp)
-			return -ERANGE;
-		cpufreq_verify_within_limits(policy, 0, max_opp);
+		ceiling = min(ceiling, domain->policy_max_freq);
+		ceiling = min(ceiling, cadenza_pe_ceiling(policy->cpu));
 	}
+
+	/* The generic verifier can round an empty interval above its cap. */
+	max_opp = exynos_cpufreq_opp_floor(domain->freq_table, ceiling);
+	if (!max_opp)
+		return -ERANGE;
+	cpufreq_verify_within_limits(policy, 0, max_opp);
 	return cpufreq_frequency_table_verify(policy, domain->freq_table);
+}
+
+static unsigned int exynos_cpufreq_ap_max(struct exynos_cpufreq_domain *domain,
+					  struct cpufreq_policy *policy)
+{
+	return min(READ_ONCE(policy->max), READ_ONCE(domain->transition_max_freq));
 }
 
 static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
@@ -442,14 +449,13 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 
 	target_freq = index_to_freq(domain->freq_table, index);
 
-	/* A concurrent QoS maximum or rounding in DM can supersede the target. */
-	if (domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX) {
-		target_freq = exynos_cpufreq_limit_target(domain->freq_table, target_freq,
-				READ_ONCE(policy->max), pm_qos_request(domain->pm_qos_max_class));
-		if (!target_freq) {
-			ret = -ERANGE;
-			goto out;
-		}
+	/* The selected row must also obey limits published during resolution. */
+	target_freq = exynos_cpufreq_limit_target(domain->freq_table, target_freq,
+			exynos_cpufreq_ap_max(domain, policy),
+			pm_qos_request(domain->pm_qos_max_class));
+	if (!target_freq) {
+		ret = -ERANGE;
+		goto out;
 	}
 
 	/*
@@ -480,35 +486,37 @@ out:
 }
 
 static int exynos_cpufreq_target(struct cpufreq_policy *policy,
-					unsigned int target_freq,
-					unsigned int relation)
+				 unsigned int target_freq, unsigned int relation)
 {
 	struct exynos_cpufreq_domain *domain = find_domain(policy->cpu);
+	unsigned int policy_min, policy_max;
 	unsigned long freq;
-	unsigned int policy_min, policy_max, electrical_max, pm_qos_min;
-	int pm_qos_max;
+	int pm_qos_min, pm_qos_max;
 
 	if (!domain)
 		return -EINVAL;
 
 	target_freq = apply_pm_qos(domain, policy, target_freq);
-
 	if (list_empty(&domain->dm_list))
 		return __exynos_cpufreq_target(policy, target_freq, relation);
 
-	policy_min = policy->min;
-	electrical_max = cadenza_pe_ceiling(policy->cpu);
+	policy_min = READ_ONCE(policy->min);
 	pm_qos_min = pm_qos_request(domain->pm_qos_min_class);
+	if (pm_qos_min >= 0)
+		policy_min = max(policy_min, (unsigned int)pm_qos_min);
+
+	policy_max = min(exynos_cpufreq_ap_max(domain, policy),
+			 cadenza_pe_ceiling(policy->cpu));
 	pm_qos_max = pm_qos_request(domain->pm_qos_max_class);
-	policy_max = exynos_cpufreq_qos_max(min(READ_ONCE(policy->max), electrical_max),
-					   pm_qos_max);
-	/*
-	 * Keep workload demand within the bound passed to DM and its firmware
-	 * policy channel. The final scaler rechecks the live constraints.
-	 */
-	freq = domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX ?
-		min(target_freq, policy_max) : target_freq;
-	return policy_update_with_DM_CALL(domain->dm_type, max(policy_min, pm_qos_min),
+	policy_max = exynos_cpufreq_qos_max(policy_max, pm_qos_max);
+	/* Send DM and ACPM an admitted rate when the ceiling is binding. */
+	if (policy_max < domain->max_freq)
+		policy_max = exynos_cpufreq_opp_floor(domain->freq_table, policy_max);
+	if (!policy_max)
+		return -ERANGE;
+
+	freq = min(target_freq, policy_max);
+	return policy_update_with_DM_CALL(domain->dm_type, min(policy_min, policy_max),
 					 policy_max, &freq);
 }
 
@@ -675,25 +683,25 @@ static int dm_scaler(enum exynos_dm_type dm_type, unsigned int target_freq,
  *                       CPUFREQ PM QOS HANDLER                      *
  *********************************************************************/
 static int need_update_freq(struct exynos_cpufreq_domain *domain,
-				int pm_qos_class, unsigned int freq)
+			    int pm_qos_class, unsigned int freq)
 {
-	unsigned int cur = get_freq(domain);
+	unsigned int cur;
 
-	if (cur == freq)
-		return 0;
-
-	if (pm_qos_class == domain->pm_qos_min_class) {
-		if (cur > freq)
-			return 0;
-	} else if (domain->pm_qos_max_class == pm_qos_class) {
-		if (cur < freq)
-			return 0;
-	} else {
-		/* invalid PM QoS class */
-		return -EINVAL;
+	if (pm_qos_class == domain->pm_qos_max_class) {
+		/*
+		 * The vote is live already. Wait for a transition that passed
+		 * the previous ceiling before deciding whether to downscale.
+		 */
+		mutex_lock(&domain->lock);
+		cur = get_freq(domain);
+		mutex_unlock(&domain->lock);
+		return cur > freq;
 	}
 
-	return 1;
+	if (pm_qos_class == domain->pm_qos_min_class)
+		return get_freq(domain) < freq;
+
+	return -EINVAL;
 }
 
 static int exynos_cpufreq_pm_qos_callback(struct notifier_block *nb,
@@ -733,9 +741,14 @@ static int exynos_cpufreq_policy_callback(struct notifier_block *nb,
 	if (!domain)
 		return NOTIFY_OK;
 
-	switch (event) {
-	case CPUFREQ_NOTIFY:
-		break;
+	if (event == CPUFREQ_NOTIFY) {
+		/*
+		 * Serialize with an in-flight ACME scaler before CPUFreq
+		 * publishes the new policy limits and calls governor limits.
+		 */
+		mutex_lock(&domain->lock);
+		WRITE_ONCE(domain->transition_max_freq, policy->max);
+		mutex_unlock(&domain->lock);
 	}
 
 	return NOTIFY_OK;
@@ -1431,6 +1444,7 @@ static __init int init_domain(struct exynos_cpufreq_domain *domain,
 	if (ret)
 		return ret;
 
+	domain->transition_max_freq = domain->max_freq;
 	if (cl1) {
 		domain->policy_max_freq = domain->max_freq;
 		if (!of_property_read_u32(dn, "policy-max", &val))
