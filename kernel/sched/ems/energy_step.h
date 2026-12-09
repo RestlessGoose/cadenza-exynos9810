@@ -38,7 +38,7 @@ unsigned int esg_measured_demand(struct rq *rq, const struct ems_group *group,
 #define ESG_INTERVAL_NS	(4ULL * NSEC_PER_MSEC)
 #define ESG_STEP	4
 #define ESG_PATIENT	0
-#define ESG_MARGIN	25
+#define ESG_DEFAULT_MEASURED_MARGIN	25
 #define ESG_NO_WORK	100
 
 static inline bool esg_same_range(const struct esg_range *a,
@@ -60,7 +60,7 @@ bool esg_io_update(struct esg_io *io, u64 now, bool event, unsigned int floor);
 unsigned int esg_io_util(struct esg_io *io, u64 now, unsigned int floor, bool advance);
 unsigned int esg_target_util(unsigned int measured, unsigned int part,
 			    unsigned int step, unsigned int io, unsigned int capacity,
-			    bool running, int boost);
+			    bool running, int boost, unsigned int measured_margin);
 u64 esg_eligible_at(const struct esg_opp *rows, const struct esg_range *range,
 		    unsigned int cur, unsigned int target, u64 last, bool margin);
 

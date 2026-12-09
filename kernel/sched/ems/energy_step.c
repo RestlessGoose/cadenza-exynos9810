@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0
 /* Energy Step CPUFreq integration for native Exynos 9810 EMS. */
 #include <linux/cpufreq.h>
+#include <linux/debugfs.h>
 #include <linux/irq_work.h>
 #include <linux/slab.h>
 #include <linux/sort.h>
+#include <linux/uaccess.h>
+#if defined(CONFIG_DEBUG_FS) && defined(CONFIG_ARM64)
+#include <asm/cpu.h>
+#include <asm/cputype.h>
+#endif
 #include <trace/events/power.h>
 
 #include "../sched.h"
@@ -43,7 +49,7 @@ struct esg_policy {
 	unsigned int count, reference, io_floor, step_power;
 	u64 last_decision, sampled_at, idle_recheck_at, sample_recheck_at;
 	struct esg_range range;
-	unsigned int min_freq, max_freq;
+	unsigned int min_freq, max_freq, measured_margin;
 	bool have_range, have_samples, model_checked, range_checked;
 };
 
@@ -102,7 +108,8 @@ static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 
 		io = esg_io_util(&sample->io, now, esg->io_floor, sample_io);
 		util = esg_target_util(local->measured, max(local->forecast, local->fork_floor),
-				       step, io, esg->reference, sample->part.running, local->boost);
+				       step, io, esg->reference, sample->part.running, local->boost,
+				       esg->measured_margin);
 		trace_energy_step_sample(cpu, local->measured, local->forecast,
 					 local->fork_floor, step, io, util, !!esg->group);
 		if (sample->part.running)
@@ -143,9 +150,10 @@ static unsigned int esg_request(struct esg_policy *esg, u64 now)
 		esg->sample_recheck_at = 0;
 	}
 	target = esg_select(esg, now, evaluate_io, &urgent, &recheck);
+	/* The Samsung nonzero-margin distance rule is fixed for calibration. */
 	if (!urgent && target && cur <= esg->rates[esg->range.last].freq)
 		at = esg_eligible_at(esg->rates, &esg->range, cur, target,
-				     esg->last_decision, ESG_MARGIN);
+				     esg->last_decision, true);
 	if (target && target == esg->rates[esg->range.first].freq)
 		recheck = 0;
 
@@ -356,6 +364,104 @@ static void esg_free(struct esg_policy *esg)
 	kfree(esg);
 }
 
+#if defined(CONFIG_DEBUG_FS) && defined(CONFIG_ARM64)
+/* The built-in governor owns the file; the binding follows the M3 policy. */
+static DEFINE_MUTEX(esg_margin_lock);
+static struct dentry *esg_margin_file;
+static struct esg_policy *esg_margin_policy;
+
+static int esg_parse_measured_margin(const char *buf, size_t count)
+{
+	unsigned int margin;
+
+	if (count != 2 && (count != 3 || buf[2] != '\n'))
+		return -EINVAL;
+	if (buf[0] < '1' || buf[0] > '2' || buf[1] < '0' || buf[1] > '9')
+		return -EINVAL;
+
+	margin = (buf[0] - '0') * 10 + buf[1] - '0';
+	if (margin != 15 && margin != 20 && margin != 25)
+		return -EINVAL;
+	return margin;
+}
+
+static ssize_t esg_margin_read(struct file *file, char __user *user,
+			       size_t count, loff_t *pos)
+{
+	char buf[4];
+	int len;
+
+	mutex_lock(&esg_margin_lock);
+	len = esg_margin_policy ?
+		scnprintf(buf, sizeof(buf), "%u\n", esg_margin_policy->measured_margin) :
+		-ENODEV;
+	mutex_unlock(&esg_margin_lock);
+	return len < 0 ? len : simple_read_from_buffer(user, count, pos, buf, len);
+}
+
+static ssize_t esg_margin_write(struct file *file, const char __user *user,
+				size_t count, loff_t *pos)
+{
+	struct esg_policy *esg;
+	char buf[3];
+	unsigned long flags;
+	int margin;
+
+	if (count > sizeof(buf))
+		return -EINVAL;
+	if (copy_from_user(buf, user, count))
+		return -EFAULT;
+	margin = esg_parse_measured_margin(buf, count);
+	if (margin < 0)
+		return margin;
+
+	mutex_lock(&esg_margin_lock);
+	esg = esg_margin_policy;
+	if (!esg) {
+		mutex_unlock(&esg_margin_lock);
+		return -ENODEV;
+	}
+	raw_spin_lock_irqsave(&esg->lock, flags);
+	esg->measured_margin = margin;
+	raw_spin_unlock_irqrestore(&esg->lock, flags);
+	mutex_unlock(&esg_margin_lock);
+	return count;
+}
+
+static const struct file_operations esg_margin_fops = {
+	.owner = THIS_MODULE,
+	.read = esg_margin_read,
+	.write = esg_margin_write,
+	.llseek = default_llseek,
+};
+
+static void esg_bind_margin_file(struct esg_policy *esg)
+{
+	u32 midr = per_cpu(cpu_data, esg->policy->cpu).reg_midr;
+
+	if ((midr & MIDR_CPU_MODEL_MASK) != MIDR_MEERKAT)
+		return;
+
+	mutex_lock(&esg_margin_lock);
+	if (IS_ERR_OR_NULL(esg_margin_file))
+		esg_margin_file = debugfs_create_file("energy_step_m3_measured_headroom",
+						     0600, NULL, NULL, &esg_margin_fops);
+	esg_margin_policy = esg;
+	mutex_unlock(&esg_margin_lock);
+}
+
+static void esg_unbind_margin_file(struct esg_policy *esg)
+{
+	mutex_lock(&esg_margin_lock);
+	if (esg_margin_policy == esg)
+		esg_margin_policy = NULL;
+	mutex_unlock(&esg_margin_lock);
+}
+#else
+static inline void esg_bind_margin_file(struct esg_policy *esg) { }
+static inline void esg_unbind_margin_file(struct esg_policy *esg) { }
+#endif
+
 static int esg_init(struct cpufreq_policy *policy)
 {
 	struct cpufreq_frequency_table *entry;
@@ -399,6 +505,7 @@ static int esg_init(struct cpufreq_policy *policy)
 
 	esg->count = count;
 	esg->policy = policy;
+	esg->measured_margin = ESG_DEFAULT_MEASURED_MARGIN;
 	esg->io_floor = max_t(unsigned int, 1,
 		div_u64((u64)esg->rates[0].freq * SCHED_CAPACITY_SCALE,
 			esg->rates[count - 1].freq));
@@ -408,6 +515,7 @@ static int esg_init(struct cpufreq_policy *policy)
 	INIT_WORK(&esg->model_work, esg_prepare_model);
 	cpufreq_deferred_init(&esg->deferred, policy, &esg->lock, &esg->work_lock, esg_resolve);
 	policy->governor_data = esg;
+	esg_bind_margin_file(esg);
 	return 0;
 }
 
@@ -465,6 +573,7 @@ static void esg_exit(struct cpufreq_policy *policy)
 {
 	struct esg_policy *esg = policy->governor_data;
 
+	esg_unbind_margin_file(esg);
 	policy->governor_data = NULL;
 	mutex_destroy(&esg->work_lock);
 	esg_free(esg);

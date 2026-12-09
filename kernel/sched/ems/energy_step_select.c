@@ -115,11 +115,11 @@ unsigned int esg_io_util(struct esg_io *io, u64 now, unsigned int floor, bool ad
 
 unsigned int esg_target_util(unsigned int measured, unsigned int part,
 			    unsigned int step, unsigned int io, unsigned int capacity,
-			    bool running, int boost)
+			    bool running, int boost, unsigned int measured_margin)
 {
 	int util;
 
-	measured = min(capacity, measured + measured * ESG_MARGIN / 100);
+	measured = min(capacity, measured + measured * measured_margin / 100);
 	if (!running)
 		measured = measured * ESG_NO_WORK / 100;
 	io = (io * capacity) >> SCHED_CAPACITY_SHIFT;
