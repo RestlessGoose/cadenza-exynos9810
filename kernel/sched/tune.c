@@ -674,6 +674,12 @@ int schedtune_prefer_idle(struct task_struct *p)
 	return prefer_idle;
 }
 
+static int kernel_prefer_perf_count(unsigned int sources)
+{
+	return !!(sources & BIT(KERNEL_PERF_TOUCH)) +
+	       !!(sources & BIT(KERNEL_PERF_UFC));
+}
+
 #ifdef CONFIG_SCHED_EMS
 static unsigned long kernel_perf_sources;
 
@@ -690,7 +696,7 @@ int kernel_prefer_perf(int grp_idx)
 	if ((unsigned int)grp_idx >= BOOSTGROUPS_COUNT)
 		return -EINVAL;
 
-	return hweight32(kernel_prefer_perf_sources(grp_idx));
+	return kernel_prefer_perf_count(kernel_prefer_perf_sources(grp_idx));
 }
 
 void set_kernel_prefer_perf(enum kernel_perf_source source, bool enable)
@@ -721,7 +727,7 @@ int schedtune_prefer_perf_sources(struct task_struct *p, unsigned int *sources)
 		*sources = kernel_sources | (prefer_perf > 0 ? SCHEDTUNE_PERF_USER : 0);
 	rcu_read_unlock();
 
-	return max(prefer_perf, (int)hweight32(kernel_sources));
+	return max(prefer_perf, kernel_prefer_perf_count(kernel_sources));
 }
 
 int schedtune_prefer_perf(struct task_struct *p)
