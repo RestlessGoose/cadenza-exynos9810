@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 typedef uint64_t u64;
 #define CONFIG_SCHED_EMS_PART 1
@@ -56,7 +58,7 @@ static unsigned int ems_legacy_demand(const struct ems_group *g, unsigned long r
 
 @energy_step_model.c@
 @energy_step_select.c@
-@PARSE_MARGIN@
+@PARSE_CALIBRATION@
 
 static void test_model(void)
 {
@@ -174,41 +176,41 @@ struct calibration_row {
 	unsigned int first[3];
 };
 
-/* HC12 admitted OPPs and measured-only entry thresholds (25%, 20%, 15%). */
+/* HC12 admitted OPPs, USS core power proxies (µW) and 25/20/15% entry thresholds. */
 static const struct calibration_row a55[] = {
-	{ { .freq = 208000, .capacity = 43 }, { 0, 0, 0 } },
-	{ { .freq = 299000, .capacity = 62 }, { 36, 37, 39 } },
-	{ { .freq = 455000, .capacity = 94 }, { 51, 53, 55 } },
-	{ { .freq = 598000, .capacity = 124 }, { 76, 80, 83 } },
-	{ { .freq = 715000, .capacity = 148 }, { 100, 105, 109 } },
-	{ { .freq = 832000, .capacity = 173 }, { 120, 125, 130 } },
-	{ { .freq = 949000, .capacity = 197 }, { 139, 145, 151 } },
-	{ { .freq = 1053000, .capacity = 219 }, { 159, 165, 173 } },
-	{ { .freq = 1248000, .capacity = 259 }, { 176, 183, 191 } },
-	{ { .freq = 1456000, .capacity = 303 }, { 208, 217, 227 } },
-	{ { .freq = 1690000, .capacity = 351 }, { 243, 253, 264 } },
-	{ { .freq = 1794000, .capacity = 373 }, { 282, 294, 307 } },
-	{ { .freq = 1950000, .capacity = 405 }, { 299, 311, 325 } },
-	{ { .freq = 2002000, .capacity = 416 }, { 325, 339, 354 } },
+	{ { .freq = 208000, .capacity = 43, .power = 5141 }, { 0, 0, 0 } },
+	{ { .freq = 299000, .capacity = 62, .power = 7588 }, { 36, 37, 39 } },
+	{ { .freq = 455000, .capacity = 94, .power = 12595 }, { 51, 53, 55 } },
+	{ { .freq = 598000, .capacity = 124, .power = 18903 }, { 76, 80, 83 } },
+	{ { .freq = 715000, .capacity = 148, .power = 24199 }, { 100, 105, 109 } },
+	{ { .freq = 832000, .capacity = 173, .power = 28891 }, { 120, 125, 130 } },
+	{ { .freq = 949000, .capacity = 197, .power = 33673 }, { 139, 145, 151 } },
+	{ { .freq = 1053000, .capacity = 219, .power = 38022 }, { 159, 165, 173 } },
+	{ { .freq = 1248000, .capacity = 259, .power = 46699 }, { 176, 183, 191 } },
+	{ { .freq = 1456000, .capacity = 303, .power = 72474 }, { 208, 217, 227 } },
+	{ { .freq = 1690000, .capacity = 351, .power = 99566 }, { 243, 253, 264 } },
+	{ { .freq = 1794000, .capacity = 373, .power = 112297 }, { 282, 294, 307 } },
+	{ { .freq = 1950000, .capacity = 405, .power = 142449 }, { 299, 311, 325 } },
+	{ { .freq = 2002000, .capacity = 416, .power = 155997 }, { 325, 339, 354 } },
 };
 
 static const struct calibration_row m3[] = {
-	{ { .freq = 598000, .capacity = 226 }, { 0, 0, 0 } },
-	{ { .freq = 650000, .capacity = 246 }, { 182, 190, 198 } },
-	{ { .freq = 741000, .capacity = 280 }, { 198, 206, 215 } },
-	{ { .freq = 858000, .capacity = 324 }, { 225, 235, 245 } },
-	{ { .freq = 962000, .capacity = 364 }, { 260, 271, 283 } },
-	{ { .freq = 1066000, .capacity = 403 }, { 292, 305, 318 } },
-	{ { .freq = 1170000, .capacity = 443 }, { 324, 337, 352 } },
-	{ { .freq = 1261000, .capacity = 477 }, { 355, 370, 386 } },
-	{ { .freq = 1469000, .capacity = 556 }, { 383, 399, 416 } },
-	{ { .freq = 1586000, .capacity = 600 }, { 446, 465, 485 } },
-	{ { .freq = 1690000, .capacity = 640 }, { 481, 501, 523 } },
-	{ { .freq = 1794000, .capacity = 679 }, { 512, 534, 557 } },
-	{ { .freq = 1924000, .capacity = 728 }, { 544, 567, 592 } },
-	{ { .freq = 2002000, .capacity = 758 }, { 584, 608, 634 } },
-	{ { .freq = 2106000, .capacity = 797 }, { 607, 632, 660 } },
-	{ { .freq = 2314000, .capacity = 876 }, { 639, 665, 694 } },
+	{ { .freq = 598000, .capacity = 226, .power = 109421 }, { 0, 0, 0 } },
+	{ { .freq = 650000, .capacity = 246, .power = 119387 }, { 182, 190, 198 } },
+	{ { .freq = 741000, .capacity = 280, .power = 138593 }, { 198, 206, 215 } },
+	{ { .freq = 858000, .capacity = 324, .power = 160021 }, { 225, 235, 245 } },
+	{ { .freq = 962000, .capacity = 364, .power = 175158 }, { 260, 271, 283 } },
+	{ { .freq = 1066000, .capacity = 403, .power = 209300 }, { 292, 305, 318 } },
+	{ { .freq = 1170000, .capacity = 443, .power = 225316 }, { 324, 337, 352 } },
+	{ { .freq = 1261000, .capacity = 477, .power = 249609 }, { 355, 370, 386 } },
+	{ { .freq = 1469000, .capacity = 556, .power = 340569 }, { 383, 399, 416 } },
+	{ { .freq = 1586000, .capacity = 600, .power = 456532 }, { 446, 465, 485 } },
+	{ { .freq = 1690000, .capacity = 640, .power = 493999 }, { 481, 501, 523 } },
+	{ { .freq = 1794000, .capacity = 679, .power = 544622 }, { 512, 534, 557 } },
+	{ { .freq = 1924000, .capacity = 728, .power = 663838 }, { 544, 567, 592 } },
+	{ { .freq = 2002000, .capacity = 758, .power = 711251 }, { 584, 608, 634 } },
+	{ { .freq = 2106000, .capacity = 797, .power = 888523 }, { 607, 632, 660 } },
+	{ { .freq = 2314000, .capacity = 876, .power = 1142207 }, { 639, 665, 694 } },
 };
 
 static void test_thresholds(const struct calibration_row *expected, unsigned int count)
@@ -240,22 +242,180 @@ static void test_thresholds(const struct calibration_row *expected, unsigned int
 	}
 }
 
+#define COUNT(array) (sizeof(array) / sizeof((array)[0]))
+
+struct activity_case {
+	const char *name;
+	unsigned int occupancy[7];
+	unsigned int demand_percent[7];
+	unsigned int running;
+	bool limited;
+};
+
+static const struct activity_case activity[] = {
+	{ "sustained", { 1024, 1024, 1024, 1024, 1024, 1024, 1024 }, {}, 0x7f },
+	{ "bursts", { 512, 0, 0, 1024, 0, 0, 0 }, { 20, 0, 0, 38 }, 0x09 },
+	{ "alternating", { 1024, 0, 1024, 0, 1024, 0, 1024 }, {}, 0x55 },
+	{ "moderate", { 640, 384, 640, 384, 640, 384, 640 }, { 20, 20, 20, 20, 20, 20, 20 }, 0x7f },
+	{ "limited", { 1024, 1024, 1024, 1024, 1024, 1024, 1024 }, {}, 0x7f, true },
+	{ "measured", { 1024, 1024, 1024, 1024, 1024, 1024, 1024 }, { 95, 95, 95, 95, 95, 95, 95 }, 0x7f },
+};
+
+/* Order is the control's four supported divisors. */
+struct step_expectation {
+	unsigned int power;
+	unsigned int sustained[7];
+	unsigned int alternating_mhz;
+	unsigned int moderate_mhz;
+};
+
+static const struct step_expectation a55_steps[] = {
+	{ 37714, { 715, 1690, 1950, 2002, 2002, 2002, 2002 }, 832, 832 },
+	{ 30171, { 598, 1690, 1950, 2002, 2002, 2002, 2002 }, 832, 832 },
+	{ 25142, { 598, 1248, 1690, 1950, 2002, 2002, 2002 }, 832, 832 },
+	{ 18857, { 455, 949, 1690, 1950, 2002, 2002, 2002 }, 598, 598 },
+};
+static const struct step_expectation m3_steps[] = {
+	{ 258196, { 858, 1586, 2106, 2314, 2314, 2314, 2314 }, 858, 858 },
+	{ 206557, { 741, 1586, 1924, 2106, 2314, 2314, 2314 }, 858, 858 },
+	{ 172131, { 741, 1469, 1794, 2106, 2314, 2314, 2314 }, 741, 741 },
+	{ 129098, { 650, 1261, 1586, 1924, 2106, 2314, 2314 }, 650, 650 },
+};
+
+static void test_progression(const char *cluster, const struct calibration_row *table,
+			     unsigned int count, const struct step_expectation *expect)
+{
+	static const unsigned int divisors[] = { 4, 5, 6, 8 };
+	struct esg_opp rows[count];
+	unsigned int capacity = table[count - 1].opp.capacity;
+	unsigned int top = table[count - 1].opp.freq;
+	bool report = getenv("ESG_TIMELINES") != NULL;
+
+	for (unsigned int i = 0; i < count; i++)
+		rows[i] = table[i].opp;
+
+	for (unsigned int d = 0; d < COUNT(divisors); d++) {
+		unsigned int power = esg_step_power(rows, count, divisors[d]);
+
+		for (unsigned int c = 0; c < COUNT(activity); c++) {
+			const struct activity_case *scenario = &activity[c];
+			struct ems_part_snapshot part = { .valid = true, .epoch = 1 };
+			struct esg_step step = {};
+
+			assert(power == expect[d].power);
+			if (report)
+				printf("%s %u %u %s", cluster, divisors[d], power, scenario->name);
+			for (unsigned int i = 0; i < COUNT(scenario->occupancy); i++) {
+				unsigned int floor = scenario->limited && i == 3 ? rows[count / 3].freq : 0;
+				unsigned int cap = scenario->limited && (i == 2 || i == 3) ?
+					rows[count / 2].freq : top;
+				unsigned int measured = capacity * scenario->demand_percent[i] / 100;
+				unsigned int util, merged, step_opp, target;
+				struct esg_range range;
+
+				assert(esg_range(rows, count, floor, cap, false, &range));
+				part.history[1] = part.history[0];
+				part.history[0] = scenario->occupancy[i];
+				part.running = scenario->running & (1U << i);
+				part.generation = part.completed = i + 1;
+				util = esg_step_util(rows, &range, &step, &part, top,
+						     capacity, power, ESG_DEFAULT_PATIENT_WINDOWS);
+				merged = esg_target_util(measured, 0, util, 0, capacity, part.running,
+							 0, ESG_DEFAULT_MEASURED_MARGIN);
+				step_opp = rows[esg_ceil(rows, &range, (u64)util * top / capacity)].freq;
+				target = rows[esg_ceil(rows, &range, (u64)merged * top / capacity)].freq;
+				assert(target >= step_opp && target <= cap && target >= floor);
+				if (!part.running)
+					assert(!util);
+				if (!strcmp(scenario->name, "sustained"))
+					assert(step_opp / 1000 == expect[d].sustained[i]);
+				if (!strcmp(scenario->name, "measured"))
+					assert(target == top);
+				if (i + 1 == COUNT(scenario->occupancy)) {
+					if (!strcmp(scenario->name, "moderate"))
+						assert(target / 1000 == expect[d].moderate_mhz);
+					if (!strcmp(scenario->name, "alternating"))
+						assert(target / 1000 == expect[d].alternating_mhz);
+				}
+				if (report)
+					printf(" %u/%u", util ? step_opp / 1000 : 0, target / 1000);
+			}
+			if (report)
+				putchar('\n');
+		}
+	}
+}
+
+static void test_parameter_cache(void)
+{
+	const struct esg_opp rows[] = {
+		{ 100, 100, 20 }, { 200, 200, 70 }, { 300, 300, 200 }, { 400, 400, 280 },
+	};
+	struct esg_range range;
+	struct ems_part_snapshot part = {
+		.valid = true, .running = true, .epoch = 1, .generation = 2,
+		.completed = 2, .history = { 1024, 950 },
+	};
+	struct esg_step step = {};
+	unsigned int fast = esg_step_power(rows, COUNT(rows), 4);
+	unsigned int slow = esg_step_power(rows, COUNT(rows), 8);
+	unsigned int count = divisions;
+
+	assert(fast == 65 && slow == 32);
+	assert(esg_range(rows, COUNT(rows), 0, 400, false, &range));
+	assert(esg_step_util(rows, &range, &step, &part, 400, 400, fast, 0) == 289);
+	assert(!esg_step_util(rows, &range, &step, &part, 400, 400, fast, 2));
+	assert(esg_step_util(rows, &range, &step, &part, 400, 400, fast, 1) == 289);
+	assert(!esg_step_util(rows, &range, &step, &part, 400, 400, slow, 2));
+	assert(step.util == 192 && step.previous == 0 && divisions == count + 2);
+
+	part.generation++;
+	part.history[1] = part.history[0];
+	assert(esg_step_util(rows, &range, &step, &part, 400, 400, slow, 2) == 300);
+	assert(step.previous == 192);
+	assert(esg_range(rows, COUNT(rows), 0, 200, false, &range));
+	assert(esg_step_util(rows, &range, &step, &part, 400, 400, fast, 2) == 200);
+	assert(step.previous == 192);
+	assert(esg_range(rows, COUNT(rows), 0, 400, false, &range));
+	assert(esg_step_util(rows, &range, &step, &part, 400, 400, slow, 2) == 300);
+	assert(step.previous == 192);
+	part.epoch++;
+	part.completed = 1;
+	part.generation = 1;
+	part.history[1] = 0;
+	assert(!esg_step_util(rows, &range, &step, &part, 400, 400, slow, 2));
+	assert(esg_step_util(rows, &range, &step, &part, 400, 400, slow, 1) == 100);
+	assert(step.previous == 0);
+	puts("PASS parameter and range cache keys, patient boundaries and PART epochs");
+}
+
 static void test_calibration(void)
 {
 	assert(ESG_DEFAULT_MEASURED_MARGIN == 25);
+	assert(ESG_DEFAULT_STEP_DIVISOR == 4 && ESG_DEFAULT_PATIENT_WINDOWS == 0);
+	assert(esg_parse_calibration(ESG_STEP_DIVISOR, "4", 1) == 4);
+	assert(esg_parse_calibration(ESG_STEP_DIVISOR, "5\n", 2) == 5);
+	assert(esg_parse_calibration(ESG_STEP_DIVISOR, "6", 1) == 6);
+	assert(esg_parse_calibration(ESG_STEP_DIVISOR, "8", 1) == 8);
+	assert(esg_parse_calibration(ESG_STEP_DIVISOR, "7", 1) == -EINVAL);
+	assert(esg_parse_calibration(ESG_STEP_DIVISOR, "04", 2) == -EINVAL);
+	assert(esg_parse_calibration(ESG_PATIENT_WINDOWS, "0", 1) == 0);
+	assert(esg_parse_calibration(ESG_PATIENT_WINDOWS, "1", 1) == 1);
+	assert(esg_parse_calibration(ESG_PATIENT_WINDOWS, "2\n", 2) == 2);
+	assert(esg_parse_calibration(ESG_PATIENT_WINDOWS, "3", 1) == -EINVAL);
 	test_thresholds(a55, sizeof(a55) / sizeof(a55[0]));
 	test_thresholds(m3, sizeof(m3) / sizeof(m3[0]));
 
-	assert(esg_parse_measured_margin("15", 2) == 15);
-	assert(esg_parse_measured_margin("20\n", 3) == 20);
-	assert(esg_parse_measured_margin("25", 2) == 25);
-	assert(esg_parse_measured_margin("", 0) == -EINVAL);
-	assert(esg_parse_measured_margin("21", 2) == -EINVAL);
-	assert(esg_parse_measured_margin("30", 2) == -EINVAL);
-	assert(esg_parse_measured_margin("-5", 2) == -EINVAL);
-	assert(esg_parse_measured_margin("25 ", 3) == -EINVAL);
-	assert(esg_parse_measured_margin("25\0", 3) == -EINVAL);
-	assert(esg_parse_measured_margin("25\n0", 4) == -EINVAL);
+	assert(esg_parse_calibration(ESG_MEASURED_MARGIN, "15", 2) == 15);
+	assert(esg_parse_calibration(ESG_MEASURED_MARGIN, "20\n", 3) == 20);
+	assert(esg_parse_calibration(ESG_MEASURED_MARGIN, "25", 2) == 25);
+	assert(esg_parse_calibration(ESG_MEASURED_MARGIN, "", 0) == -EINVAL);
+	assert(esg_parse_calibration(ESG_MEASURED_MARGIN, "21", 2) == -EINVAL);
+	assert(esg_parse_calibration(ESG_MEASURED_MARGIN, "30", 2) == -EINVAL);
+	assert(esg_parse_calibration(ESG_MEASURED_MARGIN, "-5", 2) == -EINVAL);
+	assert(esg_parse_calibration(ESG_MEASURED_MARGIN, "25 ", 3) == -EINVAL);
+	assert(esg_parse_calibration(ESG_MEASURED_MARGIN, "25\0", 3) == -EINVAL);
+	assert(esg_parse_calibration(ESG_MEASURED_MARGIN, "25\n0", 4) == -EINVAL);
 	assert(esg_target_util(100, 0, 0, 0, 400, true, 25, 20) == 190);
 	assert(esg_target_util(100, 0, 0, 0, 400, true, -20, 15) == 92);
 	assert(esg_target_util(400, 0, 0, 0, 400, true, 25, 20) == 400);
@@ -269,5 +429,9 @@ int main(void)
 	test_step();
 	test_demand();
 	test_calibration();
+	test_parameter_cache();
+	test_progression("A55", a55, COUNT(a55), a55_steps);
+	test_progression("M3", m3, COUNT(m3), m3_steps);
+	puts("PASS HC12 divisor progressions, constrained OPPs and measured dominance");
 	return 0;
 }

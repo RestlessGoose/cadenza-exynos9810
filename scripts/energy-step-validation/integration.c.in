@@ -127,20 +127,24 @@ int esg_map_power(const struct ems_group *g, const struct esg_opp *rates,
 #define DEFINE_MUTEX(name) struct mutex name
 #define IS_ERR_OR_NULL(p) (!(p))
 #define MIDR_CPU_MODEL_MASK 0xff0ffff0U
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+#define MIDR_CORTEX_A55 0x410fd050U
 #define MIDR_MEERKAT 0x530f0020U
 typedef uint32_t u32;
 
 #define per_cpu(var, cpu) (var[cpu])
 static struct { u32 reg_midr; } cpu_data[] = {{0x410fd051}, {0x531f0020}};
 struct dentry { int unused; };
-struct file { int unused; };
-static const int esg_margin_fops;
+struct inode { void *i_private; };
+struct file { struct inode inode; };
+#define file_inode(f) (&(f)->inode)
+static const int esg_calibration_fops;
 static struct dentry *debugfs_create_file(const char *name, int mode,
 					 void *parent, void *data, const int *ops)
 {
 	static struct dentry entry;
 
-	assert(strcmp(name, "energy_step_m3_measured_headroom") == 0 && mode == 0600);
+	assert(strncmp(name, "energy_step_", 12) == 0 && mode == 0600 && data);
 	return &entry;
 }
 static size_t copy_from_user(char *out, const char *in, size_t count)
@@ -151,7 +155,7 @@ static size_t copy_from_user(char *out, const char *in, size_t count)
 	return 0;
 }
 
-@MARGIN_CONTROL@
+@CALIBRATION_CONTROLS@
 
 static struct esg_opp rates[] = {{300}, {500}, {800}};
 static struct esg_opp calibrated[3];
@@ -166,7 +170,11 @@ static void governor_setup(void)
 	governor = (struct esg_policy) {
 		.policy = &policy, .rates = rates, .calibrated = calibrated,
 		.count = 3, .samples = samples, .reference = 1024, .io_floor = 512,
-		.measured_margin = ESG_DEFAULT_MEASURED_MARGIN,
+		.calibration = {
+			[ESG_MEASURED_MARGIN] = ESG_DEFAULT_MEASURED_MARGIN,
+			[ESG_STEP_DIVISOR] = ESG_DEFAULT_STEP_DIVISOR,
+			[ESG_PATIENT_WINDOWS] = ESG_DEFAULT_PATIENT_WINDOWS,
+		},
 	};
 	samples[0] = (struct esg_cpu) { .esg = &governor, .cpu = 0 };
 	samples[1] = (struct esg_cpu) { .esg = &governor, .cpu = 1 };
@@ -176,6 +184,7 @@ static void governor_setup(void)
 	floor_freq = 300;
 	ceiling_freq = 800;
 	selections = 0;
+	policy.cpu = 0;
 	policy.cpus = policy.related_cpus = 2;
 	policy.governor_data = &governor;
 	tested = &governor.deferred;
@@ -188,20 +197,25 @@ static void governor_setup(void)
 	raw_spin_unlock_irqrestore(tested->state_lock, flags);
 }
 
-static void publish(unsigned int cpu, unsigned int util, bool running)
+static void publish_part(unsigned int cpu, unsigned int util, struct ems_part_snapshot part)
 {
 	unsigned long flags;
 
 	raw_spin_lock_irqsave(tested->state_lock, flags);
-	samples[cpu].part = (struct ems_part_snapshot) {
-		.running = running, .valid = true, .stamp = now,
-	};
+	samples[cpu].part = part;
 	samples[cpu].demand.measured = util;
 	governor.have_samples = true;
 	if (esg_refresh_range(&governor))
 		cpufreq_deferred_invalidate(tested);
 	esg_request(&governor, now);
 	raw_spin_unlock_irqrestore(tested->state_lock, flags);
+}
+
+static void publish(unsigned int cpu, unsigned int util, bool running)
+{
+	publish_part(cpu, util, (struct ems_part_snapshot) {
+		.running = running, .valid = true, .stamp = now,
+	});
 }
 
 static void adopt_during_driver(void)
@@ -343,7 +357,7 @@ static void test_selection_gate(void)
 
 	/* New deadline urgency still bypasses the front gate with a reduced margin. */
 	governor_setup();
-	governor.measured_margin = 15;
+	governor.calibration[ESG_MEASURED_MARGIN] = 15;
 	sample_from_rq();
 	now += MS;
 	sample_from_rq_flags(SCHED_CPUFREQ_DL);
@@ -357,7 +371,10 @@ static void test_fallback_reference(void)
 	governor_setup();
 	esg_stop(&policy);
 	model_ready = false;
-	governor.measured_margin = 20;
+	governor.calibration[ESG_MEASURED_MARGIN] = 20;
+	esg_set_calibration(&governor, ESG_STEP_DIVISOR, 8);
+	esg_set_calibration(&governor, ESG_PATIENT_WINDOWS, 2);
+	assert(!governor.step_power && !tested->armed);
 	policy.cpuinfo.capacity_ref_freq = 1000;
 	ceiling_freq = 500;
 	assert(!esg_start(&policy));
@@ -374,40 +391,151 @@ static void test_fallback_reference(void)
 	governor.model_work.queued = false;
 	governor.model_work.function(&governor.model_work);
 	assert(governor.group == &model && governor.reference == 900);
-	assert(governor.measured_margin == 20);
+	assert(governor.calibration[ESG_MEASURED_MARGIN] == 20);
+	assert(governor.step_power == 25 && governor.calibration[ESG_PATIENT_WINDOWS] == 2);
 	esg_stop(&policy);
 	puts("PASS generic reference is stable across capped starts and replaced on model adoption");
 }
 
-static void test_margin_control(void)
+static ssize_t write_calibration(enum esg_cluster cluster, enum esg_calibration setting,
+				  const char *value, size_t count)
+{
+	for (unsigned int i = 0; i < ARRAY_SIZE(esg_calibration_files); i++) {
+		struct esg_cal_file *control = &esg_calibration_files[i];
+		struct file file = { .inode.i_private = control };
+
+		if (control->cluster == cluster && control->setting == setting)
+			return esg_calibration_write(&file, value, count, NULL);
+	}
+	return -ENOENT;
+}
+
+static void test_calibration_controls(void)
+{
+	struct cpufreq_policy little_policy = { .cpu = 0 };
+	struct esg_policy little = { .policy = &little_policy };
+	struct esg_policy *big = &governor;
+
+	governor_setup();
+	esg_bind_calibration_files(&little);
+	assert(write_calibration(ESG_M3, ESG_MEASURED_MARGIN, "15", 2) == -ENODEV);
+	assert(write_calibration(ESG_A55, ESG_MEASURED_MARGIN, "25", 2) == -ENOENT);
+	assert(write_calibration(ESG_A55, ESG_STEP_DIVISOR, "5", 1) == 1);
+	assert(little.calibration[ESG_STEP_DIVISOR] == 5);
+
+	policy.cpu = 1;
+	esg_bind_calibration_files(big);
+	assert(write_calibration(ESG_M3, ESG_MEASURED_MARGIN, "20\n", 3) == 3);
+	assert(write_calibration(ESG_M3, ESG_STEP_DIVISOR, "8", 1) == 1);
+	assert(write_calibration(ESG_M3, ESG_PATIENT_WINDOWS, "2", 1) == 1);
+	assert(big->calibration[ESG_MEASURED_MARGIN] == 20 && !tested->timer.at);
+	assert(little.calibration[ESG_STEP_DIVISOR] == 5);
+	assert(write_calibration(ESG_M3, ESG_STEP_DIVISOR, "7", 1) == -EINVAL);
+	assert(write_calibration(ESG_M3, ESG_PATIENT_WINDOWS, "3", 1) == -EINVAL);
+	assert(write_calibration(ESG_M3, ESG_MEASURED_MARGIN, "25 ", 3) == -EINVAL);
+	assert(write_calibration(ESG_M3, ESG_MEASURED_MARGIN, "20\n1", 4) == -EINVAL);
+	assert(write_calibration(ESG_M3, ESG_MEASURED_MARGIN, NULL, 2) == -EFAULT);
+
+	esg_stop(&policy);
+	policy.cpus = 1; /* Partial policy offline, keeping its related mask. */
+	assert(!esg_start(&policy));
+	assert(big->calibration[ESG_MEASURED_MARGIN] == 20);
+	assert(big->calibration[ESG_STEP_DIVISOR] == 8);
+	assert(big->calibration[ESG_PATIENT_WINDOWS] == 2);
+	esg_stop(&policy);
+	assert(write_calibration(ESG_M3, ESG_STEP_DIVISOR, "6", 1) == 1);
+	assert(!tested->armed && !tested->timer.at);
+	policy.cpus = 2; /* Representative CPU may also change within the cluster. */
+	assert(!esg_start(&policy));
+	assert(big->calibration[ESG_STEP_DIVISOR] == 6 && !samples[1].step.valid);
+	esg_stop(&policy);
+	esg_unbind_calibration_files(big);
+	assert(write_calibration(ESG_M3, ESG_STEP_DIVISOR, "4", 1) == -ENODEV);
+	assert(write_calibration(ESG_A55, ESG_PATIENT_WINDOWS, "1", 1) == 1);
+	esg_unbind_calibration_files(&little);
+	governor_setup();
+	policy.cpu = 1;
+	esg_bind_calibration_files(big);
+	assert(big->calibration[ESG_MEASURED_MARGIN] == 25);
+	assert(big->calibration[ESG_STEP_DIVISOR] == 4);
+	assert(big->calibration[ESG_PATIENT_WINDOWS] == 0);
+	esg_unbind_calibration_files(big);
+	puts("PASS per-domain controls, write rejection, stop/start and simulated hotplug");
+}
+
+static void set_slow_during_driver(void)
+{
+	esg_set_calibration(&governor, ESG_STEP_DIVISOR, 8);
+	during_driver = NULL;
+}
+
+static void test_step_control_requests(void)
+{
+	struct ems_part_snapshot part = {
+		.valid = true, .running = true, .epoch = 1, .generation = 2,
+		.completed = 2, .history = {1024, 900},
+	};
+
+	for (unsigned int in_flight = 0; in_flight < 2; in_flight++) {
+		governor_setup();
+		governor.group = &model;
+		governor.reference = 900;
+		model_valid = true;
+		assert(!esg_map_power(&model, rates, calibrated, 3));
+		calibrated[1].power = 140;
+		governor.step_power = esg_step_power(calibrated, 3, 4);
+
+		part.stamp = now;
+		publish_part(0, 0, part);
+		assert(tested->requested == 800 && tested->timer.at);
+		expire();
+		assert(tested->work.queued);
+		if (in_flight)
+			during_driver = set_slow_during_driver;
+		else
+			esg_set_calibration(&governor, ESG_STEP_DIVISOR, 8);
+		run_queued();
+		assert(!tested->requested);
+		assert(calls == in_flight && tested->timer.at >= part.stamp + ESG_INTERVAL_NS);
+		service();
+		if (in_flight) {
+			assert(policy.cur == 800 && tested->requested == 500);
+			assert(tested->timer.at == part.stamp + 19 * MS);
+			service();
+		}
+		assert(calls == 1 + in_flight && last == 500 && policy.cur == 500);
+		assert(samples[0].step.generation == 2 && samples[0].step.previous == 0);
+		assert(governor.step_power == 25 && governor.reference == 900);
+	}
+	puts("PASS queued replacement, same-window recalculation and in-flight reconciliation");
+}
+
+static void test_patient_control_requests(void)
 {
 	governor_setup();
-	policy.cpu = 0;
-	esg_bind_margin_file(&governor);
-	assert(esg_margin_write(NULL, "15", 2, NULL) == -ENODEV);
-	assert(governor.measured_margin == 25);
+	governor.group = &model;
+	governor.reference = 900;
+	model_valid = true;
+	assert(!esg_map_power(&model, rates, calibrated, 3));
+	calibrated[1].power = 140;
+	governor.step_power = esg_step_power(calibrated, 3, 4);
 
-	policy.cpu = 1;
-	esg_bind_margin_file(&governor);
-	assert(esg_margin_write(NULL, "20\n", 3, NULL) == 3);
-	assert(governor.measured_margin == 20 && !tested->timer.at);
-	assert(esg_margin_write(NULL, "25 ", 3, NULL) == -EINVAL);
-	assert(esg_margin_write(NULL, "20\n1", 4, NULL) == -EINVAL);
-	assert(esg_margin_write(NULL, NULL, 2, NULL) == -EFAULT);
-	assert(governor.measured_margin == 20);
+	publish_part(0, 0, (struct ems_part_snapshot) {
+		.valid = true, .running = true, .stamp = now, .epoch = 1,
+		.generation = 2, .completed = 2, .history = {1024, 950},
+	});
+	assert(tested->requested == 800);
+	esg_set_calibration(&governor, ESG_PATIENT_WINDOWS, 2);
+	expire(); /* The original timer fires early and arms the later recheck. */
+	assert(!tested->work.queued && tested->timer.at == now + ESG_INTERVAL_NS);
+	service();
+	assert(tested->requested == 300 && !calls);
+	assert(samples[0].step.util && samples[0].step.previous == 0);
 
-	esg_stop(&policy);
-	assert(!esg_start(&policy));
-	assert(governor.measured_margin == 20);
-	esg_stop(&policy);
-	esg_unbind_margin_file(&governor);
-	assert(esg_margin_write(NULL, "25", 2, NULL) == -ENODEV);
-	governor_setup();
-	policy.cpu = 1;
-	esg_bind_margin_file(&governor);
-	assert(governor.measured_margin == 25);
-	esg_unbind_margin_file(&governor);
-	puts("PASS M3-only binding, debugfs write rejection and calibration lifetime");
+	esg_set_calibration(&governor, ESG_PATIENT_WINDOWS, 1);
+	service();
+	assert(last == 800 && calls == 1 && samples[0].step.previous == 0);
+	puts("PASS patient writes gate and restore the same cached recurrence vote");
 }
 
 static void test_margin_selection(void)
@@ -426,7 +554,7 @@ static void test_margin_selection(void)
 		publish(0, pass ? 460 : 525, true);
 		assert(tested->requested == 800);
 
-		governor.measured_margin = 20;
+		governor.calibration[ESG_MEASURED_MARGIN] = 20;
 		now += ESG_INTERVAL_NS;
 		publish(0, pass ? 460 : 525, true);
 		assert(tested->requested == 500);
@@ -547,6 +675,8 @@ static void test_governor(void)
 	test_model_irq_handoff();
 	test_selection_gate();
 	test_fallback_reference();
-	test_margin_control();
+	test_calibration_controls();
+	test_step_control_requests();
+	test_patient_control_requests();
 	test_margin_selection();
 }
