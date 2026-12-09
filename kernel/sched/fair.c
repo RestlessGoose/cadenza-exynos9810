@@ -8132,8 +8132,6 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 	 * 3) running (obviously), or
 	 * 4) are cache-hot on their current CPU.
 	 */
-	if (env->ems && !ems_native_can_migrate(p, env->src_cpu, env->dst_cpu))
-		return 0;
 #ifdef CONFIG_CGROUP_SCHEDTUNE
 	if (!env->ems && smaller_cpu_capacity(env->dst_cpu, env->src_cpu) &&
 	    schedtune_prefer_perf(p))
@@ -8180,6 +8178,10 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 		schedstat_inc(p->se.statistics.nr_failed_migrations_running);
 		return 0;
 	}
+
+	if (env->ems && !ems_native_can_migrate(p, env->src_cpu, env->dst_cpu,
+					       env->ems_misfit_push))
+		return 0;
 
 	/*
 	 * Aggressive migration if:

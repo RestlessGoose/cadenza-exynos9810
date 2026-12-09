@@ -480,15 +480,16 @@ enum ems_misfit_result ems_native_misfit(struct task_struct *p, int src, int dst
 			return EMS_MISFIT_UNKNOWN;
 	}
 
+	/* The ongoing task has a live PELT signal even without a completed activation. */
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	if (ems_group_calibrated(from)) {
-		struct ems_class_util task = ems_task_class_demand(from, p);
+		struct ems_class_util task = ems_read_class_util(&p->se.avg.ems_running);
 
 		src_task = ems_opp_uss_util(from, &source.range, task);
 		dst_task = to ? ems_opp_uss_util(to, &destination.range, task) : 0;
 	} else
 #endif
-		src_task = dst_task = ems_wake_task_util(p);
+		src_task = dst_task = ems_task_util(p);
 
 	src_fair = ems_cpu_budget(from, cpu_rq(src), &source.range, 0).fair;
 	misfit = src_task > src_fair;
@@ -505,14 +506,15 @@ enum ems_misfit_result ems_native_misfit(struct task_struct *p, int src, int dst
 }
 
 /* Called only for optional fair balancing with the source rq already locked. */
-bool ems_native_can_migrate(struct task_struct *p, int src, int dst)
+bool ems_native_can_migrate(struct task_struct *p, int src, int dst, bool misfit_push)
 {
 	const struct ems_model *model = ems_model_get();
 	const struct ems_group *from, *to;
 	struct rq *rq = cpu_rq(src);
 	struct ems_cpu_limits source, destination;
-	unsigned int task = ems_task_util(p), src_fair, dst_fair;
-	unsigned long util;
+	unsigned int task, src_task, dst_task, src_fair, dst_fair;
+	unsigned long src_util, dst_util;
+	bool allowed;
 
 	if (!model)
 		return true;
@@ -520,38 +522,50 @@ bool ems_native_can_migrate(struct task_struct *p, int src, int dst)
 	to = ems_group_for_cpu(model, dst);
 	if (!from || !to || from == to ||
 	    ems_task_capacity(from, p, NULL, ems_max_capacity(from)) <=
-	    ems_task_capacity(to, p, NULL, ems_max_capacity(to)) ||
-	    !schedtune_ontime_enabled(p) || from->ontime.mode == EMS_ONTIME_DISABLED)
+	    ems_task_capacity(to, p, NULL, ems_max_capacity(to)))
 		return true;
 #ifdef CONFIG_CGROUP_SCHEDTUNE
 	if (schedtune_prefer_perf(p) > 0)
 		return false;
 #endif
+	/* The stopper revalidates live misfit relief separately. */
+	if (misfit_push || !schedtune_ontime_enabled(p) ||
+	    from->ontime.mode == EMS_ONTIME_DISABLED)
+		return true;
+
 	/* Missing or changing limits must not veto optional balancing. */
 	if (!ems_read_cpu_limits(from, src, &source) ||
 	    !ems_read_cpu_limits(to, dst, &destination))
 		return true;
-	src_fair = ems_cpu_budget(from, rq, &source.range, 0).fair;
+
+	task = ems_task_util(p);
+	dst_task = ems_reachable_task_util(to, &destination.range, p, task);
 	dst_fair = ems_cpu_budget(to, cpu_rq(dst), &destination.range, 0).fair;
-	util = ems_cfs_util(from, src, NULL, 0, false, &source.range);
+	/* Idle queues have no runnable CFS work, even if their PELT retains history. */
+	dst_util = idle_cpu(dst) ? 0 : ems_cfs_util(to, dst, NULL, 0, false,
+						  &destination.range);
+	if (!ems_native_fit(dst_task, dst_util, dst_fair)) {
+		allowed = false;
+	} else {
+		src_task = ems_reachable_task_util(from, &source.range, p, task);
+		src_fair = ems_cpu_budget(from, rq, &source.range, 0).fair;
+		src_util = ems_cfs_util(from, src, NULL, 0, false, &source.range);
 
-	if (from->ontime.mode == EMS_ONTIME_OVERRIDE) {
-		unsigned int class = ems_task_class(from, p);
-		unsigned int runnable = ems_task_runnable_group(from, NULL, p);
-		unsigned int running = ems_reachable_task_util(from, &source.range, p, task);
+		if (from->ontime.mode == EMS_ONTIME_OVERRIDE) {
+			unsigned int class = ems_task_class(from, p);
+			unsigned int runnable = ems_task_runnable_group(from, NULL, p);
 
-		return !ems_ontime_boundary(runnable, ems_max_capacity(from),
-					    from->ontime.lower[class]) ||
-		       (rq->cfs.h_nr_running > 1 &&
-			!ems_ontime_covered(util, src_fair, from->ontime.coverage) &&
-			running < (util >> 1)) ||
-		       !ems_cpu_limits_valid(from, src, &source);
+			allowed = !ems_ontime_boundary(runnable, ems_max_capacity(from),
+						       from->ontime.lower[class]) ||
+				  (rq->cfs.h_nr_running > 1 &&
+				   !ems_ontime_covered(src_util, src_fair, from->ontime.coverage) &&
+				   src_task < (src_util >> 1));
+		} else {
+			allowed = ems_ontime_allow_demote_between(src_task, dst_task + dst_util,
+					dst_fair, model->ontime_down_pct, rq->cfs.h_nr_running,
+					src_util, src_fair);
+		}
 	}
-
-	return ems_ontime_allow_demote_between(
-			ems_reachable_task_util(from, &source.range, p, task),
-			ems_reachable_task_util(to, &destination.range, p, task),
-			dst_fair, model->ontime_down_pct, rq->cfs.h_nr_running, util, src_fair) ||
-	       !ems_cpu_limits_valid(from, src, &source) ||
+	return allowed || !ems_cpu_limits_valid(from, src, &source) ||
 	       !ems_cpu_limits_valid(to, dst, &destination);
 }

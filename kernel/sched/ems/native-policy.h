@@ -67,7 +67,7 @@ static inline bool ems_rt_lighter(unsigned long util, unsigned long cap,
 }
 
 static inline bool ems_ontime_allow_demote_between(unsigned int src_task,
-						   unsigned int dst_task,
+						   unsigned int dst_demand,
 						   unsigned int dst_fair,
 						   unsigned int down_pct,
 						   unsigned int queued,
@@ -75,7 +75,7 @@ static inline bool ems_ontime_allow_demote_between(unsigned int src_task,
 						   unsigned int src_fair)
 {
 	/* Callers have already declined unavailable OPP snapshots. */
-	if (!dst_task || dst_task * 100U < dst_fair * down_pct)
+	if (!dst_demand || dst_demand * 100U < dst_fair * down_pct)
 		return true;
 
 	/* Preserve the donor's source contention escape in source units. */
