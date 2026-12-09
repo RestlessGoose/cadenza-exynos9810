@@ -312,8 +312,11 @@ static void check_legacy_shortlist(void)
 	struct ems_candidate idle = { .cpu = 0, .added = {{3, 0}}, .load_slot = 0 };
 	struct ems_candidate busy = { .cpu = 1, .added = {{3, 0}}, .load_slot = 1 };
 	struct ems_class_util idle_projected = {{5, 29}}, busy_projected = {{50, 0}};
+	struct ems_placement_guard guard = { .group = group };
+	struct ems_wake wake = { .best.cpu = -1, .prev_cpu = -1 };
 	s64 idle_gain, busy_gain;
 	u64 base;
+	unsigned int state;
 
 	/* The old shortlist chose the lower scalar total at the ceiling. */
 	assert(ems_opp_uss_util(group, &range, idle_projected) <
@@ -323,9 +326,14 @@ static void check_legacy_shortlist(void)
 	assert(ems_energy_class_add_state(group, &range, &idle_projected) == 1);
 	assert(ems_energy_class_add_state(group, &range, &busy_projected) == 0);
 	base = ems_group_energy(group, range.first, &load);
-	idle_gain = ems_placement_gain(group, &range, load, &idle, base);
-	busy_gain = ems_placement_gain(group, &range, load, &busy, base);
+	idle_gain = ems_placement_gain(group, &range, load, &idle, base, &state);
+	assert(state == 1);
+	busy_gain = ems_placement_gain(group, &range, load, &busy, base, &state);
+	assert(state == 0);
 	assert(busy_gain < idle_gain);
+	idle.idle = true;
+	ems_test_candidate(&wake, group, &range, &load, base, &guard, &idle, true);
+	assert(!idle.reuses_group); /* Idle CPU would raise its busy cluster's OPP. */
 	printf("Old idle CPU0: 900 MHz, delta %lld. New busy CPU1: 300 MHz, delta %lld.\n",
 	       (long long)idle_gain, (long long)busy_gain);
 }
@@ -408,6 +416,73 @@ static void test_shared_activity(void)
 	rq[5].fair.value[EMS_USS] = 220;
 	rq[5].nr_running = 2;
 	assert(select_cpu(&p).cpu == 4);
+}
+
+static void test_soft_sparing(void)
+{
+	struct cpuidle_state shallow = { 1 }, deep = { 10 };
+	struct task_struct p = { .cpu = 6, .allowed = { 0x11 }, .demand = {{10, 0}} };
+	struct ems_opp saved_a55 = a55[0], saved_m3 = m3[0];
+	const char *policy = NULL;
+	struct ems_placement_result result;
+
+	setup();
+	rq[0].idle = rq[4].idle = &shallow;
+	/* Exact Q10 tie: A55 204 * (42 + 4), M3 46 * 204 with shared duty full. */
+	a55[0].class_core_power[EMS_USS] = 42;
+	a55[0].class_shared_power = 4;
+	m3[0].class_core_power[EMS_USS] = 204;
+	rq[5].fair.value[EMS_USS] = 220;
+	assert(select_cpu(&p).cpu == 0); /* Blocked history alone never qualifies. */
+	rq[5].nr_running = 1;
+	assert(select_cpu(&p).cpu == 4); /* Old numeric tie picked CPU0. */
+	rq[4].idle = &deep;
+	assert(select_cpu(&p).cpu == 0);
+	rq[4].idle = NULL;
+	assert(select_cpu(&p).cpu == 0);
+	rq[4].idle = &shallow;
+
+	p.cpu = 0; /* Recurring wakes preserve an already fitting previous CPU. */
+	assert(select_cpu(&p).cpu == 0);
+	p.cpu = 6;
+	m3[0].class_core_power[EMS_USS]++;
+	assert(select_cpu(&p).cpu == 0); /* Spreading is cheaper. */
+	m3[0].class_core_power[EMS_USS]--;
+
+	/* The runnable-group preference never overrides reservations or affinity. */
+	rq[4].rt = 100;
+	rq[4].dl = 110;
+	cap[4] = cap[5] = cap[6] = cap[7] = 598000;
+	assert(select_cpu(&p).cpu == 0);
+	rq[4].rt = rq[4].dl = 0;
+	p.allowed.bits = 1;
+	assert(select_cpu(&p).cpu == 0);
+	p.allowed.bits = 0x10;
+	assert(select_cpu(&p).cpu == 4);
+	p.allowed.bits = 0x11;
+
+	/* Increasing parallel demand can use the previously idle group immediately. */
+	rq[4].fair.value[EMS_USS] = 215;
+	rq[4].nr_running = 2;
+	p.demand.value[EMS_SSE] = 1;
+	assert(select_cpu(&p).cpu == 0);
+	rq[4].fair.value[EMS_USS] = 0;
+	rq[4].nr_running = 0;
+	cap[0] = cap[1] = cap[2] = cap[3] = 300000;
+	p.demand = (struct ems_class_util) {{20, 21}};
+	result = select_cpu(&p);
+	assert(result.cpu == 4); /* Immediate promotion when capped A55 cannot fit. */
+
+	p.demand = (struct ems_class_util) {{10, 0}};
+	m3[0].class_core_power[EMS_USS]++;
+	assert(select_cpu(&p).cpu == 0);
+	performance_cpu = 4;
+	p.pref = 1;
+	assert(ems_native_select(&p, p.cpu, false, &sd, model, &policy) == 4 && *policy == 'p');
+	performance_cpu = -1;
+	a55[0] = saved_a55;
+	m3[0] = saved_m3;
+	puts("PASS: exact-tie cluster reuse, locality, latency, load spread and immediate expansion");
 }
 
 static void test_policy(void)
@@ -585,6 +660,7 @@ int main(void)
 #else
 	test_candidates();
 	test_shared_activity();
+	test_soft_sparing();
 	test_policy();
 	test_state_equivalence();
 	puts("PASS: class placement, projected OPPs, idle latency, sync, live fit guards and vendor policy order");
