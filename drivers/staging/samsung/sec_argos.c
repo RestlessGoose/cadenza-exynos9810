@@ -33,6 +33,8 @@
 static struct gb_qos_request gb_req = {
 	.name = "argos_ehmp_boost",
 };
+static DEFINE_SPINLOCK(argos_boost_lock);
+static unsigned int argos_boost_users;
 #endif
 
 #define ARGOS_NAME "argos"
@@ -375,39 +377,36 @@ static int argos_irq_affinity_apply(struct argos *cnode, bool enable)
 	return result;
 }
 
-static int argos_hmpboost_apply(struct argos *cnode, bool enable)
+#ifdef CONFIG_SCHED_EMS
+static void argos_ems_boost(bool enable)
 {
-	bool *hmpboost_enable;
+	unsigned long flags;
 
-	hmpboost_enable = &cnode->hmpboost_enable;
-
+	spin_lock_irqsave(&argos_boost_lock, flags);
 	if (enable) {
-		/* disable -> enable */
-		if (!*hmpboost_enable) {
-#if defined(CONFIG_SCHED_EMS)
-			/* set global boost */
+		if (++argos_boost_users == 1)
 			gb_qos_update_request(&gb_req, 100);
-#elif defined(CONFIG_SCHED_HMP)
-			set_hmp_boost(true);
-#endif
-			*hmpboost_enable = true;
-			pr_info("%s: hmp boost enable [%s]\n", __func__, cnode->desc);
-		}
-	} else {
-		/* enable -> disable */
-		if (*hmpboost_enable) {
-#if defined(CONFIG_SCHED_EMS)
-			/* unset global boost */
-			gb_qos_update_request(&gb_req, 0);
-#elif defined(CONFIG_SCHED_HMP)
-			set_hmp_boost(false);
-#endif
-			*hmpboost_enable = false;
-			pr_info("%s: hmp boost disable [%s]\n", __func__, cnode->desc);
-		}
+	} else if (--argos_boost_users == 0) {
+		gb_qos_update_request(&gb_req, 0);
 	}
+	spin_unlock_irqrestore(&argos_boost_lock, flags);
+}
+#endif
 
-	return 0;
+static void argos_hmpboost_apply(struct argos *cnode, bool enable)
+{
+	/* The callers serialize each client with its level mutex. */
+	if (cnode->hmpboost_enable == enable)
+		return;
+
+#ifdef CONFIG_SCHED_EMS
+	argos_ems_boost(enable);
+#elif defined(CONFIG_SCHED_HMP)
+	set_hmp_boost(enable);
+#endif
+	cnode->hmpboost_enable = enable;
+	pr_info("%s: hmp boost %s [%s]\n", __func__,
+		enable ? "enable" : "disable", cnode->desc);
 }
 
 static void argos_freq_unlock(struct argos *cnode)
@@ -752,11 +751,20 @@ static int argos_probe(struct platform_device *pdev)
 static int argos_remove(struct platform_device *pdev)
 {
 	struct argos_platform_data *pdata = platform_get_drvdata(pdev);
+	int i;
 
 	if (!pdata || !argos_pdata)
 		return 0;
 	pm_qos_remove_notifier(PM_QOS_NETWORK_THROUGHPUT, &pdata->pm_qos_nfb);
 	unregister_reboot_notifier(&argos_cpuidle_reboot_nb);
+
+	for (i = 0; i < pdata->ndevice; i++) {
+		struct argos *cnode = &pdata->devices[i];
+
+		mutex_lock(&cnode->level_mutex);
+		argos_hmpboost_apply(cnode, false);
+		mutex_unlock(&cnode->level_mutex);
+	}
 
 	return 0;
 }
