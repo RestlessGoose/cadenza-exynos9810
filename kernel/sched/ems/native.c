@@ -270,12 +270,17 @@ static int ems_native_energy(const struct ems_model *model, struct sched_domain 
 	    READ_ONCE(cpu_rq(prev)->rd->overutilized))
 		return -1;
 	if (sync && READ_ONCE(sysctl_sched_sync_hint_enable)) {
-		int cpu = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
-					      EMS_PICK_PROPER, 0, cpumask_of(smp_processor_id()));
+		int local = smp_processor_id();
 
-		if (cpu >= 0 && !ems_domain_busy(sd) &&
-		    !READ_ONCE(cpu_rq(prev)->rd->overutilized))
-			return cpu;
+		/* Only an uncontended waker can hand its CPU directly to the wakee. */
+		if (READ_ONCE(cpu_rq(local)->nr_running) == 1) {
+			int cpu = ems_native_pick_cpu(model, sd, p, prev, task, accounted,
+						      EMS_PICK_PROPER, 0, cpumask_of(local));
+
+			if (cpu >= 0 && READ_ONCE(cpu_rq(local)->nr_running) == 1 &&
+			    !ems_domain_busy(sd) && !READ_ONCE(cpu_rq(prev)->rd->overutilized))
+				return cpu;
+		}
 	}
 	ems_select_placement(sd, p, prev, &result);
 	if (sd == rcu_dereference(per_cpu(sd_ea, prev)) && !ems_domain_busy(sd) &&

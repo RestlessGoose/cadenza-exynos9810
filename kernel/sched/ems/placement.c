@@ -3,6 +3,7 @@
  * Candidate ranking adapted from find_min_util_cpu() and select_eco_cpu()
  * in Samsung N975F OSRC 4.14.113, kernel/sched/ems/energy.c.
  */
+#include <linux/cpuidle.h>
 #include <linux/math64.h>
 #include <linux/pm_qos.h>
 #include <linux/sched/sysctl.h>
@@ -17,6 +18,8 @@ struct ems_candidate {
 	unsigned int util;
 	unsigned int old_util;
 	unsigned int capacity;
+	unsigned int exit_latency;
+	bool idle;
 	bool eligible;
 	bool fits;
 	s64 gain;
@@ -68,14 +71,15 @@ static s64 ems_placement_gain(const struct ems_group *group,
 
 		util->value[EMS_USS] += candidate->added.value[EMS_USS];
 		util->value[EMS_SSE] += candidate->added.value[EMS_SSE];
+		state = ems_energy_class_add_state(group, range, util);
 	} else
 #endif
 	{
 		if (new_util == candidate->old_util)
 			return 0;
 		ems_energy_add(&load, candidate->old_util, new_util);
+		state = ems_energy_state(group, range, &load);
 	}
-	state = ems_energy_state(group, range, &load);
 	return (s64)ems_group_energy(group, state, &load) - (s64)base;
 }
 
@@ -88,7 +92,24 @@ static bool ems_is_better(const struct ems_wake *wake,
 		return true;
 	if (candidate->gain != best->gain || best->cpu == wake->prev_cpu)
 		return false;
-	return candidate->cpu == wake->prev_cpu || candidate->cpu < best->cpu;
+	if (candidate->cpu == wake->prev_cpu)
+		return true;
+	if (candidate->guard.group == best->guard.group) {
+		if (candidate->idle && best->idle && candidate->exit_latency != best->exit_latency)
+			return candidate->exit_latency < best->exit_latency;
+		/*
+		 * A polling or zero-exit-latency idle CPU can take the wakee
+		 * without queueing. Deep idle and a busy rq have no common
+		 * latency estimate here.
+		 */
+		if (candidate->idle != best->idle) {
+			const struct ems_candidate *idle = candidate->idle ? candidate : best;
+
+			if (!idle->exit_latency)
+				return candidate->idle;
+		}
+	}
+	return candidate->cpu < best->cpu;
 }
 
 static void ems_test_candidate(struct ems_wake *wake, const struct ems_group *group,
@@ -112,7 +133,7 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 					      const struct ems_group *group,
 					      bool accounted)
 {
-	struct ems_candidate least = { .cpu = -1 };
+	struct ems_candidate least[2] = { { .cpu = -1 }, { .cpu = -1 } };
 	struct ems_state_range range;
 	struct ems_limit_sample limits;
 	struct ems_placement_guard guard;
@@ -156,6 +177,7 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 
 	for_each_cpu_and(cpu, wake->active, &group->possible_cpus) {
 		struct ems_candidate candidate = { .cpu = cpu };
+		struct ems_candidate *slot;
 		struct rq *rq = cpu_rq(cpu);
 		struct ems_cpu_budget budget;
 		unsigned long fair, rt, task = wake->util;
@@ -188,6 +210,13 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 		load.active++;
 		ems_energy_add(&load, 0, candidate.old_util);
 
+		if (candidate.fits && idle_cpu(cpu)) {
+			struct cpuidle_state *state = idle_get_state(rq);
+
+			candidate.idle = true;
+			/* An unreported idle state gives no latency guarantee. */
+			candidate.exit_latency = state ? state->exit_latency : UINT_MAX;
+		}
 		if (cpu == wake->prev_cpu) {
 			wake->prev = candidate;
 			prev_here = true;
@@ -195,8 +224,10 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 		eligible |= candidate.eligible;
 		if (!candidate.fits || cpu == wake->prev_cpu)
 			continue;
-		if (least.cpu < 0 || candidate.util < least.util)
-			least = candidate;
+		slot = &least[candidate.idle];
+		if (slot->cpu < 0 || candidate.util < slot->util ||
+		    (candidate.util == slot->util && candidate.exit_latency < slot->exit_latency))
+			*slot = candidate;
 	}
 
 	wake->has_eligible |= eligible;
@@ -205,8 +236,9 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 	base = ems_group_energy(group, range.first, &load);
 	if (prev_here && wake->prev.fits)
 		ems_test_candidate(wake, group, &range, &load, base, &guard, &wake->prev);
-	if (least.cpu >= 0)
-		ems_test_candidate(wake, group, &range, &load, base, &guard, &least);
+	for (cpu = 0; cpu < ARRAY_SIZE(least); cpu++)
+		if (least[cpu].cpu >= 0)
+			ems_test_candidate(wake, group, &range, &load, base, &guard, &least[cpu]);
 
 	if (!ems_limit_sample_valid(group, first, &limits)) {
 		if (eligible || prev_here)

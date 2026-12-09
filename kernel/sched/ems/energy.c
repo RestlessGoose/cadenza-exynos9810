@@ -94,18 +94,38 @@ void ems_energy_add(struct ems_group_load *load, unsigned int old_util,
 }
 
 #ifdef CONFIG_SCHED_EMS_USS_SSE
-static bool ems_class_load_fits(const struct ems_opp *opp, const struct ems_group_load *load)
+static bool ems_class_fits(const struct ems_opp *opp, const struct ems_class_util *load)
 {
-	unsigned int cpu, uss = opp->class_capacity[EMS_USS];
+	const unsigned int *util = load->value;
+	unsigned int uss = opp->class_capacity[EMS_USS];
 	unsigned int sse = opp->class_capacity[EMS_SSE];
 
-	for (cpu = 0; cpu < load->active; cpu++) {
-		const unsigned int *util = load->classes[cpu].value;
+	return (u64)util[EMS_USS] * sse + (u64)util[EMS_SSE] * uss <= (u64)uss * sse;
+}
 
-		if ((u64)util[EMS_USS] * sse + (u64)util[EMS_SSE] * uss > (u64)uss * sse)
+static bool ems_class_load_fits(const struct ems_opp *opp, const struct ems_group_load *load)
+{
+	unsigned int cpu;
+
+	for (cpu = 0; cpu < load->active; cpu++)
+		if (!ems_class_fits(opp, &load->classes[cpu]))
 			return false;
-	}
 	return true;
+}
+
+/*
+ * The base state was computed for the unchanged group. With nondecreasing
+ * calibrated capacities, only the destination can need a higher state.
+ */
+unsigned int ems_energy_class_add_state(const struct ems_group *group,
+					const struct ems_state_range *range,
+					const struct ems_class_util *load)
+{
+	unsigned int idx = range->first;
+
+	while (idx < range->last && !ems_class_fits(&group->opps[idx], load))
+		idx++;
+	return idx;
 }
 
 static u64 ems_class_energy(const struct ems_opp *opp, const struct ems_group_load *load)

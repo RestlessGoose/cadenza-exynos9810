@@ -100,6 +100,11 @@ void ems_energy_add(struct ems_group_load *load, unsigned int old_util,
 unsigned int ems_energy_state(const struct ems_group *group,
 			      const struct ems_state_range *range,
 			      const struct ems_group_load *load);
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+unsigned int ems_energy_class_add_state(const struct ems_group *group,
+					const struct ems_state_range *range,
+					const struct ems_class_util *load);
+#endif
 u64 ems_group_energy(const struct ems_group *group, unsigned int state,
 		     const struct ems_group_load *load);
 
