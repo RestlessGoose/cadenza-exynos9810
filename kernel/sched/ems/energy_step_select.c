@@ -7,6 +7,12 @@
 #include "../sched.h"
 #include "energy_step.h"
 
+unsigned int esg_step_power(const struct esg_opp *rows, unsigned int count,
+			    unsigned int divisor)
+{
+	return (rows[count - 1].power - rows[0].power) / divisor;
+}
+
 bool esg_range(const struct esg_opp *rows, unsigned int count,
 	       unsigned int min_freq, unsigned int max_freq, bool boost,
 	       struct esg_range *range)
@@ -59,8 +65,9 @@ unsigned int esg_step_util(const struct esg_opp *rows, const struct esg_range *r
 		step->cached = false;
 	}
 
-	if (!step->cached || !esg_same_range(&step->range, range)) {
-		/* Re-evaluate from the original input when bounds move. */
+	if (!step->cached || step->increment != power ||
+	    !esg_same_range(&step->range, range)) {
+		/* Reuse the original input after a range or power change. */
 		base = esg_ceil(rows, range, div_u64((u64)step->previous * freq, capacity));
 		budget = (u64)rows[base].power + power;
 		for (i = base; i < range->last; i++)
@@ -70,6 +77,7 @@ unsigned int esg_step_util(const struct esg_opp *rows, const struct esg_range *r
 		occupancy = (part->history[0] + part->history[1]) / 2;
 		step->util = ((u64)rows[i].capacity * occupancy) >> SCHED_CAPACITY_SHIFT;
 		step->range = *range;
+		step->increment = power;
 		step->cached = true;
 	}
 	if (patient > part->completed)

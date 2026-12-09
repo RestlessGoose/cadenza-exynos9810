@@ -4,6 +4,13 @@
 
 #include "part.h"
 
+enum esg_calibration {
+	ESG_MEASURED_MARGIN,
+	ESG_STEP_DIVISOR,
+	ESG_PATIENT_WINDOWS,
+	ESG_CALIBRATION_COUNT,
+};
+
 struct esg_opp {
 	unsigned int freq, capacity, power;
 	bool boost;
@@ -16,7 +23,7 @@ struct esg_range {
 
 struct esg_step {
 	u64 epoch, generation;
-	unsigned int previous, util;
+	unsigned int previous, util, increment;
 	struct esg_range range;
 	bool valid, cached;
 };
@@ -36,8 +43,8 @@ unsigned int esg_measured_demand(struct rq *rq, const struct ems_group *group,
 				 unsigned int reference);
 
 #define ESG_INTERVAL_NS	(4ULL * NSEC_PER_MSEC)
-#define ESG_STEP	4
-#define ESG_PATIENT	0
+#define ESG_DEFAULT_STEP_DIVISOR	4
+#define ESG_DEFAULT_PATIENT_WINDOWS	0
 #define ESG_DEFAULT_MEASURED_MARGIN	25
 #define ESG_NO_WORK	100
 
@@ -47,6 +54,8 @@ static inline bool esg_same_range(const struct esg_range *a,
 	return a->first == b->first && a->last == b->last && a->boost == b->boost;
 }
 
+unsigned int esg_step_power(const struct esg_opp *rows, unsigned int count,
+			    unsigned int divisor);
 bool esg_range(const struct esg_opp *rows, unsigned int count,
 	       unsigned int min_freq, unsigned int max_freq, bool boost,
 	       struct esg_range *range);

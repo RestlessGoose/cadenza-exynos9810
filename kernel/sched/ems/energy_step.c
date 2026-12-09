@@ -49,7 +49,8 @@ struct esg_policy {
 	unsigned int count, reference, io_floor, step_power;
 	u64 last_decision, sampled_at, idle_recheck_at, sample_recheck_at;
 	struct esg_range range;
-	unsigned int min_freq, max_freq, measured_margin;
+	unsigned int min_freq, max_freq;
+	unsigned int calibration[ESG_CALIBRATION_COUNT];
 	bool have_range, have_samples, model_checked, range_checked;
 };
 
@@ -82,6 +83,7 @@ static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 {
 	const struct esg_opp *rows = esg->group ? esg->calibrated : esg->rates;
 	unsigned int fref = rows[esg->count - 1].freq, cpu, demand = 0, running_demand = 0;
+	unsigned int patient = esg->calibration[ESG_PATIENT_WINDOWS];
 
 	*urgent = false;
 	*recheck = 0;
@@ -103,13 +105,15 @@ static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 			return rows[esg->range.last].freq;
 		}
 		if (esg->group)
-			step = esg_step_util(rows, &esg->range, &sample->step, &sample->part,
-					     fref, esg->reference, esg->step_power, ESG_PATIENT);
+			step = esg_step_util(rows, &esg->range, &sample->step,
+					     &sample->part, fref,
+					     esg->reference, esg->step_power,
+					     patient);
 
 		io = esg_io_util(&sample->io, now, esg->io_floor, sample_io);
 		util = esg_target_util(local->measured, max(local->forecast, local->fork_floor),
 				       step, io, esg->reference, sample->part.running, local->boost,
-				       esg->measured_margin);
+				       esg->calibration[ESG_MEASURED_MARGIN]);
 		trace_energy_step_sample(cpu, local->measured, local->forecast,
 					 local->fork_floor, step, io, util, !!esg->group);
 		if (sample->part.running)
@@ -192,10 +196,12 @@ static void esg_prepare_model(struct work_struct *work)
 
 	raw_spin_lock_irqsave(&esg->lock, flags);
 	if (esg->deferred.active && !ret) {
+		unsigned int divisor = esg->calibration[ESG_STEP_DIVISOR];
+
 		esg->group = group;
 		esg->reference = esg->calibrated[last].capacity;
-		esg->step_power = (esg->calibrated[last].power - esg->calibrated[0].power) /
-				  ESG_STEP;
+		esg->step_power = esg_step_power(esg->calibrated, esg->count,
+						divisor);
 		for_each_cpu(cpu, esg->policy->cpus) {
 			esg->samples[cpu].part.valid = false;
 			esg->samples[cpu].step.valid = false;
@@ -252,7 +258,8 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 	demand.measured = esg_measured_demand(rq, esg->group, esg->reference);
 	forecast = demand.measured;
 	basis = esg->reference;
-	fork = ems_part_sample(rq, now, &part, max(2, ESG_PATIENT), &forecast, &basis);
+	/* Recurrence and patient qualification use at most two windows. */
+	fork = ems_part_sample(rq, now, &part, 2, &forecast, &basis);
 	esg->have_samples |= part.valid;
 	part.running = !idle && rq->nr_running != 0;
 	demand.boost = schedtune_cpu_boost(sample->cpu);
@@ -365,101 +372,191 @@ static void esg_free(struct esg_policy *esg)
 }
 
 #if defined(CONFIG_DEBUG_FS) && defined(CONFIG_ARM64)
-/* The built-in governor owns the file; the binding follows the M3 policy. */
-static DEFINE_MUTEX(esg_margin_lock);
-static struct dentry *esg_margin_file;
-static struct esg_policy *esg_margin_policy;
+enum esg_cluster {
+	ESG_A55,
+	ESG_M3,
+	ESG_CLUSTER_COUNT,
+};
 
-static int esg_parse_measured_margin(const char *buf, size_t count)
+struct esg_cal_file {
+	const char *name;
+	enum esg_cluster cluster;
+	enum esg_calibration setting;
+	struct dentry *entry;
+};
+
+/* The built-in governor owns the files; bindings follow policy allocations. */
+static DEFINE_MUTEX(esg_calibration_lock);
+static struct esg_policy *esg_calibration_policies[ESG_CLUSTER_COUNT];
+static struct esg_cal_file esg_calibration_files[] = {
+	{ "energy_step_m3_measured_headroom", ESG_M3, ESG_MEASURED_MARGIN },
+	{ "energy_step_a55_step_divisor", ESG_A55, ESG_STEP_DIVISOR },
+	{ "energy_step_m3_step_divisor", ESG_M3, ESG_STEP_DIVISOR },
+	{ "energy_step_a55_patient_windows", ESG_A55, ESG_PATIENT_WINDOWS },
+	{ "energy_step_m3_patient_windows", ESG_M3, ESG_PATIENT_WINDOWS },
+};
+
+static int esg_parse_calibration(enum esg_calibration setting, const char *buf,
+				 size_t count)
 {
-	unsigned int margin;
+	unsigned int digits = setting == ESG_MEASURED_MARGIN ? 2 : 1;
+	unsigned int value, i;
 
-	if (count != 2 && (count != 3 || buf[2] != '\n'))
-		return -EINVAL;
-	if (buf[0] < '1' || buf[0] > '2' || buf[1] < '0' || buf[1] > '9')
+	if (count != digits && (count != digits + 1 || buf[digits] != '\n'))
 		return -EINVAL;
 
-	margin = (buf[0] - '0') * 10 + buf[1] - '0';
-	if (margin != 15 && margin != 20 && margin != 25)
-		return -EINVAL;
-	return margin;
+	for (i = 0, value = 0; i < digits; i++) {
+		if (buf[i] < '0' || buf[i] > '9')
+			return -EINVAL;
+		value = value * 10 + buf[i] - '0';
+	}
+
+	switch (setting) {
+	case ESG_MEASURED_MARGIN:
+		if (value == 15 || value == 20 || value == 25)
+			return value;
+		break;
+	case ESG_STEP_DIVISOR:
+		if (value == 4 || value == 5 || value == 6 || value == 8)
+			return value;
+		break;
+	case ESG_PATIENT_WINDOWS:
+		if (value <= 2)
+			return value;
+		break;
+	default:
+		break;
+	}
+	return -EINVAL;
 }
 
-static ssize_t esg_margin_read(struct file *file, char __user *user,
-			       size_t count, loff_t *pos)
+static void esg_set_calibration(struct esg_policy *esg,
+				 enum esg_calibration setting,
+				 unsigned int value)
 {
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(&esg->lock, flags);
+	if (esg->calibration[setting] == value)
+		goto unlock;
+
+	esg->calibration[setting] = value;
+	/* Headroom takes effect on the next evaluation in either model. */
+	if (setting == ESG_MEASURED_MARGIN || !esg->group)
+		goto unlock;
+
+	if (setting == ESG_STEP_DIVISOR)
+		esg->step_power = esg_step_power(esg->calibrated, esg->count,
+						value);
+
+	if (esg->deferred.active && esg->have_samples) {
+		/*
+		 * A queued resolver must use the new parameters. An in-flight
+		 * driver call can finish, followed by a normal-cadence recheck.
+		 */
+		cpufreq_deferred_request(&esg->deferred, 0);
+		cpufreq_deferred_invalidate(&esg->deferred);
+		esg->sample_recheck_at = max(ktime_get_ns(),
+					    esg->sampled_at + ESG_INTERVAL_NS);
+		esg_recheck(esg);
+	}
+unlock:
+	raw_spin_unlock_irqrestore(&esg->lock, flags);
+}
+
+static ssize_t esg_calibration_read(struct file *file, char __user *user,
+				    size_t count, loff_t *pos)
+{
+	const struct esg_cal_file *control = file_inode(file)->i_private;
+	const struct esg_policy *esg;
 	char buf[4];
 	int len;
 
-	mutex_lock(&esg_margin_lock);
-	len = esg_margin_policy ?
-		scnprintf(buf, sizeof(buf), "%u\n", esg_margin_policy->measured_margin) :
-		-ENODEV;
-	mutex_unlock(&esg_margin_lock);
+	mutex_lock(&esg_calibration_lock);
+	esg = esg_calibration_policies[control->cluster];
+	len = esg ? scnprintf(buf, sizeof(buf), "%u\n",
+			      esg->calibration[control->setting]) : -ENODEV;
+	mutex_unlock(&esg_calibration_lock);
 	return len < 0 ? len : simple_read_from_buffer(user, count, pos, buf, len);
 }
 
-static ssize_t esg_margin_write(struct file *file, const char __user *user,
-				size_t count, loff_t *pos)
+static ssize_t esg_calibration_write(struct file *file, const char __user *user,
+				     size_t count, loff_t *pos)
 {
+	const struct esg_cal_file *control = file_inode(file)->i_private;
 	struct esg_policy *esg;
 	char buf[3];
-	unsigned long flags;
-	int margin;
+	int value;
+	ssize_t ret = -ENODEV;
 
 	if (count > sizeof(buf))
 		return -EINVAL;
 	if (copy_from_user(buf, user, count))
 		return -EFAULT;
-	margin = esg_parse_measured_margin(buf, count);
-	if (margin < 0)
-		return margin;
+	value = esg_parse_calibration(control->setting, buf, count);
+	if (value < 0)
+		return value;
 
-	mutex_lock(&esg_margin_lock);
-	esg = esg_margin_policy;
-	if (!esg) {
-		mutex_unlock(&esg_margin_lock);
-		return -ENODEV;
+	mutex_lock(&esg_calibration_lock);
+	esg = esg_calibration_policies[control->cluster];
+	if (esg) {
+		esg_set_calibration(esg, control->setting, value);
+		ret = count;
 	}
-	raw_spin_lock_irqsave(&esg->lock, flags);
-	esg->measured_margin = margin;
-	raw_spin_unlock_irqrestore(&esg->lock, flags);
-	mutex_unlock(&esg_margin_lock);
-	return count;
+	mutex_unlock(&esg_calibration_lock);
+	return ret;
 }
 
-static const struct file_operations esg_margin_fops = {
+static const struct file_operations esg_calibration_fops = {
 	.owner = THIS_MODULE,
-	.read = esg_margin_read,
-	.write = esg_margin_write,
+	.read = esg_calibration_read,
+	.write = esg_calibration_write,
 	.llseek = default_llseek,
 };
 
-static void esg_bind_margin_file(struct esg_policy *esg)
+static void esg_bind_calibration_files(struct esg_policy *esg)
 {
 	u32 midr = per_cpu(cpu_data, esg->policy->cpu).reg_midr;
+	enum esg_cluster cluster;
+	unsigned int i;
 
-	if ((midr & MIDR_CPU_MODEL_MASK) != MIDR_MEERKAT)
+	midr &= MIDR_CPU_MODEL_MASK;
+	if (midr == MIDR_CORTEX_A55)
+		cluster = ESG_A55;
+	else if (midr == MIDR_MEERKAT)
+		cluster = ESG_M3;
+	else
 		return;
 
-	mutex_lock(&esg_margin_lock);
-	if (IS_ERR_OR_NULL(esg_margin_file))
-		esg_margin_file = debugfs_create_file("energy_step_m3_measured_headroom",
-						     0600, NULL, NULL, &esg_margin_fops);
-	esg_margin_policy = esg;
-	mutex_unlock(&esg_margin_lock);
+	mutex_lock(&esg_calibration_lock);
+	for (i = 0; i < ARRAY_SIZE(esg_calibration_files); i++) {
+		struct esg_cal_file *control = &esg_calibration_files[i];
+
+		if (control->cluster != cluster ||
+		    !IS_ERR_OR_NULL(control->entry))
+			continue;
+
+		control->entry = debugfs_create_file(control->name, 0600,
+						    NULL, control,
+						    &esg_calibration_fops);
+	}
+	esg_calibration_policies[cluster] = esg;
+	mutex_unlock(&esg_calibration_lock);
 }
 
-static void esg_unbind_margin_file(struct esg_policy *esg)
+static void esg_unbind_calibration_files(struct esg_policy *esg)
 {
-	mutex_lock(&esg_margin_lock);
-	if (esg_margin_policy == esg)
-		esg_margin_policy = NULL;
-	mutex_unlock(&esg_margin_lock);
+	unsigned int i;
+
+	mutex_lock(&esg_calibration_lock);
+	for (i = 0; i < ARRAY_SIZE(esg_calibration_policies); i++)
+		if (esg_calibration_policies[i] == esg)
+			esg_calibration_policies[i] = NULL;
+	mutex_unlock(&esg_calibration_lock);
 }
 #else
-static inline void esg_bind_margin_file(struct esg_policy *esg) { }
-static inline void esg_unbind_margin_file(struct esg_policy *esg) { }
+static inline void esg_bind_calibration_files(struct esg_policy *esg) { }
+static inline void esg_unbind_calibration_files(struct esg_policy *esg) { }
 #endif
 
 static int esg_init(struct cpufreq_policy *policy)
@@ -505,7 +602,9 @@ static int esg_init(struct cpufreq_policy *policy)
 
 	esg->count = count;
 	esg->policy = policy;
-	esg->measured_margin = ESG_DEFAULT_MEASURED_MARGIN;
+	esg->calibration[ESG_MEASURED_MARGIN] = ESG_DEFAULT_MEASURED_MARGIN;
+	esg->calibration[ESG_STEP_DIVISOR] = ESG_DEFAULT_STEP_DIVISOR;
+	esg->calibration[ESG_PATIENT_WINDOWS] = ESG_DEFAULT_PATIENT_WINDOWS;
 	esg->io_floor = max_t(unsigned int, 1,
 		div_u64((u64)esg->rates[0].freq * SCHED_CAPACITY_SCALE,
 			esg->rates[count - 1].freq));
@@ -515,7 +614,7 @@ static int esg_init(struct cpufreq_policy *policy)
 	INIT_WORK(&esg->model_work, esg_prepare_model);
 	cpufreq_deferred_init(&esg->deferred, policy, &esg->lock, &esg->work_lock, esg_resolve);
 	policy->governor_data = esg;
-	esg_bind_margin_file(esg);
+	esg_bind_calibration_files(esg);
 	return 0;
 }
 
@@ -573,7 +672,7 @@ static void esg_exit(struct cpufreq_policy *policy)
 {
 	struct esg_policy *esg = policy->governor_data;
 
-	esg_unbind_margin_file(esg);
+	esg_unbind_calibration_files(esg);
 	policy->governor_data = NULL;
 	mutex_destroy(&esg->work_lock);
 	esg_free(esg);
