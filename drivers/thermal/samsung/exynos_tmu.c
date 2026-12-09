@@ -1352,6 +1352,77 @@ static const struct attribute_group exynos_tmu_attr_group = {
 #define FRAC_BITS 10	/* FRAC_BITS should be same with power_allocator */
 
 #if defined(CONFIG_ECT)
+#define LITTLE_ECT_TRIP0_OVERRIDE "cadenza,little-ect-trip0-millicelsius"
+
+static void exynos_tmu_override_little_trip(struct exynos_tmu_data *data,
+				const struct ect_ap_thermal_function *function,
+				int dt_maps)
+{
+	struct thermal_zone_device *tz = data->tzd;
+	struct __thermal_zone *zone = tz->devdata;
+	const struct ect_ap_thermal_range *ranges = function->range_list;
+	struct thermal_trip *trips = zone->trips;
+	struct __thermal_bind_params *maps = zone->tbps;
+	u32 requested, qos_class;
+	int i, original, selected;
+
+	mutex_lock(&tz->lock);
+	original = trips[0].temperature;
+	/*
+	 * Only the Crown LITTLE layout has been evaluated. Do not change an
+	 * active zone or one with cooling bounds already cached at bind time.
+	 */
+	if (of_property_count_u32_elems(data->np, LITTLE_ECT_TRIP0_OVERRIDE) != 1 ||
+	    of_property_read_u32(data->np, LITTLE_ECT_TRIP0_OVERRIDE, &requested) ||
+	    requested != 70000 ||
+	    data->soc != SOC_ARCH_EXYNOS9810 || data->id != 1 ||
+	    strncmp(data->tmu_name, "LITTLE", THERMAL_NAME_LENGTH) ||
+	    strcmp(tz->type, "LITTLE") || !tz->governor ||
+	    strcmp(tz->governor->name, "step_wise") ||
+	    zone->mode != THERMAL_DEVICE_DISABLED ||
+	    !list_empty(&tz->thermal_instances) ||
+	    function->num_of_range != 8 || tz->trips != 8 || dt_maps != 8 ||
+	    tz->trips_disabled)
+		goto out;
+
+	if (ranges[0].lower_bound_temperature != 20 ||
+	    ranges[0].max_frequency != 1950000 ||
+	    ranges[1].lower_bound_temperature != 76 ||
+	    ranges[1].max_frequency != 1690000 ||
+	    ranges[0].flag || ranges[1].flag ||
+	    original != 20000 || trips[0].type != THERMAL_TRIP_ACTIVE ||
+	    trips[1].type != THERMAL_TRIP_ACTIVE ||
+	    trips[0].hysteresis != 5000 || trips[1].hysteresis != 5000 ||
+	    requested >= trips[1].temperature - trips[1].hysteresis ||
+	    maps[0].trip_id != 0 ||
+	    maps[0].value != 1950000 || maps[1].value != 1690000 ||
+	    !maps[0].cooling_device ||
+	    of_property_read_u32(maps[0].cooling_device, "pm_qos-max-class",
+				 &qos_class) ||
+	    qos_class != PM_QOS_CLUSTER0_FREQ_MAX)
+		goto out;
+
+	for (i = 1; i < tz->trips; i++) {
+		if (maps[i].trip_id != i ||
+		    maps[i].cooling_device != maps[0].cooling_device ||
+		    !maps[i].value || maps[i].value > maps[i - 1].value ||
+		    trips[i].type != (i == tz->trips - 1 ?
+				     THERMAL_TRIP_HOT : THERMAL_TRIP_ACTIVE) ||
+		    trips[i].hysteresis != 5000 ||
+		    trips[i].temperature <= trips[i - 1].temperature)
+			goto out;
+	}
+
+	/* get_trip_temp() serves both the thermal core and TMU initialization. */
+	trips[0].temperature = requested;
+out:
+	selected = trips[0].temperature;
+	mutex_unlock(&tz->lock);
+	pr_info("%s: AP_THERMAL trip 0 %d -> %d mC (%s)\n", tz->type,
+		original, selected,
+		original == selected ? "override rejected" : "board override");
+}
+
 static int exynos_tmu_ect_get_param(struct ect_pidtm_block *pidtm_block, char *name)
 {
 	int i;
@@ -1384,6 +1455,8 @@ static int exynos_tmu_parse_ect(struct exynos_tmu_data *data)
 		struct ect_ap_thermal_function *function;
 		int i, temperature;
 		int hotplug_threshold_temp = 0, hotplug_flag = 0;
+		int dt_maps = __tz->num_tbps;
+		bool override = of_find_property(data->np, LITTLE_ECT_TRIP0_OVERRIDE, NULL);
 		unsigned int freq;
 
 		thermal_block = ect_get_block(BLOCK_AP_THERMAL);
@@ -1397,6 +1470,15 @@ static int exynos_tmu_parse_ect(struct exynos_tmu_data *data)
 		function = ect_ap_thermal_get_function(thermal_block, tz->type);
 		if (function == NULL) {
 			pr_err("Failed to get thermal block %s", tz->type);
+			return -EINVAL;
+		}
+
+		/* Check the original OF allocation sizes before copying ECT rows. */
+		if (override && (!function->range_list || function->num_of_range < 1 ||
+		    function->num_of_range > __tz->ntrips ||
+		    function->num_of_range > dt_maps)) {
+			pr_warn("%s: AP_THERMAL trip 0 override rejected (invalid ECT layout)\n",
+				tz->type);
 			return -EINVAL;
 		}
 
@@ -1433,6 +1515,8 @@ static int exynos_tmu_parse_ect(struct exynos_tmu_data *data)
 				data->hotplug_enable = false;
 
 		}
+		if (override)
+			exynos_tmu_override_little_trip(data, function, dt_maps);
 	} else {
 		void *block;
 		struct ect_pidtm_block *pidtm_block;

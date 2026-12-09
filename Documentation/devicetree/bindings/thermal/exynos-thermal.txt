@@ -67,6 +67,19 @@ Following properties are mandatory (depending on SoC):
 - vtmu-supply: This entry is optional and provides the regulator node supplying
 		voltage to TMU. If needed this entry can be placed inside
 		board/platform specific dts file.
+- cadenza,little-ect-trip0-millicelsius: Board qualification option on the
+	Exynos 9810 LITTLE TMU sensor node (TMU ID 1). Exactly one cell, with
+	the supported candidate value 70000. Selects the first rising trip
+	temperature after AP_THERMAL ECT parsing. The driver checks the Crown
+	step_wise trip layout, including the 20000 mC/1950000 kHz first row,
+	the 76000 mC/1690000 kHz second row, and the CPUCL0 cooling maps.
+	The 5000 mC hysteresis gives a first falling threshold of 65000 mC.
+	An absent property retains the ECT policy. Invalid values or a layout
+	mismatch leave the board override unapplied. The option does not alter
+	frequency mappings, later trips, hotplug, or emergency thresholds.
+	Keep this property out of production DTs until hardware qualification
+	covers sustained A55 load, concurrent cluster and GPU load, heating
+	and cooldown across both trips, and suspend/resume.
 
 Example 1):
 
