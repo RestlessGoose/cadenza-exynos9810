@@ -263,8 +263,12 @@ int exynos_acpm_tmu_set_resume(void)
 				message.data[3]);
 	}
 
-	pr_info("%s: acpm irq %d cold cnt %d stat %d\n",
-			__func__, message.resp.rsvd2, message.resp.rsvd, message.resp.stat);
+	/* Retain changes from the ordinary idle resume response. */
+	if (acpm_tmu_log || message.resp.ret || message.resp.rsvd2 ||
+	    message.resp.rsvd || message.resp.stat != 1)
+		pr_info("%s: acpm irq %d cold cnt %d stat %d ret %d\n",
+			__func__, message.resp.rsvd2, message.resp.rsvd,
+			message.resp.stat, message.resp.ret);
 
 	return 0;
 }

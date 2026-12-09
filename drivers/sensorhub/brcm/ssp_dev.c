@@ -1023,11 +1023,14 @@ static int ssp_suspend(struct device *dev)
 {
 	struct spi_device *spi = to_spi_device(dev);
 	struct ssp_data *data = spi_get_drvdata(spi);
-
-	func_dbg();
+	int level;
 
 	gpio_set_value(data->pin_ap_sleep, 0);
-	pr_err("[SSP]: status of suspend notifier: %d", gpio_get_value(data->pin_ap_sleep));
+	level = gpio_get_value(data->pin_ap_sleep);
+	if (level)
+		pr_warn("[SSP]: suspend GPIO expected low, got %d\n", level);
+	else
+		pr_debug("[SSP]: suspend GPIO low\n");
 	gpio_set_value(data->pin_ap_sleep, 1);
 /*
 	if (ssp_send_cmd(data, MSG2SSP_AP_STATUS_SUSPEND, 0) != SUCCESS)
@@ -1047,15 +1050,18 @@ static int ssp_resume(struct device *dev)
 {
 	struct spi_device *spi = to_spi_device(dev);
 	struct ssp_data *data = spi_get_drvdata(spi);
-
-	func_dbg();
+	int level;
 	enable_debug_timer(data);
 #ifdef CONFIG_SENSORS_SSP_HIFI_BATCHING
 	data->resumeTimestamp = get_current_timestamp();
 	data->bIsResumed = true;
 #endif
 	gpio_set_value(data->pin_ap_sleep, 1);
-	pr_err("[SSP]: status of resume notifier: %d", gpio_get_value(data->pin_ap_sleep));
+	level = gpio_get_value(data->pin_ap_sleep);
+	if (level != 1)
+		pr_warn("[SSP]: resume GPIO expected high, got %d\n", level);
+	else
+		pr_debug("[SSP]: resume GPIO high\n");
 
 	if (ssp_send_cmd(data, MSG2SSP_AP_STATUS_RESUME, 0) != SUCCESS)
 		pr_err("[SSP]: %s MSG2SSP_AP_STATUS_RESUME failed\n",

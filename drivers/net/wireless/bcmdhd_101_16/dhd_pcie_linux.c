@@ -731,9 +731,6 @@ static void dhdpcie_pm_complete(struct device *dev)
 	struct pci_dev *pdev = to_pci_dev(dev);
 	dhdpcie_info_t *pch = pci_get_drvdata(pdev);
 	dhd_bus_t *bus = NULL;
-#if defined(CUSTOMER_HW4_DEBUG)
-	uint32 pm_dur = 0;
-#endif /* CUSTOMER_HW4_DEBUG */
 	if (!pch || !pch->bus) {
 		return;
 	}
@@ -745,8 +742,18 @@ static void dhdpcie_pm_complete(struct device *dev)
 
 	bus->chk_pm = FALSE;
 #if defined(CUSTOMER_HW4_DEBUG)
-	dhd_iovar(bus->dhd, 0, "pm_dur", NULL, 0, (char *)&pm_dur, sizeof(pm_dur), FALSE);
-	DHD_ERROR(("%s: PM duration(%d)\n", __FUNCTION__, pm_dur));
+	/* pm_dur is a diagnostic GET; runtime PM is already restored. */
+	if (bus->dhd->up && DHD_TRACE_ON()) {
+		uint32 pm_dur = 0;
+		int ret;
+
+		ret = dhd_iovar(bus->dhd, 0, "pm_dur", NULL, 0,
+			(char *)&pm_dur, sizeof(pm_dur), FALSE);
+		if (!ret)
+			DHD_TRACE(("%s: PM duration(%u)\n", __FUNCTION__, pm_dur));
+		else
+			DHD_TRACE(("%s: pm_dur query failed: %d\n", __FUNCTION__, ret));
+	}
 #endif /* CUSTOMER_HW4_DEBUG */
 	return;
 }

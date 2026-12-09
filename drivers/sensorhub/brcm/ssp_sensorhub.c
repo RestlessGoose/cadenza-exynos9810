@@ -15,41 +15,22 @@
 
 #include "ssp_sensorhub.h"
 
-void ssp_sensorhub_log(const char *func_name,
-				const char *data, int length)
+void ssp_sensorhub_log(const char *func_name, const char *data, int length)
 {
-	char buf[6];
-	char *log_str;
-	int log_size;
-	int i;
-
-	if (likely(length <= BIG_DATA_SIZE))
-		log_size = length;
-	else
-		log_size = PRINT_TRUNCATE * 2 + 1;
-
-	log_size = sizeof(buf) * log_size + 1;
-	log_str = kzalloc(log_size, GFP_ATOMIC);
-	if (unlikely(!log_str)) {
-		sensorhub_err("allocate memory for data log err");
+	if (length <= 0)
 		return;
+
+	pr_debug("[SSP]: %s (%d bytes)\n", func_name, length);
+	if (length <= BIG_DATA_SIZE) {
+		print_hex_dump_debug("[SSP]: ", DUMP_PREFIX_OFFSET, 16, 1,
+				     data, length, false);
+	} else {
+		print_hex_dump_debug("[SSP] first bytes: ", DUMP_PREFIX_NONE,
+				     16, 1, data, PRINT_TRUNCATE, false);
+		print_hex_dump_debug("[SSP] last bytes: ", DUMP_PREFIX_NONE,
+				     16, 1, data + length - PRINT_TRUNCATE,
+				     PRINT_TRUNCATE, false);
 	}
-
-	for (i = 0; i < length; i++) {
-		if (length < BIG_DATA_SIZE ||
-			i < PRINT_TRUNCATE || i >= length - PRINT_TRUNCATE) {
-			snprintf(buf, sizeof(buf), "%d", (signed char)data[i]);
-			strlcat(log_str, buf, log_size);
-
-			if (i < length - 1)
-				strlcat(log_str, ", ", log_size);
-		}
-		if (length > BIG_DATA_SIZE && i == PRINT_TRUNCATE)
-			strlcat(log_str, "..., ", log_size);
-	}
-
-	pr_info("[SSP]: %s - %s (%d)\n", func_name, log_str, length);
-	kfree(log_str);
 }
 
 static int ssp_sensorhub_send_cmd(struct ssp_sensorhub_data *hub_data,
