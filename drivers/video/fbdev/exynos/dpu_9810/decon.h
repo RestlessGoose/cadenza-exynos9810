@@ -856,6 +856,8 @@ typedef enum dpu_event_log_level_type {
 /* APIs below are used in the DECON/DSIM/DPP driver */
 #define DPU_EVENT_START() ktime_t start = ktime_get()
 void DPU_EVENT_LOG(dpu_event_t type, struct v4l2_subdev *sd, ktime_t time);
+void DPU_EVENT_LOG_DPP_WINCON(struct v4l2_subdev *sd,
+		const struct decon_win_config *config);
 void DPU_EVENT_LOG_WINCON(struct v4l2_subdev *sd, struct decon_reg_data *regs);
 void DPU_EVENT_LOG_CMD(struct v4l2_subdev *sd, u32 cmd_id, unsigned long data);
 void DPU_EVENT_LOG_CURSOR(struct v4l2_subdev *sd, struct decon_reg_data *regs); /* cursor async */
@@ -871,6 +873,7 @@ void decon_destroy_debugfs(struct decon_device *decon);
 #else /*!*/
 #define DPU_EVENT_START(...) do { } while(0)
 #define DPU_EVENT_LOG(...) do { } while(0)
+#define DPU_EVENT_LOG_DPP_WINCON(...) do { } while(0)
 #define DPU_EVENT_LOG_WINCON(...) do { } while(0)
 #define DPU_EVENT_LOG_CMD(...) do { } while(0)
 #define DPU_EVENT_LOG_CURSOR(...) do { } while (0)

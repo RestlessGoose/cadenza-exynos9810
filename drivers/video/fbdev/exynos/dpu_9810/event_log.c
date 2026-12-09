@@ -127,7 +127,8 @@ static int __get_decon_id_for_dpp(struct v4l2_subdev *sd)
 
 /* logging a event related with DPP */
 static inline void dpu_event_log_dpp
-	(dpu_event_t type, struct v4l2_subdev *sd, ktime_t time)
+	(dpu_event_t type, struct v4l2_subdev *sd, ktime_t time,
+	 const struct decon_win_config *config)
 {
 	struct decon_device *decon = get_decon_drvdata(__get_decon_id_for_dpp(sd));
 	int idx = atomic_inc_return(&decon->d.event_log_idx) % DPU_EVENT_LOG_MAX;
@@ -160,8 +161,8 @@ static inline void dpu_event_log_dpp
 		break;
 	case DPU_EVT_DPP_WINCON:
 		log->data.dpp.id = dpp->id;
-		memcpy(&log->data.dpp.src, &dpp->config->src, sizeof(struct decon_frame));
-		memcpy(&log->data.dpp.dst, &dpp->config->dst, sizeof(struct decon_frame));
+		memcpy(&log->data.dpp.src, &config->src, sizeof(struct decon_frame));
+		memcpy(&log->data.dpp.dst, &config->dst, sizeof(struct decon_frame));
 		break;
 	default:
 		log->data.dpp.id = dpp->id;
@@ -243,10 +244,9 @@ void DPU_EVENT_LOG(dpu_event_t type, struct v4l2_subdev *sd, ktime_t time)
 		break;
 	case DPU_EVT_DPP_FRAMEDONE:
 	case DPU_EVT_DPP_STOP:
-	case DPU_EVT_DPP_WINCON:
 	case DPU_EVT_DMA_FRAMEDONE:
 	case DPU_EVT_DMA_RECOVERY:
-		dpu_event_log_dpp(type, sd, time);
+		dpu_event_log_dpp(type, sd, time, NULL);
 		break;
 	default:
 		break;
@@ -271,10 +271,22 @@ void DPU_EVENT_LOG(dpu_event_t type, struct v4l2_subdev *sd, ktime_t time)
 	case DPU_EVT_DPP_RESUME:
 	case DPU_EVT_DPP_UPDATE_DONE:
 	case DPU_EVT_DPP_SHADOW_UPDATE:
-		dpu_event_log_dpp(type, sd, time);
+		dpu_event_log_dpp(type, sd, time, NULL);
 	default:
 		break;
 	}
+}
+
+void DPU_EVENT_LOG_DPP_WINCON(struct v4l2_subdev *sd,
+		const struct decon_win_config *config)
+{
+	struct decon_device *decon = get_decon_drvdata(0);
+
+	if (!decon || IS_ERR_OR_NULL(decon->d.debug_event) ||
+			IS_ERR_OR_NULL(decon->d.event_log))
+		return;
+
+	dpu_event_log_dpp(DPU_EVT_DPP_WINCON, sd, ktime_set(0, 0), config);
 }
 
 void DPU_EVENT_LOG_WINCON(struct v4l2_subdev *sd, struct decon_reg_data *regs)

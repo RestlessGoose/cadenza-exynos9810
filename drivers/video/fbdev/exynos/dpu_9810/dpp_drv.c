@@ -257,21 +257,21 @@ void dpp_dump(struct dpp_device *dpp)
 void dpp_op_timer_handler(unsigned long arg)
 {
 	struct dpp_device *dpp = (struct dpp_device *)arg;
+	enum dpp_comp_src comp_src = READ_ONCE(dpp->log_comp_src);
 
 	dpp_dump(dpp);
 
-	if (dpp->config->compression)
+	if (comp_src != DPP_COMP_SRC_NONE)
 		dpp_info("Compression Source is %s of DPP[%d]\n",
-			dpp->config->dpp_parm.comp_src == DPP_COMP_SRC_G2D ?
-			"G2D" : "GPU", dpp->id);
+			comp_src == DPP_COMP_SRC_G2D ? "G2D" : "GPU", dpp->id);
 
 	dpp_info("DPP[%d] irq hasn't been occured", dpp->id);
 }
 
-static void dpp_get_params(struct dpp_device *dpp, struct dpp_params_info *p)
+static void dpp_get_params(struct decon_win_config *config,
+		struct dpp_params_info *p)
 {
 	u64 src_w, src_h, dst_w, dst_h;
-	struct decon_win_config *config = dpp->config;
 
 	memcpy(&p->src, &config->src, sizeof(struct decon_frame));
 	memcpy(&p->dst, &config->dst, sizeof(struct decon_frame));
@@ -338,9 +338,9 @@ static void dpp_get_params(struct dpp_device *dpp, struct dpp_params_info *p)
 		p->is_block = true;
 }
 
-static int dpp_check_size(struct dpp_device *dpp, struct dpp_img_format *vi)
+static int dpp_check_size(struct decon_win_config *config,
+		struct dpp_img_format *vi)
 {
-	struct decon_win_config *config = dpp->config;
 	struct decon_frame *src = &config->src;
 	struct decon_frame *dst = &config->dst;
 	struct dpp_size_constraints vc;
@@ -566,7 +566,8 @@ static int dpp_check_format(struct dpp_device *dpp, struct dpp_params_info *p)
  * TODO: h/w limitation will be changed in KC
  * This function must be modified for KC after releasing DPP constraints
  */
-static int dpp_check_limitation(struct dpp_device *dpp, struct dpp_params_info *p)
+static int dpp_check_limitation(struct dpp_device *dpp,
+		struct decon_win_config *config, struct dpp_params_info *p)
 {
 	int ret;
 	struct dpp_img_format vi;
@@ -577,7 +578,7 @@ static int dpp_check_limitation(struct dpp_device *dpp, struct dpp_params_info *
 		return -EINVAL;
 	}
 
-	dpp_select_format(dpp, &vi, p);
+	dpp_select_format(dpp, config, &vi, p);
 
 	ret = dpp_check_format(dpp, p);
 	if (ret)
@@ -638,26 +639,27 @@ static int dpp_check_limitation(struct dpp_device *dpp, struct dpp_params_info *
 		return -EINVAL;
 	}
 
-	ret = dpp_check_size(dpp, &vi);
+	ret = dpp_check_size(config, &vi);
 	if (ret)
 		return -EINVAL;
 
 	return 0;
 }
 
-static int dpp_set_config(struct dpp_device *dpp)
+static int dpp_set_config(struct dpp_device *dpp, struct decon_win_config *config)
 {
 	struct dpp_params_info params;
+	enum dpp_comp_src comp_src = DPP_COMP_SRC_NONE;
 	bool starting;
 	int ret = 0;
 
 	mutex_lock(&dpp->lock);
 
 	/* parameters from decon driver are translated for dpp driver */
-	dpp_get_params(dpp, &params);
+	dpp_get_params(config, &params);
 
 	/* all parameters must be passed dpp hw limitation */
-	ret = dpp_check_limitation(dpp, &params);
+	ret = dpp_check_limitation(dpp, config, &params);
 	if (ret)
 		goto err;
 
@@ -667,13 +669,19 @@ static int dpp_set_config(struct dpp_device *dpp)
 		dpp_reg_init(dpp->id);
 	}
 
+	/* The watchdog and IRQ handler can outlive the caller's window config. */
+	if (params.is_comp)
+		comp_src = config->dpp_parm.comp_src == DPP_COMP_SRC_G2D ?
+			DPP_COMP_SRC_G2D : DPP_COMP_SRC_GPU;
+	WRITE_ONCE(dpp->log_comp_src, comp_src);
+
 	/* set all parameters to dpp hw */
 	dpp_reg_configure_params(dpp->id, &params);
 
 	dpp->d.op_timer.expires = (jiffies + 1 * HZ);
 	mod_timer(&dpp->d.op_timer, dpp->d.op_timer.expires);
 
-	DPU_EVENT_LOG(DPU_EVT_DPP_WINCON, &dpp->sd, ktime_set(0, 0));
+	DPU_EVENT_LOG_DPP_WINCON(&dpp->sd, config);
 
 	/* It's only for DPP BIST mode test */
 #if defined(DMA_BIST)
@@ -737,8 +745,7 @@ static long dpp_subdev_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg
 
 	switch (cmd) {
 	case DPP_WIN_CONFIG:
-		dpp->config = (struct decon_win_config *)arg;
-		ret = dpp_set_config(dpp);
+		ret = dpp_set_config(dpp, arg);
 		if (ret)
 			dpp_err("failed to configure dpp%d\n", dpp->id);
 		break;
@@ -861,7 +868,7 @@ static irqreturn_t dma_irq_handler(int irq, void *priv)
 	if (irqs & IDMA_RECOVERY_START_IRQ) {
 		DPU_EVENT_LOG(DPU_EVT_DMA_RECOVERY, &dpp->sd,
 				ktime_set(0, 0));
-		val = (u32)dpp->config->dpp_parm.comp_src;
+		val = READ_ONCE(dpp->log_comp_src);
 		dpp->d.recovery_cnt++;
 		dpp_info("dma%d recovery start(0x%x).. [src=%s], cnt[%d %d]\n",
 				dpp->id, irqs,

@@ -221,7 +221,7 @@ struct dpp_device {
 	struct dpp_resources res;
 	struct dpp_debug d;
 	wait_queue_head_t framedone_wq;
-	struct decon_win_config *config;
+	enum dpp_comp_src log_comp_src;
 	spinlock_t slock;
 	spinlock_t dma_slock;
 	struct mutex lock;
@@ -348,10 +348,9 @@ static inline void dma_write_mask(u32 id, u32 reg_id, u32 val, u32 mask)
 }
 
 static inline void dpp_select_format(struct dpp_device *dpp,
+			struct decon_win_config *config,
 			struct dpp_img_format *vi, struct dpp_params_info *p)
 {
-	struct decon_win_config *config = dpp->config;
-
 	vi->vgr = is_vgr(dpp);
 	vi->normal = is_normal(dpp);
 	vi->rot = p->rot;
