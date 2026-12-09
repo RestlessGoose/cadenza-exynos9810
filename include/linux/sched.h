@@ -1637,6 +1637,9 @@ struct sched_entity {
 	struct util_est		util_est;
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	struct util_est		class_util_est;
+#ifdef CONFIG_TRACEPOINTS
+	struct ems_demand_history ems_demand_history;
+#endif
 #endif
 	/* Charged legacy and current-class estimates, 16 bits each. */
 	u32			util_est_enqueued;

@@ -10,6 +10,13 @@ enum ems_exec_class {
 	EMS_CLASS_COUNT,
 };
 
+#if defined(CONFIG_SCHED_EMS_USS_SSE) && defined(CONFIG_TRACEPOINTS)
+struct ems_demand_history {
+	u64 stamp;
+	u16 recent, repeat;
+};
+#endif
+
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 #include <linux/percpu.h>
 

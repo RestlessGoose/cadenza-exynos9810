@@ -46,6 +46,9 @@
 #include "ems/native.h"
 #include "ems/native-policy.h"
 #include "ems/pressure.h"
+#if defined(CONFIG_SCHED_EMS_USS_SSE) && defined(CONFIG_TRACEPOINTS)
+#include "ems/demand.h"
+#endif
 #if defined(CONFIG_SCHED_EMS)
 #include "ems/util.h"
 #include <trace/events/ems_native.h>
@@ -735,6 +738,13 @@ static u64 sched_vslice(struct cfs_rq *cfs_rq, struct sched_entity *se)
 static int select_idle_sibling(struct task_struct *p, int prev_cpu, int cpu);
 static unsigned long task_h_load(struct task_struct *p);
 
+static inline void ems_reset_demand_history(struct sched_entity *se)
+{
+#if defined(CONFIG_SCHED_EMS_USS_SSE) && defined(CONFIG_TRACEPOINTS)
+	se->ems_demand_history = (struct ems_demand_history) {};
+#endif
+}
+
 static inline void update_load_stamp(struct sched_entity *se, struct rq *rq)
 {
 #ifdef CONFIG_SCHED_TUNE
@@ -783,6 +793,7 @@ void init_entity_runnable_average(struct sched_entity *se)
 #endif
 	se->util_est_enqueued = 0;
 	se->util_est_updated = false;
+	ems_reset_demand_history(se);
 #ifdef CONFIG_SCHED_EMS
 	sa->ems_runnable_sum = 0;
 	sa->ems_runnable_avg = 0;
@@ -3566,6 +3577,7 @@ static void util_est_reset(struct task_struct *p)
 	WRITE_ONCE(se->class_util_est, (struct util_est) {});
 #endif
 	se->util_est_updated = false;
+	ems_reset_demand_history(se);
 }
 
 void sched_util_est_exec(void)
@@ -3575,6 +3587,35 @@ void sched_util_est_exec(void)
 
 	util_est_reset(current);
 	task_rq_unlock(rq, current, &rf);
+}
+
+static inline void ems_observe_demand(struct task_struct *p, bool sleep)
+{
+#if defined(CONFIG_SCHED_EMS_USS_SSE) && defined(CONFIG_TRACEPOINTS)
+	struct sched_entity *se = &p->se;
+	struct ems_class_util running, runnable;
+	unsigned int class, measured, estimate, prediction;
+	bool sampled;
+	u64 now;
+
+	if (!trace_ems_demand_shadow_enabled())
+		return;
+
+	class = se->ems_class;
+	running = ems_read_class_util(&se->avg.ems_running);
+	runnable = ems_read_class_util(&se->avg.ems_runnable);
+	measured = min(running.value[class], (unsigned int)SCHED_CAPACITY_SCALE);
+	estimate = sched_feat(UTIL_EST) ? task_util_est_value(se->class_util_est) : 0;
+	now = ktime_get_ns();
+	prediction = ems_demand_predict(&se->ems_demand_history, now);
+
+	sampled = sleep && se->util_est_updated;
+	if (sleep)
+		ems_demand_complete(&se->ems_demand_history, now, sampled ? measured : 0);
+
+	trace_ems_demand_shadow(task_pid_nr(p), task_cpu(p), class, sleep, sampled, measured,
+				runnable.value[class], estimate, prediction);
+#endif
 }
 
 static struct util_est util_est_sample(struct util_est est, unsigned long util)
@@ -5096,6 +5137,8 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	 * also for throttled RQs.
 	 */
 	schedtune_enqueue_task(p, cpu_of(rq));
+	if (task_wakeup)
+		ems_observe_demand(p, false);
 
 	if (!se) {
 		walt_inc_cumulative_runnable_avg(rq, p);
@@ -5204,8 +5247,10 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	 * selection of the OPP.
 	 */
 	schedtune_dequeue_task(p, cpu_of(rq));
-	if (task_sleep)
+	if (task_sleep) {
+		ems_observe_demand(p, true);
 		util_est_update(p);
+	}
 
 	if (!se) {
 		walt_dec_cumulative_runnable_avg(rq, p);
