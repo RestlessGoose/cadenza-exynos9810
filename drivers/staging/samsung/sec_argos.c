@@ -286,7 +286,7 @@ int argos_irq_affinity_setup_label(unsigned int irq, const char *label,
 			default_cpu_mask);
 }
 
-int argos_task_affinity_apply(int dev_num, bool enable)
+static int argos_task_affinity_apply(struct argos *cnode, bool enable)
 {
 	struct argos_task_affinity *this;
 	struct list_head *head;
@@ -295,10 +295,9 @@ int argos_task_affinity_apply(int dev_num, bool enable)
 	bool *hotplug_disable;
 	struct pm_qos_request *hotplug_min_qos_req;
 
-	head = &argos_pdata->devices[dev_num].task_affinity_list;
-	hotplug_disable = &argos_pdata->devices[dev_num].task_hotplug_disable;
-	hotplug_min_qos_req =
-		&argos_pdata->devices[dev_num].qos->hotplug_min_qos_req;
+	head = &cnode->task_affinity_list;
+	hotplug_disable = &cnode->task_hotplug_disable;
+	hotplug_min_qos_req = &cnode->qos->hotplug_min_qos_req;
 
 	if (list_empty(head)) {
 		pr_debug("%s: task_affinity_list is empty\n", __func__);
@@ -332,7 +331,7 @@ int argos_task_affinity_apply(int dev_num, bool enable)
 	return result;
 }
 
-int argos_irq_affinity_apply(int dev_num, bool enable)
+static int argos_irq_affinity_apply(struct argos *cnode, bool enable)
 {
 	struct argos_irq_affinity *this;
 	struct list_head *head;
@@ -341,10 +340,9 @@ int argos_irq_affinity_apply(int dev_num, bool enable)
 	bool *hotplug_disable;
 	struct pm_qos_request *hotplug_min_qos_req;
 
-	head = &argos_pdata->devices[dev_num].irq_affinity_list;
-	hotplug_disable = &argos_pdata->devices[dev_num].irq_hotplug_disable;
-	hotplug_min_qos_req =
-		&argos_pdata->devices[dev_num].qos->hotplug_min_qos_req;
+	head = &cnode->irq_affinity_list;
+	hotplug_disable = &cnode->irq_hotplug_disable;
+	hotplug_min_qos_req = &cnode->qos->hotplug_min_qos_req;
 
 	if (list_empty(head)) {
 		pr_debug("%s: irq_affinity_list is empty\n", __func__);
@@ -377,11 +375,11 @@ int argos_irq_affinity_apply(int dev_num, bool enable)
 	return result;
 }
 
-int argos_hmpboost_apply(int dev_num, bool enable)
+static int argos_hmpboost_apply(struct argos *cnode, bool enable)
 {
 	bool *hmpboost_enable;
 
-	hmpboost_enable = &argos_pdata->devices[dev_num].hmpboost_enable;
+	hmpboost_enable = &cnode->hmpboost_enable;
 
 	if (enable) {
 		/* disable -> enable */
@@ -393,7 +391,7 @@ int argos_hmpboost_apply(int dev_num, bool enable)
 			set_hmp_boost(true);
 #endif
 			*hmpboost_enable = true;
-			pr_info("%s: hmp boost enable [%d]\n", __func__, dev_num);
+			pr_info("%s: hmp boost enable [%s]\n", __func__, cnode->desc);
 		}
 	} else {
 		/* enable -> disable */
@@ -405,19 +403,19 @@ int argos_hmpboost_apply(int dev_num, bool enable)
 			set_hmp_boost(false);
 #endif
 			*hmpboost_enable = false;
-			pr_info("%s: hmp boost disable [%d]\n", __func__, dev_num);
+			pr_info("%s: hmp boost disable [%s]\n", __func__, cnode->desc);
 		}
 	}
 
 	return 0;
 }
 
-static void argos_freq_unlock(int type)
+static void argos_freq_unlock(struct argos *cnode)
 {
-	struct argos_pm_qos *qos = argos_pdata->devices[type].qos;
+	struct argos_pm_qos *qos = cnode->qos;
 	const char *cname;
 
-	cname = argos_pdata->devices[type].desc;
+	cname = cnode->desc;
 
 	REMOVE_PM_QOS(&qos->cpu_min_qos_req);
 	REMOVE_PM_QOS(&qos->cpu_max_qos_req);
@@ -429,15 +427,14 @@ static void argos_freq_unlock(int type)
 	pr_info("%s name:%s\n", __func__, cname);
 }
 
-static void argos_freq_lock(int type, int level)
+static void argos_freq_lock(struct argos *cnode, const struct boost_table *t)
 {
 	unsigned int cpu_min_freq, cpu_max_freq, kfc_min_freq,
 			 kfc_max_freq, mif_freq, int_freq;
-	struct boost_table *t = &argos_pdata->devices[type].tables[level];
-	struct argos_pm_qos *qos = argos_pdata->devices[type].qos;
+	struct argos_pm_qos *qos = cnode->qos;
 	const char *cname;
 
-	cname = argos_pdata->devices[type].desc;
+	cname = cnode->desc;
 
 	cpu_min_freq = t->items[CPU_MIN_FREQ];
 	cpu_max_freq = t->items[CPU_MAX_FREQ];
@@ -508,10 +505,10 @@ void argos_block_enable(char *req_name, bool set)
 	if (set) {
 		cnode->argos_block = true;
 		mutex_lock(&cnode->level_mutex);
-		argos_freq_unlock(dev_num);
-		argos_task_affinity_apply(dev_num, 0);
-		argos_irq_affinity_apply(dev_num, 0);
-		argos_hmpboost_apply(dev_num, 0);
+		argos_freq_unlock(cnode);
+		argos_task_affinity_apply(cnode, 0);
+		argos_irq_affinity_apply(cnode, 0);
+		argos_hmpboost_apply(cnode, 0);
 		cnode->prev_level = -1;
 		mutex_unlock(&cnode->level_mutex);
 	} else {
@@ -544,20 +541,22 @@ static int argos_pm_qos_notify(struct notifier_block *nfb,
 			       unsigned long speedtype, void *arg)
 
 {
+	struct argos_platform_data *pdata =
+		container_of(nfb, struct argos_platform_data, pm_qos_nfb);
 	int type, level, prev_level;
 	unsigned long speed;
 	bool argos_blocked;
 	struct argos *cnode;
 
-	type = (speedtype & TYPE_MASK_BIT) - 1;
-	if (type < 0 || type > argos_pdata->ndevice) {
+	type = (int)(speedtype & TYPE_MASK_BIT) - 1;
+	if (type < 0 || type >= pdata->ndevice) {
 		pr_err("There is no type for devices type[%d], ndevice[%d]\n",
-		       type, argos_pdata->ndevice);
+		       type, pdata->ndevice);
 		return NOTIFY_BAD;
 	}
 
 	speed = speedtype >> TYPE_SHIFT;
-	cnode = &argos_pdata->devices[type];
+	cnode = &pdata->devices[type];
 
 	prev_level = cnode->prev_level;
 
@@ -568,17 +567,10 @@ static int argos_pm_qos_notify(struct notifier_block *nfb,
 
 	argos_blocked = cnode->argos_block;
 
-	/* Find proper level */
-	for (level = 0; level < cnode->ntables; level++) {
-		struct boost_table *t = &cnode->tables[level];
-
-		if (speed < t->items[THRESHOLD]) {
+	/* The last eligible level owns the request. No match releases it. */
+	for (level = 0; level < cnode->ntables; level++)
+		if (speed < cnode->tables[level].items[THRESHOLD])
 			break;
-		} else if (argos_pdata->devices[type].ntables == level) {
-			level++;
-			break;
-		}
-	}
 
 	/* decrease 1 level to match proper table */
 	level--;
@@ -604,22 +596,17 @@ static int argos_pm_qos_notify(struct notifier_block *nfb,
 					blocking_notifier_call_chain(&cnode->argos_notifier,
 								     speed, NULL);
 				}
-				argos_freq_unlock(type);
-				argos_task_affinity_apply(type, 0);
-				argos_irq_affinity_apply(type, 0);
-				argos_hmpboost_apply(type, 0);
+				argos_freq_unlock(cnode);
+				argos_task_affinity_apply(cnode, 0);
+				argos_irq_affinity_apply(cnode, 0);
+				argos_hmpboost_apply(cnode, 0);
 			} else {
-				unsigned int enable_flag;
+				const struct boost_table *table = &cnode->tables[level];
 
-				argos_freq_lock(type, level);
-
-				enable_flag = argos_pdata->devices[type].tables[level].items[TASK_AFFINITY_EN];
-				argos_task_affinity_apply(type, enable_flag);
-				enable_flag = argos_pdata->devices[type].tables[level].items[IRQ_AFFINITY_EN];
-				argos_irq_affinity_apply(type, enable_flag);
-				enable_flag =
-					argos_pdata->devices[type].tables[level].items[HMP_BOOST_EN];
-				argos_hmpboost_apply(type, enable_flag);
+				argos_freq_lock(cnode, table);
+				argos_task_affinity_apply(cnode, table->items[TASK_AFFINITY_EN]);
+				argos_irq_affinity_apply(cnode, table->items[IRQ_AFFINITY_EN]);
+				argos_hmpboost_apply(cnode, table->items[HMP_BOOST_EN]);
 
 				if (cnode->argos_notifier.head) {
 					pr_debug("%s: Call argos notifier(%s lev:%d)\n",
