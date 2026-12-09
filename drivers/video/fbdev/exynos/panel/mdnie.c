@@ -10,6 +10,7 @@
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/errno.h>
+#include <linux/ctype.h>
 #include <linux/mutex.h>
 #include <linux/mm.h>
 #include <linux/device.h>
@@ -410,48 +411,6 @@ static void mdnie_coordinate_tune(struct mdnie_info *mdnie)
 	mdnie_coordinate_tune_rgb(mdnie, x, y, mdnie->props.coord_wrgb);
 }
 
-static int panel_set_mdnie(struct panel_device *panel)
-{
-	int ret;
-	struct mdnie_info *mdnie = &panel->mdnie;
-	int mdnie_mode = mdnie_current_state(mdnie);
-
-	if (panel == NULL) {
-		panel_err("PANEL:ERR:%s:panel is null\n", __func__);
-		return -EINVAL;
-	}
-
-	if (!IS_PANEL_ACTIVE(panel))
-		return 0;
-
-#ifdef CONFIG_SUPPORT_AFC
-	pr_info("%s, do mdnie-seq (mode:%s, afc:%s)\n",
-			__func__, mdnie_mode_name[mdnie_mode],
-			!mdnie->props.afc_on ? "off" : "on");
-#else
-	pr_info("%s, do mdnie-seq (mode:%s)\n",
-			__func__, mdnie_mode_name[mdnie_mode]);
-#endif
-
-	ret = 0;
-	mutex_lock(&panel->op_lock);
-	ret = panel_do_seqtbl(panel, &mdnie->seqtbl[MDNIE_SET_SEQ]);
-	if (unlikely(ret < 0))
-		pr_err("%s, failed to write seqtbl\n", __func__);
-
-#ifdef CONFIG_SUPPORT_AFC
-	ret = panel_do_seqtbl(panel, !mdnie->props.afc_on ?
-			&mdnie->seqtbl[MDNIE_AFC_OFF_SEQ] :
-			&mdnie->seqtbl[MDNIE_AFC_ON_SEQ]);
-	if (unlikely(ret < 0))
-		pr_err("%s, failed to write seqtbl\n", __func__);
-#endif
-
-	mutex_unlock(&panel->op_lock);
-
-	return ret;
-}
-
 static void mdnie_maptbl_init(struct mdnie_info *mdnie, int index)
 {
 	int i;
@@ -494,7 +453,6 @@ static void mdnie_update_scr_white_mode(struct mdnie_info *mdnie)
 				(mdnie->props.scenario == BROWSER_MODE ||
 				 mdnie->props.scenario == EBOOK_MODE)) {
 			mdnie->props.scr_white_mode = SCR_WHITE_MODE_SENSOR_RGB;
-			mdnie->props.update_sensorRGB = false;
 		} else if (mdnie->props.scenario <= SCENARIO_MAX &&
 				mdnie->props.scenario != EBOOK_MODE) {
 			mdnie->props.scr_white_mode =
@@ -515,7 +473,54 @@ static void mdnie_update_scr_white_mode(struct mdnie_info *mdnie)
 #endif
 }
 
-int mdnie_update(struct mdnie_info *mdnie)
+static int panel_set_mdnie(struct panel_device *panel)
+{
+	struct mdnie_info *mdnie = &panel->mdnie;
+	int ret;
+#ifdef CONFIG_SUPPORT_AFC
+	int afc_ret;
+#endif
+
+	mutex_lock(&panel->op_lock);
+	if (!IS_PANEL_ACTIVE(panel)) {
+		mutex_unlock(&panel->op_lock);
+		return 0;
+	}
+
+	mdnie_update_scr_white_mode(mdnie);
+
+#ifdef CONFIG_SUPPORT_AFC
+	pr_info("%s, do mdnie-seq (mode:%s, afc:%s)\n",
+			__func__, mdnie_mode_name[mdnie_current_state(mdnie)],
+			!mdnie->props.afc_on ? "off" : "on");
+#else
+	pr_info("%s, do mdnie-seq (mode:%s)\n",
+			__func__, mdnie_mode_name[mdnie_current_state(mdnie)]);
+#endif
+
+	ret = panel_do_seqtbl(panel, &mdnie->seqtbl[MDNIE_SET_SEQ]);
+	if (ret < 0)
+		pr_err("%s, failed to write mDNIe sequence: %d\n", __func__, ret);
+	else if (mdnie->props.scr_white_mode == SCR_WHITE_MODE_SENSOR_RGB)
+		mdnie->props.update_sensorRGB = false;
+
+#ifdef CONFIG_SUPPORT_AFC
+	afc_ret = panel_do_seqtbl(panel, !mdnie->props.afc_on ?
+			&mdnie->seqtbl[MDNIE_AFC_OFF_SEQ] :
+			&mdnie->seqtbl[MDNIE_AFC_ON_SEQ]);
+	if (afc_ret < 0) {
+		pr_err("%s, failed to write AFC sequence: %d\n", __func__, afc_ret);
+		if (!ret)
+			ret = afc_ret;
+	}
+#endif
+
+	mutex_unlock(&panel->op_lock);
+
+	return ret;
+}
+
+static int mdnie_apply(struct mdnie_info *mdnie, bool defer_disabled)
 {
 	int ret;
 	struct panel_device *panel =
@@ -523,8 +528,10 @@ int mdnie_update(struct mdnie_info *mdnie)
 
 	mutex_lock(&mdnie->lock);
 	if (!IS_MDNIE_ENABLED(mdnie)) {
-		dev_err(mdnie->dev, "mdnie is off state\n");
 		mutex_unlock(&mdnie->lock);
+		if (defer_disabled)
+			return 0;
+		dev_err(mdnie->dev, "mdnie is off state\n");
 		return -EINVAL;
 	}
 
@@ -532,8 +539,6 @@ int mdnie_update(struct mdnie_info *mdnie)
 		mdnie_coordinate_tune(mdnie);
 		scr_white_maptbls_init(mdnie);
 	}
-	mdnie_update_scr_white_mode(mdnie);
-
 	ret = panel_set_mdnie(panel);
 	if (ret < 0) {
 		pr_err("%s, failed to set mdnie %d\n", __func__, ret);
@@ -548,6 +553,12 @@ int mdnie_update(struct mdnie_info *mdnie)
 
 	return 0;
 }
+
+int mdnie_update(struct mdnie_info *mdnie)
+{
+	return mdnie_apply(mdnie, false);
+}
+
 
 #ifdef MDNIE_SELF_TEST
 static void mdnie_coordinate_tune_test(struct mdnie_info *mdnie)
@@ -871,33 +882,77 @@ static ssize_t sensorRGB_show(struct device *dev,
 			mdnie->props.cur_wrgb[1], mdnie->props.cur_wrgb[2]);
 }
 
+static int mdnie_parse_rgb(const char *buf, size_t count,
+		int minimum, int maximum, int rgb[MAX_COLOR])
+{
+	const char *end = buf + count;
+	const int limit = max(-minimum, maximum);
+	int i;
+
+	for (i = 0; i < MAX_COLOR; i++) {
+		bool negative = false;
+		int value = 0;
+
+		while (buf < end && isspace(*buf))
+			buf++;
+		if (buf < end && (*buf == '-' || *buf == '+'))
+			negative = *buf++ == '-';
+		if (buf == end || !isdigit(*buf))
+			return -EINVAL;
+
+		do {
+			value = value * 10 + (*buf++ - '0');
+			if (value > limit)
+				return -EINVAL;
+		} while (buf < end && isdigit(*buf));
+
+		if (buf < end && !isspace(*buf))
+			return -EINVAL;
+		if (negative)
+			value = -value;
+		if (value < minimum || value > maximum)
+			return -EINVAL;
+		rgb[i] = value;
+	}
+
+	while (buf < end && isspace(*buf))
+		buf++;
+
+	return buf == end ? 0 : -EINVAL;
+}
+
 static ssize_t sensorRGB_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct mdnie_info *mdnie = dev_get_drvdata(dev);
-	unsigned int white_red = 0, white_green = 0, white_blue = 0;
-	int mdnie_mode = mdnie_current_state(mdnie), ret;
+	int rgb[MAX_COLOR];
+	int ret, i;
+	bool apply;
 
-	ret = sscanf(buf, "%d %d %d",
-		&white_red, &white_green, &white_blue);
-	if (ret < 0)
+	ret = mdnie_parse_rgb(buf, count, 0, U8_MAX, rgb);
+	if (ret)
 		return ret;
 
-	 dev_info(dev, "%s, white_r %d, white_g %d, white_b %d\n",
-			 __func__, white_red, white_green, white_blue);
+	dev_info(dev, "%s, white_r %d, white_g %d, white_b %d\n",
+			__func__, rgb[0], rgb[1], rgb[2]);
 
-	if (mdnie_mode == MDNIE_SCENARIO_MODE &&
-			mdnie->props.mode == AUTO &&
+	mutex_lock(&mdnie->lock);
+	apply = mdnie_current_state(mdnie) == MDNIE_SCENARIO_MODE &&
+		mdnie->props.mode == AUTO &&
 		(mdnie->props.scenario == BROWSER_MODE ||
-		 mdnie->props.scenario == EBOOK_MODE)) {
-		mutex_lock(&mdnie->lock);
-		mdnie->props.ssr_wrgb[0] = white_red;
-		mdnie->props.ssr_wrgb[1] = white_green;
-		mdnie->props.ssr_wrgb[2] = white_blue;
+		 mdnie->props.scenario == EBOOK_MODE);
+	if (apply) {
+		for (i = 0; i < MAX_COLOR; i++)
+			mdnie->props.ssr_wrgb[i] = rgb[i];
 		mdnie->props.update_sensorRGB = true;
 		scr_white_maptbl_init(mdnie, MDNIE_SENSOR_RGB_MAPTBL);
-		mutex_unlock(&mdnie->lock);
-		mdnie_update(mdnie);
+	}
+	mutex_unlock(&mdnie->lock);
+
+	if (apply) {
+		ret = mdnie_apply(mdnie, true);
+		if (ret < 0)
+			return ret;
 	}
 
 	return count;
@@ -916,31 +971,24 @@ static ssize_t whiteRGB_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct mdnie_info *mdnie = dev_get_drvdata(dev);
-	int wr_offset = 0, wg_offset = 0, wb_offset = 0;
-	int ret;
+	int rgb[MAX_COLOR];
+	int ret, i;
 
-	ret = sscanf(buf, "%d %d %d",
-		&wr_offset, &wg_offset, &wb_offset);
-	if (ret < 0)
+	ret = mdnie_parse_rgb(buf, count, MIN_WRGB_OFS, MAX_WRGB_OFS, rgb);
+	if (ret)
 		return ret;
 
-	if (!IS_VALID_WRGB_OFS(wr_offset) ||
-			!IS_VALID_WRGB_OFS(wg_offset) ||
-			!IS_VALID_WRGB_OFS(wb_offset)) {
-		panel_err("%s, invalid offset %d %d %d\n",
-				__func__, wr_offset, wg_offset, wb_offset);
-		return -EINVAL;
-	}
-
 	dev_info(dev, "%s, wr_offset %d, wg_offset %d, wb_offset %d\n",
-		 __func__, wr_offset, wg_offset, wb_offset);
+			__func__, rgb[0], rgb[1], rgb[2]);
 
 	mutex_lock(&mdnie->lock);
-	mdnie->props.def_wrgb_ofs[0] = wr_offset;
-	mdnie->props.def_wrgb_ofs[1] = wg_offset;
-	mdnie->props.def_wrgb_ofs[2] = wb_offset;
+	for (i = 0; i < MAX_COLOR; i++)
+		mdnie->props.def_wrgb_ofs[i] = rgb[i];
 	mutex_unlock(&mdnie->lock);
-	mdnie_update(mdnie);
+
+	ret = mdnie_apply(mdnie, true);
+	if (ret < 0)
+		return ret;
 
 	return count;
 }
