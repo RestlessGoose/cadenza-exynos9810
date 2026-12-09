@@ -20,6 +20,7 @@ struct ems_candidate {
 	unsigned int capacity;
 	unsigned int exit_latency;
 	bool idle;
+	bool reuses_group;
 	bool eligible;
 	bool fits;
 	s64 gain;
@@ -60,10 +61,12 @@ static bool ems_group_needed(const struct ems_wake *wake, const struct ems_group
 static s64 ems_placement_gain(const struct ems_group *group,
 			      const struct ems_state_range *range,
 			      struct ems_group_load load,
-			      const struct ems_candidate *candidate, u64 base)
+			      const struct ems_candidate *candidate, u64 base,
+			      unsigned int *state)
 {
 	unsigned int new_util = min(candidate->util, range->ceiling);
-	unsigned int state;
+
+	*state = range->first;
 
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	if (ems_group_calibrated(group)) {
@@ -71,16 +74,16 @@ static s64 ems_placement_gain(const struct ems_group *group,
 
 		util->value[EMS_USS] += candidate->added.value[EMS_USS];
 		util->value[EMS_SSE] += candidate->added.value[EMS_SSE];
-		state = ems_energy_class_add_state(group, range, util);
+		*state = ems_energy_class_add_state(group, range, util);
 	} else
 #endif
 	{
 		if (new_util == candidate->old_util)
 			return 0;
 		ems_energy_add(&load, candidate->old_util, new_util);
-		state = ems_energy_state(group, range, &load);
+		*state = ems_energy_state(group, range, &load);
 	}
-	return (s64)ems_group_energy(group, state, &load) - (s64)base;
+	return (s64)ems_group_energy(group, *state, &load) - (s64)base;
 }
 
 static bool ems_is_better(const struct ems_wake *wake,
@@ -109,6 +112,16 @@ static bool ems_is_better(const struct ems_wake *wake,
 				return candidate->idle;
 		}
 	}
+	/*
+	 * On an exact cross-group energy tie, avoid activating an idle group
+	 * when the existing group can absorb the wakee at its base state.
+	 * Require comparable, known idle latency and preserve locality above.
+	 */
+	if (candidate->guard.group != best->guard.group && candidate->idle && best->idle &&
+	    candidate->exit_latency != UINT_MAX && candidate->exit_latency == best->exit_latency &&
+	    candidate->reuses_group != best->reuses_group)
+		return candidate->reuses_group;
+
 	return candidate->cpu < best->cpu;
 }
 
@@ -116,10 +129,13 @@ static void ems_test_candidate(struct ems_wake *wake, const struct ems_group *gr
 			       const struct ems_state_range *range,
 			       const struct ems_group_load *load, u64 base,
 			       const struct ems_placement_guard *guard,
-			       struct ems_candidate *candidate)
+			       struct ems_candidate *candidate, bool group_runnable)
 {
+	unsigned int state;
+
 	candidate->guard = *guard;
-	candidate->gain = ems_placement_gain(group, range, *load, candidate, base);
+	candidate->gain = ems_placement_gain(group, range, *load, candidate, base, &state);
+	candidate->reuses_group = candidate->idle && group_runnable && state == range->first;
 	if (ems_is_better(wake, candidate))
 		wake->best = *candidate;
 }
@@ -140,7 +156,7 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 	struct ems_group_load load = {};
 	unsigned int original;
 	int cpu, first;
-	bool prev_here = false, eligible = false;
+	bool prev_here = false, eligible = false, group_runnable = false;
 	u64 base;
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	struct ems_class_util task_classes = {};
@@ -209,6 +225,7 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 		candidate.fits = candidate.eligible && ems_native_fit(task, fair, budget.fair);
 		load.active++;
 		ems_energy_add(&load, 0, candidate.old_util);
+		group_runnable = group_runnable || READ_ONCE(rq->nr_running);
 
 		if (candidate.fits && idle_cpu(cpu)) {
 			struct cpuidle_state *state = idle_get_state(rq);
@@ -235,10 +252,12 @@ static enum ems_placement_reason ems_eval_group(struct ems_wake *wake,
 	range.first = ems_energy_state(group, &range, &load);
 	base = ems_group_energy(group, range.first, &load);
 	if (prev_here && wake->prev.fits)
-		ems_test_candidate(wake, group, &range, &load, base, &guard, &wake->prev);
+		ems_test_candidate(wake, group, &range, &load, base, &guard,
+				   &wake->prev, group_runnable);
 	for (cpu = 0; cpu < ARRAY_SIZE(least); cpu++)
 		if (least[cpu].cpu >= 0)
-			ems_test_candidate(wake, group, &range, &load, base, &guard, &least[cpu]);
+			ems_test_candidate(wake, group, &range, &load, base, &guard,
+					   &least[cpu], group_runnable);
 
 	if (!ems_limit_sample_valid(group, first, &limits)) {
 		if (eligible || prev_here)
