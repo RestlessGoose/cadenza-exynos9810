@@ -6,6 +6,7 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define container_of(ptr, type, member) \
 	((type *)((char *)(ptr) - offsetof(type, member)))
@@ -101,12 +102,22 @@ static void blocking_notifier_call_chain(struct blocking_notifier_head *head,
 @AFFINITY@
 @FREQ@
 
-/* The legacy global placement backend is outside the type selection fixture. */
-static void argos_hmpboost_apply(struct argos *cnode, bool enable)
+#define CONFIG_SCHED_EMS 1
+#define DEFINE_SPINLOCK(name) bool name
+#define spin_lock_irqsave(lock, flags) do { (flags) = 0; assert(!*(lock)); *(lock) = true; } while (0)
+#define spin_unlock_irqrestore(lock, flags) do { (void)(flags); assert(*(lock)); *(lock) = false; } while (0)
+struct gb_qos_request { const char *name; };
+static int boost_level, boost_changes;
+
+static void gb_qos_update_request(struct gb_qos_request *request, int value)
 {
-	assert(cnode->level_mutex.held);
-	cnode->hmpboost_enable = enable;
+	assert(!strcmp(request->name, "argos_ehmp_boost"));
+	assert(boost_level != value);
+	boost_level = value;
+	boost_changes++;
 }
+
+@BOOST@
 
 @NOTIFY@
 
@@ -173,7 +184,21 @@ int main(void)
 	assert(send(&pdata, 1, 0) == NOTIFY_OK);
 	assert(irq_masks[0] == &normal && !qos[0].cpu_min_qos_req.value);
 
+	assert(boost_level == 0 && boost_changes == 2);
+	assert(send(&pdata, 1, 20) == NOTIFY_OK);
+	assert(send(&pdata, 9, 20) == NOTIFY_OK);
+	assert(boost_level == 100 && boost_changes == 3 && argos_boost_users == 2);
+	assert(send(&pdata, 0, 0) == NOTIFY_BAD);
+	assert(send(&pdata, 1, 10) == NOTIFY_OK);
+	assert(boost_level == 100 && boost_changes == 3 && argos_boost_users == 1);
+	assert(qos[8].cpu_min_qos_req.value == 900 && irq_masks[1] == &fast);
+	assert(send(&pdata, 1, 0) == NOTIFY_OK);
+	assert(send(&pdata, 1, 0) == NOTIFY_OK);
+	assert(boost_level == 100 && boost_changes == 3);
+	assert(send(&pdata, 9, 0) == NOTIFY_OK);
+	assert(boost_level == 0 && boost_changes == 4 && !argos_boost_users);
+
 	free(clients);
-	puts("PASS Argos type boundaries, level thresholds, replacement and typed QoS/IRQ release");
+	puts("PASS Argos type boundaries, level thresholds, replacement, typed QoS/IRQ release and overlapping placement votes");
 	return 0;
 }

@@ -562,6 +562,63 @@ static void test_margin_selection(void)
 	puts("PASS calibrated and fallback selections respond to measured margin");
 }
 
+/* A hardware cap becomes binding after the resolver already chose an OPP. */
+static void cap_during_driver(void)
+{
+	during_driver = NULL;
+	floor_freq = 800;
+	ceiling_freq = 550;
+	driver_cap = 500;
+}
+
+static void test_thermal_reconciliation(bool calibrated_model)
+{
+	governor_setup();
+	if (calibrated_model) {
+		model_ready = model_valid = true;
+		esg_prepare_model(&governor.model_work);
+	}
+	assert(!!governor.group == calibrated_model);
+
+	/* A low-priority target already queued will be resolved against the cap. */
+	publish(0, 900, true);
+	now = tested->timer.at;
+	expire();
+	assert(tested->work.queued && tested->requested == 800);
+	floor_freq = 800;	/* Independent performance floor above the ceiling. */
+	ceiling_freq = 500;
+	esg_limits(&policy);
+	run_queued();
+	assert(calls == 1 && last == 500 && policy.cur == 500);
+
+	/* Mandatory policy reductions are synchronous even with recent selection. */
+	ceiling_freq = 300;
+	esg_limits(&policy);
+	assert(policy.cur == 300);
+	assert(tested->requested == 300 && calls == 1);
+
+	/* Lift the cap, then tighten it again while the next transition is running. */
+	ceiling_freq = 800;
+	esg_limits(&policy);
+	during_driver = cap_during_driver;
+	for (unsigned int i = 0; i < 3 && calls == 1 && tested->timer.at; i++) {
+		now = tested->timer.at;
+		expire();
+		if (tested->work.queued)
+			run_queued();
+	}
+	assert(calls == 2 && last == 800 && policy.cur == 500 && tested->applied == 500);
+	esg_limits(&policy);
+	assert(tested->requested == 500 && !!governor.group == calibrated_model);
+	if (tested->timer.at) {
+		now = tested->timer.at;
+		expire();
+		if (tested->work.queued)
+			run_queued();
+	}
+	assert(calls == 2 && !tested->armed);
+}
+
 static void test_governor(void)
 {
 	unsigned long flags;
@@ -679,4 +736,7 @@ static void test_governor(void)
 	test_step_control_requests();
 	test_patient_control_requests();
 	test_margin_selection();
+	test_thermal_reconciliation(false);
+	test_thermal_reconciliation(true);
+	puts("PASS Energy Step queued and in-flight thermal ceilings in fallback and calibrated modes");
 }
