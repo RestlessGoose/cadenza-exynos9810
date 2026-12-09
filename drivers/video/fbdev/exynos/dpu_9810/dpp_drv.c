@@ -16,6 +16,7 @@
 #include <linux/exynos_iovmm.h>
 #include <linux/videodev2_exynos_media.h>
 #include <linux/console.h>
+#include <linux/irq.h>
 
 #include "dpp.h"
 #include "decon.h"
@@ -647,6 +648,7 @@ static int dpp_check_limitation(struct dpp_device *dpp, struct dpp_params_info *
 static int dpp_set_config(struct dpp_device *dpp)
 {
 	struct dpp_params_info params;
+	bool starting;
 	int ret = 0;
 
 	mutex_lock(&dpp->lock);
@@ -659,18 +661,10 @@ static int dpp_set_config(struct dpp_device *dpp)
 	if (ret)
 		goto err;
 
-	if (dpp->state == DPP_STATE_OFF) {
+	starting = dpp->state == DPP_STATE_OFF;
+	if (starting) {
 		dpp_dbg("dpp%d is started\n", dpp->id);
 		dpp_reg_init(dpp->id);
-
-		enable_irq(dpp->res.dma_irq);
-		enable_irq(dpp->res.irq);
-
-		/* DMA_debug registers enable */
-		/*
-		dma_reg_set_debug(dpp->id);
-		dma_reg_set_common_debug(dpp->id);
-		*/
 	}
 
 	/* set all parameters to dpp hw */
@@ -690,7 +684,12 @@ static int dpp_set_config(struct dpp_device *dpp)
 
 	dpp_dbg("dpp%d configuration\n", dpp->id);
 
-	dpp->state = DPP_STATE_ON;
+	if (starting) {
+		WRITE_ONCE(dpp->state, DPP_STATE_ON);
+		dpp_reg_set_irqs(dpp->id, true);
+		enable_irq(dpp->res.dma_irq);
+		enable_irq(dpp->res.irq);
+	}
 err:
 	mutex_unlock(&dpp->lock);
 	return ret;
@@ -712,12 +711,12 @@ static int dpp_stop(struct dpp_device *dpp, bool reset)
 	disable_irq(dpp->res.dma_irq);
 	disable_irq(dpp->res.irq);
 
-	del_timer(&dpp->d.op_timer);
+	del_timer_sync(&dpp->d.op_timer);
 	dpp_reg_deinit(dpp->id, reset);
 
 	dpp_dbg("dpp%d is stopped\n", dpp->id);
 
-	dpp->state = DPP_STATE_OFF;
+	WRITE_ONCE(dpp->state, DPP_STATE_OFF);
 err:
 	mutex_unlock(&dpp->lock);
 	return ret;
@@ -808,7 +807,7 @@ static irqreturn_t dpp_irq_handler(int irq, void *priv)
 	u32 cfg_err = 0;
 
 	spin_lock(&dpp->slock);
-	if (dpp->state == DPP_STATE_OFF)
+	if (READ_ONCE(dpp->state) == DPP_STATE_OFF)
 		goto irq_end;
 
 	dpp_irq = dpp_reg_get_irq_status(dpp->id);
@@ -847,7 +846,7 @@ static irqreturn_t dma_irq_handler(int irq, void *priv)
 	u32 val = 0;
 
 	spin_lock(&dpp->dma_slock);
-	if (dpp->state == DPP_STATE_OFF)
+	if (READ_ONCE(dpp->state) == DPP_STATE_OFF)
 		goto irq_end;
 
 	irqs = dma_reg_get_irq_status(dpp->id);
@@ -991,13 +990,14 @@ static int dpp_init_resources(struct dpp_device *dpp, struct platform_device *pd
 	dpp_info("dma irq no = %lld\n", res->start);
 
 	dpp->res.dma_irq = res->start;
+	irq_set_status_flags(res->start, IRQ_NOAUTOEN);
 	ret = devm_request_irq(dpp->dev, res->start, dma_irq_handler, 0,
 			pdev->name, dpp);
+	irq_clear_status_flags(res->start, IRQ_NOAUTOEN);
 	if (ret) {
 		dpp_err("failed to install DPU DMA irq\n");
 		return -EINVAL;
 	}
-	disable_irq(dpp->res.dma_irq);
 
 	res = platform_get_resource(pdev, IORESOURCE_IRQ, 1);
 	if (!res) {
@@ -1007,13 +1007,14 @@ static int dpp_init_resources(struct dpp_device *dpp, struct platform_device *pd
 	dpp_info("dpp irq no = %lld\n", res->start);
 
 	dpp->res.irq = res->start;
+	irq_set_status_flags(res->start, IRQ_NOAUTOEN);
 	ret = devm_request_irq(dpp->dev, res->start, dpp_irq_handler, 0,
 			pdev->name, dpp);
+	irq_clear_status_flags(res->start, IRQ_NOAUTOEN);
 	if (ret) {
 		dpp_err("failed to install DPP irq\n");
 		return -EINVAL;
 	}
-	disable_irq(dpp->res.irq);
 
 	return 0;
 }

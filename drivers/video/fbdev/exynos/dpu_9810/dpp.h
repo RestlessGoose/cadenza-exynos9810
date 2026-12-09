@@ -375,6 +375,7 @@ void dma_reg_set_ch_map(u32 id, u32 dpp_id, u32 to_pat);
 void dma_reg_set_test_en(u32 id,u32 en);
 
 /* DPP low-level APIs exposed to DPP driver */
+void dpp_reg_set_irqs(u32 id, bool enable);
 void dpp_reg_init(u32 id);
 int dpp_reg_deinit(u32 id, bool reset);
 void dpp_reg_configure_params(u32 id, struct dpp_params_info *p);

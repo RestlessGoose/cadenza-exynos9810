@@ -180,16 +180,28 @@ u32 dma_reg_get_irq_status(u32 id)
 	return val & mask;
 }
 
+/* IRQ registers share control bits with write-one-to-clear status bits. */
+static u32 dpp_irq_write_value(u32 old, u32 value, u32 mask, u32 pending)
+{
+	return (old & ~(mask | pending)) | (value & mask);
+}
+
+static void dma_reg_update_irq(u32 id, u32 value, u32 mask)
+{
+	dma_write(id, IDMA_IRQ, dpp_irq_write_value(dma_read(id, IDMA_IRQ),
+				value, mask, IDMA_ALL_IRQ_CLEAR));
+}
+
 void dma_reg_clear_irq(u32 id, u32 irq)
 {
-	dma_write_mask(id, IDMA_IRQ, ~0, irq);
+	dma_reg_update_irq(id, ~0, irq);
 }
 
 void dma_reg_clear_irq_all(u32 id)
 {
 	u32 val = IDMA_ALL_IRQ_CLEAR;
 
-	dma_write_mask(id, IDMA_IRQ, val, val);
+	dma_reg_update_irq(id, val, val);
 }
 
 void dma_reg_set_irq_mo_conflict(u32 id, u32 en)
@@ -197,7 +209,7 @@ void dma_reg_set_irq_mo_conflict(u32 id, u32 en)
 	u32 val = 0;
 
 	val = en ? ~0 : 0;
-	dma_write_mask(id, IDMA_IRQ, val, IDMA_MO_CONFLICT_MASK);
+	dma_reg_update_irq(id, val, IDMA_MO_CONFLICT_MASK);
 }
 
 void dma_reg_set_irq_mask_afbc_timeout(u32 id, u32 en)
@@ -205,7 +217,7 @@ void dma_reg_set_irq_mask_afbc_timeout(u32 id, u32 en)
 	u32 val = 0;
 
 	val = en ? ~0 : 0;
-	dma_write_mask(id, IDMA_IRQ, val, IDMA_AFBC_TIMEOUT_MASK);
+	dma_reg_update_irq(id, val, IDMA_AFBC_TIMEOUT_MASK);
 }
 
 void dma_reg_set_irq_mask_recovery_start(u32 id, u32 en)
@@ -213,7 +225,7 @@ void dma_reg_set_irq_mask_recovery_start(u32 id, u32 en)
 	u32 val = 0;
 
 	val = en ? ~0 : 0;
-	dma_write_mask(id, IDMA_IRQ, val, IDMA_RECOVERY_START_MASK);
+	dma_reg_update_irq(id, val, IDMA_RECOVERY_START_MASK);
 }
 
 void dma_reg_set_irq_mask_config_err(u32 id, u32 en)
@@ -221,7 +233,7 @@ void dma_reg_set_irq_mask_config_err(u32 id, u32 en)
 	u32 val =  0;
 
 	val = en ? ~0 : 0;
-	dma_write_mask(id, IDMA_IRQ, val, IDMA_CONFIG_ERROR_MASK);
+	dma_reg_update_irq(id, val, IDMA_CONFIG_ERROR_MASK);
 }
 
 void dma_reg_set_irq_mask_local_hw_reset_done(u32 id, u32 en)
@@ -229,7 +241,7 @@ void dma_reg_set_irq_mask_local_hw_reset_done(u32 id, u32 en)
 	u32 val = 0;
 
 	val = en ? ~0 : 0;
-	dma_write_mask(id, IDMA_IRQ, val, IDMA_LOCAL_HW_RESET_DONE_MASK);
+	dma_reg_update_irq(id, val, IDMA_LOCAL_HW_RESET_DONE_MASK);
 }
 
 void dma_reg_set_irq_mask_read_slave_err(u32 id, u32 en)
@@ -237,7 +249,7 @@ void dma_reg_set_irq_mask_read_slave_err(u32 id, u32 en)
 	u32 val = 0;
 
 	val = en ? ~0 : 0;
-	dma_write_mask(id, IDMA_IRQ, val, IDMA_READ_SLAVE_ERROR_MASK);
+	dma_reg_update_irq(id, val, IDMA_READ_SLAVE_ERROR_MASK);
 }
 
 void dma_reg_set_irq_mask_deadlock(u32 id, u32 en)
@@ -245,7 +257,7 @@ void dma_reg_set_irq_mask_deadlock(u32 id, u32 en)
 	u32 val = 0;
 
 	val = en ? ~0 : 0;
-	dma_write_mask(id, IDMA_IRQ, val, IDMA_IRQ_DEADLOCK_MASK);
+	dma_reg_update_irq(id, val, IDMA_IRQ_DEADLOCK_MASK);
 }
 
 void dma_reg_set_irq_mask_framedone(u32 id, u32 en)
@@ -253,20 +265,7 @@ void dma_reg_set_irq_mask_framedone(u32 id, u32 en)
 	u32 val = 0;
 
 	val = en ? ~0 : 0;
-	dma_write_mask(id, IDMA_IRQ, val, IDMA_IRQ_FRAMEDONE_MASK);
-}
-
-void dma_reg_set_irq_mask_all(u32 id, u32 en)
-{
-	u32 val = 0;
-
-	val = en ? ~0 : 0;
-	dma_write_mask(id, IDMA_IRQ, val, IDMA_ALL_IRQ_MASK);
-}
-
-void dma_reg_set_irq_enable(u32 id)
-{
-	dma_write_mask(id, IDMA_IRQ, ~0, IDMA_IRQ_ENABLE);
+	dma_reg_update_irq(id, val, IDMA_IRQ_FRAMEDONE_MASK);
 }
 
 void dma_reg_set_in_vr_mode(u32 id, u32 en)
@@ -572,9 +571,15 @@ void dpp_reg_set_qchannel_en(u32 id, u32 en)
 	dpp_write_mask(id, DPP_ENABLE, val, DPP_QCHANNEL_EN);
 }
 
+static void dpp_reg_update_irq(u32 id, u32 value, u32 mask)
+{
+	dpp_write(id, DPP_IRQ, dpp_irq_write_value(dpp_read(id, DPP_IRQ),
+				value, mask, DPP_ALL_IRQ_CLEAR));
+}
+
 void dpp_reg_set_irq_clear_all(u32 id)
 {
-	dpp_write_mask(id, DPP_IRQ, DPP_ALL_IRQ_CLEAR, DPP_ALL_IRQ_CLEAR);
+	dpp_reg_update_irq(id, DPP_ALL_IRQ_CLEAR, DPP_ALL_IRQ_CLEAR);
 }
 
 void dpp_reg_set_irq_mask_config_err(u32 id, u32 en)
@@ -582,7 +587,7 @@ void dpp_reg_set_irq_mask_config_err(u32 id, u32 en)
 	u32 val = 0;
 
 	val = en ? ~0 : 0;
-	dpp_write_mask(id, DPP_IRQ, val, DPP_CONFIG_ERROR_MASK);
+	dpp_reg_update_irq(id, val, DPP_CONFIG_ERROR_MASK);
 }
 
 void dpp_reg_set_irq_mask_framedone(u32 id, u32 en)
@@ -590,20 +595,7 @@ void dpp_reg_set_irq_mask_framedone(u32 id, u32 en)
 	u32 val = 0;
 
 	val = en ? ~0 : 0;
-	dpp_write_mask(id, DPP_IRQ, val, DPP_IRQ_FRAMEDONE_MASK);
-}
-
-void dpp_reg_set_irq_mask_all(u32 id, u32 en)
-{
-	u32 val = 0;
-
-	val = en ? ~0 : 0;
-	dpp_write_mask(id, DPP_IRQ, val, DPP_ALL_IRQ_MASK);
-}
-
-void dpp_reg_set_irq_enable(u32 id)
-{
-	dpp_write_mask(id, DPP_IRQ, ~0, DPP_IRQ_ENABLE);
+	dpp_reg_update_irq(id, val, DPP_IRQ_FRAMEDONE_MASK);
 }
 
 void dpp_reg_set_csc_type(u32 id, u32 type, u32 range, u32 mode)
@@ -1233,7 +1225,7 @@ u32 dpp_reg_get_irq_status(u32 id)
 
 void dpp_reg_clear_irq(u32 id, u32 irq)
 {
-	dpp_write_mask(id, DPP_IRQ, ~0, irq);
+	dpp_reg_update_irq(id, ~0, irq);
 }
 
 void dpp_constraints_params(struct dpp_size_constraints *vc,
@@ -1307,12 +1299,19 @@ int dpp_reg_wait_idle_status(int id, unsigned long timeout)
 	return 0;
 }
 
+void dpp_reg_set_irqs(u32 id, bool enable)
+{
+	dma_reg_update_irq(id, enable ? IDMA_IRQ_ENABLE : IDMA_ALL_IRQ_MASK,
+			IDMA_IRQ_ENABLE | IDMA_ALL_IRQ_MASK);
+	dpp_reg_update_irq(id, enable ? DPP_IRQ_ENABLE : DPP_ALL_IRQ_MASK,
+			DPP_IRQ_ENABLE | DPP_ALL_IRQ_MASK);
+}
+
 void dpp_reg_init(u32 id)
 {
-	dma_reg_set_irq_mask_all(id, 0);
-	dpp_reg_set_irq_mask_all(id, 0);
-	dma_reg_set_irq_enable(id);
-	dpp_reg_set_irq_enable(id);
+	dpp_reg_set_irqs(id, false);
+	dma_reg_clear_irq_all(id);
+	dpp_reg_set_irq_clear_all(id);
 
 	dma_reg_set_clock_gate_en_all(id, 0);
 	dpp_reg_set_clock_gate_en_all(id, 0);
@@ -1329,11 +1328,9 @@ void dpp_reg_init(u32 id)
 
 int dpp_reg_deinit(u32 id, bool reset)
 {
+	dpp_reg_set_irqs(id, false);
 	dma_reg_clear_irq_all(id);
 	dpp_reg_set_irq_clear_all(id);
-
-	dma_reg_set_irq_mask_all(id, 1);
-	dpp_reg_set_irq_mask_all(id, 1);
 
 	if (reset) {
 		dma_reg_set_sw_reset(id);
