@@ -34,9 +34,18 @@ struct rq {
 	struct ems_class_util fair;
 	struct cpuidle_state *idle;
 	unsigned int nr_running, rt, dl;
+	struct { unsigned int h_nr_running; } cfs;
+	int cpu;
+	bool wake_list;
 };
 struct task_struct {
-	struct { struct { u64 last_update_time; } avg; } se;
+	struct {
+		struct { u64 last_update_time; struct ems_class_util ems_running; } avg;
+	} se;
+	const int *sched_class;
+	unsigned int flags, on_rq;
+	bool ontime;
+	unsigned int runnable;
 	struct ems_class_util demand;
 	cpumask_t allowed;
 	int cpu, pref;
@@ -73,7 +82,7 @@ static struct rq *cpu_rq(int cpu) { return &rq[cpu]; }
 static int task_cpu(struct task_struct *p) { return p->cpu; }
 static bool cpu_online(int cpu) { return cpumask_test_cpu(cpu, &online); }
 static bool cpu_active(int cpu) { return cpumask_test_cpu(cpu, &active); }
-static bool idle_cpu(int cpu) { return !rq[cpu].nr_running; }
+static bool idle_cpu(int cpu) { return !rq[cpu].nr_running && !rq[cpu].wake_list; }
 static struct cpuidle_state *idle_get_state(struct rq *rq) { return rq->idle; }
 static bool ems_cpu_throttled(struct task_struct *p, int cpu)
 {
@@ -208,6 +217,69 @@ static struct ems_opp m3[] = {
 	OPP(2314000, 876, 684, 42000, 4500),
 };
 
+#ifdef EMS_MIGRATION_FIXTURE
+#define TASK_ON_RQ_QUEUED 1
+#define PF_EXITING 2
+#define llist_empty(l) (!*(l))
+#define tsk_cpus_allowed(p) (&(p)->allowed)
+#define task_group(p) (p)
+#define cpu_of(rq) ((rq)->cpu)
+
+struct lb_env { int dst_cpu; };
+static const int fair_sched_class;
+
+static bool throttled_lb_pair(struct task_struct *p, int src, int dst)
+{
+	return cpumask_test_cpu(src, &throttled) || cpumask_test_cpu(dst, &throttled);
+}
+
+static bool ems_read_cpu_limits(const struct ems_group *g, int cpu,
+			       struct ems_cpu_limits *limits)
+{
+	ems_sample_limits(g, cpu, &limits->sample);
+	return ems_group_range(g, &limits->sample, &limits->range) == EMS_LIMIT_OK &&
+	       ems_cpu_limits_valid(g, cpu, limits);
+}
+
+static bool schedtune_ontime_enabled(struct task_struct *p) { return p->ontime; }
+static unsigned int ems_task_class(const struct ems_group *g, struct task_struct *p)
+{
+	return p->se.avg.ems_running.value[EMS_SSE] ? EMS_SSE : EMS_USS;
+}
+static unsigned int ems_task_capacity(const struct ems_group *g, struct task_struct *p,
+				      const struct ems_state_range *range, unsigned int capacity)
+{
+	return ems_task_class(g, p) == EMS_SSE ? g->class_max[EMS_SSE] : capacity;
+}
+static unsigned int ems_task_runnable_group(const struct ems_group *g,
+					     const struct ems_state_range *range,
+					     struct task_struct *p)
+{
+	return p->runnable;
+}
+static struct ems_class_util ems_read_class_util(const struct ems_class_util *value)
+{
+	return *value;
+}
+static unsigned int ems_task_util(struct task_struct *p)
+{
+	return p->se.avg.ems_running.value[EMS_USS] + p->se.avg.ems_running.value[EMS_SSE];
+}
+static unsigned int ems_reachable_task_util(const struct ems_group *g,
+					     const struct ems_state_range *range,
+					     struct task_struct *p, unsigned int legacy)
+{
+	return ems_group_calibrated(g) ? ems_opp_uss_util(g, range, p->se.avg.ems_running) : legacy;
+}
+static unsigned long ems_cfs_util(const struct ems_group *g, int cpu, struct task_struct *p,
+				  unsigned int task, bool accounted, const struct ems_state_range *range)
+{
+	return ems_wake_cfs_util(g, cpu, NULL, range);
+}
+
+@MIGRATION@
+#endif
+
 static void setup(void)
 {
 	int i;
@@ -216,7 +288,7 @@ static void setup(void)
 	active.bits = online.bits = sd.span.bits = 0xff;
 	throttled.bits = 0;
 	for (i = 0; i < NR_CPUS; i++) {
-		rq[i] = (struct rq) { .rd = &rd };
+		rq[i] = (struct rq) { .rd = &rd, .cpu = i };
 		cap[i] = i < 4 ? 2002000 : 2314000;
 		sd_ea[i] = &sd;
 	}
@@ -395,6 +467,104 @@ static void test_state_equivalence(void)
 	}
 }
 
+#ifdef EMS_MIGRATION_FIXTURE
+static void test_misfit(void)
+{
+	struct lb_env env = { .dst_cpu = 4 };
+	struct task_struct p = { .cpu = 0, .allowed = {0x11}, .demand = {{300, 0}},
+		.sched_class = &fair_sched_class, .on_rq = TASK_ON_RQ_QUEUED };
+
+	setup();
+	rq[0].cfs.h_nr_running = 1;
+	/* A stale preceding activation used to mark 120 units as misfit. */
+	p.se.avg.ems_running = (struct ems_class_util) {{120, 0}};
+	assert(ems_misfit_target(&env, &rq[0], &p) == EMS_MISFIT_NO);
+	p.se.avg.ems_running.value[EMS_USS] = 220;
+	assert(ems_misfit_target(&env, &rq[0], &p) == EMS_MISFIT_NO);
+	p.se.avg.ems_running.value[EMS_USS] = 221;
+	assert(ems_misfit_target(&env, &rq[0], &p) == EMS_MISFIT_YES);
+
+	p.se.avg.ems_running = (struct ems_class_util) {{20, 138}};
+	assert(ems_misfit_target(&env, &rq[0], &p) == EMS_MISFIT_YES);
+	cap[4] = 598000;
+	rq[4].rt = 30;
+	rq[4].dl = 30;
+	assert(ems_misfit_target(&env, &rq[0], &p) == EMS_MISFIT_NO);
+	cap[4] = 2314000;
+	rq[4].nr_running = 1;
+	assert(ems_misfit_target(&env, &rq[0], &p) == EMS_MISFIT_NO);
+	rq[4].nr_running = 0;
+	rq[4].wake_list = true;
+	assert(ems_misfit_target(&env, &rq[0], &p) == EMS_MISFIT_NO);
+	rq[4].wake_list = false;
+	p.allowed.bits = 1;
+	assert(ems_misfit_target(&env, &rq[0], &p) == EMS_MISFIT_NO);
+	p.allowed.bits = 0x11;
+	throttled.bits = 0x10;
+	assert(ems_misfit_target(&env, &rq[0], &p) == EMS_MISFIT_NO);
+	throttled.bits = 0;
+	active.bits &= ~0x10;
+	assert(ems_misfit_target(&env, &rq[0], &p) == EMS_MISFIT_NO);
+	active.bits = 0xff;
+	rq[4].rd = &other_rd;
+	assert(ems_misfit_target(&env, &rq[0], &p) == EMS_MISFIT_NO);
+}
+
+static void test_demote(void)
+{
+	struct lb_env env = { .dst_cpu = 0 };
+	struct ems_ontime_domain *ontime = &model->groups[1].ontime;
+	struct task_struct p = { .cpu = 4, .allowed = {0x11}, .ontime = true,
+		.sched_class = &fair_sched_class, .on_rq = TASK_ON_RQ_QUEUED };
+
+	setup();
+	model->ontime_down_pct = 80;
+	ontime->mode = EMS_ONTIME_DEFAULT;
+	p.se.avg.ems_running = (struct ems_class_util) {{50, 0}};
+	rq[0].nr_running = 1;
+	rq[0].fair.value[EMS_USS] = 126;
+	/* Old task-only threshold admitted every sample in this sequence. */
+	assert(ems_ontime_allow_demote_between(50, 50, 220, 80, 1, 100, 876));
+	assert(!ems_native_can_migrate(&p, 4, 0, false));
+	rq[0].fair.value[EMS_USS] = 125;
+	assert(ems_native_can_migrate(&p, 4, 0, false));
+	rq[0].dl = 2;
+	assert(!ems_native_can_migrate(&p, 4, 0, false));
+	rq[0].dl = 0;
+	p.se.avg.ems_running.value[EMS_USS] = 40;
+	assert(ems_native_can_migrate(&p, 4, 0, false));
+
+	/* An idle CPU ignores blocked fair history but still reserves RT/DL capacity. */
+	rq[0].nr_running = 0;
+	rq[0].fair.value[EMS_USS] = 200;
+	assert(ems_native_can_migrate(&p, 4, 0, false));
+	cap[0] = 300000;
+	rq[0].rt = rq[0].dl = 8;
+	assert(!ems_native_can_migrate(&p, 4, 0, false));
+	ontime->mode = EMS_ONTIME_OVERRIDE;
+	assert(!ems_native_can_migrate(&p, 4, 0, false));
+
+	/* The thermal inversion is a separate stopper path, above the voluntary threshold. */
+	ontime->mode = EMS_ONTIME_DEFAULT;
+	cap[0] = 2002000;
+	cap[4] = 598000;
+	rq[0].rt = rq[0].dl = 0;
+	rq[4].rt = rq[4].dl = 60;
+	rq[4].cfs.h_nr_running = 1;
+	p.se.avg.ems_running.value[EMS_USS] = 185;
+	assert(!ems_native_can_migrate(&p, 4, 0, false));
+	assert(ems_misfit_target(&env, &rq[4], &p) == EMS_MISFIT_YES);
+	assert(ems_native_can_migrate(&p, 4, 0, true));
+
+	/* Prefer-performance remains a nominal demotion veto independent of ontime. */
+	p.pref = 1;
+	p.ontime = false;
+	assert(!ems_native_can_migrate(&p, 4, 0, false));
+	assert(!ems_native_can_migrate(&p, 4, 0, true));
+	assert(ems_native_can_migrate(&p, 0, 4, false));
+}
+#endif
+
 int main(void)
 {
 	const struct ems_group groups[] = {
@@ -408,10 +578,16 @@ int main(void)
 	assert(model);
 	model->nr_groups = ARRAY_SIZE(groups);
 	memcpy(model->groups, groups, sizeof(groups));
+#ifdef EMS_MIGRATION_FIXTURE
+	test_misfit();
+	test_demote();
+	puts("PASS: measured misfit, projected demotion, idle revalidation and vendor veto");
+#else
 	test_candidates();
 	test_shared_activity();
 	test_policy();
 	test_state_equivalence();
-	free(model);
 	puts("PASS: class placement, projected OPPs, idle latency, sync, live fit guards and vendor policy order");
+#endif
+	free(model);
 }

@@ -238,7 +238,7 @@ def run_capacity_fixture(cc, tmp, binary):
     subprocess.run([binary], check=True)
 
 
-def run_placement_fixture(cc, tmp, binary):
+def run_placement_fixture(cc, tmp, binary, migration=False):
     def without_includes(path):
         return "\n".join(line for line in path.read_text().splitlines()
                          if not line.startswith("#include "))
@@ -252,11 +252,20 @@ def run_placement_fixture(cc, tmp, binary):
     source = source.replace("@PLACEMENT_HEADER@", without_includes(EMS / "placement.h"))
     source = source.replace("@PLACEMENT@", without_includes(EMS / "placement.c"))
     source = source.replace("@NATIVE@", energy + select)
+    fair = (EMS.parent / "fair.c").read_text()
+    target = fair[fair.index("static enum ems_misfit_result ems_misfit_target("):
+                  fair.index("/* The scan is advisory.")]
+    header = (EMS / "native.h").read_text()
+    enum = header[header.index("enum ems_misfit_result {"):
+                  header.index("#if defined(CONFIG_SCHED_EMS)")]
+    source = source.replace("@MIGRATION@", enum + native[native.index(
+        "enum ems_misfit_result ems_native_misfit("):] + target)
     path = tmp / "placement-fixture.c"
     path.write_text(source)
     subprocess.run(
-        cc + ["-std=gnu11", "-O2", "-DCONFIG_SCHED_EMS_USS_SSE", "-I", tmp, "-I", EMS,
-              path, EMS / "energy.c", "-o", binary],
+        cc + (["-DEMS_MIGRATION_FIXTURE"] if migration else [])
+        + ["-std=gnu11", "-O2", "-DCONFIG_SCHED_EMS_USS_SSE", "-I", tmp, "-I", EMS,
+           path, EMS / "energy.c", "-o", binary],
         check=True,
     )
     subprocess.run([binary], check=True)
@@ -268,8 +277,9 @@ def main():
         (tmp / "linux").mkdir()
         for name, content in SHIMS.items():
             (tmp / "linux" / name).write_text(content)
-        if sys.argv[1:] == ["--placement"]:
-            run_placement_fixture(shlex.split(os.environ.get("CC", "cc")), tmp, tmp / "fixture")
+        if sys.argv[1:] in (["--placement"], ["--migration"]):
+            run_placement_fixture(shlex.split(os.environ.get("CC", "cc")), tmp,
+                                  tmp / "fixture", migration=sys.argv[1:] == ["--migration"])
             return
         source = tmp / "fixture.c"
         cpufreq = (ROOT / "include/linux/cpufreq.h").read_text()
