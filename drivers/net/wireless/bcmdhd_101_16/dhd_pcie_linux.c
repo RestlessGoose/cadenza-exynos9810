@@ -2842,14 +2842,16 @@ int dhdpcie_oob_intr_register(dhd_bus_t *bus)
 		if (!err) {
 			dhdpcie_osinfo->oob_irq_wake_enabled = TRUE;
 		} else {
-		/* On Hikey platform enable_irq_wake() is failing with error
-		 * ENXIO (No such device or address). This is because the callback function
-		 * irq_set_wake() is not registered in kernel, hence returning BCME_OK.
-		 */
 #ifdef BOARD_HIKEY
-		DHD_ERROR(("%s: continue eventhough enable_irq_wake failed: %d\n",
+			/* Hikey does not provide irq_set_wake for this line. */
+			DHD_ERROR(("%s: continuing without IRQ wake: %d\n",
 				__FUNCTION__, err));
-		err = BCME_OK;
+			err = BCME_OK;
+#else
+			DHD_ERROR(("%s: enable_irq_wake failed with %d\n",
+				__FUNCTION__, err));
+			free_irq(dhdpcie_osinfo->oob_irq_num, bus);
+			return err;
 #endif /* BOARD_HIKEY */
 		}
 		dhdpcie_osinfo->oob_irq_enabled = TRUE;
