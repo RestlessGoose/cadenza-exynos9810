@@ -37,6 +37,13 @@ energy = without_includes(ems / "energy.h")
 scale = energy[energy.index("static inline unsigned int ems_capacity_at_frequency("):
                energy.index("static inline unsigned int ems_convert_demand(")]
 integration = integration.replace("@GOVERNOR@", scale + decisions + lifecycle + limits)
+margin = governor[governor.index("static DEFINE_MUTEX(esg_margin_lock);"):
+                  governor.index("static ssize_t esg_margin_read(")]
+margin += governor[governor.index("static ssize_t esg_margin_write("):
+                   governor.index("static const struct file_operations esg_margin_fops")]
+margin += governor[governor.index("static void esg_bind_margin_file("):
+                   governor.index("#else\nstatic inline void esg_bind_margin_file(")]
+integration = integration.replace("@MARGIN_CONTROL@", margin)
 source = source.replace("@INTEGRATION@", integration)
 with tempfile.TemporaryDirectory(prefix="cadenza-deferred-") as work:
     path = Path(work) / "fixture.c"

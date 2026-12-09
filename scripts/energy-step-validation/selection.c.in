@@ -56,6 +56,7 @@ static unsigned int ems_legacy_demand(const struct ems_group *g, unsigned long r
 
 @energy_step_model.c@
 @energy_step_select.c@
+@PARSE_MARGIN@
 
 static void test_model(void)
 {
@@ -161,11 +162,105 @@ static void test_demand(void)
 	esg_io_update(&io, 39 + 2 * TICK_NSEC, true, 128);
 	assert(!esg_io_util(&io, 39 + 2 * TICK_NSEC, 128, false));
 	assert(esg_io_util(&io, 39 + 2 * TICK_NSEC, 128, true) == 128);
-	assert(esg_target_util(100, 160, 0, 0, 400, true, 25) == 220);
-	assert(esg_target_util(100, 0, 0, 0, 400, false, -20) == 100);
-	assert(esg_target_util(50, 0, 0, 512, 400, true, 0) == 250);
-	assert(esg_target_util(400, 0, 0, 0, 400, true, 0) == 400);
+	assert(esg_target_util(100, 160, 0, 0, 400, true, 25, ESG_DEFAULT_MEASURED_MARGIN) == 220);
+	assert(esg_target_util(100, 0, 0, 0, 400, false, -20, ESG_DEFAULT_MEASURED_MARGIN) == 100);
+	assert(esg_target_util(50, 0, 0, 512, 400, true, 0, ESG_DEFAULT_MEASURED_MARGIN) == 250);
+	assert(esg_target_util(400, 0, 0, 0, 400, true, 0, ESG_DEFAULT_MEASURED_MARGIN) == 400);
 	puts("PASS I/O pending, expiry and decay, PART floor, PELT and single signed boost");
+}
+
+struct calibration_row {
+	struct esg_opp opp;
+	unsigned int first[3];
+};
+
+/* HC12 admitted OPPs and measured-only entry thresholds (25%, 20%, 15%). */
+static const struct calibration_row a55[] = {
+	{ { .freq = 208000, .capacity = 43 }, { 0, 0, 0 } },
+	{ { .freq = 299000, .capacity = 62 }, { 36, 37, 39 } },
+	{ { .freq = 455000, .capacity = 94 }, { 51, 53, 55 } },
+	{ { .freq = 598000, .capacity = 124 }, { 76, 80, 83 } },
+	{ { .freq = 715000, .capacity = 148 }, { 100, 105, 109 } },
+	{ { .freq = 832000, .capacity = 173 }, { 120, 125, 130 } },
+	{ { .freq = 949000, .capacity = 197 }, { 139, 145, 151 } },
+	{ { .freq = 1053000, .capacity = 219 }, { 159, 165, 173 } },
+	{ { .freq = 1248000, .capacity = 259 }, { 176, 183, 191 } },
+	{ { .freq = 1456000, .capacity = 303 }, { 208, 217, 227 } },
+	{ { .freq = 1690000, .capacity = 351 }, { 243, 253, 264 } },
+	{ { .freq = 1794000, .capacity = 373 }, { 282, 294, 307 } },
+	{ { .freq = 1950000, .capacity = 405 }, { 299, 311, 325 } },
+	{ { .freq = 2002000, .capacity = 416 }, { 325, 339, 354 } },
+};
+
+static const struct calibration_row m3[] = {
+	{ { .freq = 598000, .capacity = 226 }, { 0, 0, 0 } },
+	{ { .freq = 650000, .capacity = 246 }, { 182, 190, 198 } },
+	{ { .freq = 741000, .capacity = 280 }, { 198, 206, 215 } },
+	{ { .freq = 858000, .capacity = 324 }, { 225, 235, 245 } },
+	{ { .freq = 962000, .capacity = 364 }, { 260, 271, 283 } },
+	{ { .freq = 1066000, .capacity = 403 }, { 292, 305, 318 } },
+	{ { .freq = 1170000, .capacity = 443 }, { 324, 337, 352 } },
+	{ { .freq = 1261000, .capacity = 477 }, { 355, 370, 386 } },
+	{ { .freq = 1469000, .capacity = 556 }, { 383, 399, 416 } },
+	{ { .freq = 1586000, .capacity = 600 }, { 446, 465, 485 } },
+	{ { .freq = 1690000, .capacity = 640 }, { 481, 501, 523 } },
+	{ { .freq = 1794000, .capacity = 679 }, { 512, 534, 557 } },
+	{ { .freq = 1924000, .capacity = 728 }, { 544, 567, 592 } },
+	{ { .freq = 2002000, .capacity = 758 }, { 584, 608, 634 } },
+	{ { .freq = 2106000, .capacity = 797 }, { 607, 632, 660 } },
+	{ { .freq = 2314000, .capacity = 876 }, { 639, 665, 694 } },
+};
+
+static void test_thresholds(const struct calibration_row *expected, unsigned int count)
+{
+	static const unsigned int margins[] = { 25, 20, 15 };
+	struct esg_opp rows[count];
+	struct esg_range range;
+	unsigned int capacity = expected[count - 1].opp.capacity;
+	unsigned int top = expected[count - 1].opp.freq;
+
+	for (unsigned int i = 0; i < count; i++)
+		rows[i] = expected[i].opp;
+	assert(esg_range(rows, count, 0, top, false, &range));
+
+	for (unsigned int m = 0; m < sizeof(margins) / sizeof(margins[0]); m++) {
+		unsigned int index = 0;
+
+		for (unsigned int demand = 0; demand <= capacity; demand++) {
+			unsigned int util = esg_target_util(demand, 0, 0, 0, capacity,
+							   true, 0, margins[m]);
+
+			if (index + 1 < count && demand == expected[index + 1].first[m])
+				index++;
+			assert(esg_ceil(rows, &range, (u64)util * top / capacity) == index);
+			if (m == 0)
+				assert(util == min(capacity, demand + demand / 4));
+		}
+		assert(index == count - 1);
+	}
+}
+
+static void test_calibration(void)
+{
+	assert(ESG_DEFAULT_MEASURED_MARGIN == 25);
+	test_thresholds(a55, sizeof(a55) / sizeof(a55[0]));
+	test_thresholds(m3, sizeof(m3) / sizeof(m3[0]));
+
+	assert(esg_parse_measured_margin("15", 2) == 15);
+	assert(esg_parse_measured_margin("20\n", 3) == 20);
+	assert(esg_parse_measured_margin("25", 2) == 25);
+	assert(esg_parse_measured_margin("", 0) == -EINVAL);
+	assert(esg_parse_measured_margin("21", 2) == -EINVAL);
+	assert(esg_parse_measured_margin("30", 2) == -EINVAL);
+	assert(esg_parse_measured_margin("-5", 2) == -EINVAL);
+	assert(esg_parse_measured_margin("25 ", 3) == -EINVAL);
+	assert(esg_parse_measured_margin("25\0", 3) == -EINVAL);
+	assert(esg_parse_measured_margin("25\n0", 4) == -EINVAL);
+	assert(esg_target_util(100, 0, 0, 0, 400, true, 25, 20) == 190);
+	assert(esg_target_util(100, 0, 0, 0, 400, true, -20, 15) == 92);
+	assert(esg_target_util(400, 0, 0, 0, 400, true, 25, 20) == 400);
+	assert(esg_target_util(50, 0, 0, 512, 400, true, 0, 15) == 250);
+	puts("PASS every HC12 OPP boundary, default equivalence, bounded parser and boost ordering");
 }
 
 int main(void)
@@ -173,5 +268,6 @@ int main(void)
 	test_model();
 	test_step();
 	test_demand();
+	test_calibration();
 	return 0;
 }

@@ -21,7 +21,11 @@ def without_includes(path):
 source = (here / "selection.c.in").read_text()
 for name in ("part.h", "class.h", "energy_step.h", "energy_step_select.c", "energy_step_model.c"):
     source = source.replace(f"@{name}@", without_includes(ems / name))
-with tempfile.TemporaryDirectory(prefix="cadenza-deferred-") as work:
+governor = (ems / "energy_step.c").read_text()
+parse = governor[governor.index("static int esg_parse_measured_margin("):
+                 governor.index("static ssize_t esg_margin_read(")]
+source = source.replace("@PARSE_MARGIN@", parse)
+with tempfile.TemporaryDirectory(prefix="cadenza-selection-") as work:
     path = Path(work) / "fixture.c"
     binary = path.with_suffix("")
     path.write_text(source)
