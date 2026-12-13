@@ -1703,6 +1703,10 @@ int search_binary_handler(struct linux_binprm *bprm)
 		bprm->recursion_depth--;
 		if (retval < 0 && !bprm->mm) {
 			/* we got to flush_old_exec() and failed after it */
+#ifdef CONFIG_SEC_DEBUG
+			pr_err("exec: post-flush failure for %s: %d\n",
+			       bprm->filename, retval);
+#endif
 			read_unlock(&binfmt_lock);
 			force_sigsegv(SIGSEGV, current);
 			return retval;
