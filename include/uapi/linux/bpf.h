@@ -207,6 +207,13 @@ enum bpf_prog_type {
 	BPF_PROG_TYPE_LSM = 29,
 	BPF_PROG_TYPE_SK_LOOKUP = 30,
 	BPF_PROG_TYPE_SYSCALL = 31, /* a program that can execute syscalls */
+
+	/*
+	 * Android discovers this out-of-tree type through
+	 * /sys/fs/fuse/bpf_prog_type_fuse. Preserve value 32 while
+	 * using Linux 5.15's BPF_PROG_TYPE_SYSCALL slot 31 above.
+	 */
+	BPF_PROG_TYPE_FUSE = 32,
 };
 
 enum bpf_attach_type {
