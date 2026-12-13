@@ -1954,8 +1954,10 @@ static __latent_entropy struct task_struct *copy_process(
 		goto bad_fork_cgroup_threadgroup_change_end;
 
 	retval = dup_task_integrity(clone_flags, p);
-	if (retval)
-		goto bad_fork_free_pid;
+	if (retval) {
+		cgroup_cancel_fork(p);
+		goto bad_fork_cgroup_threadgroup_change_end;
+	}
 
 	/*
 	 * From this point on we must avoid any synchronous user-space
