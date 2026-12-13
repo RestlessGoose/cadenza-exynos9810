@@ -259,6 +259,7 @@ void tcp_time_wait(struct sock *sk, int state, int timeo);
 #define FLAG_UPDATE_TS_RECENT   0x4000 /* tcp_replace_ts_recent() */
 #define FLAG_NO_CHALLENGE_ACK	0x8000 /* do not call tcp_send_challenge_ack()	*/
 
+#define FLAG_ACK_MAYBE_DELAYED	0x20000 /* Likely a delayed ACK */
 #define MPTCP_FLAG_DATA_ACKED	0x10000
 
 #define FLAG_ACKED              (FLAG_DATA_ACKED|FLAG_SYN_ACKED)
