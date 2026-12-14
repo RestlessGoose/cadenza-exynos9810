@@ -2153,6 +2153,16 @@ static struct binder_thread *binder_get_txn_from_and_acq_inner(
 	return NULL;
 }
 
+static void binder_txn_done_ilocked(struct binder_proc *proc)
+{
+	proc->outstanding_txns--;
+	if (proc->outstanding_txns < 0)
+		pr_warn("%s: Unexpected outstanding_txns %d\n",
+			__func__, proc->outstanding_txns);
+	if (!proc->outstanding_txns && proc->is_frozen)
+		wake_up_interruptible_all(&proc->freeze_wait);
+}
+
 static void binder_free_transaction(struct binder_transaction *t)
 {
 	struct binder_proc *target_proc;
@@ -2163,12 +2173,7 @@ static void binder_free_transaction(struct binder_transaction *t)
 		spin_unlock(&t->lock);
 
 		binder_inner_proc_lock(target_proc);
-		target_proc->outstanding_txns--;
-		if (target_proc->outstanding_txns < 0)
-			pr_warn("%s: Unexpected outstanding_txns %d\n",
-				__func__, target_proc->outstanding_txns);
-		if (!target_proc->outstanding_txns && target_proc->is_frozen)
-			wake_up_interruptible_all(&target_proc->freeze_wait);
+		binder_txn_done_ilocked(target_proc);
 		if (t->buffer)
 			t->buffer->transaction = NULL;
 		binder_inner_proc_unlock(target_proc);
@@ -2997,9 +3002,12 @@ static int binder_proc_transaction(struct binder_transaction *t,
 
 	if ((proc->is_frozen && !oneway) || proc->is_dead ||
 			(thread && thread->is_dead)) {
+		int error = proc->is_dead || (thread && thread->is_dead) ?
+			    BR_DEAD_REPLY : BR_FROZEN_REPLY;
+
 		binder_inner_proc_unlock(proc);
 		binder_node_unlock(node);
-		return proc->is_frozen ? BR_FROZEN_REPLY : BR_DEAD_REPLY;
+		return error;
 	}
 
 	if (!thread && !pending_async)
@@ -4869,7 +4877,7 @@ static int binder_thread_release(struct binder_proc *proc,
 			     (t->to_thread == thread) ? "in" : "out");
 
 		if (t->to_thread == thread) {
-			thread->proc->outstanding_txns--;
+			binder_txn_done_ilocked(thread->proc);
 			t->to_proc = NULL;
 			t->to_thread = NULL;
 			if (t->buffer) {
@@ -5165,7 +5173,7 @@ static int binder_ioctl_freeze(struct binder_freeze_info *info,
 	if (info->timeout_ms > 0)
 		ret = wait_event_interruptible_timeout(
 			target_proc->freeze_wait,
-			(!target_proc->outstanding_txns),
+			!READ_ONCE(target_proc->outstanding_txns),
 			msecs_to_jiffies(info->timeout_ms));
 
 	/* Check pending transactions that wait for reply */
