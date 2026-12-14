@@ -1349,7 +1349,7 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 	    !strcmp(current->comm, "netbpfload") ||
 	    !strcmp(current->comm, "uprobestatsbpfl") ||
 	    !strcmp(current->comm, "netd")) {
-		if (current_uid().val == 0) {
+		if (current_uid().val == 0 || current_uid().val == 1000) {
 			strcpy(tmp.release, "5.15.178");
 			pr_debug("fake uname: %s/%d release=%s\n",
 				 current->comm, current->pid, tmp.release);
