@@ -8,6 +8,8 @@
 #include <linux/tracepoint.h>
 #include <linux/binfmts.h>
 
+struct rt_rq;
+
 /*
  * Tracepoint for calling kthread_stop, performed to end a kthread:
  */
