@@ -33,6 +33,8 @@
  */
 #define SCALE_SIZE	2
 
+/* Keep the cached maximum and its mode-dependent QoS updates together. */
+static DEFINE_MUTEX(ufc_max_lock);
 static int last_max_limit = -1;
 static int sse_mode;
 
@@ -111,6 +113,7 @@ static ssize_t store_cpufreq_min_limit(struct kobject *kobj,
 	int input, scale = -1;
 	unsigned int freq;
 	unsigned int req_limit_freq = 0;
+	bool use_32bit;
 	bool set_max = false;
 	bool set_limit = false;
 	int index;
@@ -125,6 +128,7 @@ static ssize_t store_cpufreq_min_limit(struct kobject *kobj,
 	}
 
 	mutex_lock(&ufc_min_lock);
+	use_32bit = READ_ONCE(sse_mode);
 	list_for_each_entry_reverse(domain, domains, list) {
 		struct exynos_ufc *ufc, *r_ufc = NULL, *r_ufc_32 = NULL;
 		struct cpufreq_policy *policy = NULL;
@@ -189,7 +193,7 @@ static ssize_t store_cpufreq_min_limit(struct kobject *kobj,
 		}
 
 		if (r_ufc) {
-			if (sse_mode && r_ufc_32)
+			if (use_32bit && r_ufc_32)
 				r_ufc = r_ufc_32;
 
 			index = cpufreq_frequency_table_target(policy, freq, CPUFREQ_RELATION_L);
@@ -220,6 +224,7 @@ static ssize_t store_cpufreq_min_limit_wo_boost(struct kobject *kobj,
 	int input, scale = -1;
 	unsigned int freq;
 	unsigned int req_limit_freq;
+	bool use_32bit;
 	bool set_max = false;
 	bool set_limit = false;
 	int index = 0;
@@ -234,6 +239,7 @@ static ssize_t store_cpufreq_min_limit_wo_boost(struct kobject *kobj,
 	}
 
 	mutex_lock(&ufc_min_lock);
+	use_32bit = READ_ONCE(sse_mode);
 	list_for_each_entry_reverse(domain, domains, list) {
 		struct exynos_ufc *ufc, *r_ufc = NULL, *r_ufc_32 = NULL;
 		struct cpufreq_policy *policy = NULL;
@@ -298,7 +304,7 @@ static ssize_t store_cpufreq_min_limit_wo_boost(struct kobject *kobj,
 		}
 
 		if (r_ufc) {
-			if (sse_mode && r_ufc_32)
+			if (use_32bit && r_ufc_32)
 				r_ufc = r_ufc_32;
 
 			index = cpufreq_frequency_table_target(policy, freq, CPUFREQ_RELATION_L);
@@ -475,11 +481,13 @@ static ssize_t store_cpufreq_max_limit(struct kobject *kobj,
 {
 	int input;
 
-	if (!sscanf(buf, "%8d", &input))
+	if (sscanf(buf, "%8d", &input) != 1)
 		return -EINVAL;
 
+	mutex_lock(&ufc_max_lock);
 	last_max_limit = input;
 	cpufreq_max_limit_update(input);
+	mutex_unlock(&ufc_max_lock);
 
 	return count;
 }
@@ -487,7 +495,7 @@ static ssize_t store_cpufreq_max_limit(struct kobject *kobj,
 static ssize_t show_execution_mode_change(struct kobject *kobj,
 				struct kobj_attribute *attr, char *buf)
 {
-	return snprintf(buf, 10, "%d\n",sse_mode);
+	return snprintf(buf, 10, "%d\n", READ_ONCE(sse_mode));
 }
 
 static ssize_t store_execution_mode_change(struct kobject *kobj,
@@ -495,18 +503,18 @@ static ssize_t store_execution_mode_change(struct kobject *kobj,
 				size_t count)
 {
 	int input;
-	int prev_mode;
 
-	if (!sscanf(buf, "%8d", &input))
+	if (sscanf(buf, "%8d", &input) != 1)
 		return -EINVAL;
 
-	prev_mode = sse_mode;
-	sse_mode = !!input;
-
-	if (prev_mode != sse_mode) {
-		if (last_max_limit != -1)
+	mutex_lock(&ufc_max_lock);
+	if (sse_mode != !!input) {
+		WRITE_ONCE(sse_mode, !!input);
+		/* Zero is a maximum request. Only negative values release it. */
+		if (last_max_limit >= 0)
 			cpufreq_max_limit_update(last_max_limit);
 	}
+	mutex_unlock(&ufc_max_lock);
 
 	return count;
 }
