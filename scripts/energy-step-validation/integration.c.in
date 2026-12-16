@@ -26,6 +26,8 @@ static unsigned int selections;
 @energy_step_select.c@
 
 struct ems_group { unsigned int possible_cpus; };
+struct notifier_block { int priority; };
+#define NOTIFY_OK 1
 
 static struct ems_group model = { .possible_cpus = 2 };
 static unsigned int floor_freq, ceiling_freq, measured = 400;
@@ -619,6 +621,71 @@ static void test_thermal_reconciliation(bool calibrated_model)
 	assert(calls == 2 && !tested->armed);
 }
 
+static void notify_cap_during_driver(void)
+{
+	cap_during_driver();
+	esg_max_qos_changed(&governor.max_qos_nb, ceiling_freq, NULL);
+}
+
+static void test_max_qos_reconciliation(bool calibrated_model)
+{
+	struct notifier_block *nb = &governor.max_qos_nb;
+	unsigned int before;
+
+	governor_setup();
+	assert(esg_max_qos_changed(nb, 800, NULL) == NOTIFY_OK);
+	assert(!tested->armed && !selections);
+	if (calibrated_model) {
+		model_ready = model_valid = true;
+		esg_prepare_model(&governor.model_work);
+	}
+	assert(!!governor.group == calibrated_model);
+
+	/* Tighten while a high target is queued, without calling ->limits(). */
+	publish(0, 900, true);
+	now = tested->timer.at;
+	expire();
+	assert(tested->work.queued && tested->requested == 800);
+	ceiling_freq = 550;
+	esg_max_qos_changed(nb, 550, NULL);
+	assert(tested->requested == 500);
+	run_queued();
+	assert(policy.cur == 500 && !tested->armed);
+
+	/* A delayed release notification cannot defeat a live protective cap. */
+	before = selections;
+	esg_max_qos_changed(nb, 800, NULL);
+	assert(selections == before && !tested->armed);
+
+	/* No new sample, policy callback or worker to rediscover the demand. */
+	ceiling_freq = 800;
+	esg_max_qos_changed(nb, 800, NULL);
+	assert(tested->requested == 800 && tested->armed);
+	service();
+	assert(policy.cur == 800 && !tested->armed);
+
+	/* ACME has already reduced the rate under an independent ceiling. */
+	policy.cur = ceiling_freq = 300;
+	esg_max_qos_changed(nb, 300, NULL);
+	assert(tested->requested == 300);
+	service();
+	assert(calls == 2 && !tested->armed);
+
+	/* Reapply a cap while the release is already in the driver. */
+	ceiling_freq = 800;
+	esg_max_qos_changed(nb, 800, NULL);
+	during_driver = notify_cap_during_driver;
+	service();
+	assert(policy.cur == 500 && tested->requested == 500);
+	service();
+	assert(calls == 3 && !tested->armed);
+
+	esg_stop(&policy);
+	ceiling_freq = 800;
+	esg_max_qos_changed(nb, 800, NULL);
+	assert(!tested->armed && !tested->timer.at);
+}
+
 static void test_governor(void)
 {
 	unsigned long flags;
@@ -736,6 +803,9 @@ static void test_governor(void)
 	test_step_control_requests();
 	test_patient_control_requests();
 	test_margin_selection();
+	test_max_qos_reconciliation(false);
+	test_max_qos_reconciliation(true);
+	puts("PASS Energy Step PM QoS maximum activation, overlap, release and stop");
 	test_thermal_reconciliation(false);
 	test_thermal_reconciliation(true);
 	puts("PASS Energy Step queued and in-flight thermal ceilings in fallback and calibrated modes");
