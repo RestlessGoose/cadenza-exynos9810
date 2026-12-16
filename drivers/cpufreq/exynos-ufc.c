@@ -100,7 +100,7 @@ static ssize_t show_cpufreq_min_limit(struct kobject *kobj,
 		first_domain()->min_freq >> (scale * SCALE_SIZE));
 }
 
-/* Serialize the boosted sysfs request and its placement vote. */
+/* Serialize floor updates, including the boosted floor's placement vote. */
 static DEFINE_MUTEX(ufc_min_lock);
 static ssize_t store_cpufreq_min_limit(struct kobject *kobj,
 				struct kobj_attribute *attr, const char *buf,
@@ -225,7 +225,7 @@ static ssize_t store_cpufreq_min_limit_wo_boost(struct kobject *kobj,
 	int index = 0;
 	struct cpumask mask;
 
-	if (!sscanf(buf, "%8d", &input))
+	if (sscanf(buf, "%8d", &input) != 1)
 		return -EINVAL;
 
 	if (!domains) {
@@ -233,9 +233,16 @@ static ssize_t store_cpufreq_min_limit_wo_boost(struct kobject *kobj,
 		return -ENXIO;
 	}
 
+	mutex_lock(&ufc_min_lock);
 	list_for_each_entry_reverse(domain, domains, list) {
 		struct exynos_ufc *ufc, *r_ufc = NULL, *r_ufc_32 = NULL;
 		struct cpufreq_policy *policy = NULL;
+
+		/* The request outlives the domain's online policy. */
+		if (input <= 0) {
+			pm_qos_update_request(&domain->user_min_qos_wo_boost_req, 0);
+			continue;
+		}
 
 		cpumask_and(&mask, &domain->cpus, cpu_online_mask);
 		if (!cpumask_weight(&mask))
@@ -276,12 +283,6 @@ static ssize_t store_cpufreq_min_limit_wo_boost(struct kobject *kobj,
 			continue;
 		}
 
-		/* Clear all constraint by cpufreq_min_limit */
-		if (input < 0) {
-			pm_qos_update_request(&domain->user_min_qos_wo_boost_req, 0);
-			continue;
-		}
-
 		/*
 		 * User inputs scaled down frequency. To recover real
 		 * frequency, scale up frequency as multiple of 4.
@@ -311,9 +312,8 @@ static ssize_t store_cpufreq_min_limit_wo_boost(struct kobject *kobj,
 
 		set_max = true;
 	}
-
+	mutex_unlock(&ufc_min_lock);
 	return count;
-
 }
 
 static ssize_t show_cpufreq_max_limit(struct kobject *kobj,

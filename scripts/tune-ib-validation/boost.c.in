@@ -122,6 +122,20 @@ static void test_ufc(void)
 	assert(domain[0].user_min_qos_wo_boost_req == 120);
 	assert(domain[1].user_min_qos_req == 500 && domain[0].user_min_qos_req == 120);
 
+	for (int i = 0; i < 2; i++) {
+		const char *release = i ? "0" : "-1";
+		ssize_t len = strlen(release);
+
+		online.bits = i ? 0 : 1;
+		assert(store_cpufreq_min_limit_wo_boost(NULL, NULL, release, len) == len);
+		online.bits = 3;
+		assert(!domain[0].user_min_qos_wo_boost_req);
+		assert(!domain[1].user_min_qos_wo_boost_req);
+		assert(domain[1].user_min_qos_req == 500 && domain[0].user_min_qos_req == 120);
+		assert(kernel_prefer_perf(STUNE_TOPAPP) == 2);
+		assert(store_cpufreq_min_limit_wo_boost(NULL, NULL, "600", 3) == 3);
+	}
+
 	assert(store("bad") == -EINVAL && kernel_prefer_perf(STUNE_TOPAPP) == 2);
 	domains_ready = false;
 	assert(store("0") == -ENXIO && kernel_prefer_perf(STUNE_TOPAPP) == 2);
