@@ -53,7 +53,15 @@ struct exynos_ufc_freq { unsigned int limit_freq; };
 struct exynos_ufc {
 	struct { int ctrl_type, exe_mode; struct exynos_ufc_freq *freq_table; } info;
 };
+struct ucc_req { const char *name; bool active; int value; };
+static void ucc_update_request(struct ucc_req *req, int value)
+{
+	assert(req->active);
+	req->value = value;
+}
+
 struct exynos_cpufreq_domain {
+	int ucc_index;
 	struct cpumask cpus;
 	struct list_head ufc_list;
 	unsigned int min_freq, max_freq, user_default_qos, table_size;
@@ -96,7 +104,7 @@ static struct exynos_ufc ufc[] = {
 };
 static struct exynos_cpufreq_domain domain[] = {
 	{ .cpus = {1}, .min_freq = 50, .max_freq = 200, .table_size = 1 },
-	{ .cpus = {2}, .ufc_list = { ufc, 2 }, .min_freq = 200, .max_freq = 800, .table_size = 1 },
+	{ .cpus = {2}, .ucc_index = 1, .ufc_list = { ufc, 2 }, .min_freq = 200, .max_freq = 800, .table_size = 1 },
 };
 static struct list_head domains = { domain, 2 };
 static bool domains_ready = true;
@@ -115,7 +123,10 @@ static void test_ufc(void)
 	assert(store("400") == 3 && domain[1].user_min_qos_req == 400);
 	assert(domain[0].user_min_qos_req == 120);
 	assert(kernel_prefer_perf(STUNE_FOREGROUND) == 2);
+	assert(!ucc_req.active && ucc_requested_val == 1);
+	ucc_req.active = true;
 	assert(store("500") == 3 && domain[1].user_min_qos_req == 500);
+	assert(ucc_req.value == 1);
 	assert(kernel_prefer_perf(STUNE_TOPAPP) == 2);
 	assert(store_cpufreq_min_limit_wo_boost(NULL, NULL, "600", 3) == 3);
 	assert(domain[1].user_min_qos_wo_boost_req == 600);
@@ -136,12 +147,14 @@ static void test_ufc(void)
 		assert(store_cpufreq_min_limit_wo_boost(NULL, NULL, "600", 3) == 3);
 	}
 
+	assert(ucc_req.value == 1);
 	assert(store("bad") == -EINVAL && kernel_prefer_perf(STUNE_TOPAPP) == 2);
 	domains_ready = false;
 	assert(store("0") == -ENXIO && kernel_prefer_perf(STUNE_TOPAPP) == 2);
 	domains_ready = true;
 	online.bits = 1;
 	assert(store("0") == 1);
+	assert(ucc_req.active && ucc_req.value == 0);
 	assert(!domain[0].user_min_qos_req && !domain[1].user_min_qos_req);
 	assert(domain[0].user_min_qos_wo_boost_req == 120);
 	assert(domain[1].user_min_qos_wo_boost_req == 600);
@@ -151,7 +164,9 @@ static void test_ufc(void)
 
 	online.bits = 3;
 	assert(store("400") == 3);
+	assert(ucc_req.value == 1);
 	assert(store("100") == 3 && domain[0].user_min_qos_req == 200);
+	assert(ucc_req.value == 0);
 	assert(kernel_prefer_perf(STUNE_TOPAPP) == 2);
 	assert(store("1") == 1 && kernel_prefer_perf(STUNE_TOPAPP) == 1);
 	assert(!domain[0].user_min_qos_req && !domain[1].user_min_qos_req);
@@ -160,7 +175,10 @@ static void test_ufc(void)
 	assert(kernel_prefer_perf(STUNE_TOPAPP) == 2);
 	online.bits = 0;
 	assert(store("500") == 3 && domain[1].user_min_qos_req == 400);
+	assert(ucc_req.value == 1);
 	assert(store("-1") == 2 && !domain[1].user_min_qos_req);
+	assert(ucc_req.active && ucc_req.value == 0);
+	ucc_req.active = false;
 	set_kernel_prefer_perf(KERNEL_PERF_TOUCH, false);
 	assert(!kernel_prefer_perf(STUNE_FOREGROUND));
 	assert(!ufc_min_lock);

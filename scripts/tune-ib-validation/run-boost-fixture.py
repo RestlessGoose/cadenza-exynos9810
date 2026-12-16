@@ -24,7 +24,7 @@ replacements = {
     "@REASON_FLAGS@": section("include/trace/events/ems_native.h",
                               "#define EMS_WAKE_GLOBAL_ACTIVE", "TRACE_DEFINE_ENUM"),
     "@UFC@": section("drivers/cpufreq/exynos-ufc.c",
-                     "static DEFINE_MUTEX(ufc_min_lock)", "static ssize_t show_cpufreq_max_limit"),
+                     "static struct ucc_req ucc_req =", "static ssize_t show_cpufreq_max_limit"),
     "@PREFER_PERF@": section("kernel/sched/tune.c", "static int kernel_prefer_perf_count(",
                              "int schedtune_need_group_balance"),
     "@NATIVE@": section("kernel/sched/ems/native.c", "static int ems_native_select(",
