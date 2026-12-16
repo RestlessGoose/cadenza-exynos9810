@@ -3,6 +3,7 @@
 #include <linux/cpufreq.h>
 #include <linux/debugfs.h>
 #include <linux/irq_work.h>
+#include <linux/pm_qos.h>
 #include <linux/slab.h>
 #include <linux/sort.h>
 #include <linux/uaccess.h>
@@ -39,6 +40,8 @@ struct esg_cpu {
 struct esg_policy {
 	struct cpufreq_policy *policy;
 	struct cpufreq_deferred deferred;
+	struct notifier_block max_qos_nb;
+	unsigned int max_qos_class;
 	raw_spinlock_t lock;
 	struct mutex work_lock;
 	struct irq_work model_irq_work;
@@ -167,6 +170,26 @@ static unsigned int esg_request(struct esg_policy *esg, u64 now)
 	trace_energy_step_target(esg->policy->cpu, esg->reference, esg->step_power,
 				 !!esg->group, target, cur, at);
 	return target;
+}
+
+/*
+ * ACME enforces a tighter cap synchronously. A QoS change alone does not
+ * invoke ->limits(), and lifting a cap may leave no deferred work pending.
+ * Read the live aggregate since concurrent notifications can arrive late.
+ */
+static int esg_max_qos_changed(struct notifier_block *nb, unsigned long val,
+			       void *data)
+{
+	struct esg_policy *esg = container_of(nb, struct esg_policy, max_qos_nb);
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(&esg->lock, flags);
+	if (esg->deferred.active && esg->have_samples && esg_refresh_range(esg)) {
+		esg_request(esg, ktime_get_ns());
+		cpufreq_deferred_invalidate(&esg->deferred);
+	}
+	raw_spin_unlock_irqrestore(&esg->lock, flags);
+	return NOTIFY_OK;
 }
 
 static unsigned int esg_resolve(struct cpufreq_deferred *deferred, unsigned int target)
@@ -563,7 +586,9 @@ static int esg_init(struct cpufreq_policy *policy)
 {
 	struct cpufreq_frequency_table *entry;
 	struct esg_policy *esg;
-	unsigned int count = 0, i = 0;
+	unsigned int count = 0, i = 0, min_class;
+	bool dm_ready;
+	int ret;
 
 	if (!policy->freq_table || policy->governor_data)
 		return -EINVAL;
@@ -613,9 +638,24 @@ static int esg_init(struct cpufreq_policy *policy)
 	init_irq_work(&esg->model_irq_work, esg_queue_model_work);
 	INIT_WORK(&esg->model_work, esg_prepare_model);
 	cpufreq_deferred_init(&esg->deferred, policy, &esg->lock, &esg->work_lock, esg_resolve);
+	/* Use the whole ACME domain even when some siblings are offline. */
+	ret = exynos_cpufreq_qos_classes(policy->related_cpus, &min_class,
+					 &esg->max_qos_class, &dm_ready);
+	if (ret)
+		goto free_policy;
+	esg->max_qos_nb.notifier_call = esg_max_qos_changed;
+	ret = pm_qos_add_notifier(esg->max_qos_class, &esg->max_qos_nb);
+	if (ret)
+		goto free_policy;
+
 	policy->governor_data = esg;
 	esg_bind_calibration_files(esg);
 	return 0;
+
+free_policy:
+	mutex_destroy(&esg->work_lock);
+	esg_free(esg);
+	return ret;
 }
 
 static int esg_start(struct cpufreq_policy *policy)
@@ -672,6 +712,7 @@ static void esg_exit(struct cpufreq_policy *policy)
 {
 	struct esg_policy *esg = policy->governor_data;
 
+	pm_qos_remove_notifier(esg->max_qos_class, &esg->max_qos_nb);
 	esg_unbind_calibration_files(esg);
 	policy->governor_data = NULL;
 	mutex_destroy(&esg->work_lock);
