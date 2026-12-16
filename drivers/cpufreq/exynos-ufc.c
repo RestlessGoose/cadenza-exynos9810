@@ -103,12 +103,10 @@ static ssize_t show_cpufreq_min_limit(struct kobject *kobj,
 		first_domain()->min_freq >> (scale * SCALE_SIZE));
 }
 
-static struct ucc_req ucc_req =
-{
+static struct ucc_req ucc_req = {
 	.name = "ufc",
 };
-static int ucc_requested;
-static int ucc_requested_val = 0;
+static int ucc_requested_val;
 
 /* Serialize floor updates, including the boosted floor's placement vote. */
 static DEFINE_MUTEX(ufc_min_lock);
@@ -222,7 +220,8 @@ static ssize_t store_cpufreq_min_limit(struct kobject *kobj,
 	if (input <= 0 || scale >= 0) {
 		set_kernel_prefer_perf(KERNEL_PERF_UFC, set_max);
 		ucc_requested_val = ucc_index;
-		ucc_update_request(&ucc_req, ucc_requested_val);
+		if (ucc_req.active)
+			ucc_update_request(&ucc_req, ucc_requested_val);
 	}
 	mutex_unlock(&ufc_min_lock);
 	return count;
@@ -535,32 +534,30 @@ static ssize_t store_execution_mode_change(struct kobject *kobj,
 static ssize_t show_cstate_control(struct kobject *kobj,
 				struct kobj_attribute *attr, char *buf)
 {
-    return snprintf(buf, 10, "%d\n", ucc_requested);
+	int active;
+
+	mutex_lock(&ufc_min_lock);
+	active = ucc_req.active;
+	mutex_unlock(&ufc_min_lock);
+	return snprintf(buf, 10, "%d\n", active);
 }
 
-static ssize_t store_cstate_control(struct kobject *kobj, struct kobj_attribute *attr,
-					const char *buf, size_t count)
+static ssize_t store_cstate_control(struct kobject *kobj,
+				struct kobj_attribute *attr, const char *buf,
+				size_t count)
 {
 	int input;
-	if (!sscanf(buf, "%8d", &input))
+
+	if (kstrtoint(buf, 10, &input) || input < 0)
 		return -EINVAL;
 
-	if (input < 0)
-		return -EINVAL;
-
-	input = !!input;
-
-	if (input == ucc_requested)
-		goto out;
-
-	ucc_requested = input;
-
-	if (ucc_requested)
+	/* HyPer owns one aggregate switch, independent of the floor vote. */
+	mutex_lock(&ufc_min_lock);
+	if (input)
 		ucc_add_request(&ucc_req, ucc_requested_val);
 	else
 		ucc_remove_request(&ucc_req);
-
-out:
+	mutex_unlock(&ufc_min_lock);
 	return count;
 }
 
@@ -581,7 +578,7 @@ __ATTR(execution_mode_change, 0644,
 static struct kobj_attribute cstate_control =
 __ATTR(cstate_control, 0644, show_cstate_control, store_cstate_control);
 
-static __init void init_sysfs(void)
+static __init void init_sysfs(bool enable_ucc)
 {
 	if (sysfs_create_file(power_kobj, &cpufreq_table.attr))
 		pr_err("failed to create cpufreq_table node\n");
@@ -597,9 +594,9 @@ static __init void init_sysfs(void)
 
 	if (sysfs_create_file(power_kobj, &execution_mode_change.attr))
 		pr_err("failed to create cpufreq_max_limit node\n");
-	if (sysfs_create_file(power_kobj, &cstate_control.attr))
-		pr_err("failed to create cstate_control node\n");
 
+	if (enable_ucc && sysfs_create_file(power_kobj, &cstate_control.attr))
+		pr_err("failed to create cstate_control node\n");
 }
 
 static int parse_ufc_ctrl_info(struct exynos_cpufreq_domain *domain,
@@ -610,6 +607,7 @@ static int parse_ufc_ctrl_info(struct exynos_cpufreq_domain *domain,
 	if (!of_property_read_u32(dn, "user-default-qos", &val))
 		domain->user_default_qos = val;
 
+	domain->ucc_index = -1;
 	if (!of_property_read_u32(dn, "ucc-index", &val))
 		domain->ucc_index = val;
 	return 0;
@@ -729,6 +727,7 @@ static int __init exynos_ufc_init(void)
 	struct device_node *dn = NULL;
 	const char *buf;
 	struct exynos_cpufreq_domain *domain;
+	bool enable_ucc = ucc_index_valid(0);
 	int ret = 0;
 
 	pm_qos_add_request(&cpu_online_max_qos_req, PM_QOS_CPU_ONLINE_MAX,
@@ -757,6 +756,9 @@ static int __init exynos_ufc_init(void)
 			goto exit;
 		}
 
+		if (!ucc_index_valid(domain->ucc_index))
+			enable_ucc = false;
+
 		/* Parse user frequency ctrl table info from dt */
 		ret = init_ufc_table_dt(domain, dn);
 		if (ret) {
@@ -768,7 +770,7 @@ static int __init exynos_ufc_init(void)
 		pr_info("Complete to initialize domain%d\n",domain->id);
 	}
 
-	init_sysfs();
+	init_sysfs(enable_ucc);
 
 	pr_info("Initialized Exynos UFC(User-Frequency-Ctrl) driver\n");
 exit:

@@ -193,8 +193,6 @@ int cpuidle_enter_state(struct cpuidle_device *dev, struct cpuidle_driver *drv,
 		broadcast = false;
 	}
 
-	index = filter_cstate(dev->cpu, index);
-
 	/* Take note of the planned idle state. */
 	sched_idle_set_state(target_state, index);
 
@@ -254,7 +252,10 @@ int cpuidle_enter_state(struct cpuidle_device *dev, struct cpuidle_driver *drv,
  */
 int cpuidle_select(struct cpuidle_driver *drv, struct cpuidle_device *dev)
 {
-	return cpuidle_curr_governor->select(drv, dev);
+	int index = cpuidle_curr_governor->select(drv, dev);
+
+	/* Filter normal idle before timer setup. Freeze bypasses selection. */
+	return filter_cstate(dev->cpu, index);
 }
 
 /**

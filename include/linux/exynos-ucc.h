@@ -11,23 +11,32 @@
  * GNU General Public License for more details.
  */
 
+#ifndef _LINUX_EXYNOS_UCC_H
+#define _LINUX_EXYNOS_UCC_H
+
+#include <linux/init.h>
+#include <linux/plist.h>
+
+/* Zero-initialize per owner and remove before freeing. */
 struct ucc_req {
 	struct plist_node node;
 	int active;
 	char name[20];
 };
 
-extern int filter_cstate(int cpu, int index);
-extern void __init init_exynos_ucc(void);
-
 #ifdef CONFIG_ARM64_EXYNOS_CPUIDLE
+extern void __init init_exynos_ucc(void);
+extern bool ucc_index_valid(int value);
 extern int filter_cstate(int cpu, int index);
 extern void ucc_add_request(struct ucc_req *req, int value);
 extern void ucc_update_request(struct ucc_req *req, int value);
 extern void ucc_remove_request(struct ucc_req *req);
 #else
+static inline bool ucc_index_valid(int value) { return false; }
 static inline int filter_cstate(int cpu, int index) { return index; }
 static inline void ucc_add_request(struct ucc_req *req, int value) { }
 static inline void ucc_update_request(struct ucc_req *req, int value) { }
 static inline void ucc_remove_request(struct ucc_req *req) { }
 #endif
+
+#endif /* _LINUX_EXYNOS_UCC_H */

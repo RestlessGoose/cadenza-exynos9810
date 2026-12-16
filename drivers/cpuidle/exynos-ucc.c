@@ -9,46 +9,35 @@
  */
 
 #include <linux/cpumask.h>
+#include <linux/kobject.h>
 #include <linux/of.h>
+#include <linux/spinlock.h>
 #include <linux/slab.h>
 #include <linux/exynos-ucc.h>
 
-static int ucc_initialized = false;
-
-bool ib_ucc_initialized;
-EXPORT_SYMBOL(ib_ucc_initialized);
-
-/*
- * struct ucc_config
- *
- * - index : index of cstate config
- * - cstate : mask indicating whether each cpu supports cstate
- *    - mask bit set : cstate enable
- *    - mask bit unset : cstate disable
- */
+/* Masks stay immutable for the lifetime of the idle driver. */
 struct ucc_config {
-	int		index;
-	struct cpumask	cstate;
+	bool valid;
+	struct cpumask cstate;
 };
 
 static struct ucc_config *ucc_configs;
 static int ucc_config_count;
 
-/*
- * cur_cstate has cpu cstate config corresponding to maximum index among ucc
- * request. Whenever maximum requested index is changed, cur_state is updated.
- */
-static struct cpumask cur_cstate;
+bool ucc_index_valid(int value)
+{
+	return value >= 0 && value < smp_load_acquire(&ucc_config_count);
+}
+
+/* NULL allows all states. An active empty mask permits only WFI. */
+static const struct cpumask *cur_cstate;
 
 int filter_cstate(int cpu, int index)
 {
-	if (!ucc_initialized)
-		return index;
+	const struct cpumask *mask = smp_load_acquire(&cur_cstate);
 
-	if (!cpumask_test_cpu(cpu, &cur_cstate)) {
-		/* index 0 is default idle state */
+	if (mask && index > 0 && !cpumask_test_cpu(cpu, mask))
 		return 0;
-	}
 
 	return index;
 }
@@ -68,13 +57,9 @@ static int ucc_get_value(void)
 static void update_cur_cstate(void)
 {
 	int value = ucc_get_value();
+	const struct cpumask *mask = value < 0 ? NULL : &ucc_configs[value].cstate;
 
-	if (value < 0) {
-		cpumask_copy(&cur_cstate, cpu_possible_mask);
-		return;
-	}
-
-	cpumask_copy(&cur_cstate, &ucc_configs[value].cstate);
+	smp_store_release(&cur_cstate, mask);
 }
 
 enum {
@@ -86,6 +71,7 @@ enum {
 static void ucc_update(struct ucc_req *req, int value, int action)
 {
 	int prev_value = ucc_get_value();
+
 	switch (action) {
 	case UCC_REMOVE_REQ:
 		plist_del(&req->node, &ucc_req_list);
@@ -93,6 +79,7 @@ static void ucc_update(struct ucc_req *req, int value, int action)
 		break;
 	case UCC_UPDATE_REQ:
 		plist_del(&req->node, &ucc_req_list);
+		/* fall through */
 	case UCC_ADD_REQ:
 		plist_node_init(&req->node, value);
 		plist_add(&req->node, &ucc_req_list);
@@ -110,7 +97,7 @@ void ucc_add_request(struct ucc_req *req, int value)
 
 	spin_lock_irqsave(&ucc_lock, flags);
 
-	if (req->active) {
+	if (req->active || !ucc_index_valid(value)) {
 		spin_unlock_irqrestore(&ucc_lock, flags);
 		return;
 	}
@@ -125,7 +112,7 @@ void ucc_update_request(struct ucc_req *req, int value)
 	unsigned long flags;
 
 	spin_lock_irqsave(&ucc_lock, flags);
-	if (!req->active) {
+	if (!req->active || !ucc_index_valid(value) || req->node.prio == value) {
 		spin_unlock_irqrestore(&ucc_lock, flags);
 		return;
 	}
@@ -155,11 +142,18 @@ static ssize_t show_ucc_requests(struct kobject *kobj,
 				struct kobj_attribute *attr, char *buf)
 {
 	struct ucc_req *req;
+	unsigned long flags;
 	int ret = 0;
 
-	plist_for_each_entry(req, &ucc_req_list, node)
-		ret += snprintf(buf + ret, PAGE_SIZE - ret,
-			" request : %d (%s)\n", req->node.prio, req->name);
+	spin_lock_irqsave(&ucc_lock, flags);
+	plist_for_each_entry(req, &ucc_req_list, node) {
+		ret += scnprintf(buf + ret, PAGE_SIZE - ret,
+				 " request : %d (%.*s)\n", req->node.prio,
+				 (int)sizeof(req->name), req->name);
+		if (ret == PAGE_SIZE - 1)
+			break;
+	}
+	spin_unlock_irqrestore(&ucc_lock, flags);
 
 	return ret;
 }
@@ -167,36 +161,52 @@ static ssize_t show_ucc_requests(struct kobject *kobj,
 static struct kobj_attribute ucc_requests =
 __ATTR(ucc_requests, 0444, show_ucc_requests, NULL);
 
-
 void __init init_exynos_ucc(void)
 {
 	struct device_node *dn, *child;
-	int i = 0;
+	struct ucc_config *configs;
+	int count;
 
 	dn = of_find_node_by_name(NULL, "cpuidle-ucc");
-	ucc_config_count = of_get_child_count(dn);
-
-	ucc_configs = kcalloc(ucc_config_count,
-				sizeof(struct ucc_config), GFP_KERNEL);
-	if (!ucc_configs)
+	if (!dn)
 		return;
+	if (!of_device_is_available(dn))
+		goto out;
 
-	for_each_child_of_node(dn, child) {
+	count = of_get_available_child_count(dn);
+	if (!count)
+		goto out;
+
+	configs = kcalloc(count, sizeof(*configs), GFP_KERNEL);
+	if (!configs)
+		goto out;
+
+	for_each_available_child_of_node(dn, child) {
 		const char *mask;
+		u32 index;
 
-		of_property_read_u32(child, "index", &ucc_configs[i].index);
+		if (of_property_read_u32(child, "index", &index) ||
+		    index >= count || configs[index].valid)
+			goto invalid;
 
-		if (of_property_read_string(child, "cstate", &mask))
-			cpumask_clear(&ucc_configs[i].cstate);
-		else
-			cpulist_parse(mask, &ucc_configs[i].cstate);
-
-		i++;
+		/* A missing cstate property specifies the empty mask. */
+		if (of_find_property(child, "cstate", NULL) &&
+		    (of_property_read_string(child, "cstate", &mask) ||
+		     cpulist_parse(mask, &configs[index].cstate)))
+			goto invalid;
+		configs[index].valid = true;
 	}
-	if (sysfs_create_file(power_kobj, &ucc_requests.attr))
-		pr_err("failed to create cstate_control node\n");
 
-	cpumask_setall(&cur_cstate);
-	ucc_initialized = true;
-	ib_ucc_initialized = true;
+	ucc_configs = configs;
+	smp_store_release(&ucc_config_count, count);
+	if (sysfs_create_file(power_kobj, &ucc_requests.attr))
+		pr_err("failed to create ucc_requests node\n");
+	goto out;
+
+invalid:
+	pr_err("Invalid UCC configuration in %s\n", child->full_name);
+	of_node_put(child);
+	kfree(configs);
+out:
+	of_node_put(dn);
 }
