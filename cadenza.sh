@@ -3,8 +3,7 @@ set -Eeuo pipefail
 
 readonly CADENZA_REVISION="00"
 readonly HOST_FLAGS="-Wall -Wmissing-prototypes -Wstrict-prototypes -O2 -fomit-frame-pointer -std=gnu89 -fcommon"
-readonly DEFCONFIG=exynos9810-crownlte_defconfig
-readonly DTB_TARGET=samsung/exynos9810-crownlte_eur_open_26.dtb
+readonly KOR_FRAGMENT=arch/arm64/configs/exynos9810-kor.config
 readonly DTB_HW_REV_START=26
 readonly DTB_HW_REV_END=255
 readonly BUILD_OUTPUT=out
@@ -17,15 +16,16 @@ usage() {
     cat <<'EOF'
 Usage: ./cadenza.sh
        ./cadenza.sh [--gcc | --clang [--lld|--llvm [--thinlto]]]
+                    [--device=crownlte|starlte|star2lte] [--region=INTL|KOR]
                     [--selinux=enforcing|--selinux=permissive] [-c|--clean]
        ./cadenza.sh --help
 
 With no arguments, an interactive terminal opens the build wizard. Pass
 at least one option to build unattended.
 
-Build the Cadenza Note9 kernel and package a boot image under Cadenza/Product.
-The Galaxy S9, S9+, multi-device ZIPs and KernelSU Next are unavailable in
-this checkout. Native EMS is the shipped scheduler policy.
+Build a single boot image under Cadenza/Product. Defaults to crownlte INTL.
+Multi-device ZIPs and KernelSU Next are unavailable in this checkout.
+Native EMS is the shipped scheduler policy.
 
 The default compiler is Samsung GCC. --clang uses Clang 23 with its integrated
 assembler and the GNU kernel linker. Add --lld to use Clang 23's LLD for kernel
@@ -131,6 +131,9 @@ build_inputs() {
     # LOCALVERSION includes the artifact date. Kbuild tracks its changes itself.
     printf '%s\0' v1 "$root" "$device" "$DEFCONFIG" "$DTB_TARGET" "$profile" "$selinux"
     sha256sum -- "$root/arch/arm64/configs/$DEFCONFIG" || return
+    if [[ $region == KOR ]]; then
+        sha256sum -- "$root/$KOR_FRAGMENT" || return
+    fi
     for arg in "${kmake[@]}"; do
         [[ $arg == LOCALVERSION=* ]] || printf '%s\0' "$arg"
     done
@@ -211,6 +214,9 @@ generate_config() {
     local config=$out/.config
     log "Configuring $DEFCONFIG"
     "${kmake[@]}" "$DEFCONFIG"
+    if [[ $region == KOR ]]; then
+        KCONFIG_CONFIG="$config" "$root/scripts/kconfig/merge_config.sh" -m "$config" "$root/$KOR_FRAGMENT"
+    fi
     "$root/scripts/config" --file "$config" --disable LOCALVERSION_AUTO --set-str LOCALVERSION ''
     if [[ $use_thinlto == true ]]; then
         "$root/scripts/config" --file "$config" --disable LTO_NONE --enable LTO_CLANG
@@ -251,6 +257,12 @@ configure() {
         log "Warning: obsolete scheduler or workload-hotplug artifacts detected; preserving output as requested"
     fi
     local option
+    if [[ $region == KOR ]]; then
+        while IFS= read -r option; do
+            [[ $option == CONFIG_*=* ]] || continue
+            grep -Fxq "$option" "$config" || die "unresolved Korean setting $option"
+        done < "$root/$KOR_FRAGMENT"
+    fi
     for option in SCHED_EMS SCHED_USE_FLUID_RT CGROUP_SCHEDTUNE ARM_EXYNOS_ACME \
                   DEBUG_FS DM_VERITY SECURITY_SELINUX \
                   CRYPTO_FIPS EXYNOS_FMP_FIPS TRUSTONIC_TEE \
@@ -342,7 +354,7 @@ package_image() {
     python3 "$boot_tool" "${validation[@]}"
 
     stage=publishing
-    local destination=$product/$version-$device.img
+    local destination=$product/$version-$artifact.img
     publish_dir=$(mktemp -d "$product/.cadenza-publish.XXXXXXXX")
     cp -- "$candidate" "$publish_dir/image"
     # Rename the validated image on the same filesystem to replace a same-day build atomically.
@@ -354,6 +366,7 @@ package_image() {
 
 defaults() {
     device=crownlte
+    region=INTL
     selinux=template
     clean=false
     save_log=false
@@ -368,6 +381,8 @@ parse_args() {
     local option
     for option in "$@"; do
         case $option in
+            --device=crownlte|--device=starlte|--device=star2lte) device=${option#*=} ;;
+            --region=INTL|--region=KOR) region=${option#*=} ;;
             --gcc) use_gcc=true ;;
             --clang) use_clang=true ;;
             --lld) use_lld=true ;;
@@ -383,6 +398,17 @@ parse_args() {
     [[ $use_llvm == false || $use_clang == true ]] || die "--llvm requires --clang"
     [[ $use_llvm == false || $use_lld == false ]] || die "--lld and --llvm select different profiles"
     [[ $use_thinlto == false || $use_llvm == true ]] || die "--thinlto requires --clang --llvm"
+}
+
+select_target() {
+    local variant=eur_open
+    artifact=$device
+    if [[ $region == KOR ]]; then
+        variant=kor
+        artifact=$device-kor
+    fi
+    DEFCONFIG=exynos9810-${device}_defconfig
+    DTB_TARGET=samsung/exynos9810-${device}_${variant}_26.dtb
 }
 
 select_profile() {
@@ -434,21 +460,30 @@ wizard() {
     printf 'Linux %s  ·  %s\n' "$kernel" "$branch"
     printf '%s\n' '----------------------------------------'
 
-    heading "1 / 7  Target device"
-    printf '%s\n' '  1) Galaxy S9 (starlte) — unavailable' \
-                   '  2) Galaxy S9+ (star2lte) — unavailable' \
+    heading "1 / 8  Target device"
+    printf '%s\n' '  1) Galaxy S9 (starlte)' \
+                   '  2) Galaxy S9+ (star2lte)' \
                    '  3) Galaxy Note9 (crownlte)' \
                    '  4) All devices (ZIP) — unavailable'
     while true; do
         ask 'Select a device [1–4]:' '' '[1-4]' || return 1
         case $answer in
+            1) device=starlte; break ;;
+            2) device=star2lte; break ;;
             3) device=crownlte; break ;;
-            1|2) printf 'This checkout lacks a device-specific DTS and boot template for that target.\n' ;;
             4) printf 'This checkout lacks multi-device ZIP packaging.\n' ;;
         esac
     done
 
-    heading "2 / 7  Compiler profile"
+    heading "2 / 8  Region"
+    printf '%s\n' '  1) INTL (default)' '  2) KOR'
+    ask 'Select a region [1]:' 1 '[1-2]' || return 1
+    case $answer in
+        1) region=INTL ;;
+        2) region=KOR ;;
+    esac
+
+    heading "3 / 8  Compiler profile"
     printf '%s\n' '  1) Clang 23.0.1 (GNU linker and utilities)' \
                    '  2) Clang 23.0.1 LLVM' \
                    '  3) Clang 23.0.1 LLVM ThinLTO (default)'
@@ -459,7 +494,7 @@ wizard() {
         3) parse_args --clang --llvm --thinlto; thinlto=On ;;
     esac
 
-    heading "3 / 7  SELinux"
+    heading "4 / 8  SELinux"
     printf '%s\n' '  1) Permissive' '  2) Enforcing (default)'
     ask 'Select policy mode [2]:' 2 '[12]' || return 1
     case $answer in
@@ -467,7 +502,7 @@ wizard() {
         2) selinux=enforcing ;;
     esac
 
-    heading "4 / 7  KernelSU Next"
+    heading "5 / 8  KernelSU Next"
     while true; do
         ask 'Enable KernelSU Next? [y/N]' n '[yYnN]' || return 1
         case $answer in
@@ -476,14 +511,14 @@ wizard() {
         esac
     done
 
-    heading "5 / 7  Clean build"
+    heading "6 / 8  Clean build"
     ask 'Clean build? [y/N]' n '[yYnN]' || return 1
     if [[ $answer == [yY] ]]; then
         clean=true
         build_kind=Clean
     fi
 
-    heading "6 / 7  Build logs"
+    heading "7 / 8  Build logs"
     ask 'Save build logs? [y/N]' n '[yYnN]' || return 1
     if [[ $answer == [yY] ]]; then
         save_log=true
@@ -491,9 +526,9 @@ wizard() {
     fi
 
     select_profile
-    heading "7 / 7  Build summary"
+    heading "8 / 8  Build summary"
     printf '%-16s %s\n' \
-        'Target' 'Galaxy Note9 (crownlte)' \
+        'Target' "$device ($region)" \
         'Compiler' "$profile_label" \
         'ThinLTO' "$thinlto" \
         'SELinux' "$selinux" \
@@ -513,7 +548,7 @@ build_with_log() {
     [[ ! -L $root/Cadenza && ! -L $logs ]] || die "expected a real log directory: $logs"
     mkdir -p -- "$logs"
     stamp=$(date '+%F-%H%M%S')
-    logfile=$(mktemp -- "$logs/$device-$profile-$selinux-$stamp-XXXXXXXX.log")
+    logfile=$(mktemp -- "$logs/$artifact-$profile-$selinux-$stamp-XXXXXXXX.log")
     log "Build log: $logfile"
     accent= reset=
     set +e
@@ -529,7 +564,7 @@ build_with_log() {
 build() {
     trap 'printf "Cadenza (%s): command failed at line %s\n" "$stage" "$LINENO" >&2' ERR
     trap cleanup EXIT
-    log "Building $device with $profile ($selinux SELinux mode)"
+    log "Building $device $region with $profile ($selinux SELinux mode)"
     local clang_bin llvm=
     if [[ $use_clang == true ]]; then
         local clang_path=${CADENZA_CLANG_BIN:-$HOME/kernels/compiler/clang-23.0.1-r614150/bin}
@@ -615,6 +650,7 @@ main() {
         parse_args "$@"
         select_profile
     fi
+    select_target
     if [[ $save_log == true ]]; then
         build_with_log
     else
