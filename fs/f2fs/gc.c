@@ -832,6 +832,17 @@ out:
 }
 
 /*
+ * GC can instantiate an inode before fsverity_file_open() loads the tree.
+ * Don't populate its page cache with unverified data or mark a hash page
+ * cold: the cold marker shares PageChecked with verified Merkle pages.
+ */
+static bool gc_requires_raw_io(struct inode *inode)
+{
+	return f2fs_post_read_required(inode) || IS_VERITY(inode) ||
+	       f2fs_verity_in_progress(inode);
+}
+
+/*
  * This function tries to get parent node of victim data block, and identifies
  * data block validity. If the block is valid, copy that with cold status and
  * modify parent node.
@@ -901,7 +912,7 @@ next_step:
 				continue;
 
 			/* if inode uses special I/O path, let's go phase 3 */
-			if (f2fs_post_read_required(inode)) {
+			if (gc_requires_raw_io(inode)) {
 				add_gc_inode(gc_list, inode);
 				continue;
 			}
@@ -949,7 +960,7 @@ next_step:
 
 			start_bidx = start_bidx_of_node(nofs, inode)
 								+ ofs_in_node;
-			if (f2fs_post_read_required(inode))
+			if (gc_requires_raw_io(inode))
 				move_data_block(inode, start_bidx, segno, off,
 						gc_type);
 			else
