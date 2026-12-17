@@ -238,13 +238,6 @@ err:
 
 #else /* CONFIG_RT_GROUP_SCHED */
 
-#define rt_entity_is_task(rt_se) (1)
-
-static inline struct task_struct *rt_task_of(struct sched_rt_entity *rt_se)
-{
-	return container_of(rt_se, struct task_struct, rt);
-}
-
 static inline struct rq *rq_of_rt_rq(struct rt_rq *rt_rq)
 {
 	return container_of(rt_rq, struct rq, rt);
@@ -274,7 +267,6 @@ int alloc_rt_sched_group(struct task_group *tg, struct task_group *parent)
 
 #ifdef CONFIG_SMP
 
-#define entity_is_task(se)	(!se->my_q)
 static __always_inline int
 __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 		  unsigned long weight, int running)
@@ -306,7 +298,7 @@ __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 void rt_rq_util_change(struct rt_rq *rt_rq)
 {
 	if (&this_rq()->rt == rt_rq)
-		cpufreq_update_util(rt_rq->rq, SCHED_CPUFREQ_RT);
+		cpufreq_update_util(rq_of_rt_rq(rt_rq), SCHED_CPUFREQ_RT);
 }
 
 #ifdef CONFIG_RT_GROUP_SCHED
@@ -346,7 +338,7 @@ static void pelt_propagate_rt_group(struct sched_rt_entity *rt_se, struct rt_rq 
 
 static inline void propagate_rt_entity_load_avg(struct sched_rt_entity *rt_se, struct rt_rq *rt_rq)
 {
-	if (entity_is_task(rt_se))
+	if (rt_entity_is_task(rt_se))
 		return;
 	if (!test_and_clear_tg_rt_propagate(rt_se))
 		return;
@@ -362,7 +354,7 @@ static inline void propagate_rt_entity_load_avg(struct sched_rt_entity *rt_se, s
 int update_rt_rq_load_avg(u64 now, int cpu, struct rt_rq *rt_rq, bool update_freq)
 {
 	struct sched_avg *sa = &rt_rq->avg;
-	struct rq *rq = rt_rq->rq;
+	struct rq *rq = rq_of_rt_rq(rt_rq);
 	struct pelt_removed_sums sums;
 	bool removed;
 	int decayed;
@@ -401,7 +393,7 @@ void update_rt_load_avg(u64 now, struct sched_rt_entity *rt_se, struct rt_rq *rt
 	update_rt_rq_load_avg(now, cpu, rt_rq, true);
 	propagate_rt_entity_load_avg(rt_se, rt_rq);
 
-	if (entity_is_task(rt_se))
+	if (rt_entity_is_task(rt_se))
 		trace_sched_rt_load_avg_task(rt_task_of(rt_se), &rt_se->avg);
 }
 
