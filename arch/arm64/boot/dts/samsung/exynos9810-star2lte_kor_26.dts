@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-2.0
+#include "exynos9810-star2lte_eur_open_26.dts"
+#include "exynos9810-kor.dtsi"
+
+&{/hsi2c@104C0000/sx9320-i2c@22} {
+	status = "disabled";
+};
+
+&{/pinctrl@10830000} {
+	initial-state {
+		/delete-node/ gpd0-1;
+	};
+
+	sleep-state {
+		/delete-node/ gpd0-1;
+	};
+};
+
+/* DS-ACK Korean board calibration. */
+&{/spi@13AC0000/BCM4773@0} {
+	ssp-mag-array = [97 57 f2 d6 d5 7c 00 f7 d4 37 c2 4b 34 e2 ff 83 00 f1 1d 3e bf 01 61 6f 09 2f dc];
+};

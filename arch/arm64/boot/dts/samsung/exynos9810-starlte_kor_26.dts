@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0
+#include "exynos9810-starlte_eur_open_26.dts"
+#include "exynos9810-kor.dtsi"
+
+/* DS-ACK Starlte KOR replaces the grip device with FM on this bus. */
+&{/hsi2c@104C0000} {
+	/delete-node/ sx9320-i2c@22;
+};
+
+&{/pinctrl@14050000} {
+	/delete-node/ grip-irq;
+};
+
+&{/__symbols__} {
+	/delete-property/ grip_irq;
+};

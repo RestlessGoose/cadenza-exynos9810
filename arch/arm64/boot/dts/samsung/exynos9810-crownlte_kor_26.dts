@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-2.0
+#include "exynos9810-crownlte_eur_open_26.dts"
+#define KOR_CROWN
+#include "exynos9810-kor.dtsi"
+
+&{/pinctrl@10430000} {
+	initial-state {
+		/delete-node/ gpp2-6;
+		/delete-node/ gpp2-7;
+	};
+
+	sleep-state {
+		gpp2-6 {
+			samsung,pin-pud-pdn = <0>;
+		};
+
+		gpp2-7 {
+			samsung,pin-pud-pdn = <0>;
+		};
+
+		gpp0-0 {
+			samsung,pins = "gpp0-0";
+			samsung,pin-con-pdn = <0x0>;
+			samsung,pin-pud-pdn = <0x0>;
+		};
+
+		gpp0-1 {
+			samsung,pins = "gpp0-1";
+			samsung,pin-con-pdn = <0x0>;
+			samsung,pin-pud-pdn = <0x0>;
+		};
+
+		gpp0-2 {
+			samsung,pins = "gpp0-2";
+			samsung,pin-con-pdn = <0x2>;
+			samsung,pin-pud-pdn = <0x1>;
+		};
+
+		gpp0-3 {
+			samsung,pins = "gpp0-3";
+			samsung,pin-con-pdn = <0x0>;
+			samsung,pin-pud-pdn = <0x0>;
+		};
+	};
+};
+
+/* DS-ACK Korean board calibration. */
+&{/spi@13AC0000/BCM4773@0} {
+	ssp-thermi-up = [0b c2 0b a5 0b 79 0b 53 0b 18 0a d3 0a 7a 0a 16 09 a6 09 2c 08 9b 08 05 07 75 06 cc 06 2f 05 8c 04 fd 04 69 03 eb 03 86 03 24 02 a6 02 59];
+	ssp-thermi-sub = [0b c4 0b a6 0b 7e 0b 56 0b 18 0a d0 0a 78 0a 14 09 a3 09 28 08 95 07 fd 07 71 06 cc 06 2e 05 8d 04 fe 04 6a 03 ec 03 85 03 23 02 a0 02 64];
+};
