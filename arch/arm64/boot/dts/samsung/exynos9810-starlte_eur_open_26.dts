@@ -6647,9 +6647,9 @@
 	dual_video_uhd_capture_mif = <0x177bb8>;
 	dual_sync_video_fhd_int_cam = <0xa1220>;
 	dual_sync_video_fhd_capture_int_cam = <0xa3930>;
-	video_high_speed_60fps_int_cam = <0xa1220>;
-	video_high_speed_60fps_capture_int_cam = <0xa1220>;
-	video_high_speed_60fps_capture_mif = <0x14a140>;
+	video_high_speed_60fps_int_cam = <0xa6040>;
+	video_high_speed_60fps_capture_int_cam = <0xa6040>;
+	video_high_speed_60fps_capture_mif = <0x1b5fd0>;
 };
 
 &{/fimc_is@16290000/vender} {
