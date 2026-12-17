@@ -251,14 +251,18 @@ def run_placement_fixture(cc, tmp, binary, migration=False):
     source = (ROOT / "scripts/cadenza-ems-placement-fixture.c.in").read_text()
     source = source.replace("@PLACEMENT_HEADER@", without_includes(EMS / "placement.h"))
     source = source.replace("@PLACEMENT@", without_includes(EMS / "placement.c"))
-    source = source.replace("@NATIVE@", energy + select)
+    trace = (ROOT / "include/trace/events/ems_native.h").read_text()
+    reasons = trace[trace.index("#define EMS_WAKE_GLOBAL_ACTIVE"):trace.index("TRACE_DEFINE_ENUM")]
+    source = source.replace("@NATIVE@", reasons + energy + select)
     fair = (EMS.parent / "fair.c").read_text()
     target = fair[fair.index("static enum ems_misfit_result ems_misfit_target("):
                   fair.index("/* The scan is advisory.")]
     header = (EMS / "native.h").read_text()
     enum = header[header.index("enum ems_misfit_result {"):
                   header.index("#if defined(CONFIG_SCHED_EMS)")]
-    source = source.replace("@MIGRATION@", enum + native[native.index(
+    account = fair[fair.index("static inline void ems_account_detached("):]
+    account = account[:account.index("\n}\n") + 3]
+    source = source.replace("@MIGRATION@", enum + account + native[native.index(
         "enum ems_misfit_result ems_native_misfit("):] + target)
     path = tmp / "placement-fixture.c"
     path.write_text(source)

@@ -182,6 +182,10 @@ static int ems_native_pick_cpu(const struct ems_model *model, struct sched_domai
 	       pick == EMS_PICK_IDLE ? idle_cpu_preferred : -1;
 }
 static int schedtune_prefer_perf(struct task_struct *p) { return p->pref; }
+static int schedtune_prefer_perf_sources(struct task_struct *p, unsigned int *sources)
+{
+	return schedtune_prefer_perf(p);
+}
 static int schedtune_prefer_idle(struct task_struct *p) { return prefer_idle; }
 static int schedtune_task_boost(struct task_struct *p) { return 0; }
 static bool global_boost(void) { return boosted; }
@@ -478,7 +482,7 @@ static void test_soft_sparing(void)
 	assert(select_cpu(&p).cpu == 0);
 	performance_cpu = 4;
 	p.pref = 1;
-	assert(ems_native_select(&p, p.cpu, false, &sd, model, &policy) == 4 && *policy == 'p');
+	assert(ems_native_select(&p, p.cpu, false, &sd, model, &policy, NULL) == 4 && *policy == 'p');
 	performance_cpu = -1;
 	a55[0] = saved_a55;
 	m3[0] = saved_m3;
@@ -492,30 +496,30 @@ static void test_policy(void)
 
 	setup();
 	rq[4].nr_running = 2;
-	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy) == 0);
+	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy, NULL) == 0);
 	rq[4].nr_running = 1;
-	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy) == 4);
+	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy, NULL) == 4);
 	p.allowed.bits = 1;
-	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy) == 0);
+	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy, NULL) == 0);
 	p.allowed.bits = 0x11;
 
 	p.pref = 1;
 	model->nr_services = 1;
 	service_cpu = 4;
-	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy) == 4 && *policy == 's');
+	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy, NULL) == 4 && *policy == 's');
 	service_cpu = -1;
 	ontime_cpu = 4;
-	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy) == 4 && *policy == 'o');
+	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy, NULL) == 4 && *policy == 'o');
 	ontime_cpu = -1;
 	performance_cpu = 4;
-	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy) == 4 && *policy == 'p');
+	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy, NULL) == 4 && *policy == 'p');
 	p.pref = 0;
 	band_cpu = 0;
-	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy) == 0 && *policy == 'b');
+	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy, NULL) == 0 && *policy == 'b');
 	band_cpu = -1;
 	prefer_idle = true;
 	idle_cpu_preferred = 0;
-	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy) == 0 && *policy == 'i');
+	assert(ems_native_select(&p, p.cpu, true, &sd, model, &policy, NULL) == 0 && *policy == 'i');
 }
 
 static void test_state_equivalence(void)
@@ -587,6 +591,7 @@ static void test_misfit(void)
 
 static void test_demote(void)
 {
+	struct ems_migration_load pending = {};
 	struct lb_env env = { .dst_cpu = 0 };
 	struct ems_ontime_domain *ontime = &model->groups[1].ontime;
 	struct task_struct p = { .cpu = 4, .allowed = {0x11}, .ontime = true,
@@ -600,24 +605,44 @@ static void test_demote(void)
 	rq[0].fair.value[EMS_USS] = 126;
 	/* Old task-only threshold admitted every sample in this sequence. */
 	assert(ems_ontime_allow_demote_between(50, 50, 220, 80, 1, 100, 876));
-	assert(!ems_native_can_migrate(&p, 4, 0, false));
+	assert(!ems_native_can_migrate(&p, 4, 0, false, &pending));
 	rq[0].fair.value[EMS_USS] = 125;
-	assert(ems_native_can_migrate(&p, 4, 0, false));
+	assert(ems_native_can_migrate(&p, 4, 0, false, &pending));
 	rq[0].dl = 2;
-	assert(!ems_native_can_migrate(&p, 4, 0, false));
+	assert(!ems_native_can_migrate(&p, 4, 0, false, &pending));
 	rq[0].dl = 0;
 	p.se.avg.ems_running.value[EMS_USS] = 40;
-	assert(ems_native_can_migrate(&p, 4, 0, false));
+	assert(ems_native_can_migrate(&p, 4, 0, false, &pending));
 
 	/* An idle CPU ignores blocked fair history but still reserves RT/DL capacity. */
 	rq[0].nr_running = 0;
 	rq[0].fair.value[EMS_USS] = 200;
-	assert(ems_native_can_migrate(&p, 4, 0, false));
+	assert(ems_native_can_migrate(&p, 4, 0, false, &pending));
 	cap[0] = 300000;
 	rq[0].rt = rq[0].dl = 8;
-	assert(!ems_native_can_migrate(&p, 4, 0, false));
+	assert(!ems_native_can_migrate(&p, 4, 0, false, &pending));
 	ontime->mode = EMS_ONTIME_OVERRIDE;
-	assert(!ems_native_can_migrate(&p, 4, 0, false));
+	assert(!ems_native_can_migrate(&p, 4, 0, false, &pending));
+
+	/* Periodic pulls can stage multiple tasks before the first enqueue. */
+	cap[0] = 2002000;
+	rq[0].rt = rq[0].dl = 0;
+	ontime->mode = EMS_ONTIME_DEFAULT;
+	p.se.avg.ems_running = (struct ems_class_util) {{0, 60}};
+	assert(ems_native_can_migrate(&p, 4, 0, false, &pending));
+	ems_account_detached(&pending, &p);
+	p.se.avg.ems_running = (struct ems_class_util) {{85, 0}};
+	/* 60 SSE becomes 92 USS, taking projected demand above 80% of 220. */
+	assert(!ems_native_can_migrate(&p, 4, 0, false, &pending));
+	p.se.avg.ems_running.value[EMS_USS] = 80;
+	assert(ems_native_can_migrate(&p, 4, 0, false, &pending));
+	rq[0].dl = 6;
+	assert(!ems_native_can_migrate(&p, 4, 0, false, &pending));
+	ontime->mode = EMS_ONTIME_OVERRIDE;
+	cap[0] = 900000;
+	assert(!ems_native_can_migrate(&p, 4, 0, false, &pending));
+	assert(ems_native_can_migrate(&p, 4, 5, false, &pending));
+	pending = (struct ems_migration_load) {};
 
 	/* The thermal inversion is a separate stopper path, above the voluntary threshold. */
 	ontime->mode = EMS_ONTIME_DEFAULT;
@@ -627,16 +652,16 @@ static void test_demote(void)
 	rq[4].rt = rq[4].dl = 60;
 	rq[4].cfs.h_nr_running = 1;
 	p.se.avg.ems_running.value[EMS_USS] = 185;
-	assert(!ems_native_can_migrate(&p, 4, 0, false));
+	assert(!ems_native_can_migrate(&p, 4, 0, false, &pending));
 	assert(ems_misfit_target(&env, &rq[4], &p) == EMS_MISFIT_YES);
-	assert(ems_native_can_migrate(&p, 4, 0, true));
+	assert(ems_native_can_migrate(&p, 4, 0, true, &pending));
 
 	/* Prefer-performance remains a nominal demotion veto independent of ontime. */
 	p.pref = 1;
 	p.ontime = false;
-	assert(!ems_native_can_migrate(&p, 4, 0, false));
-	assert(!ems_native_can_migrate(&p, 4, 0, true));
-	assert(ems_native_can_migrate(&p, 0, 4, false));
+	assert(!ems_native_can_migrate(&p, 4, 0, false, &pending));
+	assert(!ems_native_can_migrate(&p, 4, 0, true, &pending));
+	assert(ems_native_can_migrate(&p, 0, 4, false, &pending));
 }
 #endif
 
