@@ -153,7 +153,15 @@ static struct cpufreq_policy *cpufreq_cpu_get(unsigned int cpu) { return &polici
 static void cpufreq_cpu_put(struct cpufreq_policy *p) {}
 static unsigned int cal_dfs_get_rate(unsigned int id) { return rates[id]; }
 static unsigned int get_freq(struct exynos_cpufreq_domain *d) { return rates[d->cal_id]; }
-static unsigned int cadenza_pe_ceiling(unsigned int cpu) { return UINT_MAX; }
+#define nr_cpu_ids 2
+static unsigned int cpumask_first_and(const struct cpumask *a, const struct cpumask *b)
+{
+	unsigned int mask = a->bits & b->bits;
+	return mask ? __builtin_ctz(mask) : nr_cpu_ids;
+}
+static unsigned int cpufreq_quick_get_max(unsigned int cpu) { return policies[cpu].max; }
+static unsigned int envelope = UINT_MAX, late_envelope;
+static unsigned int cadenza_pe_ceiling(unsigned int cpu) { return cpu ? envelope : UINT_MAX; }
 static int cadenza_pe_validate_scale(unsigned int cpu, unsigned int freq) { return 0; }
 
 static int pm_qos_request(int id)
@@ -220,6 +228,10 @@ static int cpufreq_frequency_table_target(struct cpufreq_policy *p, unsigned int
 		}
 	}
 	/* Inject a newly published QoS vote between lookup and the final check. */
+	if (late_envelope) {
+		envelope = late_envelope;
+		late_envelope = 0;
+	}
 	if (late_max) {
 		protective_ceiling[p->cpu] = late_max;
 		late_max = 0;
@@ -377,11 +389,36 @@ static void test_limits(unsigned int i)
 	assert(exynos_cpufreq_target(p, top, CPUFREQ_RELATION_H) == 0 && rates[i] == mid);
 }
 
+static void test_envelope(void)
+{
+	struct cpufreq_policy *p = &policies[1];
+
+	setup(1, NULL);
+	domains[1].dm_list = true;
+	p->min = performance_floor[1] = 2314000;
+	p->governor = &static_policy;
+	/* A stale DM request reaches ACME after a reservation or warning. */
+	late_envelope = 2106000;
+	assert(!exynos_cpufreq_target(p, 2314000, CPUFREQ_RELATION_L));
+	assert(dm_target == 2314000 && rates[1] == 2106000);
+	/* A scale already beyond the final check completes during lock acquisition. */
+	during_wait = 2314000;
+	assert(!exynos_cpufreq_enforce_envelope(1));
+	assert(!during_wait && rates[1] == 2106000 && dm_max == 2106000);
+	protective_ceiling[1] = 1980000;
+	assert(!exynos_cpufreq_enforce_envelope(1) && rates[1] == 1924000);
+	envelope = UINT_MAX;
+	assert(!exynos_cpufreq_target(p, 2314000, CPUFREQ_RELATION_L));
+	assert(rates[1] == 1924000);
+}
+
 int main(void)
 {
 	test_boot();
 	test_limits(0);
 	test_limits(1);
+	test_envelope();
+	puts("PASS ACME late envelope, in-flight drain and tighter QoS");
 	puts("PASS ACME boot request expiry, conflicting floors, sparse ceilings, and late limits on both clusters");
 	return 0;
 }

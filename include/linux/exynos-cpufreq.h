@@ -10,6 +10,7 @@
 
 #ifdef CONFIG_ARM_EXYNOS_ACME
 extern unsigned int exynos_cpufreq_get_max_freq(struct cpumask *mask);
+int exynos_cpufreq_enforce_envelope(unsigned int cpu);
 extern bool exynos_cpufreq_check_hardware_max(unsigned int cpu, unsigned long max);
 #else
 static inline unsigned int exynos_cpufreq_get_max_freq(struct cpumask *mask)

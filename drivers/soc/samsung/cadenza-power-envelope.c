@@ -13,6 +13,7 @@
 #include <linux/pm_qos.h>
 #include <linux/seq_file.h>
 #include <linux/suspend.h>
+#include <linux/workqueue.h>
 #include <soc/samsung/cadenza-power-envelope.h>
 #include <soc/samsung/cal-if.h>
 
@@ -29,6 +30,16 @@ static unsigned int pe_table_max;
 static unsigned int pe_dt_ceilings[CADENZA_PE_MAX_CPUS];
 static unsigned int pe_count;
 static bool pe_ready, pe_attempted, pe_suspended, pe_uncertain;
+static bool pe_started;
+static void pe_reconcile(struct work_struct *work);
+static DECLARE_DELAYED_WORK(pe_work, pe_reconcile);
+
+static void pe_kick(void)
+{
+	if (smp_load_acquire(&pe_started))
+		mod_delayed_work(system_highpri_wq, &pe_work, 0);
+}
+
 static atomic_t pe_rejected = ATOMIC_INIT(0);
 static ATOMIC_NOTIFIER_HEAD(pe_notifiers);
 
@@ -138,6 +149,7 @@ void cadenza_pe_uncertain_cpu(unsigned int cpu)
 		return;
 
 	WRITE_ONCE(pe_uncertain, true);
+	pe_kick();
 	pe_notify();
 	atomic_inc(&pe_rejected);
 	pr_warn("cadenza-pe: CPU%u power state uncertain, holding safe ceiling\n", cpu);
@@ -172,6 +184,7 @@ static void pe_track(int cpu, bool reserve)
 		else
 			cpumask_clear_cpu(cpu, &pe_reserved);
 	}
+	/* Idle CPUs can run a migrated task without another admission hook. */
 	cpumask_and(&count, cpu_online_mask, &pe_cpus);
 	cpumask_or(&count, &count, &pe_reserved);
 	smp_store_release(&pe_count, cpumask_weight(&count));
@@ -185,6 +198,10 @@ static int pe_refresh_policy(unsigned int cpu, bool frozen)
 	int ret;
 
 	if (!frozen) {
+		/* Publish first, drain in-flight scaling, then refresh both governors. */
+		ret = exynos_cpufreq_enforce_envelope(cpu);
+		if (ret)
+			return ret;
 		do {
 			ret = cpufreq_update_policy(cpu);
 			if (!ret)
@@ -202,6 +219,27 @@ static int pe_refresh_policy(unsigned int cpu, bool frozen)
 	return 0;
 }
 
+static void pe_reconcile(struct work_struct *work)
+{
+	unsigned int cpu;
+
+	get_online_cpus();
+	cpu = cpumask_first_and(&pe_cpus, cpu_online_mask);
+	if (!READ_ONCE(pe_suspended) && cpu < nr_cpu_ids &&
+	    pe_refresh_policy(cpu, false)) {
+		pr_warn_ratelimited("cadenza-pe: retrying policy reconciliation\n");
+		queue_delayed_work(system_highpri_wq, &pe_work, msecs_to_jiffies(50));
+	}
+	put_online_cpus();
+}
+
+void __init cadenza_pe_start(void)
+{
+	/* Probe-time CPUFreq policy setup runs with scaling disabled. */
+	smp_store_release(&pe_started, true);
+	pe_kick();
+}
+
 static void pe_restore(int released)
 {
 	unsigned int cpu = cpumask_first_and(&pe_cpus, cpu_online_mask);
@@ -211,7 +249,7 @@ static void pe_restore(int released)
 		int ret = cpufreq_update_policy(cpu);
 
 		if (ret)
-			pr_warn_ratelimited("cadenza-pe: policy refresh failed: %d\n", ret);
+			pe_kick();
 		else
 			cadenza_pe_update_capacity(cpu);
 	}
@@ -247,6 +285,8 @@ static int pe_hotplug(struct notifier_block *nb, unsigned long action, void *dat
 		}
 		break;
 	case CPU_ONLINE:
+		if (!cpumask_test_cpu(cpu, &pe_reserved))
+			cadenza_pe_uncertain_cpu(cpu);
 		pe_track(cpu, false);
 		break;
 	case CPU_DEAD:
@@ -285,6 +325,8 @@ static int pe_pm(struct notifier_block *nb, unsigned long event, void *data)
 		WRITE_ONCE(pe_suspended, false);
 	}
 	put_online_cpus();
+	if (!READ_ONCE(pe_suspended))
+		pe_kick();
 	pe_notify();
 
 	return notifier_from_errno(ret);
@@ -325,7 +367,8 @@ static enum pe_admission pe_select_profile(bool requested, bool crown_v06,
 		return PE_INVALID_DT;
 	candidate[0] = pe_dt_ceilings[CADENZA_PE_MAX_CPUS - 1];
 	memcpy(candidate + 1, pe_dt_ceilings, sizeof(pe_dt_ceilings));
-	if (!cadenza_pe_limits_valid(candidate) || candidate[1] > pe_dt_max)
+	if (!cadenza_pe_limits_valid(candidate) || candidate[1] > pe_dt_max ||
+	    candidate[1] > 2314000 || candidate[2] > 2106000)
 		return PE_INVALID_DT;
 	if (!table || !pe_has_opp(table, pe_safe_limit)) {
 		pe_missing_opp = pe_safe_limit;

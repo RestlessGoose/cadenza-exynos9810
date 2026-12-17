@@ -13,6 +13,7 @@ struct notifier_block;
 int cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
 		    struct device_node *domain,
 		    const struct cpufreq_frequency_table *table);
+void cadenza_pe_start(void);
 unsigned int cadenza_pe_ceiling(unsigned int cpu);
 /* Ceiling observers run in atomic context. */
 int cadenza_pe_register_notifier(struct notifier_block *nb);

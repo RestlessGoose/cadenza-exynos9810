@@ -27,7 +27,8 @@ with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
     (scratch / "provider.inc").write_text(
         section(provider, "enum pe_admission {", "static const char * const pe_admission_name")
         + section(provider, "static unsigned int pe_nominal_limit", "void cadenza_pe_update_capacity")
-        + section(provider, "static void pe_track", "static struct notifier_block pe_cpu_nb")
+        + section(provider, "static void pe_track", "static void pe_reconcile")
+        + section(provider, "static void pe_restore", "static struct notifier_block pe_cpu_nb")
         + section(provider, "static int pe_pm(", "static struct notifier_block pe_pm_nb")
         + section(provider, "static bool pe_has_opp", "int __init cadenza_pe_init")
         + section(cpufreq, "static inline void cpufreq_verify_within_limits",

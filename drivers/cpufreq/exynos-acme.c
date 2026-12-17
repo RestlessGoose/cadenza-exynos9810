@@ -451,7 +451,8 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 
 	/* The selected row must also obey limits published during resolution. */
 	target_freq = exynos_cpufreq_limit_target(domain->freq_table, target_freq,
-			exynos_cpufreq_ap_max(domain, policy),
+			min(exynos_cpufreq_ap_max(domain, policy),
+			    cadenza_pe_ceiling(policy->cpu)),
 			pm_qos_request(domain->pm_qos_max_class));
 	if (!target_freq) {
 		ret = -ERANGE;
@@ -703,6 +704,24 @@ static int need_update_freq(struct exynos_cpufreq_domain *domain,
 
 	return -EINVAL;
 }
+
+#ifdef CONFIG_CADENZA_POWER_ENVELOPE
+/* Drain an old target, then use the mandatory QoS path even for a busy governor. */
+int exynos_cpufreq_enforce_envelope(unsigned int cpu)
+{
+	struct exynos_cpufreq_domain *domain = find_domain(cpu);
+	unsigned int limit;
+
+	if (!domain)
+		return -ENODEV;
+	limit = exynos_cpufreq_effective_max(domain);
+	if (!limit)
+		return -ERANGE;
+	if (need_update_freq(domain, domain->pm_qos_max_class, limit))
+		return update_freq(domain, limit, true);
+	return 0;
+}
+#endif
 
 static int exynos_cpufreq_pm_qos_callback(struct notifier_block *nb,
 					unsigned long val, void *v)
@@ -1717,6 +1736,7 @@ static int __init exynos_cpufreq_init(void)
 	}
 
 #ifdef CONFIG_CADENZA_POWER_ENVELOPE
+	cadenza_pe_start();
 	exynos_cpu_hotplug_cpufreq_ready();
 #endif
 

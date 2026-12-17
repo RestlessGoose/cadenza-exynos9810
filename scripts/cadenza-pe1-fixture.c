@@ -61,9 +61,10 @@ struct mock_dm_list { bool empty; };
 struct exynos_cpufreq_domain {
 	struct cpufreq_frequency_table *freq_table;
 	struct mock_dm_list dm_list;
+	unsigned int transition_max_freq, max_freq;
 	unsigned int pm_qos_min_class, pm_qos_max_class, dm_type, policy_max_freq;
 };
-static struct exynos_cpufreq_domain domain = { .policy_max_freq = 2314000 };
+static struct exynos_cpufreq_domain domain = { .transition_max_freq = UINT_MAX, .max_freq = 2314000, .policy_max_freq = 2314000 };
 static struct exynos_cpufreq_domain *find_domain(unsigned int cpu) { return &domain; }
 #define cpufreq_for_each_valid_entry(pos, table)				\
 	for (pos = table; pos->frequency != CPUFREQ_TABLE_END; pos++)	\
@@ -119,6 +120,16 @@ static int cpufreq_update_policy(unsigned int cpu)
 	return 0;
 }
 
+static int exynos_cpufreq_enforce_envelope(unsigned int cpu)
+{
+	unsigned int cap = min(cadenza_pe_ceiling(cpu), min(thermal, qos));
+
+	if (!fail_rate && actual > cap)
+		actual = cached = cap;
+	return 0;
+}
+
+static void pe_kick(void) {}
 static void pe_notify(void) {}
 #include "provider.inc"
 #include "boards.inc"
@@ -290,7 +301,7 @@ static void test_dm_demand(const unsigned int *targets)
 	qos = 1980000;
 	freq_min = 2314000;
 	assert(!exynos_cpufreq_target(&policy, 2314000, 0));
-	assert(dm_upper == 1980000 && dm_demand == dm_upper);
+	assert(dm_upper == 1924000 && dm_demand == dm_upper);
 	assert(exynos_cpufreq_limit_target(domain.freq_table, targets[4], dm_upper, qos) ==
 	       1924000);
 	policy.max = 1794000;
@@ -302,7 +313,7 @@ static void test_dm_demand(const unsigned int *targets)
 	policy.cpu = 0;
 	domain.pm_qos_max_class = PM_QOS_CLUSTER0_FREQ_MAX;
 	assert(!exynos_cpufreq_target(&policy, 1950000, 0));
-	assert(dm_upper == 1794000 && dm_demand == 1950000);
+	assert(dm_upper == 1794000 && dm_demand == 1794000);
 	domain.pm_qos_max_class = PM_QOS_M3_MAX;
 	qos = UINT_MAX;
 	freq_min = 0;
@@ -311,7 +322,7 @@ static void test_dm_demand(const unsigned int *targets)
 static void test_candidate(void)
 {
 	static const unsigned int candidate[] = {
-		2002000, 2314000, 2106000, 2106000, 2002000,
+		2106000, 2314000, 2106000, 2106000, 2106000,
 	};
 	static const unsigned long rates[] = {
 		2704000, 2496000, 2314000, 2106000, 2002000, 1924000, 1794000, 1690000, 650000,
@@ -419,10 +430,10 @@ static void test_candidate(void)
 		pe_track(-1, false);
 		pe_admission = pe_select_profile(true, true, 26, 4, table);
 		assert(pe_admission == PE_ADMITTED && !pe_missing_opp &&
-		       cadenza_pe_ceiling(4) == 2002000);
+		       cadenza_pe_ceiling(4) == 2106000);
 		policy.min = 650000;
 		policy.max = 2314000;
-		assert(!exynos_cpufreq_verify(&policy) && policy.max == 2002000);
+		assert(!exynos_cpufreq_verify(&policy) && policy.max == 2106000);
 		assert(exynos_cpufreq_limit_target(table, 2002000, policy.max, 1980000) == 1924000);
 		assert(exynos_cpufreq_limit_target(table, 2002000, 1794000, 2314000) == 1794000);
 	}
@@ -436,7 +447,7 @@ static void test_candidate(void)
 
 		actual = cached = candidate[count];
 		assert(cadenza_pe_validate_scale(4, 2496000) == -ERANGE);
-		if (count == 3) {
+		if (count == 1) {
 			fail_rate = true;
 			assert(hp(CPU_UP_PREPARE, cpu) == -EBUSY && !pe_reserved.bits);
 			assert(cadenza_pe_ceiling(4) == candidate[count]);
