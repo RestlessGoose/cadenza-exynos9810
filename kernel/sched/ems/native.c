@@ -518,7 +518,8 @@ enum ems_misfit_result ems_native_misfit(struct task_struct *p, int src, int dst
 }
 
 /* Called only for optional fair balancing with the source rq already locked. */
-bool ems_native_can_migrate(struct task_struct *p, int src, int dst, bool misfit_push)
+bool ems_native_can_migrate(struct task_struct *p, int src, int dst,
+			    bool misfit_push, const struct ems_migration_load *pending)
 {
 	const struct ems_model *model = ems_model_get();
 	const struct ems_group *from, *to;
@@ -556,6 +557,14 @@ bool ems_native_can_migrate(struct task_struct *p, int src, int dst, bool misfit
 	/* Idle queues have no runnable CFS work, even if their PELT retains history. */
 	dst_util = idle_cpu(dst) ? 0 : ems_cfs_util(to, dst, NULL, 0, false,
 						  &destination.range);
+	/* Pending tasks have left the source but are still absent from dst. */
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	if (ems_group_calibrated(to))
+		dst_util += ems_opp_uss_util(to, &destination.range, pending->classes);
+	else
+#endif
+		dst_util += pending->util;
+
 	if (!ems_native_fit(dst_task, dst_util, dst_fair)) {
 		allowed = false;
 	} else {

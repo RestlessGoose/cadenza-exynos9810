@@ -7983,6 +7983,7 @@ struct lb_env {
 	enum group_type		busiest_group_type;
 	bool			ems_misfit;
 	bool			ems_misfit_push;
+	struct ems_migration_load ems_pending;
 	struct list_head	tasks;
 };
 
@@ -8180,7 +8181,7 @@ int can_migrate_task(struct task_struct *p, struct lb_env *env)
 	}
 
 	if (env->ems && !ems_native_can_migrate(p, env->src_cpu, env->dst_cpu,
-					       env->ems_misfit_push))
+					       env->ems_misfit_push, &env->ems_pending))
 		return 0;
 
 	/*
@@ -8253,6 +8254,20 @@ static struct task_struct *detach_one_task(struct lb_env *env)
 
 static const unsigned int sched_nr_migrate_break = 32;
 
+#ifdef CONFIG_SCHED_EMS
+static inline void ems_account_detached(struct ems_migration_load *pending,
+					struct task_struct *p)
+{
+#ifdef CONFIG_SCHED_EMS_USS_SSE
+	struct ems_class_util util = ems_read_class_util(&p->se.avg.ems_running);
+
+	pending->classes.value[EMS_USS] += util.value[EMS_USS];
+	pending->classes.value[EMS_SSE] += util.value[EMS_SSE];
+#endif
+	pending->util += ems_task_util(p);
+}
+#endif
+
 /*
  * detach_tasks() -- tries to detach up to imbalance weighted load from
  * busiest_rq, as part of a balancing operation within domain "sd".
@@ -8312,6 +8327,12 @@ static int detach_tasks(struct lb_env *env)
 		if ((load / 2) > env->imbalance)
 			goto next;
 
+#ifdef CONFIG_SCHED_EMS
+		/* Include every accepted peer, even one without Ontime enabled. */
+		if (env->ems && !cpumask_test_cpu(env->dst_cpu,
+						cpu_coregroup_mask(env->src_cpu)))
+			ems_account_detached(&env->ems_pending, p);
+#endif
 		detach_task(p, env);
 		list_add(&p->se.group_node, &env->tasks);
 
@@ -9847,6 +9868,7 @@ more_balance:
 
 		if (cur_ld_moved) {
 			attach_tasks(&env);
+			env.ems_pending = (struct ems_migration_load) {};
 			ld_moved += cur_ld_moved;
 		}
 
