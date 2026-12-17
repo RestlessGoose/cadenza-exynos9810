@@ -6712,3 +6712,8 @@
 		};
 	};
 };
+
+&{/LITTLE@10070000} {
+	/* Build #7 qualification policy. Hardware validation is pending. */
+	cadenza,little-ect-trip0-millicelsius = <70000>;
+};
