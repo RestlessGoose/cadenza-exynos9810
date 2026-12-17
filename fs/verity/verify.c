@@ -220,11 +220,11 @@ EXPORT_SYMBOL_GPL(fsverity_verify_page);
  */
 void fsverity_verify_bio(struct bio *bio)
 {
-	struct inode *inode = bio_first_page_all(bio)->mapping->host;
+	struct inode *inode = bio->bi_io_vec[0].bv_page->mapping->host;
 	const struct fsverity_info *vi = inode->i_verity_info;
 	struct ahash_request *req;
 	struct bio_vec *bv;
-	struct bvec_iter_all iter_all;
+	int iter_all;
 
 	req = ahash_request_alloc(vi->tree_params.hash_alg->tfm, GFP_NOFS);
 	if (unlikely(!req)) {

@@ -25,6 +25,7 @@ int fsverity_ioctl_measure(struct file *filp, void __user *_uarg)
 	const struct fsverity_info *vi;
 	const struct fsverity_hash_alg *hash_alg;
 	struct fsverity_digest arg;
+	u8 digest[sizeof(vi->measurement)];
 
 	vi = fsverity_get_info(inode);
 	if (!vi)
@@ -49,7 +50,9 @@ int fsverity_ioctl_measure(struct file *filp, void __user *_uarg)
 	if (copy_to_user(uarg, &arg, sizeof(arg)))
 		return -EFAULT;
 
-	if (copy_to_user(uarg->digest, vi->measurement, hash_alg->digest_size))
+	/* 4.9 lacks field-scoped slab usercopy. */
+	memcpy(digest, vi->measurement, hash_alg->digest_size);
+	if (copy_to_user(uarg->digest, digest, hash_alg->digest_size))
 		return -EFAULT;
 
 	return 0;
