@@ -4454,8 +4454,10 @@ retry:
 
 			binder_stat_br(proc, thread, cmd);
 			binder_debug(BINDER_DEBUG_TRANSACTION_COMPLETE,
-				     "%d:%d BR_TRANSACTION_COMPLETE\n",
-				     proc->pid, thread->pid);
+				     "%d:%d %s\n", proc->pid, thread->pid,
+				     cmd == BR_ONEWAY_SPAM_SUSPECT ?
+				     "BR_ONEWAY_SPAM_SUSPECT" :
+				     "BR_TRANSACTION_COMPLETE");
 		} break;
 		case BINDER_WORK_NODE: {
 			struct binder_node *node = container_of(w, struct binder_node, work);
@@ -5959,6 +5961,9 @@ static void print_binder_work_ilocked(struct seq_file *m,
 		seq_printf(m, "%stransaction error: %u\n",
 			   prefix, e->cmd);
 	} break;
+	case BINDER_WORK_TRANSACTION_ONEWAY_SPAM_SUSPECT:
+		seq_printf(m, "%soneway spam suspect\n", prefix);
+		break;
 	case BINDER_WORK_TRANSACTION_COMPLETE:
 		seq_printf(m, "%stransaction complete\n", prefix);
 		break;
