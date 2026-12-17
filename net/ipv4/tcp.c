@@ -3849,6 +3849,20 @@ EXPORT_SYMBOL(tcp_md5_hash_key);
 
 #endif
 
+static void tcp_done_finish(struct sock *sk, struct request_sock *req)
+{
+	tcp_clear_xmit_timers(sk);
+	if (req)
+		reqsk_fastopen_remove(sk, req, false);
+
+	sk->sk_shutdown = SHUTDOWN_MASK;
+
+	if (!sock_flag(sk, SOCK_DEAD))
+		sk->sk_state_change(sk);
+	else
+		inet_csk_destroy_sock(sk);
+}
+
 void tcp_done(struct sock *sk)
 {
 	struct request_sock *req = tcp_sk(sk)->fastopen_rsk;
@@ -3860,17 +3874,7 @@ void tcp_done(struct sock *sk)
 	WARN_ON(sk->sk_state == TCP_CLOSE);
 #endif
 	tcp_set_state(sk, TCP_CLOSE);
-
-	tcp_clear_xmit_timers(sk);
-	if (req)
-		reqsk_fastopen_remove(sk, req, false);
-
-	sk->sk_shutdown = SHUTDOWN_MASK;
-
-	if (!sock_flag(sk, SOCK_DEAD))
-		sk->sk_state_change(sk);
-	else
-		inet_csk_destroy_sock(sk);
+	tcp_done_finish(sk, req);
 }
 EXPORT_SYMBOL_GPL(tcp_done);
 
@@ -3930,7 +3934,12 @@ int tcp_abort(struct sock *sk, int err)
 		sk->sk_error_report(sk);
 		if (tcp_need_reset(sk->sk_state))
 			tcp_send_active_reset(sk, GFP_ATOMIC);
-		tcp_done(sk);
+
+		/* A listener was already unhashed before draining its queue. */
+		if (listener)
+			tcp_done_finish(sk, tcp_sk(sk)->fastopen_rsk);
+		else
+			tcp_done(sk);
 	}
 out:
 #ifdef CONFIG_MPTCP
