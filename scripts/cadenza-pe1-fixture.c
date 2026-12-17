@@ -129,7 +129,32 @@ static int exynos_cpufreq_enforce_envelope(unsigned int cpu)
 	return 0;
 }
 
-static void pe_kick(void) {}
+typedef unsigned long long u64;
+typedef int atomic_t;
+struct work_struct { int unused; };
+static bool pe_started = true, inject_warning;
+static int pe_pm_lock, irq_error;
+static unsigned int queued;
+static u64 clock_us, idle_us[8];
+static int pe_request_irq(void) { return irq_error; }
+static u64 idle_read(unsigned int cpu);
+#define __init
+#define U64_MAX UINT64_MAX
+#define IS_ENABLED(x) 0
+#define ATOMIC_INIT(x) (x)
+#define atomic_set(p, x) (*(p) = (x))
+#define atomic_xchg(p, x) __atomic_exchange_n(p, x, __ATOMIC_SEQ_CST)
+#define raw_spin_lock_irq(lock) ((void)0)
+#define raw_spin_unlock_irq(lock) ((void)0)
+#define mutex_lock(x) ((void)(x))
+#define mutex_unlock(x) ((void)(x))
+#define mod_delayed_work(wq, work, delay) (queued = (delay))
+#define queue_delayed_work(wq, work, delay) (queued = min(queued, (delay)))
+#define smp_call_function_single(cpu, fn, data, wait) (*(data) = true, 0)
+#define for_each_cpu_and(i, a, b) for (i = 0; i < 8; i++) if (((a)->bits & (b)->bits) & (1U << i))
+#define get_cpu_idle_time_us(cpu, unused) idle_read(cpu)
+#define ktime_get() clock_us
+#define ktime_to_us(x) (x)
 static void pe_notify(void) {}
 #include "provider.inc"
 #include "boards.inc"
@@ -148,8 +173,10 @@ static void pe_notify(void) {}
 #define mutex_unlock(x) ((void)(x))
 #define scnprintf(...)
 #define pr_info(...)
+#undef queue_delayed_work
 #define queue_delayed_work(...)
 #define blocking_notifier_call_chain(...)
+#undef ktime_get
 #define ktime_get() 0
 #define update_cpu_hotplug_profiler(x)
 
@@ -319,6 +346,92 @@ static void test_dm_demand(const unsigned int *targets)
 	freq_min = 0;
 }
 
+static u64 idle_read(unsigned int cpu)
+{
+	if (inject_warning) {
+		inject_warning = false;
+		cadenza_pe_ocp(CADENZA_PE_CPU_WARN);
+	}
+	return idle_us[cpu];
+}
+
+static void sample(unsigned int us, unsigned int busy)
+{
+	clock_us += us;
+	for (unsigned int cpu = 4; cpu < 8; cpu++)
+		idle_us[cpu] += us - busy;
+	queued = UINT_MAX;
+	pe_reconcile(NULL);
+}
+
+static void test_warnings(void)
+{
+	unsigned int i;
+
+	irq_error = -EBUSY;
+	pe_connect_warning();
+	assert(pe_admission == PE_NO_IRQ && cadenza_pe_ceiling(4) == 1794000);
+	irq_error = 0;
+	pe_admission = PE_ADMITTED;
+	pe_connect_warning();
+	assert(pe_warn_irq);
+	actual = cached = 2314000;
+	cadenza_pe_ocp(CADENZA_PE_CPU_WARN);
+	assert(pe_held && pe_ack_pending && !queued && actual == 2314000);
+	assert(cadenza_pe_validate_scale(4, 2314000) == -ERANGE);
+	fail_rate = true;
+	sample(100000, 0);
+	assert(pe_held && !pe_ack_pending && queued == 50);
+	fail_rate = false;
+	sample(100000, 0);
+	assert(actual == 2106000 && queued == PE_SAMPLE_MS);
+	sample(100000, 0);
+	assert(pe_recovery.low_us == 100000);
+	cadenza_pe_ocp(CADENZA_PE_BUCK2);
+	cadenza_pe_ocp(CADENZA_PE_BUCK7);
+	assert(!pe_recovery.low_us && !queued);
+	qos = 1794000;
+	sample(100000, 0);
+	assert(actual == 1794000);
+	sample(100000, 30000);
+	assert(!pe_recovery.low_us);
+	sample(300000, 0);
+	assert(!pe_recovery.low_us);
+	assert(!hp(CPU_UP_PREPARE, 5));
+	online.bits |= 1U << 5;
+	assert(!hp(CPU_ONLINE, 5));
+	sample(100000, 0);
+	sample(100000, 15000); /* Two light CPUs, aggregate load too high. */
+	assert(!pe_recovery.low_us && pe_held);
+	online.bits &= ~(1U << 5);
+	assert(!hp(CPU_DEAD, 5));
+	assert(!pe_pm(NULL, PM_SUSPEND_PREPARE, NULL));
+	sample(1500000, 0);
+	assert(pe_held && !pe_recovery.low_us);
+	assert(!pe_pm(NULL, PM_POST_SUSPEND, NULL));
+	idle_us[4] = U64_MAX;
+	sample(0, 0);
+	assert(!pe_recovery.end);
+	idle_us[4] = 0;
+	for (i = 0; i < 10; i++)
+		sample(100000, 0);
+	assert(pe_held && pe_recovery.low_us == 900000);
+	inject_warning = true; /* Interrupt during the last sample wins. */
+	sample(100000, 0);
+	assert(pe_held && !pe_recovery.low_us && !queued);
+	for (i = 0; i < 10; i++)
+		sample(100000, 0);
+	assert(pe_held);
+	sample(100000, 0);
+	assert(!pe_held && !queued && cadenza_pe_ceiling(4) == 2314000);
+	sample(0, 0);
+	assert(queued == UINT_MAX && last_target == 1794000);
+	assert(pe_events[CADENZA_PE_CPU_WARN] == 2 &&
+	       pe_events[CADENZA_PE_BUCK2] == 1 && pe_events[CADENZA_PE_BUCK7] == 1);
+	qos = UINT_MAX;
+	puts("PASS M3 IRQ fallback, retry, overlapping limits and warning-free recovery");
+}
+
 static void test_candidate(void)
 {
 	static const unsigned int candidate[] = {
@@ -442,6 +555,7 @@ static void test_candidate(void)
 	/* Exercise transitions after admission through the real selection helper. */
 	online.bits = 0x1f;
 	pe_track(-1, false);
+	test_warnings();
 	for (count = 1; count < 4; count++) {
 		unsigned int cpu = 4 + count;
 

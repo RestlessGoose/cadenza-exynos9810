@@ -25,9 +25,13 @@ def section(source, first, last):
 with tempfile.TemporaryDirectory(prefix="cadenza-pe1-fixture-") as directory:
     scratch = Path(directory)
     (scratch / "provider.inc").write_text(
-        section(provider, "enum pe_admission {", "static const char * const pe_admission_name")
+        section((root / "include/soc/samsung/cadenza-power-envelope.h").read_text(),
+                "enum cadenza_pe_source", "#ifdef CONFIG_CADENZA_POWER_ENVELOPE")
+        + section(provider, "static struct pe_recovery", "static void pe_reconcile")
+        + section(provider, "static void pe_kick", "#ifndef CONFIG_EXYNOS_OCP")
+        + section(provider, "enum pe_admission {", "static const char * const pe_admission_name")
         + section(provider, "static unsigned int pe_nominal_limit", "void cadenza_pe_update_capacity")
-        + section(provider, "static void pe_track", "static void pe_reconcile")
+        + section(provider, "static void pe_track", "void __init cadenza_pe_start")
         + section(provider, "static void pe_restore", "static struct notifier_block pe_cpu_nb")
         + section(provider, "static int pe_pm(", "static struct notifier_block pe_pm_nb")
         + section(provider, "static bool pe_has_opp", "int __init cadenza_pe_init")

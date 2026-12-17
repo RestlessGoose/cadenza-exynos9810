@@ -31,6 +31,7 @@
 #include <linux/exynos-ss.h>
 #include <linux/debugfs.h>
 #include <linux/interrupt.h>
+#include <soc/samsung/cadenza-power-envelope.h>
 #ifdef CONFIG_SEC_PM_DEBUG
 #include <linux/cpufreq.h>
 #endif /* CONFIG_SEC_PM_DEBUG */
@@ -85,6 +86,7 @@ struct s2mps18_info {
 	struct s2mps18_dev *iodev;
 	struct mutex lock;
 	bool g3d_en;
+	bool crown_rails;
 	struct i2c_client *i2c;
 	struct i2c_client *debug_i2c;
 	int th120C_irq;
@@ -916,6 +918,11 @@ static irqreturn_t s2mps18_buck_ocp_irq(int irq, void *data)
 	pr_info("%s:irq(%d)\n", __func__, irq);
 	for (i = 0; i < NUM_OCP_IRQS; i++) {
 		if (buck_ocp_irqs[i] == irq) {
+			/* Crown INT5 starts at BUCK1. Only CL1 and CL1_M feed M3. */
+			if (s2mps18->crown_rails && i == 1)
+				cadenza_pe_ocp(CADENZA_PE_BUCK2);
+			else if (s2mps18->crown_rails && i == 6)
+				cadenza_pe_ocp(CADENZA_PE_BUCK7);
 			buck_ocp_cnt[i]++;
 #ifdef CONFIG_SEC_PM_BIGDATA
 			hqm_bocp_cnt[i]++;
@@ -1180,6 +1187,8 @@ static int s2mps18_pmic_probe(struct platform_device *pdev)
 		return -ENODEV;
 	}
 
+	s2mps18->crown_rails = IS_ENABLED(CONFIG_CADENZA_POWER_ENVELOPE) &&
+			       of_machine_is_compatible("Samsung, Crown rev0.6");
 	s2mps18->iodev = iodev;
 	s2mps18->i2c = iodev->pmic;
 	s2mps18->debug_i2c = iodev->debug_i2c;

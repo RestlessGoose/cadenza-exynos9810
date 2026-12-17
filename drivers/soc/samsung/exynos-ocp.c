@@ -27,11 +27,12 @@
 #include <linux/exynos-ss.h>
 #include <linux/exynos-cpufreq.h>
 #include <asm/cputype.h>
+#include <soc/samsung/cadenza-power-envelope.h>
+#include "exynos-ocp-status.h"
 
 #include "../../../kernel/sched/sched.h"
 
 /* OCP_THROTTLE_CONTROL */
-#define OCPTHROTTCTL			"S3_0_C15_C12_7"	/* 0x3F0C7000 */
 #define TEW_MASK			(0x1)
 #define TEW_SHIFT			(2)
 #define TRW_MASK			(0x1f)
@@ -42,8 +43,6 @@
 #define TCRST_SHIFT			(21)
 #define OCPBPCHIT_MASK			(0x1)
 #define OCPBPCHIT_SHIFT			(26)
-#define OCPTHROTTERRA_MASK		(0x1)
-#define OCPTHROTTERRA_SHIFT		(27)
 
 /* OCP_THROTTLE_COUNTER_ALL */
 #define OCPTHROTTCNTA			"S3_0_C15_C14_4"	/* 0x3F0E4000 */
@@ -117,8 +116,6 @@ struct exynos_ocp_data {
 /*			HELPER FUNCTION				*/
 /****************************************************************/
 
-#define SYS_READ(reg, val)	asm volatile("mrs %0, " reg : "=r" (val) :: "memory")
-#define SYS_WRITE(reg, val)	asm volatile("msr " reg ", %0" :: "r" (val) : "memory")
 static int ocp_freq_index(const struct ocp_stats *stats, unsigned int freq)
 {
 	unsigned int i;
@@ -275,28 +272,6 @@ static void control_ocp_interrupt(int enable)
 	SYS_WRITE(GCUCTL, val);
 }
 
-static int check_ocp_interrupt(void)
-{
-	u64 val;
-
-	exynos_ss_ocp_mark(ESS_OCP_ACK, ESS_OCP_STATUS_READ);
-	SYS_READ(OCPTHROTTCTL, val);
-	val = (val >> OCPTHROTTERRA_SHIFT) & OCPTHROTTERRA_MASK;
-
-	return val;
-}
-
-static void clear_ocp_interrupt(void)
-{
-	u64 val;
-
-	exynos_ss_ocp_mark(ESS_OCP_ACK, ESS_OCP_CLEAR_READ);
-	SYS_READ(OCPTHROTTCTL, val);
-	val &= ~((u64)OCPTHROTTERRA_MASK << OCPTHROTTERRA_SHIFT);
-	exynos_ss_ocp_mark(ESS_OCP_ACK, ESS_OCP_CLEAR_WRITE);
-	SYS_WRITE(OCPTHROTTCTL, val);
-}
-
 static void ocp_ack_event(void *arg)
 {
 	bool *pending = arg;
@@ -309,8 +284,10 @@ static void ocp_ack_event(void *arg)
 
 	control_ocp_interrupt(0);
 	*pending = check_ocp_interrupt();
-	if (*pending)
+	if (*pending) {
+		cadenza_pe_ocp(CADENZA_PE_CPU_WARN);
 		clear_ocp_interrupt();
+	}
 	exynos_ss_ocp_mark(ESS_OCP_ACK, *pending ? ESS_OCP_PENDING : ESS_OCP_DONE);
 }
 
