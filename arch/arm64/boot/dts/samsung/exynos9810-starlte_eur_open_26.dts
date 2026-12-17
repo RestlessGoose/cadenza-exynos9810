@@ -6697,10 +6697,18 @@
 
 / {
 	cpufreq {
+		domain@0 {
+			cadenza,extra-low-opp-khz = <208000 299000>;
+			cadenza,extra-high-opp-khz = <1950000 2002000>;
+		};
+
 		domain@1 {
-			/* SM-G960F rev26 stock M3 limits. */
-			max-freq = <1794000>;
-			policy-max = <1794000>;
+			max-freq = <2314000>;
+			policy-max = <2314000>;
+			cadenza,extra-low-opp-khz = <598000>;
+			cadenza,protected-m3-ceilings-khz = <2314000 2106000 2106000 2106000>;
+			/* Maximum kHz for 0-1, 2-3, and 4 busy cores. */
+			cadenza,workload-max-khz = <2314000 2106000 2002000>;
 		};
 	};
 };
