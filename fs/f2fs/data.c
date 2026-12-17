@@ -465,7 +465,7 @@ int f2fs_submit_page_write(struct f2fs_io_info *fio)
 	struct f2fs_sb_info *sbi = fio->sbi;
 	enum page_type btype = PAGE_TYPE_OF_BIO(fio->type);
 	struct f2fs_bio_info *io = sbi->write_io[btype] + fio->temp;
-	struct page *bio_page;
+	struct page *bio_page, *wb_page;
 	int err = 0;
 
 	f2fs_bug_on(sbi, is_read_io(fio->op));
@@ -491,19 +491,25 @@ next:
 	bio_page = fio->encrypted_page ? fio->encrypted_page : fio->page;
 
 	/*
+	 * Match f2fs_write_end_io(): fscrypt bounces back to the file
+	 * page, but raw GC writes back the mapped meta page itself.
+	 */
+	wb_page = bio_page->mapping ? bio_page : fio->page;
+
+	/*
 	 * Track quota data as checkpoint I/O until completion, even if
 	 * quotaoff clears S_NOQUOTA in the meantime. Segment selection
 	 * has already happened, so this only marks the writeback.
 	 */
 	if (fio->type == DATA &&
-	    (IS_NOQUOTA(fio->page->mapping->host) ||
+	    (IS_NOQUOTA(wb_page->mapping->host) ||
 	     is_sbi_flag_set(sbi, SBI_CP_TRANSITION)))
-		set_cold_data(fio->page);
+		set_cold_data(wb_page);
 
 	/* set submitted = true as a return value */
 	fio->submitted = true;
 
-	inc_page_count(sbi, WB_DATA_TYPE(fio->page));
+	inc_page_count(sbi, WB_DATA_TYPE(wb_page));
 
 	if (io->bio && (io->last_block_in_bio != fio->new_blkaddr - 1 ||
 	    (io->fio.op != fio->op || io->fio.op_flags != fio->op_flags) ||
@@ -514,7 +520,7 @@ alloc_new:
 		if ((fio->type == DATA || fio->type == NODE) &&
 				fio->new_blkaddr & F2FS_IO_SIZE_MASK(sbi)) {
 			err = -EAGAIN;
-			dec_page_count(sbi, WB_DATA_TYPE(fio->page));
+			dec_page_count(sbi, WB_DATA_TYPE(wb_page));
 			goto out_fail;
 		}
 		io->bio = __bio_alloc(sbi, fio->new_blkaddr, fio->io_wbc,
