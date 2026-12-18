@@ -18,6 +18,7 @@ usage() {
 Usage: ./cadenza.sh
        ./cadenza.sh [--gcc | --clang [--lld|--llvm [--thinlto]]]
                     [--all | --device=crownlte|starlte|star2lte [--region=INTL|KOR]]
+                    [--ksu|--no-ksu]
                     [--selinux=enforcing|--selinux=permissive] [-c|--clean]
        ./cadenza.sh --help
 
@@ -26,7 +27,12 @@ at least one option to build unattended.
 
 Build a single boot image under Cadenza/Product. Defaults to crownlte INTL.
 --all (or --device=ALL) builds one Universal ZIP for all six variants.
-Requires Go 1.22+, bsdiff and bspatch. KernelSU Next is unavailable.
+Requires Go 1.22+, bsdiff and bspatch.
+
+KernelSU Next defaults to enabled and requires SELinux enforcing, patch,
+tar and the pinned submodule. Initialize it with
+git submodule update --init --checkout -- KernelSU-Next
+or use --no-ksu for a build without the driver.
 The ZIP replaces the full boot image. See scripts/cadenza-installer/README.md.
 Native EMS is the shipped scheduler policy.
 
@@ -37,7 +43,7 @@ links, or --llvm for the complete LLVM target toolchain. Add --thinlto to
 the Clang bin directory.
 
 Single targets use out/. Universal builds use separate target directories
-under out-universal/. Command-line builds
+under out-universal/. Command-line builds with --no-ksu
 keep the template's original permissive boot arguments unless --selinux is
 specified. The wizard defaults to enforcing. Existing build objects are
 preserved unless -c or --clean is explicitly selected. These options run
@@ -136,7 +142,10 @@ build_inputs() {
     local arg name tool
     local -a tools=()
     # LOCALVERSION includes the artifact date. Kbuild tracks its changes itself.
-    printf '%s\0' v1 "$root" "$device" "$DEFCONFIG" "$DTB_TARGET" "$profile" "$selinux"
+    printf '%s\0' v2 "$ksu" "$root" "$device" "$DEFCONFIG" "$DTB_TARGET" "$profile" "$selinux"
+    if [[ $ksu == enable ]]; then
+        sha256sum -- "$root/scripts/cadenza-ksu.py" "$root"/scripts/ksu-patches/* || return
+    fi
     sha256sum -- "$root/arch/arm64/configs/$DEFCONFIG" || return
     if [[ $region == KOR ]]; then
         sha256sum -- "$root/$KOR_FRAGMENT" || return
@@ -224,7 +233,7 @@ generate_config() {
     if [[ $region == KOR ]]; then
         KCONFIG_CONFIG="$config" "$root/scripts/kconfig/merge_config.sh" -m "$config" "$root/$KOR_FRAGMENT"
     fi
-    "$root/scripts/config" --file "$config" --disable LOCALVERSION_AUTO --set-str LOCALVERSION ''
+    "$root/scripts/config" --file "$config" --"$ksu" KSU --disable LOCALVERSION_AUTO --set-str LOCALVERSION ''
     if [[ $use_thinlto == true ]]; then
         "$root/scripts/config" --file "$config" --disable LTO_NONE --enable LTO_CLANG
     fi
@@ -279,6 +288,13 @@ configure() {
             [[ $option == CONFIG_*=* ]] || continue
             grep -Fxq "$option" "$config" || die "unresolved Korean setting $option"
         done < "$root/$KOR_FRAGMENT"
+    fi
+    if [[ $ksu == enable ]]; then
+        for option in KSU KSU_MANUAL_HOOK CROWNTRAIL_KSU_LEGACY_34; do
+            grep -Fxq "CONFIG_$option=y" "$config" || die "missing CONFIG_$option"
+        done
+    elif grep -Eq '^CONFIG_KSU=[ym]$' "$config"; then
+        die "KernelSU unexpectedly enabled"
     fi
     for option in SCHED_EMS SCHED_USE_FLUID_RT CGROUP_SCHEDTUNE ARM_EXYNOS_ACME \
                   DEBUG_FS DM_VERITY SECURITY_SELINUX \
@@ -399,6 +415,7 @@ defaults() {
     device=crownlte
     region=INTL
     selinux=template
+    ksu=enable
     clean=false
     save_log=false
     use_gcc=false
@@ -415,6 +432,8 @@ parse_args() {
             --all|--device=ALL|--device=all) universal=true ;;
             --device=crownlte|--device=starlte|--device=star2lte) single=true; device=${option#*=} ;;
             --region=INTL|--region=KOR) single=true; region=${option#*=} ;;
+            --ksu) ksu=enable ;;
+            --no-ksu) ksu=disable ;;
             --gcc) use_gcc=true ;;
             --clang) use_clang=true ;;
             --lld) use_lld=true ;;
@@ -541,13 +560,13 @@ wizard() {
     esac
 
     heading "5 / 8  KernelSU Next"
-    while true; do
-        ask 'Enable KernelSU Next? [y/N]' n '[yYnN]' || return 1
-        case $answer in
-            [nN]) break ;;
-            *) printf 'Unavailable. This branch has no KernelSU Next source or build integration.\n' ;;
-        esac
-    done
+    if [[ $selinux == enforcing ]]; then
+        ask 'Enable KernelSU Next? [Y/n]' y '[yYnN]' || return 1
+        if [[ $answer == [nN] ]]; then ksu=disable; fi
+    else
+        printf 'KernelSU Next requires enforcing mode and will be disabled.\n'
+        ksu=disable
+    fi
 
     heading "6 / 8  Clean build"
     ask 'Clean build? [y/N]' n '[yYnN]' || return 1
@@ -572,7 +591,7 @@ wizard() {
         'Compiler' "$profile_label" \
         'ThinLTO' "$thinlto" \
         'SELinux' "$selinux" \
-        'KernelSU Next' 'Off' \
+        'KernelSU Next' "${ksu}d" \
         'Build' "$build_kind" \
         'Logs' "$logs" \
         'Output' "$output/" \
@@ -724,6 +743,13 @@ main() {
     else
         parse_args "$@"
         select_profile
+    fi
+    if [[ $ksu == enable ]]; then
+        [[ $selinux != permissive ]] || die "KernelSU Next requires enforcing mode. Use --no-ksu for permissive builds."
+        selinux=enforcing
+        command -v patch >/dev/null || die "missing patch utility"
+        command -v tar >/dev/null || die "missing tar utility"
+        python3 "$root/scripts/cadenza-ksu.py" || die "KernelSU Next preflight failed"
     fi
     if [[ $universal == true ]]; then
         artifact=universal
