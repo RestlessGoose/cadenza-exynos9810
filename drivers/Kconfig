@@ -247,3 +247,17 @@ source "drivers/security/samsung/icdrv/Kconfig"
 source "drivers/security/samsung/tzic/Kconfig"
 
 endmenu
+
+config KSU
+	bool "KernelSU Next (legacy manual hooks)"
+	depends on ARM64 && SECURITY_SELINUX && EXT4_FS
+	help
+	  Enable the pinned KernelSU Next driver with manager verification,
+	  authorization policy and manual hooks. Requires the KernelSU-Next
+	  submodule and an out-of-tree build.
+
+config KSU_MANUAL_HOOK
+	def_bool KSU
+
+config CROWNTRAIL_KSU_LEGACY_34
+	def_bool KSU

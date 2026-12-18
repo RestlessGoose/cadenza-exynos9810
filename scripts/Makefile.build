@@ -38,6 +38,18 @@ include scripts/Kbuild.include
 # For backward compatibility check that these variables do not change
 save-cflags := $(CFLAGS)
 
+# The upstream Kbuild edits host sources. Only evaluate the staged copy.
+ifeq ($(obj),drivers/kernelsu)
+ifeq ($(CONFIG_KSU),y)
+src := $(shell python3 "$(srctree)/scripts/cadenza-ksu.py" "$(abspath $(obj))")
+ifeq ($(strip $(src)),)
+$(error Failed to prepare KernelSU sources)
+endif
+else
+$(error KernelSU requires CONFIG_KSU=y)
+endif
+endif
+
 # The filename Kbuild has precedence over Makefile
 kbuild-dir := $(if $(filter /%,$(src)),$(src),$(srctree)/$(src))
 kbuild-file := $(if $(wildcard $(kbuild-dir)/Kbuild),$(kbuild-dir)/Kbuild,$(kbuild-dir)/Makefile)

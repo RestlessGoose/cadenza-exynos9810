@@ -1170,6 +1170,11 @@ $(sort $(vmlinux-deps)): $(vmlinux-dirs) ;
 # make menuconfig etc.
 # Error messages still appears in the original language
 
+# KernelSU includes the generated SELinux flask.h and av_permissions.h.
+ifeq ($(CONFIG_KSU),y)
+drivers: | security
+endif
+
 PHONY += $(vmlinux-dirs)
 $(vmlinux-dirs): prepare scripts
 	$(Q)$(MAKE) $(build)=$@
