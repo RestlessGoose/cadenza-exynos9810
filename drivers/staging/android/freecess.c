@@ -22,7 +22,6 @@
 #define RET_OK   0
 #define RET_ERR  1
 static struct sock *kfreecess_mod_sock = NULL;
-static atomic_t bind_port[MOD_END];
 static atomic_t kfreecess_init_suc;
 static int last_kill_pid = -1;
 static struct proc_dir_entry *freecess_rootdir = NULL;
@@ -66,11 +65,6 @@ struct priv_data
 
 static freecess_hook mod_recv_handler[MOD_END];
 
-static int check_msg_type(int type)
-{
-	return (type < MSG_TYPE_END) && (type > 0);
-}
-
 static int check_mod_type(int mod)
 {
 	return (mod < MOD_END) && (mod > 0);
@@ -83,73 +77,146 @@ static int thread_group_is_frozen(struct task_struct* task)
 	return (freezing(leader) || frozen(leader));
 }
 
-static void dump_kfreecess_msg(struct kfreecess_msg_data *msg)
-{
-	printk(KERN_ERR "-----kfreecess msg dump-----\n");
-	if (!msg) {
-		printk(KERN_ERR "msg is NULL");
-		return;
-	}
+/*
+ * N975F and G998B OSRC reuse the legacy caller PID word for the
+ * protocol version. Version 1 reports the Samsung v1 freezer.
+ */
+struct freecess_msg_v1 {
+	int type;
+	int mod;
+	int src_portid;
+	int dst_portid;
+	u32 version;
+	int target_uid;
+	int flag;
+	int code;
+	char rpcname[100];
+	int cmd;
+	uid_t uid;
+};
 
-	printk(KERN_ERR "type: %d, mode: %d\n", msg->type, msg->mod);
+struct freecess_peer {
+	u32 portid;
+	u32 version;
+};
+
+static DEFINE_SPINLOCK(peer_lock);
+static struct freecess_peer peers[MOD_END];
+
+static struct freecess_peer freecess_peer_get(int mod)
+{
+	struct freecess_peer peer;
+	unsigned long flags;
+
+	spin_lock_irqsave(&peer_lock, flags);
+	peer = peers[mod];
+	spin_unlock_irqrestore(&peer_lock, flags);
+	return peer;
 }
 
-
-int mod_sendmsg(int type, int mod, struct priv_data* data)
+static int freecess_decode(const struct nlmsghdr *nlh,
+			   struct kfreecess_msg_data *msg, u32 *version)
 {
-	int ret, msg_len = 0;
-	struct sk_buff *skb = NULL;
-	struct nlmsghdr *nlh = NULL;
-	struct kfreecess_msg_data *payload = NULL;
+	const struct freecess_msg_v1 *v1 = nlmsg_data(nlh);
 
-	if (!atomic_read(&kfreecess_init_suc))
-		return RET_ERR;
+	BUILD_BUG_ON(sizeof(*msg) != 36);
+	BUILD_BUG_ON(sizeof(*v1) != 140);
 
-	if (!check_msg_type(type)) {
-		pr_err("%s: msg type is invalid! %d\n", __func__, type);
-		return RET_ERR;
+	switch (nlmsg_len(nlh)) {
+	case sizeof(*msg):
+		memcpy(msg, nlmsg_data(nlh), sizeof(*msg));
+		*version = 0;
+		break;
+	case sizeof(*v1):
+		*version = v1->version >> 28;
+		if (*version != 1 && *version != 2)
+			return -EINVAL;
+		msg->type = v1->type;
+		msg->mod = v1->mod;
+		msg->src_portid = v1->src_portid;
+		msg->dst_portid = v1->dst_portid;
+		msg->caller_pid = 0;
+		msg->target_uid = v1->target_uid;
+		msg->flag = v1->flag;
+		msg->pkg_info.cmd = v1->cmd;
+		msg->pkg_info.uid = v1->uid;
+		break;
+	default:
+		return -EINVAL;
 	}
 
-	if (!check_mod_type(mod)) {
-		pr_err("%s: mod type is invalid! %d\n", __func__, mod);
-		return RET_ERR;
-	}
+	if (!check_mod_type(msg->mod) || msg->src_portid <= 0 ||
+	    msg->dst_portid != KERNEL_ID_NETLINK ||
+	    (msg->type != LOOPBACK_MSG && msg->type != MSG_TO_KERN))
+		return -EINVAL;
+	return 0;
+}
 
-	msg_len = sizeof(struct	kfreecess_msg_data);
-	skb = nlmsg_new(msg_len, GFP_ATOMIC);
-	if (!skb) {
-		pr_err("%s alloc_skb failed! %d\n", __func__, mod);
-		return RET_ERR;
-	}
+static void freecess_encode(void *payload, const struct freecess_peer *peer,
+			    int type, int mod, const struct priv_data *data)
+{
+	if (peer->version) {
+		struct freecess_msg_v1 *msg = payload;
 
-	nlh = nlmsg_put(skb, 0, 0, 0, msg_len, 0);
+		memset(msg, 0, sizeof(*msg));
+		msg->type = type;
+		msg->mod = mod;
+		msg->src_portid = KERNEL_ID_NETLINK;
+		msg->dst_portid = peer->portid;
+		msg->version = 1U << 28;
+		if (!data)
+			return;
+		msg->target_uid = data->target_uid;
+		msg->flag = data->flag;
+		if (mod == MOD_PKG) {
+			msg->cmd = data->pkg_info.cmd;
+			msg->uid = data->pkg_info.uid;
+		}
+	} else {
+		struct kfreecess_msg_data *msg = payload;
+
+		memset(msg, 0, sizeof(*msg));
+		msg->type = type;
+		msg->mod = mod;
+		msg->src_portid = KERNEL_ID_NETLINK;
+		msg->dst_portid = peer->portid;
+		if (!data)
+			return;
+		msg->caller_pid = data->caller_pid;
+		msg->target_uid = data->target_uid;
+		msg->flag = data->flag;
+		if (mod == MOD_PKG)
+			msg->pkg_info = data->pkg_info;
+	}
+}
+
+static int freecess_sendmsg(struct freecess_peer peer, int type, int mod,
+			    const struct priv_data *data)
+{
+	struct sk_buff *skb;
+	struct nlmsghdr *nlh;
+	int len;
+
+	if (!atomic_read(&kfreecess_init_suc) || !peer.portid)
+		return -ENOTCONN;
+
+	len = peer.version ? sizeof(struct freecess_msg_v1) :
+			     sizeof(struct kfreecess_msg_data);
+	skb = nlmsg_new(len, GFP_ATOMIC);
+	if (!skb)
+		return -ENOMEM;
+	nlh = nlmsg_put(skb, 0, 0, 0, len, 0);
 	if (!nlh) {
 		kfree_skb(skb);
-		return RET_ERR;
+		return -EMSGSIZE;
 	}
+	freecess_encode(nlmsg_data(nlh), &peer, type, mod, data);
+	return nlmsg_unicast(kfreecess_mod_sock, skb, peer.portid);
+}
 
-	payload = nlmsg_data(nlh);
-	payload->type = type;
-	payload->mod = mod;
-	payload->src_portid = KERNEL_ID_NETLINK;
-	payload->dst_portid = atomic_read(&bind_port[mod]);
-
-	if (data) {
-		payload->caller_pid = data->caller_pid;
-		payload->target_uid = data->target_uid;
-		if (payload->mod == MOD_PKG)
-			memcpy(&payload->pkg_info, &data->pkg_info, sizeof(pkg_info_t));
-		else
-			payload->flag = data->flag;
-	}
-	//dump_kfreecess_msg(payload);
-	if ((ret = nlmsg_unicast(kfreecess_mod_sock, skb, payload->dst_portid)) < 0) {
-		pr_err("nlmsg_unicast failed! %s errno %d\n", __func__ , ret);
-		return RET_ERR;
-	} else
-		pr_info("nlmsg_unicast snd msg success\n");
-
-	return RET_OK;
+static int mod_sendmsg(int mod, const struct priv_data *data)
+{
+	return freecess_sendmsg(freecess_peer_get(mod), MSG_TO_USER, mod, data);
 }
 
 int sig_report(struct task_struct *caller, struct task_struct *p)
@@ -170,7 +237,7 @@ int sig_report(struct task_struct *caller, struct task_struct *p)
 	if (thread_group_is_frozen(p) && (target_pid != last_kill_pid)) {
 		last_kill_pid = target_pid;
 		stat = &freecess_info.mod_reportstat[MOD_SIG];
-		ret = mod_sendmsg(MSG_TO_USER, MOD_SIG, &data);
+		ret = mod_sendmsg(MOD_SIG, &data);
 
 		spin_lock_irqsave(&stat->lock, flags);
 		if (ret < 0) {
@@ -211,7 +278,7 @@ int binder_report(struct task_struct *caller, struct task_struct *p, int flag)
 
 	walltime = ktime_to_us(ktime_get());
 	if (p && thread_group_is_frozen(p)) {
-		ret = mod_sendmsg(MSG_TO_USER, MOD_BINDER, &data);
+		ret = mod_sendmsg(MOD_BINDER, &data);
 		stat = &freecess_info.mod_reportstat[MOD_BINDER];
 		spin_lock_irqsave(&stat->lock, flags);
 		if (ret < 0) {
@@ -244,7 +311,7 @@ int pkg_report(int target_uid)
 	data.target_uid = target_uid;
 	data.pkg_info.uid = (uid_t)target_uid;
 	walltime = ktime_to_us(ktime_get());
-	ret = mod_sendmsg(MSG_TO_USER, MOD_PKG, &data);
+	ret = mod_sendmsg(MOD_PKG, &data);
 	stat = &freecess_info.mod_reportstat[MOD_PKG];
 	spin_lock_irqsave(&stat->lock, flags);
 	if (ret < 0) {
@@ -271,71 +338,45 @@ int cfb_report(int target_uid, const char *reason)
 	printk(KERN_INFO "cfb_report: uid %d frozen, reason: %s\n", target_uid, reason);
 	memset(&data, 0, sizeof(struct priv_data));
 	data.target_uid = target_uid;
-	ret = mod_sendmsg(MSG_TO_USER, MOD_CFB, &data);
+	ret = mod_sendmsg(MOD_CFB, &data);
 
 	return ret;
 }
 
 static void recv_handler(struct sk_buff *skb)
 {
-	struct kfreecess_msg_data *payload = NULL;
-	struct nlmsghdr *nlh = NULL;
-	unsigned int msglen  = 0;
-	uid_t uid = 0;
+	struct kfreecess_msg_data msg;
+	struct freecess_peer peer;
+	struct nlmsghdr *nlh;
+	unsigned long flags;
+	u32 version;
 
-	if (!skb) {
-		pr_err("recv_handler %s: skb is	NULL!\n", __func__);
+	if (!skb || NETLINK_CREDS(skb)->uid.val != 1000 ||
+	    skb_headlen(skb) < NLMSG_HDRLEN)
 		return;
-	}
-	
-	uid = (*NETLINK_CREDS(skb)).uid.val;
-	//only allow system user to communicate with Freecess kernel part.
-	if (uid != 1000) {
-		pr_err("freecess--uid: %d, permission denied\n", uid);
+
+	nlh = nlmsg_hdr(skb);
+	if (!nlmsg_ok(nlh, skb_headlen(skb)) ||
+	    freecess_decode(nlh, &msg, &version))
 		return;
-	}
-	printk(KERN_ERR "kernel freecess receive msg now\n");
-	if (skb->len >= NLMSG_SPACE(0)) {
-		nlh = nlmsg_hdr(skb);
-		msglen = NLMSG_PAYLOAD(nlh, 0);
-		payload = (struct kfreecess_msg_data*)NLMSG_DATA(nlh);
 
-		if (msglen >= (sizeof(struct kfreecess_msg_data))) {
-			if (payload->src_portid < 0) {
-				pr_err("USER_HOOK_CALLBACK %s: src_portid %d is not valid!\n", __func__, payload->src_portid);
-				return;
-			}
+	/*
+	 * The framework writes myPid(), which can differ from the autobound
+	 * netlink port. Never use the payload to select a reply socket.
+	 */
+	peer.portid = NETLINK_CB(skb).portid;
+	peer.version = version;
+	if (!peer.portid || (msg.src_portid != NETLINK_CREDS(skb)->pid &&
+			     msg.src_portid != peer.portid))
+		return;
 
-			if (payload->dst_portid != KERNEL_ID_NETLINK) {
-				pr_err("USER_HOOK_CALLBACK %s: dst_portid is %d not kernel!\n", __func__, payload->dst_portid);
-				return;
-			}
-			
-			if (!check_mod_type(payload->mod)) {
-				pr_err("USER_HOOK_CALLBACK %s: mod %d is not valid!\n", __func__, payload->mod);
-				return;
-			}
-
-			switch (payload->type) {
-			case LOOPBACK_MSG:
-				atomic_set(&bind_port[payload->mod], payload->src_portid);
-				dump_kfreecess_msg(payload);
-				mod_sendmsg(LOOPBACK_MSG, payload->mod, NULL);
-				break;
-			case MSG_TO_KERN:
-				if (mod_recv_handler[payload->mod])
-					mod_recv_handler[payload->mod](payload, sizeof(struct kfreecess_msg_data));
-				else
-					dump_kfreecess_msg(payload);
-				break;
-
-			default:
-				pr_err("msg type is valid %d\n", payload->type);
-				break;
-			}
-		} else {
-			pr_err("%s: length err msglen %d  struct kfreecess_msg_data %lu!\n",  __func__, msglen, sizeof(struct kfreecess_msg_data));
-		}
+	if (msg.type == LOOPBACK_MSG) {
+		spin_lock_irqsave(&peer_lock, flags);
+		peers[msg.mod] = peer;
+		spin_unlock_irqrestore(&peer_lock, flags);
+		freecess_sendmsg(peer, LOOPBACK_MSG, msg.mod, NULL);
+	} else if (mod_recv_handler[msg.mod]) {
+		mod_recv_handler[msg.mod](&msg, sizeof(msg));
 	}
 }
 
@@ -540,7 +581,6 @@ static int __init kfreecess_init(void)
 	struct proc_dir_entry *freecess_modstat_entry = NULL;
 	struct proc_dir_entry *freecess_window_stat_entry = NULL;
 	struct proc_dir_entry *pkg_modstat_entry = NULL;
-	int i;
 
 	struct netlink_kernel_cfg cfg = {
 		.input = recv_handler,
@@ -550,10 +590,6 @@ static int __init kfreecess_init(void)
 		pr_err("%s: create kfreecess_mod_sock socket error!\n", __func__);
 		return ret;
 	}
-
-	for(i = 1; i<MOD_END; i++)
-		atomic_set(&bind_port[i], 0);
-
 
 	freecess_rootdir = proc_mkdir("freecess", NULL);
 	if (!freecess_rootdir)
