@@ -3081,6 +3081,44 @@ static struct binder_node *binder_get_node_refs_for_txn(
 	return target_node;
 }
 
+#ifdef CONFIG_SAMSUNG_FREECESS
+static noinline void freecess_async_report(struct binder_proc *proc,
+					   struct binder_proc *target,
+					   struct binder_buffer *buffer, u32 code)
+{
+	struct {
+		s32 length;
+		u16 name[FREECESS_RPC_NAME_SIZE];
+	} token;
+	char name[FREECESS_RPC_NAME_SIZE] = {};
+	unsigned int offset, bytes, i;
+
+	if (proc->pid == target->pid || task_euid(target->tsk).val <= UID_MIN_VALUE)
+		return;
+
+	/* Read only the copied Parcel. Never fetch the sender's data twice. */
+	offset = freecess_token_offset(target->tsk);
+	if (offset && buffer->data_size >= offset) {
+		offset -= sizeof(token.length);
+		bytes = min_t(size_t, buffer->data_size - offset, sizeof(token));
+		binder_alloc_copy_from_buffer(&target->alloc, &token, buffer,
+					      offset, bytes);
+		if (token.length > 0 && token.length < ARRAY_SIZE(token.name) &&
+		    sizeof(token.length) + (token.length + 1) * sizeof(u16) <= bytes &&
+		    !token.name[token.length]) {
+			for (i = 0; i < token.length; i++) {
+				if (!token.name[i] || token.name[i] > 0x7f) {
+					name[0] = 0;
+					break;
+				}
+				name[i] = token.name[i];
+			}
+		}
+	}
+	binder_report(proc->tsk, target->tsk, TF_ONE_WAY, code, name);
+}
+#endif
+
 static void binder_transaction(struct binder_proc *proc,
 			       struct binder_thread *thread,
 			       struct binder_transaction_data *tr, int reply,
@@ -3223,13 +3261,6 @@ static void binder_transaction(struct binder_proc *proc,
 			goto err_dead_binder;
 		}
 		e->to_node = target_node->debug_id;
-#ifdef CONFIG_SAMSUNG_FREECESS
-		if (target_proc
-			&& (target_proc->tsk->cred->euid.val > 10000)
-			&& (proc->pid != target_proc->pid)) {
-			binder_report(proc->tsk, target_proc->tsk, tr->flags & TF_ONE_WAY);
-		}
-#endif
 		if (WARN_ON(proc == target_proc)) {
 			return_error = BR_FAILED_REPLY;
 			return_error_param = -EINVAL;
@@ -3243,6 +3274,11 @@ static void binder_transaction(struct binder_proc *proc,
 			return_error_line = __LINE__;
 			goto err_invalid_target_handle;
 		}
+#ifdef CONFIG_SAMSUNG_FREECESS
+		if (!(tr->flags & TF_ONE_WAY) && proc->pid != target_proc->pid &&
+		    task_euid(target_proc->tsk).val > UID_MIN_VALUE)
+			binder_report(proc->tsk, target_proc->tsk, 0, 0, "sync_binder");
+#endif
 		binder_inner_proc_lock(proc);
 		if (!(tr->flags & TF_ONE_WAY) && thread->transaction_stack) {
 			struct binder_transaction *tmp;
@@ -3452,6 +3488,10 @@ static void binder_transaction(struct binder_proc *proc,
 		return_error_line = __LINE__;
 		goto err_bad_offset;
 	}
+#ifdef CONFIG_SAMSUNG_FREECESS
+	if (!reply && (tr->flags & TF_ONE_WAY))
+		freecess_async_report(proc, target_proc, t->buffer, tr->code);
+#endif
 	off_start_offset = ALIGN(tr->data_size, sizeof(void *));
 	buffer_offset = off_start_offset;
 	off_end_offset = off_start_offset + tr->offsets_size;

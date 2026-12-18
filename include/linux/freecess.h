@@ -44,8 +44,12 @@ struct kfreecess_msg_data
 
 typedef void (*freecess_hook)(void* data, unsigned int len);
 
-int sig_report(struct task_struct *caller, struct task_struct *p);
-int binder_report(struct task_struct *caller, struct task_struct *p, int flag);
+#define FREECESS_RPC_NAME_SIZE 100
+
+int sig_report(struct task_struct *caller, struct task_struct *p, bool report_pid);
+unsigned int freecess_token_offset(struct task_struct *target);
+int binder_report(struct task_struct *caller, struct task_struct *p, int flag,
+		  int code, const char *rpcname);
 int pkg_report(int target_uid);
 int cfb_report(int target_uid, const char *reason);
 int register_kfreecess_hook(int mod, freecess_hook hook);

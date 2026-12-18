@@ -58,6 +58,9 @@ static char* mod_name[MOD_END] =
 struct priv_data
 {
 	int caller_pid;
+	int target_pid;
+	int code;
+	const char *rpcname;
 	int target_uid;
 	int flag;		    //MOD_SIG,MOD_BINDER
 	pkg_info_t pkg_info;	//MOD_PKG
@@ -90,7 +93,7 @@ struct freecess_msg_v1 {
 	int target_uid;
 	int flag;
 	int code;
-	char rpcname[100];
+	char rpcname[FREECESS_RPC_NAME_SIZE];
 	int cmd;
 	uid_t uid;
 };
@@ -167,8 +170,12 @@ static void freecess_encode(void *payload, const struct freecess_peer *peer,
 		if (!data)
 			return;
 		msg->target_uid = data->target_uid;
-		msg->flag = data->flag;
-		if (mod == MOD_PKG) {
+		msg->flag = mod == MOD_SIG ? data->target_pid : data->flag;
+		if (mod == MOD_BINDER) {
+			msg->cmd = data->target_pid;
+			msg->code = data->code;
+			strlcpy(msg->rpcname, data->rpcname, sizeof(msg->rpcname));
+		} else if (mod == MOD_PKG) {
 			msg->cmd = data->pkg_info.cmd;
 			msg->uid = data->pkg_info.uid;
 		}
@@ -219,7 +226,7 @@ static int mod_sendmsg(int mod, const struct priv_data *data)
 	return freecess_sendmsg(freecess_peer_get(mod), MSG_TO_USER, mod, data);
 }
 
-int sig_report(struct task_struct *caller, struct task_struct *p)
+int sig_report(struct task_struct *caller, struct task_struct *p, bool report_pid)
 {
 	int ret = RET_OK;
 	struct priv_data data;
@@ -232,7 +239,8 @@ int sig_report(struct task_struct *caller, struct task_struct *p)
 	memset(&data, 0, sizeof(struct priv_data));
 	data.caller_pid = task_tgid_nr(caller);
 	data.target_uid = task_uid(p).val;
-	data.flag = 0;
+	if (report_pid && !READ_ONCE(p->group_leader->ptrace))
+		data.target_pid = target_pid;
 
 	if (thread_group_is_frozen(p) && (target_pid != last_kill_pid)) {
 		last_kill_pid = target_pid;
@@ -258,7 +266,21 @@ int sig_report(struct task_struct *caller, struct task_struct *p)
 	return ret;
 }
 
-int binder_report(struct task_struct *caller, struct task_struct *p, int flag)
+/* The String16 data follows the Android Q or R+ Parcel header. */
+unsigned int freecess_token_offset(struct task_struct *target)
+{
+	struct freecess_peer peer;
+
+	if (!thread_group_is_frozen(target))
+		return 0;
+	peer = freecess_peer_get(MOD_BINDER);
+	if (!peer.version)
+		return 0;
+	return peer.version == 1 ? 12 : 16;
+}
+
+int binder_report(struct task_struct *caller, struct task_struct *p, int flag,
+		  int code, const char *rpcname)
 {
 	int ret = RET_OK;
 	struct priv_data data;
@@ -269,11 +291,15 @@ int binder_report(struct task_struct *caller, struct task_struct *p, int flag)
 	memset(&data, 0, sizeof(struct priv_data));
 	data.target_uid = -1;
 	data.caller_pid = -1;
-        data.flag = flag;
+	data.flag = flag;
+	data.code = code;
+	data.rpcname = rpcname;
 
-	if(p)
+	if (p) {
 		data.target_uid = task_uid(p).val;
-	if(caller)
+		data.target_pid = p->pid;
+	}
+	if (caller)
 		data.caller_pid = task_tgid_nr(caller);
 
 	walltime = ktime_to_us(ktime_get());
