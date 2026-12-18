@@ -24,6 +24,7 @@
 #include <linux/blkdev.h>
 #include <linux/backing-dev.h>
 #include <linux/swap.h>
+#include <linux/shmem_fs.h>
 #include <linux/swapops.h>
 #include <linux/mmu_notifier.h>
 #include "internal.h"
@@ -33,6 +34,7 @@
 struct madvise_walk_private {
 	struct mmu_gather *tlb;
 	bool pageout;
+	bool fast;
 };
 
 /*
@@ -296,6 +298,8 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
 	struct page *page = NULL;
 	LIST_HEAD(page_list);
 
+	if (private->fast && rwsem_is_contended(&mm->mmap_sem))
+		return -EBUSY;
 	if (fatal_signal_pending(current))
 		return -EINTR;
 
@@ -491,12 +495,13 @@ static long madvise_cold(struct vm_area_struct *vma,
 	return 0;
 }
 
-static void madvise_pageout_page_range(struct mmu_gather *tlb,
+static int madvise_pageout_page_range(struct mmu_gather *tlb,
 			     struct vm_area_struct *vma,
-			     unsigned long addr, unsigned long end)
+			     unsigned long addr, unsigned long end, bool fast)
 {
 	struct madvise_walk_private walk_private = {
 		.pageout = true,
+		.fast = fast,
 		.tlb = tlb,
 	};
 	struct mm_walk pageout_walk = {
@@ -504,10 +509,12 @@ static void madvise_pageout_page_range(struct mmu_gather *tlb,
 		.mm = vma->vm_mm,
 		.private = &walk_private,
 	};
+	int ret;
 
 	tlb_start_vma(tlb, vma);
-	walk_page_range(addr, end, &pageout_walk);
+	ret = walk_page_range(addr, end, &pageout_walk);
 	tlb_end_vma(tlb, vma);
+	return ret;
 }
 
 static inline bool can_do_pageout(struct vm_area_struct *vma)
@@ -528,10 +535,11 @@ static inline bool can_do_pageout(struct vm_area_struct *vma)
 
 static long madvise_pageout(struct vm_area_struct *vma,
 			struct vm_area_struct **prev,
-			unsigned long start_addr, unsigned long end_addr)
+			unsigned long start_addr, unsigned long end_addr, bool fast)
 {
 	struct mm_struct *mm = vma->vm_mm;
 	struct mmu_gather tlb;
+	int ret;
 
 	*prev = vma;
 	if (!can_madv_lru_vma(vma))
@@ -542,10 +550,10 @@ static long madvise_pageout(struct vm_area_struct *vma,
 
 	lru_add_drain();
 	tlb_gather_mmu(&tlb, mm, start_addr, end_addr);
-	madvise_pageout_page_range(&tlb, vma, start_addr, end_addr);
+	ret = madvise_pageout_page_range(&tlb, vma, start_addr, end_addr, fast);
 	tlb_finish_mmu(&tlb, start_addr, end_addr);
 
-	return 0;
+	return fast ? ret : 0;
 }
 
 static int madvise_free_pte_range(pmd_t *pmd, unsigned long addr,
@@ -873,7 +881,7 @@ madvise_vma(struct vm_area_struct *vma, struct vm_area_struct **prev,
 	case MADV_COLD:
 		return madvise_cold(vma, prev, start, end);
 	case MADV_PAGEOUT:
-		return madvise_pageout(vma, prev, start, end);
+		return madvise_pageout(vma, prev, start, end, false);
 	case MADV_FREE:
 		/*
 		 * XXX: In this implementation, MADV_FREE works like
@@ -1080,11 +1088,54 @@ SYSCALL_DEFINE3(madvise, unsigned long, start, size_t, len_in, int, behavior)
 	return do_madvise(current->mm, start, len_in, behavior);
 }
 
+/* Samsung's fast operation selects private anonymous and shmem VMAs. */
+static bool pageout_fast_vma(struct vm_area_struct *vma)
+{
+	return !(vma->vm_flags & VM_MAYSHARE) && can_madv_lru_vma(vma) &&
+		(vma_is_anonymous(vma) || shmem_file(vma->vm_file));
+}
+
+static int process_pageout_fast(struct mm_struct *mm)
+{
+	struct vm_area_struct *vma, *prev;
+	unsigned long start = 0;
+	int ret = 0;
+	bool hole = false;
+
+	if (!down_read_trylock(&mm->mmap_sem))
+		return -EBUSY;
+	for (vma = mm->mmap; vma; vma = vma->vm_next) {
+		if (fatal_signal_pending(current)) {
+			ret = -EINTR;
+			break;
+		}
+		if (rwsem_is_contended(&mm->mmap_sem)) {
+			ret = -EBUSY;
+			break;
+		}
+		if (vma->vm_start > start)
+			hole = true;
+		if (pageout_fast_vma(vma)) {
+			ret = madvise_pageout(vma, &prev, vma->vm_start,
+					      vma->vm_end, true);
+			if (ret)
+				break;
+		}
+		start = vma->vm_end;
+		cond_resched();
+	}
+	up_read(&mm->mmap_sem);
+
+	/* The full-range request reports holes after visiting mapped VMAs. */
+	return ret ?: (hole || start < mm->task_size ? -ENOMEM : 0);
+}
+
 static bool process_madvise_behavior_valid(int behavior)
 {
 	switch (behavior) {
 	case MADV_COLD:
 	case MADV_PAGEOUT:
+	case MADV_PAGEOUT_FAST:
 #if defined(CONFIG_PROCESS_RECLAIM) && defined(CONFIG_ZRAM_WRITEBACK)
 	case MADV_WRITEBACK:
 	case MADV_PREFETCH:
@@ -1157,6 +1208,11 @@ SYSCALL_DEFINE5(process_madvise, int, pidfd, const struct iovec __user *, vec,
 	 */
 	if (!capable(CAP_SYS_NICE)) {
 		ret = -EPERM;
+		goto release_mm;
+	}
+
+	if (behavior == MADV_PAGEOUT_FAST) {
+		ret = process_pageout_fast(mm);
 		goto release_mm;
 	}
 

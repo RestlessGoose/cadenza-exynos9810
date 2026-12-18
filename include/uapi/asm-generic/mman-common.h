@@ -67,6 +67,7 @@
 /* Samsung process_madvise extensions for per-process NAND swap */
 #define MADV_WRITEBACK		29
 #define MADV_PREFETCH		30
+#define MADV_PAGEOUT_FAST	42
 #define MADV_WRITEBACK_FAST	43
 #define MADV_PREFETCH_FAST	44
 
