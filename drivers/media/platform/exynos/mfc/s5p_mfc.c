@@ -508,6 +508,13 @@ static int s5p_mfc_open(struct file *file)
 		}
 	}
 
+	/* OMX probes the OTF nodes before a repeater session exists. */
+	if (s5p_mfc_is_encoder_otf_node(node)) {
+		ret = s5p_mfc_otf_create(ctx);
+		if (ret)
+			goto err_ctx_num;
+	}
+
 	init_waitqueue_head(&ctx->cmd_wq);
 	s5p_mfc_init_listable_wq_ctx(ctx);
 	spin_lock_init(&ctx->buf_queue_lock);
@@ -518,11 +525,6 @@ static int s5p_mfc_open(struct file *file)
 		ret = mfc_init_enc_ctx(ctx);
 	if (ret)
 		goto err_ctx_init;
-
-	if (s5p_mfc_is_encoder_otf_node(node))
-		ret = s5p_mfc_otf_init(ctx);
-	if (ret)
-		mfc_err_ctx("OTF: failed otf init\n");
 
 	ret = call_cop(ctx, init_ctx_ctrls, ctx);
 	if (ret) {
@@ -590,6 +592,8 @@ err_drm_start:
 
 err_ctx_ctrls:
 err_ctx_init:
+	if (ctx->otf_handle)
+		s5p_mfc_otf_destroy(ctx);
 	dev->ctx[ctx->num] = 0;
 
 err_ctx_num:

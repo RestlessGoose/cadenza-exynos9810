@@ -334,16 +334,25 @@ static int vidioc_s_fmt_vid_cap_mplane(struct file *file, void *priv,
 		return -EINVAL;
 	}
 
+	if (ctx->otf_handle) {
+		if (fmt->fourcc != V4L2_PIX_FMT_H264 &&
+		    fmt->fourcc != V4L2_PIX_FMT_HEVC) {
+			mfc_err_ctx("OTF: only H.264 and HEVC is supported\n");
+			return -EINVAL;
+		}
+		if (ctx->inst_no != MFC_NO_INSTANCE_SET)
+			return -EBUSY;
+
+		/* Bind HWFC buffers only when configuring an actual stream. */
+		ret = s5p_mfc_otf_init(ctx);
+		if (ret)
+			return ret;
+	}
+
 	ctx->dst_fmt = fmt;
 	ctx->codec_mode = ctx->dst_fmt->codec_mode;
 	mfc_info_ctx("Enc output codec(%d) : %s\n",
 			ctx->dst_fmt->codec_mode, ctx->dst_fmt->name);
-
-	if (ctx->otf_handle && ctx->dst_fmt->fourcc != V4L2_PIX_FMT_H264 &&
-			ctx->dst_fmt->fourcc != V4L2_PIX_FMT_HEVC) {
-		mfc_err_ctx("OTF: only H.264 and HEVC is supported\n");
-		return -EINVAL;
-	}
 
 	enc->dst_buf_size = pix_fmt_mp->plane_fmt[0].sizeimage;
 	pix_fmt_mp->plane_fmt[0].bytesperline = 0;

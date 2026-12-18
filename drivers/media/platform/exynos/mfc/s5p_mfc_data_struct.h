@@ -649,6 +649,7 @@ struct _otf_debug {
 };
 
 struct _otf_handle {
+	bool hwfc_mapped;
 	int otf_work_bit;
 	int otf_buf_index;
 	int otf_job_id;

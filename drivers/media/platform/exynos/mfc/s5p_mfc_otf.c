@@ -56,14 +56,17 @@ static int mfc_otf_set_buf_info(struct s5p_mfc_ctx *ctx)
 {
 	struct _otf_handle *handle = ctx->otf_handle;
 	struct _otf_buf_info *buf_info = &handle->otf_buf_info;
+	struct s5p_mfc_fmt *fmt;
 
 	mfc_debug_enter();
 
-	ctx->src_fmt = mfc_enc_hwfc_find_format(buf_info->pixel_format, MFC_FMT_RAW);
-	if (!ctx->src_fmt) {
+	fmt = mfc_enc_hwfc_find_format(buf_info->pixel_format, MFC_FMT_RAW);
+	if (!fmt) {
 		mfc_err_ctx("OTF: failed to set source format\n");
 		return -EINVAL;
 	}
+
+	ctx->src_fmt = fmt;
 
 	/* set source information */
 	ctx->raw_buf.num_planes = ctx->src_fmt->num_planes;
@@ -221,46 +224,7 @@ static void mfc_otf_deinit_hwfc_buf(struct s5p_mfc_ctx *ctx)
 	mfc_debug_leave();
 }
 
-static int mfc_otf_create_handle(struct s5p_mfc_ctx *ctx)
-{
-	struct _otf_handle *otf_handle;
-
-	mfc_debug_enter();
-
-	if (!ctx) {
-		mfc_err_dev("OTF: no mfc context to run\n");
-		return -EINVAL;
-	}
-
-	ctx->otf_handle = kzalloc(sizeof(*otf_handle), GFP_KERNEL);
-	if (!ctx->otf_handle) {
-		mfc_err_dev("OTF: no otf_handle\n");
-		return -EINVAL;
-	}
-	mfc_debug(2, "OTF: otf_handle created\n");
-
-	mfc_debug_leave();
-
-	return 0;
-}
-
-static void mfc_otf_destroy_handle(struct s5p_mfc_ctx *ctx)
-{
-	mfc_debug_enter();
-
-	if (!ctx) {
-		mfc_err_dev("OTF: no mfc context to run\n");
-		return;
-	}
-
-	kfree(ctx->otf_handle);
-	ctx->otf_handle = NULL;
-	mfc_debug(2, "OTF: otf_handle destroyed\n");
-
-	mfc_debug_leave();
-}
-
-int s5p_mfc_otf_init(struct s5p_mfc_ctx *ctx)
+int s5p_mfc_otf_create(struct s5p_mfc_ctx *ctx)
 {
 	struct s5p_mfc_dev *dev;
 	int i;
@@ -281,20 +245,33 @@ int s5p_mfc_otf_init(struct s5p_mfc_ctx *ctx)
 	for (i = 0; i < MFC_NUM_CONTEXTS; i++) {
 		if (dev->ctx[i] && dev->ctx[i]->otf_handle) {
 			mfc_err_dev("OTF: otf_handle is already created, ctx: %d\n", i);
-			return -EINVAL;
+			return -EBUSY;
 		}
 	}
 
-	if (mfc_otf_create_handle(ctx)) {
-		mfc_err_dev("OTF: otf_handle is not created\n");
-		return -EINVAL;
-	}
+	ctx->otf_handle = kzalloc(sizeof(*ctx->otf_handle), GFP_KERNEL);
+	return ctx->otf_handle ? 0 : -ENOMEM;
+}
 
-	if (mfc_otf_init_hwfc_buf(ctx)) {
-		mfc_err_dev("OTF: HWFC init failed\n");
-		mfc_otf_destroy_handle(ctx);
-		return -EINVAL;
-	}
+void s5p_mfc_otf_destroy(struct s5p_mfc_ctx *ctx)
+{
+	kfree(ctx->otf_handle);
+	ctx->otf_handle = NULL;
+}
+
+int s5p_mfc_otf_init(struct s5p_mfc_ctx *ctx)
+{
+	struct _otf_handle *handle = ctx->otf_handle;
+	int ret;
+
+	/* A retry after instance allocation failed still owns its mappings. */
+	if (handle->hwfc_mapped)
+		return 0;
+
+	ret = mfc_otf_init_hwfc_buf(ctx);
+	if (ret)
+		return ret;
+	handle->hwfc_mapped = true;
 
 	if (otf_dump) {
 		/* It is for debugging. Do not return error */
@@ -320,10 +297,12 @@ void s5p_mfc_otf_deinit(struct s5p_mfc_ctx *ctx)
 		return;
 	}
 
-	s5p_mfc_otf_release_stream_buf(ctx);
-	mfc_otf_deinit_hwfc_buf(ctx);
-	mfc_otf_destroy_handle(ctx);
-	s5p_mfc_qos_off(ctx);
+	if (ctx->otf_handle->hwfc_mapped) {
+		s5p_mfc_otf_release_stream_buf(ctx);
+		mfc_otf_deinit_hwfc_buf(ctx);
+		s5p_mfc_qos_off(ctx);
+	}
+	s5p_mfc_otf_destroy(ctx);
 	mfc_debug(2, "OTF: deinit_otf is completed\n");
 
 	mfc_debug_leave();
