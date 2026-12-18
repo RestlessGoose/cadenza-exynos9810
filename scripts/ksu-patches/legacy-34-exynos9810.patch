@@ -1,0 +1,705 @@
+diff --git a/kernel/Kbuild b/kernel/Kbuild
+index f7e8d520..a45c3159 100644
+--- a/kernel/Kbuild
++++ b/kernel/Kbuild
+@@ -15,6 +15,7 @@ kernelsu-objs += infra/file_wrapper.o
+ kernelsu-objs += infra/event_queue.o
+ kernelsu-objs += infra/seccomp_cache.o
+ kernelsu-objs += infra/su_mount_ns.o
++kernelsu-objs += infra/symbol_resolver.o
+ 
+ ifneq ($(CONFIG_KSU_DISABLE_MANAGER),y)
+ kernelsu-objs += manager/apk_sign.o
+@@ -66,54 +67,9 @@ endif
+ 
+ ccflags-y += -I$(KSU_KERNEL_DIR) -iquote $(KSU_KERNEL_DIR)/include
+ 
+-# preinit runner: a static nolibc binary embedded into kernelsu, see preinit/.
+-# It is built against the installed UAPI headers of the target kernel
+-# (CONFIG_HEADERS_INSTALL, enabled by gki_defconfig).
+-KSU_UAPI_INC := $(objtree)/usr/include
+-ifneq ($(wildcard $(KSU_UAPI_INC)/linux/unistd.h),)
+-kernelsu-objs += preinit/preinit.o
+-kernelsu-objs += preinit/blob.o
+-
+-KSU_RUNNER_CFLAGS := $(CLANG_FLAGS) -std=gnu11 -Os -Wall \
+-	-nostdinc -isystem $(shell $(CC) -print-file-name=include) \
+-	-I$(KSU_KERNEL_DIR)/preinit/runner/nolibc -I$(KSU_UAPI_INC) \
+-	-iquote $(KSU_KERNEL_DIR)/include \
+-	-ffreestanding -fno-stack-protector -fno-pic -fno-pie \
+-	-fno-asynchronous-unwind-tables -fno-unwind-tables \
+-	-ffunction-sections -fdata-sections
+-
+-ifneq ($(shell [ -f $(srctree)/include/uapi/linux/sched.h ] && grep -q "struct clone_args" $(srctree)/include/uapi/linux/sched.h; echo $$?),0)
+-KSU_RUNNER_CFLAGS += -DKSU_HAS_NO_CLONE_ARGS
+-endif
+-
+-# The runner is exec'd by PID 1, so it has to load on every page size a
+-# target can use: the kernel rejects a PT_LOAD whose p_offset and p_vaddr
+-# disagree modulo PAGE_SIZE (elf_map() computes p_offset - ELF_PAGEOFFSET()
+-# and vm_mmap() returns -EINVAL for an unaligned offset). ld.lld defaults to
+-# 4K on x86_64 and 64K on arm64, so pin the maximum and lay the segments out
+-# contiguously instead of relying on the emulation's default.
+-KSU_RUNNER_LDFLAGS := -static -nostdlib -e _start --gc-sections -s \
+-	-z max-page-size=0x10000 -z noseparate-code
+-
+-quiet_cmd_ksu_runner = RUNNER  $@
+-      cmd_ksu_runner = $(CC) $(KSU_RUNNER_CFLAGS) -c -o $@.o $< && \
+-		$(LD) $(KSU_RUNNER_LDFLAGS) -o $@ $@.o && \
+-		rm -f $@.o
+-
+-$(obj)/preinit/runner.elf: $(KSU_KERNEL_DIR)/preinit/runner/runner.c \
+-		$(wildcard $(KSU_KERNEL_DIR)/preinit/runner/nolibc/*.h \
+-			   $(KSU_KERNEL_DIR)/preinit/runner/nolibc/sys/*.h \
+-			   $(KSU_KERNEL_DIR)/include/uapi/*.h) FORCE
+-	$(call if_changed,ksu_runner)
+-
+-targets += preinit/runner.elf
+-$(obj)/preinit/blob.o: $(obj)/preinit/runner.elf
+-$(info -- KernelSU: $(KSU_UAPI_INC): preinit enabled)
+-asflags-y += -DKSU_PREINIT_RUNNER_BIN=\"$(obj)/preinit/runner.elf\"
+-else
+-$(warning -- KernelSU: $(KSU_UAPI_INC) not found, preinit disabled)
++# CrownTrail: optional preinit execution is not supported by manual hooks.
++# Never enable it implicitly through leftover installed UAPI headers.
+ ccflags-y += -DKSU_NO_PREINIT
+-endif
+ 
+ obj-$(CONFIG_KSU) += kernelsu.o
+ 
+@@ -207,7 +163,6 @@ ccflags-y += -DKSU_SYSCALL_TABLE_HOOK
+ HAVE_KSU_HOOK := 0
+ kernelsu-objs += hook/patch_memory.o
+ kernelsu-objs += hook/syscall_table_hook.o
+-kernelsu-objs += infra/symbol_resolver.o
+ endif
+ 
+ ifeq ($(CONFIG_KSU_MANUAL_HOOK), y)
+diff --git a/kernel/compat/kernel_compat.c b/kernel/compat/kernel_compat.c
+index 6deb054f..634421f5 100644
+--- a/kernel/compat/kernel_compat.c
++++ b/kernel/compat/kernel_compat.c
+@@ -142,8 +142,8 @@ static void *__kvmalloc(size_t size, gfp_t flags)
+ 
+ 	/* do not attempt kmalloc if we need more than 16 pages at once */
+ 	if (size <= (16 * PAGE_SIZE))
+-		buffer = kmalloc(size, flags | GFP_NOIO | __GFP_NOWARN);
+-	if (!buffer) {
++		buffer = kmalloc(size, flags | __GFP_NOWARN);
++	if (!buffer && (flags & __GFP_DIRECT_RECLAIM)) {
+ 		if (flags & __GFP_ZERO)
+ 			buffer = vzalloc(size);
+ 		else
+diff --git a/kernel/compat/kernel_compat.h b/kernel/compat/kernel_compat.h
+index f3506c27..1bdfba77 100644
+--- a/kernel/compat/kernel_compat.h
++++ b/kernel/compat/kernel_compat.h
+@@ -2,6 +2,9 @@
+ #define __KSU_H_KERNEL_COMPAT
+ 
+ #include <linux/fs.h>
++#include <linux/vmalloc.h>
++/* Parse CrownTrail's MM backport before the private allocation aliases. */
++#include <linux/mm.h>
+ #include <linux/version.h>
+ #include <linux/task_work.h>
+ #include "ss/policydb.h"
+@@ -68,30 +71,39 @@ extern void *ksu_compat_kvrealloc(const void *p, size_t oldsize, size_t newsize,
+ static inline void *ksu_kvmalloc(size_t size, gfp_t flags)
+ {
+ 	void *buf = kmalloc(size, flags);
+-	if (!buf)
+-		buf = vmalloc(size);
++	if (!buf && (flags & __GFP_DIRECT_RECLAIM))
++		buf = (flags & __GFP_ZERO) ? vzalloc(size) : vmalloc(size);
+ 	
+ 	return buf;
+ }
+ 
+ static inline void ksu_kvfree(const void *buf)
+ {
+-	if (is_vmalloc_addr(buf))
+-		vfree(buf);
+-	else
++	if (!is_vmalloc_addr(buf))
+ 		kfree(buf);
++	else if (in_atomic() || irqs_disabled())
++		vfree_atomic(buf);
++	else
++		vfree(buf);
+ }
+ #define kvmalloc ksu_kvmalloc
+ #define kvfree ksu_kvfree
+ #endif
+ 
++static inline void *ksu_kvmalloc_array(size_t count, size_t size, gfp_t flags)
++{
++	if (size && count > (size_t)-1 / size)
++		return NULL;
++	return kvmalloc(count * size, flags);
++}
++
++static inline void *ksu_kvcalloc(size_t count, size_t size, gfp_t flags)
++{
++	return ksu_kvmalloc_array(count, size, flags | __GFP_ZERO);
++}
++
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 18, 0)
+-/*
+- * kvcalloc() was added in v4.18; provide a zeroing fallback for
+- * older kernels (4.9/4.14). kzalloc is sufficient for the small
+- * counts used by the symbol-lookup supercall and policydb copies.
+- */
+-#define kvcalloc(n, size, flags) kzalloc((n) * (size), flags)
++#define kvcalloc(n, size, flags) ksu_kvcalloc((n), (size), (flags))
+ #endif
+ 
+ // https://elixir.bootlin.com/linux/v4.14.222/source/lib/string.c#L282
+diff --git a/kernel/core/init.c b/kernel/core/init.c
+index e6562de1..7bf07af4 100644
+--- a/kernel/core/init.c
++++ b/kernel/core/init.c
+@@ -1,3 +1,4 @@
++#include "infra/symbol_resolver.h"
+ #include <linux/export.h>
+ #include <linux/fs.h>
+ #include <linux/kobject.h>
+@@ -5,6 +6,7 @@
+ #include <linux/rcupdate.h>
+ #include <linux/sched.h>
+ #include <linux/workqueue.h>
++#include <linux/jiffies.h>
+ 
+ #include "preinit/preinit.h"
+ #include "policy/allowlist.h"
+@@ -13,6 +15,7 @@
+ #include "klog.h" // IWYU pragma: keep
+ #include "manager/manager_observer.h"
+ #include "manager/throne_tracker.h"
++#include "manager/manager_identity.h"
+ #include "hook/hook_manager.h"
+ #include "runtime/ksud.h"
+ #include "runtime/ksud_boot.h"
+@@ -96,6 +99,27 @@ module_param(allow_shell, bool, 0);
+ bool ksu_no_custom_rc = false;
+ module_param_named(norc, ksu_no_custom_rc, bool, 0);
+ 
++#ifndef CONFIG_KSU_DISABLE_MANAGER
++static struct delayed_work ksu_manager_discovery_work;
++static unsigned int ksu_manager_discovery_attempts;
++static bool ksu_manager_discovery_stopping;
++
++/* Manager must be authenticated before it can install its driver fd. */
++static void ksu_discover_manager(struct work_struct *work)
++{
++	if (READ_ONCE(ksu_manager_discovery_stopping) ||
++	    ksu_is_manager_appid_valid())
++		return;
++
++	track_throne(false);
++	if (!ksu_is_manager_appid_valid() &&
++	    ++ksu_manager_discovery_attempts < 12 &&
++	    !READ_ONCE(ksu_manager_discovery_stopping))
++		schedule_delayed_work(&ksu_manager_discovery_work,
++				      msecs_to_jiffies(5000));
++}
++#endif
++
+ #ifdef MODULE
+ bool ksu_bundled = false;
+ module_param_named(bundled, ksu_bundled, bool, 0);
+@@ -134,6 +158,8 @@ int __init kernelsu_init(void)
+         return -ENOSYS;
+     }
+ 
++	ksu_init_symbol_resolver();
++
+ 	ksu_feature_init();
+ 
+ 	ksu_sulog_init();
+@@ -195,6 +221,12 @@ int __init kernelsu_init(void)
+ 		ksu_file_wrapper_init();
+ 	}
+ 
++#ifndef CONFIG_KSU_DISABLE_MANAGER
++	INIT_DELAYED_WORK(&ksu_manager_discovery_work, ksu_discover_manager);
++	schedule_delayed_work(&ksu_manager_discovery_work,
++			      msecs_to_jiffies(5000));
++#endif
++
+ #ifdef MODULE
+ #ifndef CONFIG_KSU_DEBUG
+ 	kobject_del(&THIS_MODULE->mkobj.kobj);
+@@ -205,6 +237,10 @@ int __init kernelsu_init(void)
+ 
+ void __exit kernelsu_exit(void)
+ {
++#ifndef CONFIG_KSU_DISABLE_MANAGER
++	WRITE_ONCE(ksu_manager_discovery_stopping, true);
++	cancel_delayed_work_sync(&ksu_manager_discovery_work);
++#endif
+ 	// Phase 1: Stop all hooks first to prevent new callbacks
+ 	ksu_syscall_hook_manager_exit();
+ 
+diff --git a/kernel/feature/kernel_umount.c b/kernel/feature/kernel_umount.c
+index 275dde8d..5d7cdb6f 100644
+--- a/kernel/feature/kernel_umount.c
++++ b/kernel/feature/kernel_umount.c
+@@ -107,7 +107,7 @@ static void umount_tw_func(struct callback_head *cb)
+     struct mount_entry *entry;
+     down_read(&mount_list_lock);
+     list_for_each_entry(entry, &mount_list, list) {
+-        pr_info("%s: unmounting: %s flags: 0x%x\n", __func__, entry->umountable, entry->flags);
++        ksu_dbg("%s: unmounting: %s flags: 0x%x\n", __func__, entry->umountable, entry->flags);
+         try_umount(entry->umountable, entry->flags);
+     }
+     up_read(&mount_list_lock);
+@@ -155,11 +155,11 @@ int ksu_handle_umount(uid_t old_uid, uid_t new_uid)
+ 	// also handle case 4 and 5
+ 	bool is_zygote_child = is_zygote(current_cred());
+ 	if (!is_zygote_child) {
+-		pr_info("handle umount ignore non zygote child: %d\n", current->pid);
++		ksu_dbg("handle umount ignore non zygote child: %d\n", current->pid);
+ 		return 0;
+ 	}
+ 	// umount the target mnt
+-	pr_info("handle umount for uid: %d, pid: %d\n", new_uid, current->pid);
++	ksu_dbg("handle umount for uid: %d, pid: %d\n", new_uid, current->pid);
+ 
+ 	tw = kzalloc(sizeof(*tw), GFP_ATOMIC);
+ 	if (!tw)
+diff --git a/kernel/hook/lsm_hooks.c b/kernel/hook/lsm_hooks.c
+index f7405a77..58d9de81 100644
+--- a/kernel/hook/lsm_hooks.c
++++ b/kernel/hook/lsm_hooks.c
+@@ -33,72 +33,6 @@ static int ksu_key_permission(key_ref_t key_ref, const struct cred *cred,
+ }
+ #endif
+ 
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)
+-static int ksu_inode_rename(struct mnt_idmap *idmap, struct inode *old_dir, struct dentry *old_dentry,
+-			    struct inode *new_dir, struct dentry *new_dentry)
+-#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0)
+-static int ksu_inode_rename(struct user_namespace *mnt_userns, struct inode *old_dir, struct dentry *old_dentry,
+-			    struct inode *new_dir, struct dentry *new_dentry)
+-#else
+-static int ksu_inode_rename(struct inode *old_dir, struct dentry *old_dentry,
+-			    struct inode *new_dir, struct dentry *new_dentry)
+-#endif
+-{
+-	// skip kernel threads
+-	if (!current->mm) {
+-		return 0;
+-	}
+-
+-	// skip non system uid
+-	if (current_uid().val != 1000) {
+-		return 0;
+-	}
+-
+-	if (!old_dentry || !new_dentry) {
+-		return 0;
+-	}
+-
+-	// Use d_name.name instead of the dangerous d_iname 
+-	// which can cause OOPS when the dentry is in an inconsistent state during rename
+-	if (strcmp(new_dentry->d_name.name, "packages.list")) {
+-		return 0;
+-	}
+-
+-	char path[128];
+-	char *buf = dentry_path_raw(new_dentry, path, sizeof(path));
+-	if (IS_ERR(buf)) {
+-		pr_err("dentry_path_raw failed.\n");
+-		return 0;
+-	}
+-
+-	if (!strstr(buf, "/system/packages.list")) {
+-		return 0;
+-	}
+-
+-	// Do not track anything until the system has fully booted.
+-	// Parsing files during early boot from an LSM hook can causes VFS deadlocks
+-	if (!ksu_boot_completed) {
+-		return 0;
+-	}
+-
+-	pr_debug("renameat: %s -> %s, new path: %s\n", old_dentry->d_name.name,
+-		new_dentry->d_name.name, buf);
+-
+-	// Thread-safe execution using atomic operations to prevent race conditions
+-	// if system_server threads execute this hook concurrently.
+-	static atomic_t first_time = ATOMIC_INIT(1);
+-
+-	// atomic_xchg swaps the value to 0 and returns the old value.
+-	// If the old value was 1, we are the first thread to reach here.
+-	if (atomic_xchg(&first_time, 0) == 1) {
+-		track_throne(true);
+-	} else {
+-		track_throne(false);
+-	}
+-
+-	return 0;
+-}
+-
+ static int ksu_task_fix_setuid(struct cred *new, const struct cred *old,
+ 			       int flags)
+ {
+@@ -131,7 +65,6 @@ static struct security_hook_list ksu_hooks[] = {
+ 	LSM_HOOK_INIT(key_permission, ksu_key_permission),
+ #endif
+ 	LSM_HOOK_INIT(inode_permission, ksu_inode_permission),
+-	LSM_HOOK_INIT(inode_rename, ksu_inode_rename),
+ 	LSM_HOOK_INIT(task_fix_setuid, ksu_task_fix_setuid)
+ };
+ 
+diff --git a/kernel/hook/setuid_hook.c b/kernel/hook/setuid_hook.c
+index 3dddf937..56e2e8ec 100644
+--- a/kernel/hook/setuid_hook.c
++++ b/kernel/hook/setuid_hook.c
+@@ -30,7 +30,7 @@ int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
+ {
+     // we rely on the fact that zygote always call setresuid(3) with same uids
+ 
+-    pr_info("handle_setresuid from %d to %d\n", old_uid, new_uid);
++    ksu_dbg("handle_setresuid from %d to %d\n", old_uid, new_uid);
+ 
+     if (unlikely(is_uid_manager(new_uid))) {
+ 
+@@ -46,7 +46,7 @@ int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
+         ksu_set_task_tracepoint_flag(current);
+ #endif
+ 
+-        pr_info("install fd for manager: %d\n", new_uid);
++        ksu_dbg("install fd for manager: %d\n", new_uid);
+         ksu_install_fd();
+         return 0;
+     }
+@@ -84,4 +84,4 @@ void __exit ksu_setuid_hook_exit(void)
+ {
+ 	pr_info("ksu_core_exit\n");
+ 	ksu_kernel_umount_exit();
+-}
+\ No newline at end of file
++}
+diff --git a/kernel/hook/syscall_table_hook.c b/kernel/hook/syscall_table_hook.c
+index 6aa55e71..51993059 100644
+--- a/kernel/hook/syscall_table_hook.c
++++ b/kernel/hook/syscall_table_hook.c
+@@ -234,7 +234,6 @@ void __init ksu_syscall_table_hook_init(void)
+ 	};
+ 	int i, patched = 0;
+ 
+-	ksu_init_symbol_resolver();
+ 
+ 	ksu_sth_syscall_table =
+ 		(ksu_syscall_fn_t *)ksu_resolve_symbol_for_functable_hook(
+diff --git a/kernel/infra/event_queue.h b/kernel/infra/event_queue.h
+index 3e8a2b8f..fa366eb9 100644
+--- a/kernel/infra/event_queue.h
++++ b/kernel/infra/event_queue.h
+@@ -10,10 +10,7 @@
+ #include <linux/types.h>
+ #include <linux/wait.h>
+ 
+-#include <linux/version.h>
+-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 16, 0)
+-typedef unsigned int __poll_t;
+-#endif
++/* CrownTrail backports __poll_t in linux/types.h. */
+ 
+ #define KSU_EVENT_RECORD_FLAG_INTERNAL (1U << 0)
+ #define KSU_EVENT_QUEUE_TYPE_DROPPED ((__u16)0xFFFF)
+diff --git a/kernel/infra/symbol_resolver.c b/kernel/infra/symbol_resolver.c
+index 3a3d7f05..87d0dd3e 100644
+--- a/kernel/infra/symbol_resolver.c
++++ b/kernel/infra/symbol_resolver.c
+@@ -3,11 +3,15 @@
+ #include <linux/kallsyms.h>
+ #include <linux/module.h>
+ #include <linux/mm.h>
++#include <linux/version.h>
++#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 11, 0)
++#include <linux/sched.h>
++#else
+ #include <linux/sched/signal.h>
++#endif
+ #include <linux/slab.h>
+ #include <linux/sort.h>
+ #include <linux/string.h>
+-#include <linux/version.h>
+ 
+ // __nocfi is an arm64-only attribute; make it a no-op elsewhere
+ #ifndef __nocfi
+@@ -383,13 +387,13 @@ int __nocfi ksu_lookup_kernel_symbols(const char *const *names, unsigned long *a
+ void __init ksu_init_symbol_resolver()
+ {
+ #if !ALWAYS_HAVE_ON_EACH_SYMBOL
+-    kallsyms_on_each_symbol_fn = find_kernel_symbol_exact("kallsyms_on_each_symbol");
++    kallsyms_on_each_symbol_fn = (void *)find_kernel_symbol_exact("kallsyms_on_each_symbol");
+     if (!kallsyms_on_each_symbol_fn) {
+         pr_warn("kallsyms_on_each_symbol not found!\n");
+     }
+ #endif
+ #if HAVE_ON_EACH_MATCH_SYMBOL
+-    kallsyms_on_each_match_symbol_fn = find_kernel_symbol_exact("kallsyms_on_each_match_symbol");
++    kallsyms_on_each_match_symbol_fn = (void *)find_kernel_symbol_exact("kallsyms_on_each_match_symbol");
+     if (!kallsyms_on_each_match_symbol_fn) {
+         pr_warn("kallsyms_on_each_match_symbol not found!\n");
+     }
+diff --git a/kernel/manager/apk_sign.c b/kernel/manager/apk_sign.c
+index 50b59e27..7012af52 100644
+--- a/kernel/manager/apk_sign.c
++++ b/kernel/manager/apk_sign.c
+@@ -81,7 +81,7 @@ static bool read_exact(struct file *fp, void *buffer, size_t size, loff_t *pos,
+ 	if (*pos < 0 || *pos > end || size > (size_t)(end - *pos))
+ 		return false;
+ 
+-	return kernel_read(fp, buffer, size, pos) == (ssize_t)size;
++	return ksu_kernel_read_compat(fp, buffer, size, pos) == (ssize_t)size;
+ }
+ 
+ static bool read_length_prefixed_end(struct file *fp, loff_t *pos, loff_t container_end, loff_t *value_end)
+@@ -172,7 +172,7 @@ static __always_inline bool check_v2_signature(char *path,
+ 	// https://en.wikipedia.org/wiki/Zip_(file_format)#End_of_central_directory_record_(EOCD)
+ 	// Buffered backward search (single read) instead of the upstream
+ 	// byte-by-byte loop: scanning /data/app at boot with thousands of
+-	// 2-byte kernel_read() calls stalls the device for ages.
++	// 2-byte ksu_kernel_read_compat() calls stalls the device for ages.
+ 	{
+ 		unsigned char *eocd_buffer;
+ 		long search_size;
+@@ -192,7 +192,7 @@ static __always_inline bool check_v2_signature(char *path,
+ 		memset(eocd_buffer, 0, search_size);
+ 
+ 		pos = file_size - search_size;
+-		if (kernel_read(fp, eocd_buffer, search_size, &pos) != search_size) {
++		if (ksu_kernel_read_compat(fp, eocd_buffer, search_size, &pos) != search_size) {
+ 			kvfree(eocd_buffer);
+ 			goto clean;
+ 		}
+diff --git a/kernel/manager/throne_tracker.c b/kernel/manager/throne_tracker.c
+index a58ef960..c16b8f28 100644
+--- a/kernel/manager/throne_tracker.c
++++ b/kernel/manager/throne_tracker.c
+@@ -1,3 +1,4 @@
++#include "compat/kernel_compat.h"
+ #include "ksu.h"
+ #include "linux/cred.h"
+ #include "linux/namei.h"
+@@ -296,13 +297,13 @@ void track_throne(bool prune_only)
+ 	loff_t line_start = 0;
+ 	char buf[KSU_MAX_PACKAGE_NAME];
+ 	for (;;) {
+-		ssize_t count = kernel_read(fp, &chr, sizeof(chr), &pos);
++		ssize_t count = ksu_kernel_read_compat(fp, &chr, sizeof(chr), &pos);
+ 		if (count != sizeof(chr))
+ 			break;
+ 		if (chr != '\n')
+ 			continue;
+ 
+-		count = kernel_read(fp, buf, sizeof(buf) - 1, &line_start);
++		count = ksu_kernel_read_compat(fp, buf, sizeof(buf) - 1, &line_start);
+ 		if (count <= 0) {
+ 			break;
+ 		}
+@@ -389,8 +390,9 @@ void track_throne(bool prune_only)
+ 	}
+ 
+ 	if (need_rescan) {
+-		// If the apk path still exists, the verification result won't be changed
+-		if (cached_manager_apk_path[0]) {
++		/* A cached path cannot authenticate a missing manager UID. */
++		if (ksu_is_manager_appid_valid() &&
++		    cached_manager_apk_path[0]) {
+ 			struct path p;
+ 			int ret = kern_path(cached_manager_apk_path, 0, &p);
+ 			if (ret == 0) {
+@@ -438,4 +440,4 @@ void __init ksu_throne_tracker_init()
+ void __exit ksu_throne_tracker_exit()
+ {
+ 	// nothing to do
+-}
+\ No newline at end of file
++}
+diff --git a/kernel/policy/allowlist.c b/kernel/policy/allowlist.c
+index 4723134f..c68e6ec2 100644
+--- a/kernel/policy/allowlist.c
++++ b/kernel/policy/allowlist.c
+@@ -580,14 +580,14 @@ void ksu_load_allow_list()
+ 	}
+ 
+ 	// verify magic
+-	if (kernel_read(fp, &magic, sizeof(magic), &off) != sizeof(magic) ||
++	if (ksu_kernel_read_compat(fp, &magic, sizeof(magic), &off) != sizeof(magic) ||
+ 	    magic != FILE_MAGIC) {
+ 		pr_err("allowlist file invalid: %d!\n", magic);
+ 		goto exit;
+ 	}
+ 
+ 	// get file version
+-	if (kernel_read(fp, &version, sizeof(version), &off) != sizeof(version)) {
++	if (ksu_kernel_read_compat(fp, &version, sizeof(version), &off) != sizeof(version)) {
+ 		pr_err("allowlist read version: %d failed\n", version);
+ 		goto exit;
+ 	}
+@@ -605,7 +605,7 @@ void ksu_load_allow_list()
+ 	while (true) {
+ 		struct app_profile profile;
+ 
+-		ret = kernel_read(fp, &profile, app_profile_size, &off);
++		ret = ksu_kernel_read_compat(fp, &profile, app_profile_size, &off);
+ 
+ 		if (ret != app_profile_size) {
+ 			if (ret != 0)
+@@ -682,4 +682,4 @@ void __exit ksu_allowlist_exit(void)
+ 		put_perm_data(np);
+ 	}
+ 	mutex_unlock(&allowlist_mutex);
+-}
+\ No newline at end of file
++}
+diff --git a/kernel/policy/app_profile.c b/kernel/policy/app_profile.c
+index 6a70d526..8350b259 100644
+--- a/kernel/policy/app_profile.c
++++ b/kernel/policy/app_profile.c
+@@ -209,7 +209,7 @@ int escape_with_root_profile(void)
+     // on older kernels, per-UID process accounting lives in user_struct.
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0)
+     if (set_cred_ucounts(cred)) {
+-        ret = -ENOMEM
++        ret = -ENOMEM;
+         goto out_abort_creds;
+     }
+ #endif
+@@ -277,4 +277,4 @@ void __init ksu_app_profile_init(void)
+     has_call_to_spin_lock = scan_call_to(seccomp_filter_release_sym, size, raw_spin_lock_irq_sym) != NULL;
+     pr_info("seccomp_filter_release has_call_to_spin_lock = %d\n", has_call_to_spin_lock);
+ #endif
+-}
+\ No newline at end of file
++}
+diff --git a/kernel/runtime/boot_event.c b/kernel/runtime/boot_event.c
+index ee7c88a2..73d9d3ff 100644
+--- a/kernel/runtime/boot_event.c
++++ b/kernel/runtime/boot_event.c
+@@ -65,6 +65,7 @@ void on_post_fs_data(void)
+ 	pr_info("on_post_fs_data!\n");
+ 
+ 	ksu_load_allow_list();
++	track_throne(false);
+ 	ksu_observer_init();
+ 	/* After the observer is up, so a ksud install can't slip in between. */
+ 	ksu_check_ksud();
+@@ -108,6 +109,6 @@ void on_boot_completed(void)
+ {
+     ksu_boot_completed = true;
+     pr_info("on_boot_completed!\n");
+-    track_throne(true);
++    track_throne(false);
+     ksu_avc_spoof_late_init();
+ }
+diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
+index cb24420d..443be5a9 100644
+--- a/kernel/runtime/ksud_integration.c
++++ b/kernel/runtime/ksud_integration.c
+@@ -69,7 +69,8 @@ static const char KERNEL_SU_RC[] =
+ 
+ 	"\n";
+ 
+-// Prefer /metadata/watchdog/ when present, else /metadata.
++// Match UAPI-6 userspace: vold first, then the legacy locations.
++#define MODULE_RC_PATH_VOLD "/metadata/vold/ksu/modules.rc"
+ #define MODULE_RC_PATH_WATCHDOG "/metadata/watchdog/ksu/modules.rc"
+ #define MODULE_RC_PATH_DEFAULT "/metadata/ksu/modules.rc"
+ static char *module_rc_buf;
+@@ -78,7 +79,12 @@ static ssize_t module_rc_pos;
+ 
+ static struct file *open_module_rc(const char **chosen_path)
+ {
+-	struct file *f = filp_open(MODULE_RC_PATH_WATCHDOG, O_RDONLY, 0);
++	struct file *f = filp_open(MODULE_RC_PATH_VOLD, O_RDONLY, 0);
++	if (!IS_ERR(f)) {
++		*chosen_path = MODULE_RC_PATH_VOLD;
++		return f;
++	}
++	f = filp_open(MODULE_RC_PATH_WATCHDOG, O_RDONLY, 0);
+ 	if (!IS_ERR(f)) {
+ 		*chosen_path = MODULE_RC_PATH_WATCHDOG;
+ 		return f;
+@@ -135,7 +141,7 @@ static void load_module_rc_once(void)
+ 		goto out_close_file;
+ 	}
+ 
+-	r = kernel_read(f, module_rc_buf, fsize, &pos);
++	r = ksu_kernel_read_compat(f, module_rc_buf, fsize, &pos);
+ 
+ 	if (r <= 0) {
+ 		pr_err("module rc: read failed: %zd\n", r);
+@@ -705,6 +711,7 @@ static int ksu_execve_syscall_common(struct pt_regs *real_regs,
+ {
+ 	struct user_arg_ptr argv = { .ptr.native = __argv };
+ 	struct filename filename_in, *filename_p;
++	int fd = AT_FDCWD;
+ 	char path[32];
+ 	long ret;
+ 	unsigned long addr;
+@@ -731,7 +738,7 @@ static int ksu_execve_syscall_common(struct pt_regs *real_regs,
+ 	filename_in.name = path;
+ 
+ 	filename_p = &filename_in;
+-	return ksu_handle_execveat_ksud(AT_FDCWD, &filename_p, &argv, NULL,
++	return ksu_handle_execveat_ksud(&fd, &filename_p, &argv, NULL,
+ 					NULL);
+ }
+ 
+@@ -894,6 +901,7 @@ static int ksu_execve_ksud_common(const char __user *filename_user,
+ 				  struct user_arg_ptr *argv)
+ {
+ 	struct filename filename_in, *filename_p;
++	int fd = AT_FDCWD;
+ 	char path[32];
+ 	long len;
+ 
+@@ -915,7 +923,7 @@ static int ksu_execve_ksud_common(const char __user *filename_user,
+ 	filename_in.name = path;
+ 	filename_p = &filename_in;
+ 
+-	return ksu_handle_execveat_ksud(AT_FDCWD, &filename_p, argv, NULL,
++	return ksu_handle_execveat_ksud(&fd, &filename_p, argv, NULL,
+ 					NULL);
+ }
+ 
+diff --git a/kernel/selinux/rules.c b/kernel/selinux/rules.c
+index abcdd75f..b52ba3ca 100644
+--- a/kernel/selinux/rules.c
++++ b/kernel/selinux/rules.c
+@@ -58,7 +58,10 @@ extern int avc_ss_reset(struct selinux_avc *avc, u32 seqno);
+ // reset avc cache table, otherwise the new rules will not take effect if already denied
+ static void reset_avc_cache()
+ {
+-	#if defined(KSU_COMPAT_USE_SELINUX_STATE)
++#ifdef CONFIG_CROWNTRAIL_KSU_LEGACY_34
++	/* Decisions and invalidations must share the native 4.9 generation. */
++	u32 seqno = security_policy_next_seqno();
++#elif defined(KSU_COMPAT_USE_SELINUX_STATE)
+ 	u32 seqno = selinux_state.ss ? ++selinux_state.ss->latest_granting : 1;
+ 	#else
+ 	/* 4.9: no selinux_state; use a monotonic local seqno for AVC/policyload notifications */
+diff --git a/kernel/supercall/dispatch.c b/kernel/supercall/dispatch.c
+index 92724041..d2a2620b 100644
+--- a/kernel/supercall/dispatch.c
++++ b/kernel/supercall/dispatch.c
+@@ -907,6 +907,12 @@ out:
+ // IOCTL handlers mapping table
+ // clang-format off
+ static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
++    {
++        .cmd = KSU_IOCTL_LOOKUP_SYMBOLS,
++        .name = "LOOKUP_SYMBOLS",
++        .handler = do_lookup_symbols,
++        .perm_check = only_root
++    },
+     {
+         .cmd = KSU_IOCTL_GRANT_ROOT,
+         .name = "GRANT_ROOT",

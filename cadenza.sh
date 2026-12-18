@@ -29,7 +29,7 @@ Build a single boot image under Cadenza/Product. Defaults to crownlte INTL.
 --all (or --device=ALL) builds one Universal ZIP for all six variants.
 Requires Go 1.22+, bsdiff and bspatch.
 
-KernelSU Next defaults to enabled and requires SELinux enforcing,
+KernelSU Next defaults to enabled and requires SELinux enforcing, patch,
 tar and the pinned submodule. Initialize it with
 git submodule update --init --checkout -- KernelSU-Next
 or use --no-ksu for a build without the driver.
@@ -144,8 +144,7 @@ build_inputs() {
     # LOCALVERSION includes the artifact date. Kbuild tracks its changes itself.
     printf '%s\0' v2 "$ksu" "$root" "$device" "$DEFCONFIG" "$DTB_TARGET" "$profile" "$selinux"
     if [[ $ksu == enable ]]; then
-        sha256sum -- "$root/scripts/cadenza-ksu.py" || return
-        git -C "$root" ls-files --stage -- KernelSU-Next || return
+        sha256sum -- "$root/scripts/cadenza-ksu.py" "$root"/scripts/ksu-patches/* || return
     fi
     sha256sum -- "$root/arch/arm64/configs/$DEFCONFIG" || return
     if [[ $region == KOR ]]; then
@@ -748,6 +747,7 @@ main() {
     if [[ $ksu == enable ]]; then
         [[ $selinux != permissive ]] || die "KernelSU Next requires enforcing mode. Use --no-ksu for permissive builds."
         selinux=enforcing
+        command -v patch >/dev/null || die "missing patch utility"
         command -v tar >/dev/null || die "missing tar utility"
         python3 "$root/scripts/cadenza-ksu.py" || die "KernelSU Next preflight failed"
     fi
