@@ -861,6 +861,21 @@ bool swap_reclaim_valid(const struct swap_reclaim_entry *candidate)
 }
 EXPORT_SYMBOL_GPL(swap_reclaim_valid);
 
+/* The PTE stabilizes the swap entry until the driver pins its backing. */
+void swap_prefetch_entry(swp_entry_t entry)
+{
+	struct swap_info_struct *si = swap_reclaim_info(entry);
+	const struct block_device_operations *ops;
+
+	if (!si)
+		return;
+	ops = si->bdev->bd_disk->fops;
+	if ((si->flags & SWP_WRITEOK) && ops->swap_prefetch &&
+	    si->swap_map[swp_offset(entry)])
+		ops->swap_prefetch(si->bdev, swp_offset(entry));
+	spin_unlock(&si->lock);
+}
+
 bool swap_entry_backed(swp_entry_t entry)
 {
 	struct swap_info_struct *si = swap_reclaim_info(entry);

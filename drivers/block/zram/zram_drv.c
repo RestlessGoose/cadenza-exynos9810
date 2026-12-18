@@ -602,6 +602,10 @@ struct zram_backing {
 	struct zram_bd_stats stats;
 	struct bio_set *bio_set;
 	struct workqueue_struct *read_wq;
+#ifdef CONFIG_PROCESS_RECLAIM
+	unsigned long *prefetching;
+	struct workqueue_struct *prefetch_wq;
+#endif
 #ifdef CONFIG_ZRAM_LRU_WRITEBACK
 	struct zram *zram;
 	struct task_struct *lru_task;
@@ -648,6 +652,11 @@ static void zram_backing_free(struct zram_backing *backing)
 		return;
 
 	zram_lru_stop(backing);
+#ifdef CONFIG_PROCESS_RECLAIM
+	if (backing->prefetch_wq)
+		destroy_workqueue(backing->prefetch_wq);
+	vfree(backing->prefetching);
+#endif
 	if (backing->read_wq)
 		destroy_workqueue(backing->read_wq);
 	if (backing->bio_set)
@@ -751,6 +760,15 @@ static ssize_t backing_dev_store(struct device *dev,
 	backing->bdev = bdev;
 	backing->nr_pages = nr_pages;
 	spin_lock_init(&backing->lock);
+#ifdef CONFIG_PROCESS_RECLAIM
+	backing->prefetching = vzalloc(BITS_TO_LONGS(nr_pages) * sizeof(long));
+	backing->prefetch_wq = alloc_workqueue("zram-prefetch", WQ_UNBOUND, 0);
+	if (!backing->prefetching || !backing->prefetch_wq) {
+		zram_backing_free(backing);
+		ret = -ENOMEM;
+		goto out;
+	}
+#endif
 	backing->bitmap = vzalloc(BITS_TO_LONGS(nr_pages) * sizeof(long));
 	backing->refs = vzalloc(nr_pages * sizeof(*backing->refs));
 	backing->bio_set = bioset_create_nobvec(BIO_POOL_SIZE,
@@ -1752,6 +1770,194 @@ static int zram_swap_writeback(struct block_device *bdev,
 unlock:
 	up_read(&zram->init_lock);
 	return ret;
+}
+
+/*
+ * Samsung PPR prefetch restores a backing allocation to zsmalloc without
+ * faulting pages into the target mm. Here the packing unit is one block.
+ * Pin both the device metadata and block before dropping the slot lock.
+ */
+struct zram_prefetch {
+	struct work_struct work;
+	struct zram *zram;
+	unsigned long block;
+	u32 index;
+	bool raw;
+};
+
+static bool zram_restore_record(struct zram_prefetch *req, u32 index,
+				unsigned int location, const void *src,
+				unsigned int size)
+{
+	struct zram *zram = req->zram;
+	struct zram_meta *meta = zram->meta;
+	unsigned long handle, pages, limit;
+	void *dst;
+
+	if (index >= zram->disksize >> PAGE_SHIFT)
+		return false;
+
+	/* Never reclaim to satisfy a speculative read. */
+	handle = zs_malloc(meta->mem_pool, size,
+			   GFP_NOWAIT | __GFP_HIGHMEM | __GFP_MOVABLE | __GFP_NOWARN);
+	if (!handle)
+		return false;
+
+	pages = zs_get_total_pages(meta->mem_pool);
+	update_used_max(zram, pages);
+	limit = READ_ONCE(zram->limit_pages);
+	if (limit && pages > limit)
+		goto discard;
+
+	dst = zs_map_object(meta->mem_pool, handle, ZS_MM_WO);
+	memcpy(dst, src, size);
+	zs_unmap_object(meta->mem_pool, handle);
+
+	/* A fault, free or rewrite may have overtaken this read. The block
+	 * cannot be reused while the request owns its reference.
+	 */
+	zram_slot_lock(meta, index);
+	if (!zram_test_flag(meta, index, ZRAM_WB) ||
+	    !zram_test_flag(meta, index, ZRAM_WB_PPR) ||
+	    zram_test_flag(meta, index, ZRAM_WB_EXPIRE) ||
+	    zram_get_element(meta, index) != req->block ||
+	    zram_get_obj_size(meta, index) != location) {
+		zram_slot_unlock(meta, index);
+		goto discard;
+	}
+	zram_free_page(zram, index);
+	zram_set_handle(meta, index, handle);
+	zram_set_obj_size(meta, index, size);
+	zram_lru_add(meta, index);
+	atomic64_add(size, &zram->stats.compr_data_size);
+	atomic64_inc(&zram->stats.pages_stored);
+	zram_slot_unlock(meta, index);
+	return true;
+
+discard:
+	zs_free(meta->mem_pool, handle);
+	return false;
+}
+
+static unsigned int zram_restore_block(struct zram_prefetch *req, const void *src)
+{
+	struct zram_wb_header header;
+	unsigned int offset = 0, restored = 0;
+	unsigned int i;
+
+	if (req->raw)
+		return zram_restore_record(req, req->index, 0, src, PAGE_SIZE);
+
+	for (i = 0; i < ZRAM_WB_MAX_OBJECTS; i++) {
+		unsigned int index, size, location;
+
+		if (offset > PAGE_SIZE - sizeof(header))
+			break;
+		memcpy(&header, src + offset, sizeof(header));
+		index = le32_to_cpu(header.index);
+		size = le32_to_cpu(header.size);
+		if (index == U32_MAX || !size ||
+		    size > PAGE_SIZE - offset - sizeof(header))
+			break;
+
+		location = (offset << ZRAM_LOGICAL_BLOCK_SHIFT) | size;
+		offset += sizeof(header);
+		if (zram_restore_record(req, index, location, src + offset, size))
+			restored++;
+		offset += size;
+	}
+	return restored;
+}
+
+static void zram_prefetch_work(struct work_struct *work)
+{
+	struct zram_prefetch *req = container_of(work, struct zram_prefetch, work);
+	struct zram *zram = req->zram;
+	struct zram_backing *backing = zram->backing;
+	unsigned int restored = 0;
+	unsigned long flags;
+	struct bio_vec bvec;
+	struct bio bio;
+	struct page *page;
+
+	page = alloc_page(GFP_NOWAIT | __GFP_NOWARN);
+	if (!page)
+		goto out;
+
+	bio_init(&bio);
+	bio.bi_io_vec = &bvec;
+	bio.bi_max_vecs = 1;
+	bio.bi_bdev = backing->bdev;
+	bio.bi_iter.bi_sector = (sector_t)req->block << SECTORS_PER_PAGE_SHIFT;
+	bio_set_op_attrs(&bio, REQ_OP_READ, 0);
+	if (bio_add_page(&bio, page, PAGE_SIZE, 0) == PAGE_SIZE) {
+		spin_lock_irqsave(&backing->lock, flags);
+		backing->stats.reads++;
+		backing->stats.ppr_reads++;
+		spin_unlock_irqrestore(&backing->lock, flags);
+		if (!submit_bio_wait(&bio))
+			restored = zram_restore_block(req, page_address(page));
+	}
+	__free_page(page);
+out:
+	spin_lock_irqsave(&backing->lock, flags);
+	backing->stats.objreads += restored;
+	__clear_bit(req->block, backing->prefetching);
+	zram_backing_put_locked(backing, req->block, true);
+	spin_unlock_irqrestore(&backing->lock, flags);
+	kfree(req);
+	zram_meta_put(zram);
+}
+
+/* Called with the target PTE and swap map locked. No I/O or waiting here. */
+static void zram_swap_prefetch(struct block_device *bdev, unsigned long index)
+{
+	struct zram *zram = bdev->bd_disk->private_data;
+	struct zram_prefetch *req;
+	struct zram_backing *backing;
+	struct zram_meta *meta;
+	unsigned long flags, block;
+
+	if (!zram_meta_get(zram))
+		return;
+
+	meta = zram->meta;
+	backing = zram->backing;
+	if (!backing || index >= zram->disksize >> PAGE_SHIFT ||
+	    !bit_spin_trylock(ZRAM_ACCESS, &meta->table[index].flags))
+		goto put;
+
+	if (!zram_test_flag(meta, index, ZRAM_WB) ||
+	    !zram_test_flag(meta, index, ZRAM_WB_PPR) ||
+	    zram_test_flag(meta, index, ZRAM_WB_EXPIRE))
+		goto unlock;
+
+	block = zram_get_element(meta, index);
+	req = kmalloc(sizeof(*req), GFP_NOWAIT | __GFP_NOWARN);
+	if (!req)
+		goto unlock;
+
+	spin_lock_irqsave(&backing->lock, flags);
+	if (__test_and_set_bit(block, backing->prefetching)) {
+		spin_unlock_irqrestore(&backing->lock, flags);
+		kfree(req);
+		goto unlock;
+	}
+	backing->refs[block]++;
+	spin_unlock_irqrestore(&backing->lock, flags);
+
+	req->zram = zram;
+	req->index = index;
+	req->block = block;
+	req->raw = !zram_get_obj_size(meta, index);
+	zram_slot_unlock(meta, index);
+	INIT_WORK(&req->work, zram_prefetch_work);
+	queue_work(backing->prefetch_wq, &req->work);
+	return;
+unlock:
+	zram_slot_unlock(meta, index);
+put:
+	zram_meta_put(zram);
 }
 
 /* smaps calls us under both the PTE and swap-map locks. */
@@ -2983,6 +3189,7 @@ static const struct block_device_operations zram_devops = {
 #if defined(CONFIG_PROCESS_RECLAIM) && defined(CONFIG_ZRAM_WRITEBACK)
 	.swap_slot_backed = zram_swap_slot_backed,
 	.swap_writeback = zram_swap_writeback,
+	.swap_prefetch = zram_swap_prefetch,
 #endif
 	.rw_page = zram_rw_page,
 	.owner = THIS_MODULE

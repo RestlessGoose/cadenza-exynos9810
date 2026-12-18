@@ -1752,6 +1752,7 @@ struct block_device_operations {
 #ifdef CONFIG_PROCESS_RECLAIM
 	/* Backed query is atomic. Writeback receives pinned swap entries. */
 	bool (*swap_slot_backed)(struct block_device *, unsigned long);
+	void (*swap_prefetch)(struct block_device *, unsigned long);
 	int (*swap_writeback)(struct block_device *,
 			      const struct swap_reclaim_entry *, unsigned int);
 #endif
