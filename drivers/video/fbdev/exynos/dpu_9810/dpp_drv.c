@@ -487,47 +487,13 @@ static int dpp_check_addr(struct dpp_device *dpp, struct dpp_params_info *p)
 	return 0;
 }
 
-static int dpp_check_format(struct dpp_device *dpp, struct dpp_params_info *p)
+static bool dpp_supports_format(unsigned int id, u32 format)
 {
-	if ((dpp->id != IDMA_VGF1) && (p->rot > DPP_ROT_180)) {
-		dpp_err("Not support rotation in DPP%d - VGRF only!\n",
-				p->rot);
-		return -EINVAL;
-	}
+	if ((id == IDMA_G0 || id == IDMA_G1) &&
+	    format >= DECON_PIXEL_FORMAT_NV16)
+		return false;
 
-	if ((dpp->id != IDMA_VGF1) && (p->hdr > DPP_HDR_OFF)) {
-		dpp_err("Not support hdr in DPP%d - VGRF only!\n",
-				dpp->id);
-		return -EINVAL;
-	}
-
-	if ((p->hdr < DPP_HDR_OFF) || (p->hdr > DPP_HDR_HLG)) {
-		dpp_err("Unsupported HDR standard in DPP%d, HDR std(%d)\n",
-				dpp->id, p->hdr);
-		return -EINVAL;
-	}
-
-	if ((dpp->id == IDMA_G0 || dpp->id == IDMA_G1) &&
-			(p->format >= DECON_PIXEL_FORMAT_NV16)) {
-		dpp_err("Not support YUV format(%d) in DPP%d - VG & VGF only!\n",
-			p->format, dpp->id);
-		return -EINVAL;
-	}
-
-	if (dpp->id != IDMA_VGF0 && dpp->id != IDMA_VGF1) {
-		if (p->is_comp) {
-			dpp_err("Not support AFBC decoding in DPP%d - VGF only!\n",
-				dpp->id);
-			return -EINVAL;
-		}
-
-		if (p->is_scale) {
-			dpp_err("Not support SCALING in DPP%d - VGF only!\n", dpp->id);
-			return -EINVAL;
-		}
-	}
-
-	switch (p->format) {
+	switch (format) {
 	case DECON_PIXEL_FORMAT_ARGB_8888:
 	case DECON_PIXEL_FORMAT_ABGR_8888:
 	case DECON_PIXEL_FORMAT_RGBA_8888:
@@ -553,9 +519,93 @@ static int dpp_check_format(struct dpp_device *dpp, struct dpp_params_info *p)
 	case DECON_PIXEL_FORMAT_NV21M_P010:
 	case DECON_PIXEL_FORMAT_NV12M_S10B:
 	case DECON_PIXEL_FORMAT_NV21M_S10B:
-		break;
+		return true;
 	default:
-		dpp_err("Unsupported Format\n");
+		return false;
+	}
+}
+
+/* HWC derives YUV alignment and minimum crop sizes from the RGB limits. */
+u32 dpp_get_restriction(unsigned int id, struct dpp_restriction *res)
+{
+	bool scaler = id == IDMA_VGF0 || id == IDMA_VGF1;
+	u32 attr = BIT(DPP_ATTR_IDMA) | BIT(DPP_ATTR_DPP) | BIT(DPP_ATTR_FLIP);
+	u32 fmt;
+
+	if (IS_ENABLED(CONFIG_DECON_BLOCKING_MODE))
+		attr |= BIT(DPP_ATTR_BLOCK);
+	if (id != IDMA_G0 && id != IDMA_G1)
+		attr |= BIT(DPP_ATTR_CSC);
+	if (scaler)
+		attr |= BIT(DPP_ATTR_AFBC) | BIT(DPP_ATTR_SCALE);
+	if (id == IDMA_VGF1)
+		attr |= BIT(DPP_ATTR_ROT) | BIT(DPP_ATTR_HDR);
+
+	*res = (struct dpp_restriction) {
+		.src_f_w = { SRC_WIDTH_MIN, SRC_WIDTH_MAX, SRC_SIZE_MULTIPLE },
+		.src_f_h = { SRC_HEIGHT_MIN, SRC_HEIGHT_MAX, SRC_SIZE_MULTIPLE },
+		.src_w = { IMG_WIDTH_MIN, IMG_WIDTH_MAX, IMG_SIZE_MULTIPLE },
+		.src_h = { IMG_HEIGHT_MIN, IMG_HEIGHT_MAX, IMG_SIZE_MULTIPLE },
+		.src_x_align = SRC_OFFSET_MULTIPLE,
+		.src_y_align = SRC_OFFSET_MULTIPLE,
+		.dst_f_w = { DST_SIZE_WIDTH_MIN, DST_SIZE_WIDTH_MAX, DST_SIZE_MULTIPLE },
+		.dst_f_h = { DST_SIZE_HEIGHT_MIN, DST_SIZE_HEIGHT_MAX, DST_SIZE_MULTIPLE },
+		.dst_w = { SCALED_WIDTH_MIN, SCALED_WIDTH_MAX, SCALED_SIZE_MULTIPLE },
+		.dst_h = { SCALED_HEIGHT_MIN, SCALED_HEIGHT_MAX, SCALED_SIZE_MULTIPLE },
+		.dst_x_align = DST_OFFSET_MULTIPLE,
+		.dst_y_align = DST_OFFSET_MULTIPLE,
+		.blk_w = { BLK_WIDTH_MIN, BLK_WIDTH_MAX, BLK_SIZE_MULTIPLE },
+		.blk_h = { BLK_HEIGHT_MIN, BLK_HEIGHT_MAX, BLK_SIZE_MULTIPLE },
+		.blk_x_align = BLK_SIZE_MULTIPLE,
+		.blk_y_align = BLK_SIZE_MULTIPLE,
+		.src_h_rot_max = IMG_ROT_HEIGHT_MAX,
+		.scale_down = scaler ? 2 : 1,
+		.scale_up = scaler ? 8 : 1,
+	};
+
+	BUILD_BUG_ON(DECON_PIXEL_FORMAT_MAX > DPP_MAX_FORMATS);
+	for (fmt = 0; fmt < DECON_PIXEL_FORMAT_MAX; fmt++)
+		if (dpp_supports_format(id, dpu_translate_fmt_to_dpp(fmt)))
+			res->format[res->format_cnt++] = fmt;
+
+	return attr;
+}
+
+static int dpp_check_format(struct dpp_device *dpp, struct dpp_params_info *p)
+{
+	if ((dpp->id != IDMA_VGF1) && (p->rot > DPP_ROT_180)) {
+		dpp_err("Not support rotation in DPP%d - VGRF only!\n",
+				p->rot);
+		return -EINVAL;
+	}
+
+	if ((dpp->id != IDMA_VGF1) && (p->hdr > DPP_HDR_OFF)) {
+		dpp_err("Not support hdr in DPP%d - VGRF only!\n",
+				dpp->id);
+		return -EINVAL;
+	}
+
+	if ((p->hdr < DPP_HDR_OFF) || (p->hdr > DPP_HDR_HLG)) {
+		dpp_err("Unsupported HDR standard in DPP%d, HDR std(%d)\n",
+				dpp->id, p->hdr);
+		return -EINVAL;
+	}
+
+	if (dpp->id != IDMA_VGF0 && dpp->id != IDMA_VGF1) {
+		if (p->is_comp) {
+			dpp_err("Not support AFBC decoding in DPP%d - VGF only!\n",
+				dpp->id);
+			return -EINVAL;
+		}
+
+		if (p->is_scale) {
+			dpp_err("Not support SCALING in DPP%d - VGF only!\n", dpp->id);
+			return -EINVAL;
+		}
+	}
+
+	if (!dpp_supports_format(dpp->id, p->format)) {
+		dpp_err("Unsupported format %d in DPP%d\n", p->format, dpp->id);
 		return -EINVAL;
 	}
 
