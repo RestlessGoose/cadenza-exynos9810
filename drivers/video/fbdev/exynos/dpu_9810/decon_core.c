@@ -3234,17 +3234,32 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 			break;
 		}
 
-		if (pwr_mode == DISP_PWR_DOZE ||
-			pwr_mode == DISP_PWR_DOZE_SUSPEND) {
+		switch (pwr_mode) {
+		case DISP_PWR_DOZE:
+		case DISP_PWR_DOZE_SUSPEND:
 			ret = decon_update_pwr_state(decon, pwr_mode);
-			if (ret < 0) {
+			if (ret < 0)
 				decon_err("DECON:ERR:%s:decon%d failed to set doze %d (ret %d)\n",
-						__func__, decon->id, pwr_mode, ret);
+					  __func__, decon->id, pwr_mode, ret);
+			break;
+		case DISP_PWR_OFF:
+		case DISP_PWR_NORMAL:
+			/*
+			 * Primary HWC sends these after FBIOBLANK. Confirm
+			 * the transition without replaying a stale request
+			 * over a newer blank, doze or secure display state.
+			 */
+			if (decon->id || decon->dt.out_type != DECON_OUT_DSI) {
+				ret = -EINVAL;
 				break;
 			}
-		} else {
-			decon_warn("DECON:WARN:%s:decon%d invalid pwr_state %d\n",
-					__func__, decon->id, pwr_mode);
+			mutex_lock(&decon->lock);
+			if (decon->state != decon_pwr_state[pwr_mode].state)
+				ret = -EBUSY;
+			mutex_unlock(&decon->lock);
+			break;
+		default:
+			ret = -EINVAL;
 		}
 		break;
 #endif
