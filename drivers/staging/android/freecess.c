@@ -11,6 +11,7 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/netlink.h>
+#include <linux/notifier.h>
 #include <linux/skbuff.h>
 #include <linux/freecess.h>
 #include <linux/freezer.h>
@@ -116,6 +117,30 @@ static struct freecess_peer freecess_peer_get(int mod)
 	spin_unlock_irqrestore(&peer_lock, flags);
 	return peer;
 }
+
+/* A restarted system_server must negotiate again before receiving reports. */
+static int freecess_release(struct notifier_block *nb, unsigned long event,
+			    void *ptr)
+{
+	const struct netlink_notify *notify = ptr;
+	unsigned long flags;
+	int mod;
+
+	if (event != NETLINK_URELEASE || notify->protocol != NETLINK_KFREECESS ||
+	    notify->net != &init_net)
+		return NOTIFY_DONE;
+
+	spin_lock_irqsave(&peer_lock, flags);
+	for (mod = 1; mod < MOD_END; mod++)
+		if (peers[mod].portid == notify->portid)
+			peers[mod] = (struct freecess_peer){};
+	spin_unlock_irqrestore(&peer_lock, flags);
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block freecess_notifier = {
+	.notifier_call = freecess_release,
+};
 
 static int freecess_decode(const struct nlmsghdr *nlh,
 			   struct kfreecess_msg_data *msg, u32 *version)
@@ -603,7 +628,7 @@ int unregister_kfreecess_hook(int mod)
 
 static int __init kfreecess_init(void)
 {
-	int ret = RET_ERR;
+	int ret;
 	struct proc_dir_entry *freecess_modstat_entry = NULL;
 	struct proc_dir_entry *freecess_window_stat_entry = NULL;
 	struct proc_dir_entry *pkg_modstat_entry = NULL;
@@ -611,10 +636,16 @@ static int __init kfreecess_init(void)
 	struct netlink_kernel_cfg cfg = {
 		.input = recv_handler,
 	};
+
+	ret = netlink_register_notifier(&freecess_notifier);
+	if (ret)
+		return ret;
+
 	kfreecess_mod_sock = netlink_kernel_create(&init_net, NETLINK_KFREECESS, &cfg);
 	if (!kfreecess_mod_sock) {
 		pr_err("%s: create kfreecess_mod_sock socket error!\n", __func__);
-		return ret;
+		netlink_unregister_notifier(&freecess_notifier);
+		return -ENOMEM;
 	}
 
 	freecess_rootdir = proc_mkdir("freecess", NULL);
@@ -653,8 +684,10 @@ static int __init kfreecess_init(void)
 
 static void __exit kfreecess_exit(void)
 {
+	atomic_set(&kfreecess_init_suc, 0);
 	if (kfreecess_mod_sock)
 		netlink_kernel_release(kfreecess_mod_sock);
+	netlink_unregister_notifier(&freecess_notifier);
 
 	if (freecess_rootdir) {
 		remove_proc_entry("windowstat", freecess_rootdir);
