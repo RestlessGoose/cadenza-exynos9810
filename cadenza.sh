@@ -11,12 +11,13 @@ readonly BUILD_OUTPUT=out
 stage=initialization
 scratch=
 publish_dir=
+batch_dir=
 
 usage() {
     cat <<'EOF'
 Usage: ./cadenza.sh
        ./cadenza.sh [--gcc | --clang [--lld|--llvm [--thinlto]]]
-                    [--device=crownlte|starlte|star2lte] [--region=INTL|KOR]
+                    [--all | --device=crownlte|starlte|star2lte [--region=INTL|KOR]]
                     [--selinux=enforcing|--selinux=permissive] [-c|--clean]
        ./cadenza.sh --help
 
@@ -24,7 +25,9 @@ With no arguments, an interactive terminal opens the build wizard. Pass
 at least one option to build unattended.
 
 Build a single boot image under Cadenza/Product. Defaults to crownlte INTL.
-Multi-device ZIPs and KernelSU Next are unavailable in this checkout.
+--all (or --device=ALL) builds one Universal ZIP for all six variants.
+Requires Go 1.22+, bsdiff and bspatch. KernelSU Next is unavailable.
+The ZIP replaces the full boot image. See scripts/cadenza-installer/README.md.
 Native EMS is the shipped scheduler policy.
 
 The default compiler is Samsung GCC. --clang uses Clang 23 with its integrated
@@ -33,11 +36,12 @@ links, or --llvm for the complete LLVM target toolchain. Add --thinlto to
 --clang --llvm for experimental ThinLTO. Set CADENZA_CLANG_BIN to override
 the Clang bin directory.
 
-All kernel builds use out/. Command-line builds
+Single targets use out/. Universal builds use separate target directories
+under out-universal/. Command-line builds
 keep the template's original permissive boot arguments unless --selinux is
 specified. The wizard defaults to enforcing. Existing build objects are
 preserved unless -c or --clean is explicitly selected. These options run
-Kbuild mrproper in out/ first. Other build directories are left alone.
+Kbuild mrproper in the selected output directories first.
 Set JOBS to override the number of parallel build jobs.
 EOF
 }
@@ -64,6 +68,9 @@ die() {
 cleanup() {
     if [[ -n $scratch ]]; then
         rm -rf -- "$scratch"
+    fi
+    if [[ -n $batch_dir ]]; then
+        rm -rf -- "$batch_dir"
     fi
     if [[ -n $publish_dir ]]; then
         rm -rf -- "$publish_dir"
@@ -248,6 +255,9 @@ configure() {
         fi
     else
         if [[ -n $(find "$out" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
+            if [[ $universal == true ]]; then
+                die "unrecognized or incompatible cache in $out. Rebuild with --clean"
+            fi
             log "Build inputs changed or state unrecognized; refreshing configuration without cleaning"
         fi
         generate_config
@@ -255,6 +265,13 @@ configure() {
 
     if legacy_output; then
         log "Warning: obsolete scheduler or workload-hotplug artifacts detected; preserving output as requested"
+    fi
+    if [[ $universal == true ]]; then
+        local board=${device%lte} code=100
+        [[ $region != KOR ]] || code=200
+        grep -Fxq "CONFIG_CAMERA_${board^^}=y" "$config" &&
+            grep -Fxq "CONFIG_WLAN_REGION_CODE=$code" "$config" ||
+            die "configuration does not match $artifact"
     fi
     local option
     if [[ $region == KOR ]]; then
@@ -305,6 +322,10 @@ configure() {
 
 compile() {
     stage=compilation
+    if [[ $universal == true ]]; then
+        # Kbuild can reuse this variant's objects. Require fresh final outputs.
+        rm -f -- "$image" "$out/arch/arm64/boot/dts/$DTB_TARGET"
+    fi
     log "Building Image and $DTB_TARGET with $jobs jobs"
     "${kmake[@]}" -j"$jobs" Image "$DTB_TARGET"
     [[ -s $image ]] || die "missing compiled Image: $image"
@@ -332,8 +353,12 @@ stage_image() {
             "$split/boot.img-cmdline" "$scratch/selected.dtb"
         dtb=$scratch/selected.dtb
     fi
+    local -a options=()
+    if [[ $universal == true ]]; then
+        options+=(--target "$artifact")
+    fi
     python3 "$boot_tool" pack-dtbh "$dtb" "$dtc" \
-        "$DTB_HW_REV_START" "$DTB_HW_REV_END" "$split/boot.img-dt"
+        "$DTB_HW_REV_START" "$DTB_HW_REV_END" "$split/boot.img-dt" "${options[@]}"
     cp -- "$image" "$split/boot.img-kernel"
 }
 
@@ -353,6 +378,11 @@ package_image() {
     fi
     python3 "$boot_tool" "${validation[@]}"
 
+    if [[ $universal == true ]]; then
+        cp -- "$candidate" "$batch_dir/$artifact.img"
+        return
+    fi
+
     stage=publishing
     local destination=$product/$version-$artifact.img
     publish_dir=$(mktemp -d "$product/.cadenza-publish.XXXXXXXX")
@@ -365,6 +395,7 @@ package_image() {
 }
 
 defaults() {
+    universal=false
     device=crownlte
     region=INTL
     selinux=template
@@ -378,11 +409,12 @@ defaults() {
 }
 
 parse_args() {
-    local option
+    local option single=false
     for option in "$@"; do
         case $option in
-            --device=crownlte|--device=starlte|--device=star2lte) device=${option#*=} ;;
-            --region=INTL|--region=KOR) region=${option#*=} ;;
+            --all|--device=ALL|--device=all) universal=true ;;
+            --device=crownlte|--device=starlte|--device=star2lte) single=true; device=${option#*=} ;;
+            --region=INTL|--region=KOR) single=true; region=${option#*=} ;;
             --gcc) use_gcc=true ;;
             --clang) use_clang=true ;;
             --lld) use_lld=true ;;
@@ -393,6 +425,7 @@ parse_args() {
             *) die "unknown option: $option (see --help)" ;;
         esac
     done
+    [[ $universal == false || $single == false ]] || die "--all cannot select a single device or region"
     [[ $use_gcc == false || $use_clang == false ]] || die "--gcc and --clang select different compilers"
     [[ $use_lld == false || $use_clang == true ]] || die "--lld requires --clang"
     [[ $use_llvm == false || $use_clang == true ]] || die "--llvm requires --clang"
@@ -464,24 +497,29 @@ wizard() {
     printf '%s\n' '  1) Galaxy S9 (starlte)' \
                    '  2) Galaxy S9+ (star2lte)' \
                    '  3) Galaxy Note9 (crownlte)' \
-                   '  4) All devices (ZIP) — unavailable'
+                   '  4) ALL / Universal ZIP (all six variants)'
     while true; do
         ask 'Select a device [1–4]:' '' '[1-4]' || return 1
         case $answer in
             1) device=starlte; break ;;
             2) device=star2lte; break ;;
             3) device=crownlte; break ;;
-            4) printf 'This checkout lacks multi-device ZIP packaging.\n' ;;
+            4) universal=true; device=ALL; break ;;
         esac
     done
 
     heading "2 / 8  Region"
-    printf '%s\n' '  1) INTL (default)' '  2) KOR'
-    ask 'Select a region [1]:' 1 '[1-2]' || return 1
-    case $answer in
-        1) region=INTL ;;
-        2) region=KOR ;;
-    esac
+    if [[ $universal == true ]]; then
+        region='INTL + KOR'
+        printf '%s\n' "$region"
+    else
+        printf '%s\n' '  1) INTL (default)' '  2) KOR'
+        ask 'Select a region [1]:' 1 '[1-2]' || return 1
+        case $answer in
+            1) region=INTL ;;
+            2) region=KOR ;;
+        esac
+    fi
 
     heading "3 / 8  Compiler profile"
     printf '%s\n' '  1) Clang 23.0.1 (GNU linker and utilities)' \
@@ -526,6 +564,8 @@ wizard() {
     fi
 
     select_profile
+    local output=$BUILD_OUTPUT
+    [[ $universal == false ]] || output=out-universal
     heading "8 / 8  Build summary"
     printf '%-16s %s\n' \
         'Target' "$device ($region)" \
@@ -535,7 +575,7 @@ wizard() {
         'KernelSU Next' 'Off' \
         'Build' "$build_kind" \
         'Logs' "$logs" \
-        'Output' "$BUILD_OUTPUT/" \
+        'Output' "$output/" \
         'Scheduler' 'Native EMS'
     printf '%s\n' '----------------------------------------'
     ask 'Proceed with build? [Y/n]' y '[yYnN]' || return 1
@@ -561,9 +601,7 @@ build_with_log() {
     return "${statuses[1]}"
 }
 
-build() {
-    trap 'printf "Cadenza (%s): command failed at line %s\n" "$stage" "$LINENO" >&2' ERR
-    trap cleanup EXIT
+build_target() {
     log "Building $device $region with $profile ($selinux SELinux mode)"
     local clang_bin llvm=
     if [[ $use_clang == true ]]; then
@@ -571,9 +609,6 @@ build() {
         clang_bin=$(cd -- "$clang_path" && pwd -P) || die "invalid Clang bin directory: $clang_path"
         [[ $clang_bin != *[[:space:]:]* ]] || die "Clang path contains whitespace or colons"
     fi
-    aik=$root/Cadenza/AIK
-    template=$root/Cadenza/Template
-    product=$root/Cadenza/Product
     image=$out/arch/arm64/boot/Image
     boot_tool=$root/scripts/cadenza-boot.py
     if [[ $use_llvm == true ]]; then
@@ -583,9 +618,6 @@ build() {
         toolchain=$HOME/kernels/compiler/samsung-gcc49/toolchain/gcc-cfp/gcc-ibv-jopp/aarch64-linux-android-4.9/bin/aarch64-linux-android-
     fi
     jobs=${JOBS:-$(nproc)}
-    local build_date
-    build_date=$(date '+%F')
-    version=cadenza-R$CADENZA_REVISION-$build_date
     check_inputs
     mkdir -p -- "$out" "$product"
     local lock_fd
@@ -596,7 +628,7 @@ build() {
     unset MAKEFLAGS MFLAGS GNUMAKEFLAGS KBUILD_SRC KBUILD_EXTMOD KERNELRELEASE KCONFIG_ALLCONFIG
     # This tree uses the q sdcardfs sources. Kbuild derives the C macros
     # ANDROID_VERSION and ANDROID_MAJOR_VERSION from PLATFORM_VERSION.
-    kmake=(make O="$BUILD_OUTPUT" ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=13
+    kmake=(make O="${out#"$root/"}" ARCH=arm64 ANDROID_MAJOR_VERSION=q PLATFORM_VERSION=13
            CROSS_COMPILE="$toolchain" KCFLAGS="-I$root" HOSTCFLAGS="$HOST_FLAGS"
            KCONFIG_CONFIG=.config LOCALVERSION="-$version" LLVM="$llvm")
     if [[ $selinux != template ]]; then
@@ -623,6 +655,49 @@ build() {
     flock "$package_lock_fd"
     stage_image
     package_image
+    exec {package_lock_fd}<&-
+    exec {lock_fd}<&-
+    rm -rf -- "$scratch"
+    scratch=
+}
+
+build() {
+    trap 'printf "Cadenza (%s): command failed at line %s\n" "$stage" "$LINENO" >&2' ERR
+    trap cleanup EXIT
+    aik=$root/Cadenza/AIK
+    template=$root/Cadenza/Template
+    product=$root/Cadenza/Product
+    local build_date
+    build_date=$(date '+%F')
+    version=cadenza-R$CADENZA_REVISION-$build_date
+    if [[ $universal == false ]]; then
+        build_target
+        return
+    fi
+
+    stage="universal preflight"
+    local base=$root/out-universal tool lock_fd
+    local destination=$product/$version-universal.zip
+    for tool in go bsdiff bspatch; do
+        command -v "$tool" >/dev/null || die "missing universal build tool: $tool"
+    done
+    [[ ! -L $base && ! -L $root/Cadenza && ! -L $product ]] || die "unsafe output directory"
+    mkdir -p -- "$base" "$product"
+    exec {lock_fd}<"$base"
+    flock -n "$lock_fd" || die "another Universal build is running"
+    batch_dir=$(mktemp -d "$product/.cadenza-universal.XXXXXXXX")
+    for device in crownlte starlte star2lte; do
+        for region in INTL KOR; do
+            select_target
+            out=$base/$artifact
+            build_target
+        done
+    done
+    stage="universal ZIP"
+    python3 "$root/scripts/cadenza-installer/package.py" "$batch_dir" "$batch_dir/installer.zip"
+    mv -fT -- "$batch_dir/installer.zip" "$destination"
+    log "Universal ZIP: $destination"
+    sha256sum -- "$destination"
 }
 
 main() {
@@ -650,7 +725,11 @@ main() {
         parse_args "$@"
         select_profile
     fi
-    select_target
+    if [[ $universal == true ]]; then
+        artifact=universal
+    else
+        select_target
+    fi
     if [[ $save_log == true ]]; then
         build_with_log
     else

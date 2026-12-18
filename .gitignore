@@ -1,5 +1,6 @@
 # Kernel build output
 /out/
+/out-universal/
 /out-clang23/
 /out-clang23-lld/
 /out-clang23-llvm/

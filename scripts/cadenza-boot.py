@@ -41,9 +41,17 @@ def dtbh_payload(blob, revision):
     return blob[offset:offset + total]
 
 
-def check_dtb(data, dtc, revision):
+def check_dtb(data, dtc, revision, target=None):
     tree = subprocess.run([dtc, '-q', '-I', 'dtb', '-O', 'dts'], input=data,
                           capture_output=True, check=True).stdout.decode()
+    if target:
+        board, _, region = target.partition('-')
+        model = {'crownlte': 'Crown', 'starlte': 'Star', 'star2lte': 'Star2'}.get(board)
+        require(model and f'\tcompatible = "Samsung, {model} rev' in tree,
+                f'wrong board for {target}')
+        # The shared KOR overlay adds the FM interrupt pin on all three boards.
+        require(region in ('', 'kor') and ('\n\t\tfmradio-int {' in tree) == (region == 'kor'),
+                f'wrong DTB region for {target}')
     for name, expected in [('chip', CHIP), ('hw_rev', revision[0]), ('hw_rev_end', revision[1])]:
         match = re.search(r'^\tmodel_info-' + name + r' = <(0x[0-9a-f]+|[0-9]+)>;$', tree, re.M)
         require(match and int(match[1], 0) == expected, f'invalid model_info-{name} for {revision}')
@@ -64,7 +72,7 @@ def pack_dtbh(args):
     dtb = args.dtb.read_bytes()
     require(len(dtb) >= 40 and struct.unpack_from('>II', dtb) == (0xd00dfeed, len(dtb)),
             f'invalid FDT header in {args.dtb}')
-    check_dtb(dtb, args.dtc, revision)
+    check_dtb(dtb, args.dtc, revision, args.target)
     size = align(len(dtb))
     entry = DTBH_ENTRY.pack(CHIP, PLATFORM, SUBTYPE, *revision, PAGE_SIZE, size, 0x20)
     # The zero-filled Samsung header page includes the end-of-table marker.
@@ -129,6 +137,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     pack = commands.add_parser('pack-dtbh')
+    pack.add_argument('--target')
     pack.add_argument('dtb', type=Path)
     pack.add_argument('dtc', type=Path)
     pack.add_argument('hw_rev_start', type=int)
