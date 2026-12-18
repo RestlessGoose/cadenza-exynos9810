@@ -240,8 +240,8 @@ A modeled decrease does not establish physical energy savings.
 
 The second Stage 2A UI capture attributed all 4,417 `no_limits` results
 to crossed minima (2,116) and M3 legacy-row gaps (2,301).
-All seven combinations are covered by `python3 scripts/cadenza-ems-fixture.py`.
-The fixture uses rev 26 legacy costs and representative table OPPs at the
+Host validation covered all seven combinations.
+The fixture used rev 26 legacy costs and representative table OPPs at the
 observed bounds. On hardware, verify the copied OPPs in debugfs.
 `ems:ems_shadow_limits` now records the first required group that
 blocked evaluation, the CPU sampled in that group, both raw policy and

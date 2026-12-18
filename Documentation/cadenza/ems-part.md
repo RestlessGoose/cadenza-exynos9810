@@ -90,9 +90,7 @@ cycle, the returning CPU should build a fresh history. The same
 capacity and QoS limits should remain visible in CPUFreq before and after.
 No changes to the platform's CPU availability controls are required.
 
-Host validation runs with
-`python3 -B scripts/cadenza-ems-part-fixture.py` and
-`python3 -B scripts/cadenza-ems-fixture.py`. The PART fixture uses actual
+Host validation covered both PART and EMS. The PART fixture used actual
 history, demand, lifecycle and split-to-legacy conversion code, with
 injected time and simulated scheduler state. Full linking and device
 behavior require a hardware build and boot.

@@ -24,7 +24,7 @@ ULPMark columns all use the original housekeeping subtraction.
 | M3 2314 | 16118.2 | 2360.4 | 770.2 | 1590.2 |
 | M3 2704 | 19030.7 | 3895.6 | 1093.2 | 2802.4 |
 
-See [the 28-OPP derived CSV](ems-freqbench-derived.csv) for unrounded values,
+The 28-OPP table at `d936c1451995` records unrounded values,
 sample counts, mean/median, sample SD, extremes, percentiles, drift, fit and
 validity status. At comparable CoreMark throughput the A55 1794 point is
 0.49% faster than M3 962 and draws about 89.5 mW less whole-device power in
@@ -36,16 +36,8 @@ board state and test harness.
 
 ## Reproduction and provenance
 
-Run from the repository root with Python 3.8 or later. Standard output is CSV
-and standard error contains the run-level checks. Inputs are read-only.
-
-```bash
-python3 -B scripts/cadenza-freqbench.py ./fb3 > /tmp/ems-freqbench-derived.csv
-python3 -B scripts/cadenza-freqbench.py ./fb3 --scenarios > /tmp/ems-freqbench-scenarios.csv
-cmp /tmp/ems-freqbench-derived.csv Documentation/cadenza/ems-freqbench-derived.csv
-cmp /tmp/ems-freqbench-scenarios.csv Documentation/cadenza/ems-freqbench-scenarios.csv
-python3 -B scripts/cadenza-ems-fixture.py
-```
+The host analysis at `d936c1451995` used Python 3.8 or later to read
+the original `fb3` capture and generate the derived and scenario tables.
 
 The analyzed `results.json` SHA-256 is
 `bd2f06cca4e133c06692cc65c86e52cda1e6aaf9b29e1fb917e241720fdb8d77`.
@@ -242,7 +234,7 @@ profiles for any scale experiment so history does not cross scales.
 
 ## Offline scoring and interpretation
 
-[The scenario CSV](ems-freqbench-scenarios.csv) exercises 18 deterministic
+The scenario analysis covers 18 deterministic
 snapshots with four model variants. CPU numbers identify positions in the
 fixture. A dash in the background vector marks an offline CPU. The fixtures
 supply CFS loads after accounting-source subtraction, all online CPUs

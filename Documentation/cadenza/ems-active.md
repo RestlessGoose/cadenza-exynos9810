@@ -173,6 +173,5 @@ Repeat a brief workload and confirm rollback without reboot. Use
 affinity-restricted workloads, normal hotplug with offline siblings,
 and thermal/QoS stress before longer active testing.
 
-Run `python3 scripts/cadenza-ems-fixture.py` on the host for the
-existing energy cases and dispatcher control-flow checks. These fixtures
-do not establish hardware placement or wakeup latency.
+Host validation covered the energy cases and dispatcher control flow.
+These checks do not establish hardware placement or wakeup latency.

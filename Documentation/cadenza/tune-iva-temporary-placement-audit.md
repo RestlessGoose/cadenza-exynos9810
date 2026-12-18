@@ -263,7 +263,7 @@ on failed revalidation, original same-tier winners, sync wake handoff,
 and active ontime/misfit after an eligible exception. Check by source that
 the selector never writes QoS nor mutates votes. These fixtures would
 cover decision logic, with actual latency and interleavings still requiring
-hardware evaluation. [Placement fixture](../../scripts/cadenza-ems-placement-fixture.c.in) · [Native fixture](../../scripts/cadenza-ems-native-fixture.c) · [Ownership fixture directory](../../scripts/tune-ib-validation)
+hardware evaluation. The placement, native and ownership fixtures are available at `d936c1451995`.
 
 **Recommendation.** Do not turn on demand-aware placement yet. The capture
 confirms heavy use of the temporary branch, but it does not identify a

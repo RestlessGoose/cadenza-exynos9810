@@ -271,15 +271,14 @@ adb shell 'su -c "echo 0 > /sys/kernel/tracing/instances/ems_stage3c/tracing_on"
 active_trace=$(mktemp /tmp/ems-stage3c-active.XXXXXX)
 adb exec-out 'su -c "cat /sys/kernel/tracing/instances/ems_stage3c/trace"' > "$active_trace"
 adb shell 'su -c "cat /sys/kernel/tracing/instances/ems_stage3c/per_cpu/cpu*/stats"'
-python3 -B scripts/cadenza-ems-balance-trace.py "$ehmp_trace" "$active_trace"
 adb shell 'su -c "echo NO_EMS_BALANCE_SHADOW > /sys/kernel/debug/sched_features;
     echo NO_EMS_ACTIVE > /sys/kernel/debug/sched_features;
     rmdir /sys/kernel/tracing/instances/ems_stage3c"'
 ```
 
 Restore the original wake feature setting after teardown if it was
-initially on. The analyzer reports initiation/queue and stopper
-histograms. Without `sched_migrate_task`, unmatched Stage 3B rows are
+initially on. Compare initiation, queue and stopper histograms from
+both captures. Without `sched_migrate_task`, unmatched Stage 3B rows are
 expected; use its trace fields for classification, or capture migration
 records in the focused validation pass. Compare workload-matched runs
 with mixed runnable A55 contention, same-group affinity, a saturated
@@ -293,9 +292,9 @@ advertised as an executed task move.
 
 ## Validation scope
 
-`python3 -B scripts/cadenza-ems-fixture.py` runs the prior energy,
-wakeup and stopper coverage fixtures and exercises the real Cadenza
-generic and eHMP initiation predicates with modeled inputs. It checks
+Host validation covered the prior energy, wakeup and stopper cases
+and exercised the Cadenza generic and eHMP initiation predicates
+with modeled inputs. The fixture checks
 reason precedence, domain levels, low/high demand, capacity caps and
 reservations, same-group and upward routes, and strict forward-progress
 retry. A bounded matrix compares the new admission result to the old

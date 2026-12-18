@@ -50,8 +50,8 @@ occupancy. Inbound driver and thermal constraints can still cap transitions.
 Each cell gives the recurrence-only OPP / final requested OPP in MHz for
 the indicated windows. A dash denotes zero contribution from the
 recurrence. Idle gaps and windows omitted for readability are described
-below. Full output can be reproduced with
-`ESG_TIMELINES=1 python3 scripts/energy-step-validation/run-selection-fixture.py`.
+below. The original selection fixture at `d936c1451995` generated
+the full output with `ESG_TIMELINES=1`.
 
 | Domain | Divisor | Burst W1, W4 | Alternating W1, W7 | Moderate W2, W7 | Limited W3–W7 |
 | --- | ---: | --- | --- | --- | --- |

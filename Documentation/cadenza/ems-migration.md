@@ -214,8 +214,8 @@ patterns before proposing a change to active balancing.
 
 ## Host validation scope
 
-Run `python3 -B scripts/cadenza-ems-fixture.py` for the existing OPP and
-wakeup dispatch fixtures and the added queued-state, affinity, hotplug,
+Host validation covered the existing OPP and wakeup dispatch fixtures
+and the added queued-state, affinity, hotplug,
 domain, capacity and advisory-overutilization cases. The fixture also
 checks the placement of the hook after the existing migration gate.
 Throttling and wakeup interactions in a live stopper are hardware

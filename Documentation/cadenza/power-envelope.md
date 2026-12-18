@@ -179,8 +179,7 @@ platform regression appears, save kernel and Android logs where possible
 and restore the saved known-good native EMS image through the usual
 recovery or download workflow.
 
-Run `python3 -B scripts/cadenza-pe1-fixture.py` and
-`python3 -B scripts/cadenza-ems-fixture.py` from the repository root.
+Host validation covered the PE and EMS cases.
 The PE fixtures use the actual provider and backend helpers with fake
 CAL, CPUFreq, CPUHP and QoS interfaces. They cover boot deferral and
 reconciliation, competing limits, manual mode, suspend, safety

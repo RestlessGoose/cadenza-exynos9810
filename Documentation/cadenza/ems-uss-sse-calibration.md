@@ -222,16 +222,11 @@ by these captures. Mixed-class arithmetic is validated offline.
 Mixed-class and multicore *power predictions* remain conditional on an
 unmeasured decomposition.
 
-## Reproduce and validate
+## Calibration provenance
 
-Run from the repository root using Python 3.8 or later and the original
-capture directories. The utility reads inputs and writes CSV to stdout.
-
-```sh
-python3 -B scripts/cadenza-uss-sse-calibrate.py \
-    --full fb64-32 --a55 fb-diag3 > /tmp/ems-uss-sse-calibration.csv
-cmp /tmp/ems-uss-sse-calibration.csv Documentation/cadenza/ems-uss-sse-calibration.csv
-```
+The calibration utility and generated table are available in revision
+`d936c1451995`. The inputs were the full `fb64-32` capture and the
+A55 `fb-diag3` capture.
 
 `fb64-32/results.json` SHA-256
 `dc306cb693c08d40dc3a78fb59e2123e0ba4fe78cca11dc225b6ba5cfb3aa7c7`.

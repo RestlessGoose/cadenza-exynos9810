@@ -67,11 +67,7 @@ Arm64 Clang 23.0.1 with LLVM integrated assembly and `-flto=thin` compiled nine 
 
 ## Planned hardware checkpoint
 
-Run the existing collector for named workload boundaries and redirect output to the host. Capture both kernel versions with matched thermal state, display mode and workload. Use an already available privileged ADB shell for protected files. The script reads existing nodes and enables no instrumentation.
-
-```sh
-adb shell 'su -c "sh -s baseline"' < scripts/cadenza-perf-i-collect.sh > baseline.txt
-```
+Record snapshots at named workload boundaries and save the output on the host. Match thermal state, display mode and workload across both kernel versions. Use an already available privileged ADB shell for protected files and read existing nodes without enabling instrumentation.
 
 - Compare `available_frequencies`, CAL readback, `time_in_state` deltas and DM constraints after cold boot, after the boot vote expires, at screen-off idle and after suspend/resume. Track PM QoS request origins, changes in the MIF-to-INT rows, and any MIF ACPM failures in the kernel log. Software residency estimates reflect AP devfreq accounting. Compare with live CAL and firmware evidence for autonomous changes.
 - Compare a memory-latency workload, a sustained streaming bandwidth workload and an ALU-heavy workload at comparable CPU OPPs. Record CPU OPP, achieved bandwidth, latency distribution and time to the first MIF escalation. This distinguishes demand-led changes from CPU-OPP coupling.

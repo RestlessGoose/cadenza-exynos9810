@@ -209,7 +209,7 @@ The estimate and SchedTune ABI are deferred in Phase XIII-B.
 
 ## Validation scope
 
-`python3 -B scripts/cadenza-ems-fixture.py` runs the existing EMS
+Host validation covered the existing EMS
 fixtures and the Phase XI class fixture. The latter compiles the actual
 class PELT helpers, model validation, and energy estimator. It checks
 pure and mixed histories, exec ageing, migration transfer and exit

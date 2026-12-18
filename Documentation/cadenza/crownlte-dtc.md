@@ -24,12 +24,7 @@ TUNE-IIb restored the original `/argos/boot_device@1` through
 rev26 DTB. The names add nine expected `unit_address_vs_reg` diagnostics
 when that check is enabled. A before/after compiled-tree comparison
 verified that the correction preserves the full table data and child
-order. Run the ABI check on the current artifact with:
-
-```sh
-python3 scripts/tune-iib-validation/check-argos-dtb.py \
-    out/arch/arm64/boot/dts/samsung/exynos9810-crownlte_eur_open_26.dtb
-```
+order.
 
 Baseline `b7f9d398103e` has 128 DTC warnings on each supported
 crownlte revision. The eight matching Samsung N960F EUR QQ OSRC
@@ -37,7 +32,7 @@ warning logs are identical to Cadenza's baseline logs. Samsung N770F
 EUR 13 OSRC has a different board tree, `exynos9810.dts`. Its 81
 warnings include 77 matching baseline node/category keys. None of
 the 128 crownlte warnings are new relative to the matching N960F
-source. The [warning inventory](crownlte-dtc-warnings.tsv) lists
+source. The historical warning inventory at `d936c1451995` lists
 each unique warning, matching OSRC warnings and its disposition.
 The source-line column gives locations in the baseline
 `arch/arm64/boot/dts/exynos/exynos9810-crownlte_eur_open_<rev>.dts`

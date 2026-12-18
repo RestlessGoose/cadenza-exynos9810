@@ -9,12 +9,8 @@ destination assessment, see the [Stage 3C procedure](ems-domain-pressure.md#comb
 
 ## Captures and independent verification
 
-```sh
-python3 -B scripts/cadenza-ems-balance-trace.py \
-    ems-balance-ehmp.txt ems-balance-active.txt
-```
-
-The host reader streams the unmodified ftrace captures. It checks each
+The host reader streamed the unmodified ftrace captures
+`ems-balance-ehmp.txt` and `ems-balance-active.txt`. It checked each
 observation against the next `sched_migrate_task` record on the same
 trace CPU, using PID, original CPU and destination CPU. All 7,650
 retained observations matched. This establishes execution at
@@ -235,7 +231,7 @@ Neither field is a policy verdict.
 
 ## Host validation
 
-`python3 -B scripts/cadenza-ems-fixture.py` runs the existing EMS
+Host validation covered the EMS
 energy and wakeup dispatch checks and the Stage 3B coverage checks.
 The latter exercise idle history, busy coverage, caps, RT/DL
 reservation, stale destinations, source pressure, equality and

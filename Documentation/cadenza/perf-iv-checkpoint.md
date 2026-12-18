@@ -44,11 +44,11 @@ The pending EXT4 fix at `d5a5ac472149` is an ancestor of this review and the com
 
 Use a host terminal with ADB connected to the selected Note9, the existing root-capable ADB or device shell, and the same Android NDK used by the EXT4 validator. If several devices are connected, set `ANDROID_SERIAL` to select the Note9. Supply the exact release from the build artifact and a fresh host results path. Keep the build commit with the artifact because the kernel release string alone may be reused.
 
-```sh
-scripts/cadenza-hardware-checkpoint.sh '<expected uname -r>' ./perf-iv-checkpoint
-```
+The checkpoint and daily collection scripts used for this procedure are
+available in revision `d936c1451995`. Use that revision for the original
+host tooling and its filesystem harness.
 
-The command checks boot completion and kernel release, records the boot ID and takes a quiet baseline. Follow the two prompts to use the UI and open a small local file, then screen off while unplugged, wake and reconnect if needed. Give normal autosuspend time to occur. The host script waits for input without contacting the device during screen-off. The final step runs only the EXT4 ABI test on its isolated loop image, with at least 256 MiB free under `/data/local/tmp`. It removes the staged executables and the ABI harness manages its own scratch image and on-device result log. A skipped AArch32 test fails the gate.
+The checkpoint script checks boot completion and kernel release, records the boot ID and takes a quiet baseline. Follow the two prompts to use the UI and open a small local file, then screen off while unplugged, wake and reconnect if needed. Give normal autosuspend time to occur. The host script waits for input without contacting the device during screen-off. The final step runs only the EXT4 ABI test on its isolated loop image, with at least 256 MiB free under `/data/local/tmp`. It removes the staged executables and the ABI harness manages its own scratch image and on-device result log. A skipped AArch32 test fails the gate.
 
 Review:
 
@@ -61,12 +61,7 @@ Review:
 
 Collect at the boundaries of normal use. Keep the screen, charging, network and workload behavior ordinary during the interval. The script reads the device, uses no background sampling, and leaves batterystats and debugfs mount state alone.
 
-```sh
-umask 077
-scripts/cadenza-daily-stats.sh before > daily-before.txt
-# Use the phone normally.
-scripts/cadenza-daily-stats.sh after > daily-after.txt
-```
+Save private snapshots before and after the interval with `umask 077`.
 
 | Field | Interpretation |
 | --- | --- |

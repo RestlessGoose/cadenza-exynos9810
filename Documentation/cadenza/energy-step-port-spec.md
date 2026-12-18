@@ -81,7 +81,7 @@ The development defconfig disabled the optional physical-core envelope in `edbdc
 
 ## Validation and acceptance
 
-Create permanent source-extracted fixtures in `scripts/energy-step-validation/`. Exercise the actual kernel functions under GCC and Clang ASan/UBSan with deterministic time, policy limits, hardware outcomes and scheduler samples. Keep exact normal donor vectors and explicit vectors for adaptations.
+Exercise the actual kernel functions under GCC and Clang ASan/UBSan with deterministic time, policy limits, hardware outcomes and scheduler samples. Keep exact normal donor vectors and explicit vectors for adaptations.
 
 - **Selection/model.** Validate both class calibrations and policy maps. Cover unordered, duplicate, missing and flat power rows, one-row and step-zero cases, exact rounding, unequal frequency spacing, large intermediates, floor/cap conflicts and capped current rates. Fixture the compatibility scalar choice and native/compat/mixed demand. Prove 2704000 is excluded and a sustained admissible 2314000 request has no time-based cutout.
 - **PART and estimation.** Cover partial and completed 8 ms windows, ten-window alias, long idle/busy gaps, startup, prior history slot selection, reset/epoch, same-history invalidation, patient thresholds and coherent concurrent publication. Check that update/model/limit events cannot double-step. Cover UTIL_EST dominance, signed SchedTune applied once, I/O doubling/reset/decay, no-work leading to a downscale, deadline demands and separate vendor frequency votes.
