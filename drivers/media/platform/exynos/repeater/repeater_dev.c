@@ -362,47 +362,45 @@ void encoding_work_handler(struct work_struct *work)
 int repeater_ioctl_map_buf(
 	struct repeater_context *ctx, struct repeater_info *info)
 {
-	int ret = 0;
+	struct dma_buf *bufs[MAX_SHARED_BUF_NUM];
 	unsigned long flags;
-	int i = 0;
+	int i, ret;
 
-	print_repeater_debug(RPT_INT_INFO, "%s++\n", __func__);
+	if (info->buffer_count <= 0)
+		return -EINVAL;
+	if (info->buffer_count > MAX_SHARED_BUF_NUM)
+		info->buffer_count = MAX_SHARED_BUF_NUM;
+	if (info->fps != 30 && info->fps != 60)
+		info->fps = 30;
+
+	/* Acquire the complete set before publishing it to G2D and MFC. */
+	for (i = 0; i < info->buffer_count; i++) {
+		bufs[i] = dma_buf_get(info->buf_fd[i]);
+		if (IS_ERR(bufs[i])) {
+			ret = PTR_ERR(bufs[i]);
+			goto put_bufs;
+		}
+	}
 
 	spin_lock_irqsave(&repeater_spinlock, flags);
-
-	memcpy(&ctx->info, info, sizeof(struct repeater_info));
-
-	if (ctx->info.buffer_count > MAX_SHARED_BUF_NUM) {
-		print_repeater_debug(RPT_ERROR, "%s, buffer_count is invalid %d",
-			__func__, ctx->info.buffer_count);
-		ctx->info.buffer_count = MAX_SHARED_BUF_NUM;
+	if (ctx->ctx_status != REPEATER_CTX_INIT) {
+		spin_unlock_irqrestore(&repeater_spinlock, flags);
+		ret = -EBUSY;
+		goto put_bufs;
 	}
 
-	if (ctx->info.fps != 30 && ctx->info.fps != 60) {
-		print_repeater_debug(RPT_ERROR, "%s, fps is invalid %d",
-			__func__, ctx->info.fps);
-		ctx->info.fps = 30;
-	}
-
-	if (ctx->ctx_status == REPEATER_CTX_INIT) {
-		for (i = 0; i < ctx->info.buffer_count; i++) {
-			ctx->dmabufs[i] = dma_buf_get(ctx->info.buf_fd[i]);
-			print_repeater_debug(RPT_INT_INFO,
-				"dmabufs[%d] %pK\n", i, ctx->dmabufs[i]);
-		}
-		ctx->ctx_status = REPEATER_CTX_MAP;
-		ctx->encoding_period_us = ENCODING_PERIOD_TIME_US / ctx->info.fps;
-	} else {
-		print_repeater_debug(RPT_ERROR, "%s, ctx_status is invalid %d",
-			__func__, ctx->ctx_status);
-	}
-
-	memcpy(info, &ctx->info, sizeof(struct repeater_info));
-
+	ctx->info = *info;
+	init_shared_buffer(&ctx->shared_bufs, info->buffer_count);
+	for (i = 0; i < info->buffer_count; i++)
+		ctx->dmabufs[i] = bufs[i];
+	ctx->encoding_period_us = ENCODING_PERIOD_TIME_US / info->fps;
+	ctx->ctx_status = REPEATER_CTX_MAP;
 	spin_unlock_irqrestore(&repeater_spinlock, flags);
+	return 0;
 
-	print_repeater_debug(RPT_INT_INFO, "%s--\n", __func__);
-
+put_bufs:
+	while (i)
+		dma_buf_put(bufs[--i]);
 	return ret;
 }
 
@@ -457,7 +455,7 @@ int repeater_ioctl_start(struct repeater_context *ctx)
 	if (ctx->ctx_status == REPEATER_CTX_MAP) {
 		INIT_DELAYED_WORK(&ctx->encoding_work, encoding_work_handler);
 		shr_bufs = &ctx->shared_bufs;
-		init_shared_buffer(shr_bufs, MAX_SHARED_BUF_NUM);
+		init_shared_buffer(shr_bufs, ctx->info.buffer_count);
 		ctx->ctx_status = REPEATER_CTX_START;
 		if (ctx->info.fps == 30) {
 			ret = schedule_delayed_work(&ctx->encoding_work,

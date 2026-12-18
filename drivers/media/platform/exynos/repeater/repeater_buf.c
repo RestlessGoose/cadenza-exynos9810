@@ -99,7 +99,7 @@ int set_captured_buf_idx(struct shared_buffer *bufs, int buf_idx, int cap_idx)
 
 	print_repeater_debug(RPT_SHR_BUF_INFO, "%s++\n", __func__);
 
-	if ((buf_idx >= 0 && buf_idx < MAX_SHARED_BUF_NUM) &&
+	if ((buf_idx >= 0 && buf_idx < bufs->buffer_count) &&
 			bufs->buf_status[buf_idx] == SHARED_BUF_CAPTURING) {
 		if (buf_idx == cap_idx) {
 			bufs->buf_status[buf_idx] = SHARED_BUF_CAPTURED;
