@@ -2903,60 +2903,6 @@ out:
 	return ret;
 }
 
-static int decon_get_restrictions(struct decon_device *decon,
-				  void __user *arg, bool compat)
-{
-	union {
-		struct dpp_restrictions_info native;
-		struct compat_dpp_restrictions_info compat;
-	} *info;
-	size_t size;
-	int i, ret;
-
-	BUILD_BUG_ON(MAX_DPP_CNT > DPP_RESTRICTION_SLOTS);
-	BUILD_BUG_ON(MAX_DPP_CNT > MAX_DPP_SUBDEV);
-	BUILD_BUG_ON(sizeof(info->native) != 3336);
-	BUILD_BUG_ON(sizeof(info->compat) != 3272);
-
-	/* A partial table would replace HWC's complete fallback table. */
-	if (decon->dt.max_win != MAX_DPP_CNT)
-		return -ENODEV;
-	for (i = 0; i < MAX_DPP_CNT; i++)
-		if (!decon->dpp_sd[i])
-			return -ENODEV;
-
-	/* Keep padding, reserved words and the unused channel zero. */
-	info = kzalloc(sizeof(*info), GFP_KERNEL);
-	if (!info)
-		return -ENOMEM;
-
-	if (compat) {
-		info->compat.ver = DISP_RESTRICTION_VER;
-		info->compat.dpp_cnt = MAX_DPP_CNT;
-		for (i = 0; i < MAX_DPP_CNT; i++) {
-			struct compat_dpp_ch_restriction *ch = &info->compat.dpp_ch[i];
-
-			ch->id = i;
-			ch->attr = dpp_get_restriction(i, &ch->restriction);
-		}
-		size = sizeof(info->compat);
-	} else {
-		info->native.ver = DISP_RESTRICTION_VER;
-		info->native.dpp_cnt = MAX_DPP_CNT;
-		for (i = 0; i < MAX_DPP_CNT; i++) {
-			struct dpp_ch_restriction *ch = &info->native.dpp_ch[i];
-
-			ch->id = i;
-			ch->attr = dpp_get_restriction(i, &ch->restriction);
-		}
-		size = sizeof(info->native);
-	}
-
-	ret = copy_to_user(arg, info, size) ? -EFAULT : 0;
-	kfree(info);
-	return ret;
-}
-
 static int decon_get_color_modes(struct decon_device *decon, unsigned int cmd,
 				 void __user *arg)
 {
@@ -3002,8 +2948,6 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 #endif
 
 	/* Static capabilities do not require waking the display. */
-	if (cmd == EXYNOS_DISP_RESTRICTIONS)
-		return decon_get_restrictions(decon, (void __user *)arg, false);
 	if (cmd == EXYNOS_GET_COLOR_MODE_NUM || cmd == EXYNOS_GET_COLOR_MODE)
 		return decon_get_color_modes(decon, cmd, (void __user *)arg);
 
@@ -3343,13 +3287,6 @@ int decon_release(struct fb_info *info, int user)
 static int decon_compat_ioctl(struct fb_info *info, unsigned int cmd,
 		unsigned long arg)
 {
-	struct decon_win *win = info->par;
-
-	if (cmd == COMPAT_EXYNOS_DISP_RESTRICTIONS)
-		return decon_get_restrictions(win->decon, compat_ptr(arg), true);
-	if (cmd == EXYNOS_DISP_RESTRICTIONS)
-		return -ENOTTY;
-
 	arg = (unsigned long) compat_ptr(arg);
 	return decon_ioctl(info, cmd, arg);
 }
