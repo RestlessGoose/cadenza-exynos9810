@@ -2957,6 +2957,27 @@ static int decon_get_restrictions(struct decon_device *decon,
 	return ret;
 }
 
+static int decon_get_color_modes(struct decon_device *decon, unsigned int cmd,
+				 void __user *arg)
+{
+	struct decon_color_mode_info mode;
+
+	/* The built-in panel uses mDNIe independently of HWC color modes. */
+	if (decon->id || decon->dt.out_type != DECON_OUT_DSI)
+		return -ENOTTY;
+
+	if (cmd == EXYNOS_GET_COLOR_MODE_NUM)
+		return put_user(1U, (u32 __user *)arg);
+
+	if (copy_from_user(&mode, arg, sizeof(mode)))
+		return -EFAULT;
+	if (mode.index != 0)
+		return -EINVAL;
+
+	mode.color_mode = HAL_COLOR_MODE_NATIVE;
+	return copy_to_user(arg, &mode, sizeof(mode)) ? -EFAULT : 0;
+}
+
 static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 			unsigned long arg)
 {
@@ -2983,6 +3004,8 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 	/* Static capabilities do not require waking the display. */
 	if (cmd == EXYNOS_DISP_RESTRICTIONS)
 		return decon_get_restrictions(decon, (void __user *)arg, false);
+	if (cmd == EXYNOS_GET_COLOR_MODE_NUM || cmd == EXYNOS_GET_COLOR_MODE)
+		return decon_get_color_modes(decon, cmd, (void __user *)arg);
 
 	decon_hiber_block_exit(decon);
 	switch (cmd) {

@@ -1674,6 +1674,16 @@ void decon_reg_set_dsu(u32 id, enum decon_dsi_mode dsi_mode, struct decon_param 
 						struct decon_win_config_data)
 #define S3CFB_WIN_CONFIG_ANDROID13 \
 	_IOW('F', 209, struct decon_win_config_data_android13)
+/* Samsung SM-N975F dpu20 color enumeration ABI. */
+struct decon_color_mode_info {
+	int index;
+	u32 color_mode;
+};
+
+#define HAL_COLOR_MODE_NATIVE		0
+#define EXYNOS_GET_COLOR_MODE_NUM	_IOW('F', 600, __u32)
+#define EXYNOS_GET_COLOR_MODE		_IOW('F', 601, struct decon_color_mode_info)
+
 #define EXYNOS_DISP_INFO		_IOW('F', 260, \
 						struct decon_disp_info)
 
