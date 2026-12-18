@@ -38,7 +38,7 @@ include scripts/Kbuild.include
 # For backward compatibility check that these variables do not change
 save-cflags := $(CFLAGS)
 
-# The upstream Kbuild edits host sources. Only evaluate the staged copy.
+# Only evaluate the verified, pinned downstream Kbuild.
 ifeq ($(obj),drivers/kernelsu)
 ifeq ($(CONFIG_KSU),y)
 src := $(shell python3 "$(srctree)/scripts/cadenza-ksu.py" "$(abspath $(obj))")
