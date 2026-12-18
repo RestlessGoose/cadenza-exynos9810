@@ -98,6 +98,7 @@ static void spay_enable(void *device_data);
 static void set_aod_rect(void *device_data);
 static void get_aod_rect(void *device_data);
 static void aod_enable(void *device_data);
+static void aot_enable(void *device_data);
 static void singletap_enable(void *device_data);
 static void set_grip_data(void *device_data);
 static void dex_enable(void *device_data);
@@ -208,6 +209,7 @@ static struct sec_cmd sec_cmds[] = {
 	{SEC_CMD("set_aod_rect", set_aod_rect),},
 	{SEC_CMD("get_aod_rect", get_aod_rect),},
 	{SEC_CMD("aod_enable", aod_enable),},
+	{SEC_CMD("aot_enable", aot_enable),},
 	{SEC_CMD("singletap_enable", singletap_enable),},
 	{SEC_CMD("set_grip_data", set_grip_data),},
 	{SEC_CMD("dex_enable", dex_enable),},
@@ -1507,7 +1509,7 @@ static ssize_t read_support_feature(struct device *dev,
 {
 	struct sec_cmd_data *sec = dev_get_drvdata(dev);
 	struct sec_ts_data *ts = container_of(sec, struct sec_ts_data, sec);
-	u32 feature = 0;
+	u32 feature = INPUT_FEATURE_ENABLE_SETTINGS_AOT;
 
 	if (ts->plat_data->support_pressure)
 		feature |= INPUT_FEATURE_ENABLE_PRESSURE;
@@ -7043,9 +7045,19 @@ static void set_aod_rect(void *device_data)
 			ts->irq_gpio_status, ts->irq_depth, ts->irq_count);
 
 	for (i = 0; i < 4; i++) {
-		data[i * 2 + 2] = sec->cmd_param[i] & 0xFF;
-		data[i * 2 + 3] = (sec->cmd_param[i] >> 8) & 0xFF;
 		ts->rect_data[i] = sec->cmd_param[i];
+	}
+
+	if (ts->aot_enable) {
+		ts->rect_data[0] = ts->plat_data->max_x + 1;
+		ts->rect_data[1] = ts->plat_data->max_y + 1;
+		ts->rect_data[2] = 0;
+		ts->rect_data[3] = 0;
+	}
+
+	for (i = 0; i < 4; i++) {
+		data[i * 2 + 2] = ts->rect_data[i] & 0xFF;
+		data[i * 2 + 3] = (ts->rect_data[i] >> 8) & 0xFF;
 	}
 
 	if (ts->use_sponge) {
@@ -7129,11 +7141,15 @@ static void aod_enable(void *device_data)
 	if (sec->cmd_param[0] < 0 || sec->cmd_param[0] > 1)
 		goto NG;
 
-	if (sec->cmd_param[0]) {
-		if (ts->use_sponge)
+	if (sec->cmd_param[0])
+		ts->aod_enable = true;
+	else
+		ts->aod_enable = false;
+
+	if (ts->use_sponge) {
+		if (ts->aod_enable || ts->aot_enable)
 			ts->lowpower_mode |= SEC_TS_MODE_SPONGE_AOD;
-	} else {
-		if (ts->use_sponge)
+		else
 			ts->lowpower_mode &= ~SEC_TS_MODE_SPONGE_AOD;
 	}
 
@@ -7141,6 +7157,68 @@ static void aod_enable(void *device_data)
 
 	if (ts->use_sponge)
 		sec_ts_set_custom_library(ts);
+
+	snprintf(buff, sizeof(buff), "%s", "OK");
+	sec->cmd_state = SEC_CMD_STATUS_OK;
+	sec_cmd_set_cmd_result(sec, buff, strnlen(buff, sizeof(buff)));
+	sec_cmd_set_cmd_exit(sec);
+	return;
+
+NG:
+	snprintf(buff, sizeof(buff), "%s", "NG");
+	sec->cmd_state = SEC_CMD_STATUS_FAIL;
+	sec_cmd_set_cmd_result(sec, buff, strnlen(buff, sizeof(buff)));
+	sec_cmd_set_cmd_exit(sec);
+}
+
+static void aot_enable(void *device_data)
+{
+	struct sec_cmd_data *sec = (struct sec_cmd_data *)device_data;
+	struct sec_ts_data *ts = container_of(sec, struct sec_ts_data, sec);
+	char buff[SEC_CMD_STR_LEN] = { 0 };
+	u8 data[10] = {0x02, 0};
+	int ret, i;
+
+	sec_cmd_set_default_result(sec);
+
+	if (!ts->use_sponge || sec->cmd_param[0] < 0 || sec->cmd_param[0] > 1)
+		goto NG;
+
+	if (sec->cmd_param[0]) {
+		ts->aot_enable = true;
+		ts->rect_data[0] = ts->plat_data->max_x + 1;
+		ts->rect_data[1] = ts->plat_data->max_y + 1;
+		ts->rect_data[2] = 0;
+		ts->rect_data[3] = 0;
+
+		for (i = 0; i < 4; i++) {
+			data[i * 2 + 2] = ts->rect_data[i] & 0xFF;
+			data[i * 2 + 3] = (ts->rect_data[i] >> 8) & 0xFF;
+		}
+
+		disable_irq(ts->client->irq);
+		ret = ts->sec_ts_i2c_write(ts, SEC_TS_CMD_SPONGE_WRITE_PARAM, &data[0], 10);
+		if (ret < 0)
+			input_err(true, &ts->client->dev, "%s: Failed to write aod rect offset\n", __func__);
+		else {
+			ret = ts->sec_ts_i2c_write(ts, SEC_TS_CMD_SPONGE_NOTIFY_PACKET, NULL, 0);
+			if (ret < 0)
+				input_err(true, &ts->client->dev, "%s: Failed to send notify\n", __func__);
+		}
+		enable_irq(ts->client->irq);
+	} else {
+		ts->aot_enable = false;
+	}
+
+	if (ts->aod_enable || ts->aot_enable)
+		ts->lowpower_mode |= SEC_TS_MODE_SPONGE_AOD;
+	else
+		ts->lowpower_mode &= ~SEC_TS_MODE_SPONGE_AOD;
+
+	input_info(true, &ts->client->dev, "%s: %s, %02X\n",
+			__func__, ts->aot_enable ? "on" : "off", ts->lowpower_mode);
+
+	sec_ts_set_custom_library(ts);
 
 	snprintf(buff, sizeof(buff), "%s", "OK");
 	sec->cmd_state = SEC_CMD_STATUS_OK;

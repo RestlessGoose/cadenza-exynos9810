@@ -683,6 +683,11 @@ struct sec_ts_data {
 	long time_longest;
 
 	u8 lowpower_mode;
+	bool aod_enable;
+	bool aot_enable;
+	unsigned long last_singletap_jiffies;
+	int last_singletap_x;
+	int last_singletap_y;
 	s8 pressure_caller_id;
 	u8 dex_mode;
 	u8 external_noise_mode;
