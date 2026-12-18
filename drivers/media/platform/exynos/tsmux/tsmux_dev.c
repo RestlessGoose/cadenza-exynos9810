@@ -1491,7 +1491,7 @@ void add_null_ts_packet(uint8_t *ptr, int out_buf_size, struct tsmux_ts_hdr *ts_
 			ts_data[176], ts_data[177], ts_data[178], ts_data[179]);
 }
 
-static bool tsmux_ioctl_otf_dq_buf(struct tsmux_context *ctx)
+static bool tsmux_ioctl_otf_dq_buf(struct tsmux_context *ctx, unsigned long timeout)
 {
 	long wait_time = 0;
 	struct tsmux_device *tsmux_dev = ctx->tsmux_dev;
@@ -1509,7 +1509,7 @@ static bool tsmux_ioctl_otf_dq_buf(struct tsmux_context *ctx)
 
 	while ((index = get_job_done_buf(ctx)) == -1) {
 		wait_time = wait_event_interruptible_timeout(ctx->otf_wait_queue,
-				is_otf_job_done(ctx), HZ / 10);
+				is_otf_job_done(ctx), timeout);
 		print_tsmux(TSMUX_OTF, "dq buf wait_time: %ld\n", wait_time);
 		if (wait_time <= 0)
 			break;
@@ -1792,6 +1792,14 @@ int tsmux_ioctl_otf_unmap_buf(struct tsmux_context *ctx)
 	return ret;
 }
 
+static unsigned long tsmux_otf_timeout(unsigned int cmd, u32 timeout_us)
+{
+	if (cmd == TSMUX_IOCTL_OTF_DQ_BUF_TIMED && timeout_us)
+		return DIV_ROUND_UP_ULL((u64)timeout_us * HZ, USEC_PER_SEC);
+
+	return HZ / 10;
+}
+
 static long tsmux_ioctl(struct file *filp,
 			    unsigned int cmd, unsigned long arg)
 {
@@ -1805,7 +1813,8 @@ static long tsmux_ioctl(struct file *filp,
 	struct tsmux_psi_info temp_psi_info;
 	struct tsmux_otf_config temp_otf_config;
 	struct tsmux_m2m_cmd_queue temp_m2m_cmd_queue;
-	struct tsmux_otf_cmd_queue temp_otf_cmd_queue;
+	struct tsmux_otf_cmd_queue_timed otf;
+	size_t otf_size;
 	int32_t temp_cur_buf_num;
 	struct tsmux_rtp_ts_info temp_rtp_ts_info;
 
@@ -1926,50 +1935,47 @@ static long tsmux_ioctl(struct file *filp,
 		}
 	break;
 
-	case TSMUX_IOCTL_OTF_MAP_BUF:
-		print_tsmux(TSMUX_OTF, "TSMUX_IOCTL_OTF_MAP_BUF\n");
-		if (copy_from_user(&temp_otf_cmd_queue,
-					(struct tsmux_otf_cmd_queue __user *)arg,
-					sizeof(struct tsmux_otf_cmd_queue))) {
-			ret = -EFAULT;
-			break;
-		}
-
-		spin_lock_irqsave(&tsmux_dev->device_spinlock, flags);
-		memcpy(&ctx->otf_cmd_queue, &temp_otf_cmd_queue,
-			sizeof(struct tsmux_otf_cmd_queue));
-		spin_unlock_irqrestore(&tsmux_dev->device_spinlock, flags);
-
-		ret = tsmux_ioctl_otf_map_buf(ctx);
-
-		if (copy_to_user((struct tsmux_otf_cmd_queue __user *) arg,
-					&ctx->otf_cmd_queue, sizeof(struct tsmux_otf_cmd_queue))) {
-			print_tsmux(TSMUX_ERR, "TSMUX_IOCTL_OTF_OTF_BUF: fail to copy_to_user\n");
-			ret = -EFAULT;
-			break;
-		}
-	break;
-
 	case TSMUX_IOCTL_OTF_UNMAP_BUF:
 		print_tsmux(TSMUX_OTF, "TSMUX_IOCTL_OTF_REL_BUF\n");
 		tsmux_ioctl_otf_unmap_buf(ctx);
-	break;
+		break;
 
+	case TSMUX_IOCTL_OTF_MAP_BUF:
+	case TSMUX_IOCTL_OTF_MAP_BUF_TIMED:
 	case TSMUX_IOCTL_OTF_DQ_BUF:
-		print_tsmux(TSMUX_OTF, "TSMUX_IOCTL_OTF_DQ_BUF\n");
-		if (!tsmux_ioctl_otf_dq_buf(ctx)) {
-			print_tsmux(TSMUX_ERR, "dq buf fail\n");
-			ret = -EFAULT;
-			break;
+	case TSMUX_IOCTL_OTF_DQ_BUF_TIMED:
+		BUILD_BUG_ON(sizeof(otf.queue) != 632);
+		BUILD_BUG_ON(sizeof(otf) != 640);
+		otf_size = _IOC_SIZE(cmd);
+		if (cmd == TSMUX_IOCTL_OTF_MAP_BUF ||
+		    cmd == TSMUX_IOCTL_OTF_MAP_BUF_TIMED) {
+			otf.timeout_us = 0;
+			if (copy_from_user(&otf, (void __user *)arg, otf_size))
+				return -EFAULT;
+			if (otf.timeout_us < 0 || otf.timeout_us > U32_MAX)
+				return -EINVAL;
+
+			spin_lock_irqsave(&tsmux_dev->device_spinlock, flags);
+			memcpy(&ctx->otf_cmd_queue, &otf.queue, sizeof(otf.queue));
+			ctx->otf_timeout_us = otf.timeout_us;
+			spin_unlock_irqrestore(&tsmux_dev->device_spinlock, flags);
+
+			ret = tsmux_ioctl_otf_map_buf(ctx);
+		} else {
+			unsigned long timeout = tsmux_otf_timeout(cmd,
+						READ_ONCE(ctx->otf_timeout_us));
+
+			if (!tsmux_ioctl_otf_dq_buf(ctx, timeout))
+				return -EFAULT;
 		}
 
-		if (copy_to_user((struct tsmux_otf_cmd_queue __user *) arg,
-					&ctx->otf_cmd_queue, sizeof(struct tsmux_otf_cmd_queue))) {
-			print_tsmux(TSMUX_ERR, "TSMUX_IOCTL_OTF_DQ_BUF: fail to copy_to_user\n");
-			ret = -EFAULT;
-			break;
-		}
-	break;
+		spin_lock_irqsave(&tsmux_dev->device_spinlock, flags);
+		memcpy(&otf.queue, &ctx->otf_cmd_queue, sizeof(otf.queue));
+		otf.timeout_us = ctx->otf_timeout_us;
+		spin_unlock_irqrestore(&tsmux_dev->device_spinlock, flags);
+		if (copy_to_user((void __user *)arg, &otf, otf_size))
+			return -EFAULT;
+		break;
 
 	case TSMUX_IOCTL_OTF_Q_BUF:
 		print_tsmux(TSMUX_OTF, "TSMUX_IOCTL_OTF_Q_BUF\n");

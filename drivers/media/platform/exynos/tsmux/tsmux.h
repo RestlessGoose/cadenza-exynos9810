@@ -156,6 +156,12 @@ struct tsmux_otf_cmd_queue {
 	struct tsmux_otf_config config;
 };
 
+/* DuhanROM libtsmux appends the OTF dequeue timeout in microseconds. */
+struct tsmux_otf_cmd_queue_timed {
+	struct tsmux_otf_cmd_queue queue;
+	int64_t timeout_us;
+};
+
 struct tsmux_rtp_ts_info {
 	int32_t rtp_seq_number;
 	int32_t rtp_seq_override;
@@ -179,6 +185,10 @@ struct tsmux_rtp_ts_info {
 
 #define TSMUX_IOCTL_OTF_MAP_BUF			\
 	_IOR('A', 0x13, struct tsmux_otf_cmd_queue)
+#define TSMUX_IOCTL_OTF_MAP_BUF_TIMED \
+	_IOR('A', 0x13, struct tsmux_otf_cmd_queue_timed)
+#define TSMUX_IOCTL_OTF_DQ_BUF_TIMED \
+	_IOR('A', 0x15, struct tsmux_otf_cmd_queue_timed)
 #define TSMUX_IOCTL_OTF_UNMAP_BUF		\
 	_IO('A', 0x14)
 #define TSMUX_IOCTL_OTF_DQ_BUF			\

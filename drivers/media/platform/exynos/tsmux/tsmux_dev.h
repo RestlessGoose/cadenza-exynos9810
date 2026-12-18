@@ -86,6 +86,7 @@ struct tsmux_context {
 	struct tsmux_psi_info psi_info;
 	struct tsmux_m2m_cmd_queue m2m_cmd_queue;
 	struct tsmux_otf_cmd_queue otf_cmd_queue;
+	u32 otf_timeout_us;
 
 	struct tsmux_buffer_info m2m_inbuf_info[TSMUX_MAX_M2M_CMD_QUEUE_NUM];
 	struct tsmux_buffer_info m2m_outbuf_info[TSMUX_MAX_M2M_CMD_QUEUE_NUM];
