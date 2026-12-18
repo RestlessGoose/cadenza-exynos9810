@@ -1085,6 +1085,12 @@ static bool process_madvise_behavior_valid(int behavior)
 	switch (behavior) {
 	case MADV_COLD:
 	case MADV_PAGEOUT:
+#if defined(CONFIG_PROCESS_RECLAIM) && defined(CONFIG_ZRAM_WRITEBACK)
+	case MADV_WRITEBACK:
+	case MADV_PREFETCH:
+	case MADV_WRITEBACK_FAST:
+	case MADV_PREFETCH_FAST:
+#endif
 		return true;
 	default:
 		return false;
@@ -1153,6 +1159,16 @@ SYSCALL_DEFINE5(process_madvise, int, pidfd, const struct iovec __user *, vec,
 		ret = -EPERM;
 		goto release_mm;
 	}
+
+#if defined(CONFIG_PROCESS_RECLAIM) && defined(CONFIG_ZRAM_WRITEBACK)
+	if (behavior == MADV_WRITEBACK || behavior == MADV_WRITEBACK_FAST ||
+	    behavior == MADV_PREFETCH || behavior == MADV_PREFETCH_FAST) {
+		ret = process_madvise_swap(task, mm, &iter,
+			behavior == MADV_WRITEBACK || behavior == MADV_WRITEBACK_FAST,
+			behavior == MADV_WRITEBACK_FAST || behavior == MADV_PREFETCH_FAST);
+		goto release_mm;
+	}
+#endif
 
 	total_len = iov_iter_count(&iter);
 

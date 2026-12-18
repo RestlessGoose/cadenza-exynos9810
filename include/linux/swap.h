@@ -415,6 +415,9 @@ bool swap_reclaim_pin(swp_entry_t entry, struct swap_reclaim_entry *candidate);
 bool swap_reclaim_valid(const struct swap_reclaim_entry *candidate);
 bool swap_entry_backed(swp_entry_t entry);
 void swap_prefetch_entry(swp_entry_t entry);
+struct iov_iter;
+ssize_t process_madvise_swap(struct task_struct *task, struct mm_struct *mm,
+			     struct iov_iter *iter, bool writeback, bool fast);
 void reclaim_process_pages(struct page **pages, unsigned int nr);
 #endif
 extern int swapcache_prepare(swp_entry_t);

@@ -17,6 +17,7 @@
 #include <linux/shmem_fs.h>
 #include <linux/blkdev.h>
 #include <linux/freezer.h>
+#include <linux/uio.h>
 #include <linux/notifier.h>
 
 #include <asm/elf.h>
@@ -1104,7 +1105,10 @@ enum proc_reclaim_mode {
 	PROC_RECLAIM_FILE,
 	PROC_RECLAIM_ALL,
 	PROC_RECLAIM_WRITEBACK,
+	PROC_RECLAIM_PREFETCH,
 };
+
+static DEFINE_MUTEX(ppr_writeback_lock);
 
 struct proc_reclaim_walk {
 	struct task_struct *task;
@@ -1161,6 +1165,12 @@ static void proc_reclaim_collect(struct mm_walk *walk, unsigned long addr,
 {
 	struct proc_reclaim_walk *scan = walk->private;
 	struct page *page;
+
+	if (scan->mode == PROC_RECLAIM_PREFETCH) {
+		if (is_swap_pte(pte))
+			swap_prefetch_entry(pte_to_swp_entry(pte));
+		return;
+	}
 
 	if (scan->mode == PROC_RECLAIM_WRITEBACK) {
 		struct swap_reclaim_entry *candidate = &scan->swap[scan->count];
@@ -1252,6 +1262,170 @@ static bool proc_reclaim_exiting(struct task_struct *task, struct mm_struct *mm)
 	       READ_ONCE(task->mm) != mm;
 }
 
+#ifdef CONFIG_ZRAM_WRITEBACK
+/*
+ * PPN may cover the entire address space. Reuse the proc walk's bounded
+ * pin batches, but not its per-command scan cap. Never enter writeback
+ * with the mmap semaphore or a page table lock held.
+ */
+static int process_swap_range(struct proc_reclaim_walk *scan,
+			      struct mm_struct *mm, unsigned long start,
+			      unsigned long end, bool ignore_holes)
+{
+	struct mm_walk walk = {
+		.mm = mm,
+		.private = scan,
+		.pmd_entry = proc_reclaim_pmd,
+		.pte_hole = proc_reclaim_hole,
+	};
+	bool writeback = scan->mode == PROC_RECLAIM_WRITEBACK;
+	int hole = 0;
+
+	while (start < end) {
+		struct vm_area_struct *vma;
+		unsigned long next;
+		int ret, result = 0;
+
+		if (proc_reclaim_exiting(scan->task, mm))
+			return -ESRCH;
+		if (fatal_signal_pending(current) || freezing(current))
+			return -EINTR;
+#ifdef CONFIG_ZRAM_LRU_WRITEBACK
+		if (writeback && am_app_launch_active())
+			return -EBUSY;
+#endif
+		if (!down_read_trylock(&mm->mmap_sem)) {
+			if (writeback)
+				return -EBUSY;
+			down_read(&mm->mmap_sem);
+		}
+		vma = find_vma(mm, start);
+		if (!vma || vma->vm_start > start) {
+			if (!ignore_holes)
+				hole = -ENOMEM;
+			if (!vma || vma->vm_start >= end) {
+				up_read(&mm->mmap_sem);
+				break;
+			}
+			start = vma->vm_start;
+		}
+
+		next = min(vma->vm_end, end);
+		scan->count = 0;
+		if (vma_is_anonymous(vma) && !(vma->vm_flags &
+		    (VM_HUGETLB | VM_IO | VM_PFNMAP | VM_MIXEDMAP | VM_SHARED)) &&
+		    !(writeback && (vma->vm_flags & VM_LOCKED))) {
+			scan->remaining = scan->slice = PROC_RECLAIM_SLICE;
+			result = walk_page_range(start, next, &walk);
+			if (result > 0)
+				next = scan->addr;
+		}
+		up_read(&mm->mmap_sem);
+
+		ret = result < 0 ? result : 0;
+		if (proc_reclaim_exiting(scan->task, mm))
+			ret = -ESRCH;
+		if (fatal_signal_pending(current) || freezing(current))
+			ret = -EINTR;
+		if (writeback && scan->count) {
+			int err = proc_reclaim_apply(scan, ret != 0);
+
+			if (err)
+				return err;
+		}
+		if (ret)
+			return ret;
+		start = next;
+		cond_resched();
+	}
+	return hole;
+}
+
+/*
+ * The Samsung list walker drops its list if a later vector is invalid.
+ * Check the ranges before committing our first bounded writeback batch.
+ * The actual walk must still handle concurrent unmaps.
+ */
+static int check_writeback_ranges(struct mm_struct *mm, struct iov_iter iter)
+{
+	while (iov_iter_count(&iter)) {
+		struct iovec vec = iov_iter_iovec(&iter);
+		unsigned long start = (unsigned long)vec.iov_base;
+		unsigned long len = PAGE_ALIGN(vec.iov_len);
+		unsigned long end = start + len;
+		struct vm_area_struct *vma;
+
+		if (!PAGE_ALIGNED(start) || (vec.iov_len && !len) || end < start)
+			return -EINVAL;
+		if (!down_read_trylock(&mm->mmap_sem))
+			return -EBUSY;
+		for (vma = find_vma(mm, start); start < end; vma = vma->vm_next) {
+			if (!vma || vma->vm_start > start) {
+				up_read(&mm->mmap_sem);
+				return -ENOMEM;
+			}
+			start = vma->vm_end;
+		}
+		up_read(&mm->mmap_sem);
+		iov_iter_advance(&iter, vec.iov_len);
+	}
+	return 0;
+}
+
+/* Callers have already authorized access and hold both task and mm. */
+ssize_t process_madvise_swap(struct task_struct *task, struct mm_struct *mm,
+			     struct iov_iter *iter, bool writeback, bool fast)
+{
+	struct proc_reclaim_walk *scan;
+	ssize_t done = 0;
+	int ret = 0;
+
+	if (writeback && !mutex_trylock(&ppr_writeback_lock))
+		return -EBUSY;
+	if (writeback && !fast) {
+		ret = check_writeback_ranges(mm, *iter);
+		if (ret)
+			goto out;
+	}
+	scan = kzalloc(sizeof(*scan), GFP_KERNEL);
+	if (!scan) {
+		ret = -ENOMEM;
+		goto out;
+	}
+	scan->task = task;
+	scan->mode = writeback ? PROC_RECLAIM_WRITEBACK : PROC_RECLAIM_PREFETCH;
+	if (fast) {
+		/* Samsung flushes whole-mm writeback despite address holes. */
+		ret = process_swap_range(scan, mm, 0, mm->task_size, writeback);
+	} else {
+		while (iov_iter_count(iter)) {
+			struct iovec vec = iov_iter_iovec(iter);
+			unsigned long start = (unsigned long)vec.iov_base;
+			unsigned long len = PAGE_ALIGN(vec.iov_len);
+
+			if (!PAGE_ALIGNED(start) || (vec.iov_len && !len) ||
+			    start + len < start) {
+				ret = -EINVAL;
+				break;
+			}
+			ret = process_swap_range(scan, mm, start, start + len, false);
+			if (ret)
+				break;
+			done += vec.iov_len;
+			iov_iter_advance(iter, vec.iov_len);
+		}
+	}
+	kfree(scan);
+out:
+	if (writeback) {
+		mutex_unlock(&ppr_writeback_lock);
+		if (ret)
+			return ret;
+	}
+	return done ?: ret;
+}
+#endif
+
 static ssize_t proc_reclaim_write(struct file *file, const char __user *buf,
 				  size_t count, loff_t *pos)
 {
@@ -1283,6 +1457,10 @@ static ssize_t proc_reclaim_write(struct file *file, const char __user *buf,
 		action = PROC_RECLAIM_ALL;
 	else if (!strcmp(mode, "writeback"))
 		action = PROC_RECLAIM_WRITEBACK;
+#ifdef CONFIG_ZRAM_WRITEBACK
+	else if (!strcmp(mode, "prefetch"))
+		action = PROC_RECLAIM_PREFETCH;
+#endif
 	else
 		return -EINVAL;
 
@@ -1312,12 +1490,23 @@ static ssize_t proc_reclaim_write(struct file *file, const char __user *buf,
 	if (IS_ERR_OR_NULL(mm))
 		goto put_task;
 
+	if (action == PROC_RECLAIM_WRITEBACK && !mutex_trylock(&ppr_writeback_lock)) {
+		ret = -EBUSY;
+		goto put_mm;
+	}
 	ret = -ENOMEM;
 	scan = kzalloc(sizeof(*scan), GFP_KERNEL);
 	if (!scan)
-		goto put_mm;
+		goto unlock;
 	scan->task = task;
 	scan->mode = action;
+#ifdef CONFIG_ZRAM_WRITEBACK
+	if (action == PROC_RECLAIM_PREFETCH) {
+		ret = process_swap_range(scan, mm, 0, mm->task_size, true);
+		kfree(scan);
+		goto put_mm;
+	}
+#endif
 	scan->remaining = PROC_RECLAIM_SCAN_MAX;
 	walk.mm = mm;
 	walk.private = scan;
@@ -1355,6 +1544,9 @@ static ssize_t proc_reclaim_write(struct file *file, const char __user *buf,
 		cond_resched();
 	}
 	kfree(scan);
+unlock:
+	if (action == PROC_RECLAIM_WRITEBACK)
+		mutex_unlock(&ppr_writeback_lock);
 put_mm:
 	mmput(mm);
 put_task:

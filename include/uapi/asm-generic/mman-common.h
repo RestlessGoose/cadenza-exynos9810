@@ -64,6 +64,12 @@
 #define MADV_COLD	20		/* deactivate these pages */
 #define MADV_PAGEOUT	21		/* reclaim these pages */
 
+/* Samsung process_madvise extensions for per-process NAND swap */
+#define MADV_WRITEBACK		29
+#define MADV_PREFETCH		30
+#define MADV_WRITEBACK_FAST	43
+#define MADV_PREFETCH_FAST	44
+
 /* compatibility flags */
 #define MAP_FILE	0
 
