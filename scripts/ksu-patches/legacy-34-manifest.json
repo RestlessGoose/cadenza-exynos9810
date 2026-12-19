@@ -1,6 +1,7 @@
 {
   "revision": "e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a",
   "patch_sha256": "86bfec862f4a9bc34c789dd998f2b4b3907212fc642989e058c4a560dd502eb3",
+  "uapi5_patch_sha256": "050ca434ca8ef2c10328a75bcfcb0f51cb55590021bd7beaf45a499e6be7e665",
   "files": {
     "kernel/Kbuild": {
       "base": "9b2e4d15207a8a7067bb9749c05f19fdfc0fd5e4419caabaaf0ccf971ecccef1",
@@ -73,6 +74,11 @@
     "kernel/supercall/dispatch.c": {
       "base": "490d22def5f10a4448990effdedc16770c729526c38272b314b44180560a3688",
       "patched": "a091c463e9a9c30ab909139aa4ab44cc0bb94772a3a0224d6d471c11edaadeec"
+    }
+  },
+  "uapi5_files": {
+    "kernel/include/uapi/supercall.h": {
+      "patched": "a1b9dc0f3c5f2eadfd78106715aa194e076d832bb03231e416e79dc37203e58e"
     }
   }
 }

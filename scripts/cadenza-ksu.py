@@ -14,6 +14,7 @@ patches = root / 'scripts/ksu-patches'
 manifest = json.loads((patches / 'legacy-34-manifest.json').read_text())
 donor = patches / 'legacy-34-exynos9810.patch'
 local = patches / 'cadenza.patch'
+uapi5 = patches / 'uapi5-compat.patch'
 
 
 def digest(file):
@@ -37,6 +38,7 @@ def verify():
     check(not subprocess.check_output(['git', '-C', repo, 'status', '--porcelain']),
           'expected a clean submodule')
     check(digest(donor) == manifest['patch_sha256'], 'donor patch checksum mismatch')
+    check(digest(uapi5) == manifest['uapi5_patch_sha256'], 'UAPI 5 patch checksum mismatch')
 
 
 def contents(directory):
@@ -59,6 +61,12 @@ def stage(obj):
                 check(digest(tree / name) == hashes[state], state + ' mismatch for ' + name)
             subprocess.run(['patch', '--batch', '--fuzz=0', '-s', '-p1', '-i', patch],
                            cwd=tree, check=True, stdout=sys.stderr)
+        # Apply UAPI 5 compatibility patch after existing patches
+        subprocess.run(['patch', '--batch', '--fuzz=0', '-s', '-p1', '-i', uapi5],
+                       cwd=tree, check=True, stdout=sys.stderr)
+        # Verify the UAPI 5 patch was applied correctly
+        for name, hashes in manifest['uapi5_files'].items():
+            check(digest(tree / name) == hashes['patched'], 'UAPI 5 mismatch for ' + name)
         dest = obj / '.cadenza-src'
         check(not dest.is_symlink(), 'unexpected output symlink')
         if dest.exists() and contents(dest) == contents(tree / 'kernel'):
