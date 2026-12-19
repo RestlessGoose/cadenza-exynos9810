@@ -110,6 +110,18 @@ struct argos_platform_data {
 	struct notifier_block pm_qos_nfb;
 };
 
+/*
+ * Serialises instance publication and withdrawal against the exported
+ * entry points below. Both sides take this before touching the notifier
+ * chain, so the order is consistent.
+ *
+ * Constraint: a notifier callback must never call back into these exported
+ * entry points. argos_pm_qos_notify() invokes consumer callbacks while
+ * holding level_mutex, so a re-entrant callback would take this lock while
+ * the chain read side is held, and deadlock against remove(). No current
+ * consumer does this; keep it that way.
+ */
+static DEFINE_MUTEX(argos_pdata_lock);
 static struct argos_platform_data *argos_pdata;
 
 static inline void UPDATE_PM_QOS(struct pm_qos_request *req, int class_id, int arg)
@@ -147,50 +159,68 @@ static int argos_find_index(const char *label)
 int sec_argos_register_notifier(struct notifier_block *n, char *label)
 {
 	struct blocking_notifier_head *cnotifier;
-	int dev_num;
+	struct argos_platform_data *pdata;
+	int dev_num, ret;
+
+	mutex_lock(&argos_pdata_lock);
+
+	pdata = argos_pdata;
+	if (!pdata) {
+		mutex_unlock(&argos_pdata_lock);
+		pr_err("%s: argos not initialized\n", __func__);
+		return -ENODEV;
+	}
 
 	dev_num = argos_find_index(label);
-
 	if (dev_num < 0) {
+		mutex_unlock(&argos_pdata_lock);
 		pr_err("%s: No match found for label: %d", __func__, dev_num);
 		return -ENODEV;
 	}
 
-	cnotifier = &argos_pdata->devices[dev_num].argos_notifier;
-
-	if (!cnotifier) {
-		pr_err("%s argos notifier not found(dev_num:%d)\n", __func__, dev_num);
-		return -ENXIO;
-	}
+	cnotifier = &pdata->devices[dev_num].argos_notifier;
 
 	pr_info("%s: %pf(dev_num:%d)\n", __func__, n->notifier_call, dev_num);
 
-	return blocking_notifier_chain_register(cnotifier, n);
+	ret = blocking_notifier_chain_register(cnotifier, n);
+
+	mutex_unlock(&argos_pdata_lock);
+
+	return ret;
 }
 EXPORT_SYMBOL(sec_argos_register_notifier);
 
 int sec_argos_unregister_notifier(struct notifier_block *n, char *label)
 {
 	struct blocking_notifier_head *cnotifier;
-	int dev_num;
+	struct argos_platform_data *pdata;
+	int dev_num, ret;
+
+	mutex_lock(&argos_pdata_lock);
+
+	pdata = argos_pdata;
+	if (!pdata) {
+		mutex_unlock(&argos_pdata_lock);
+		pr_err("%s: argos not initialized\n", __func__);
+		return -ENODEV;
+	}
 
 	dev_num = argos_find_index(label);
-
 	if (dev_num < 0) {
+		mutex_unlock(&argos_pdata_lock);
 		pr_err("%s: No match found for label: %d", __func__, dev_num);
 		return -ENODEV;
 	}
 
-	cnotifier = &argos_pdata->devices[dev_num].argos_notifier;
-
-	if (!cnotifier) {
-		pr_err("%s argos notifier not found(dev_num:%d)\n", __func__, dev_num);
-		return -ENXIO;
-	}
+	cnotifier = &pdata->devices[dev_num].argos_notifier;
 
 	pr_info("%s: %pf(dev_num:%d)\n", __func__, n->notifier_call, dev_num);
 
-	return blocking_notifier_chain_unregister(cnotifier, n);
+	ret = blocking_notifier_chain_unregister(cnotifier, n);
+
+	mutex_unlock(&argos_pdata_lock);
+
+	return ret;
 }
 EXPORT_SYMBOL(sec_argos_unregister_notifier);
 
@@ -286,6 +316,28 @@ int argos_irq_affinity_setup_label(unsigned int irq, const char *label,
 
 	return argos_irq_affinity_setup(irq, dev_num, affinity_cpu_mask,
 			default_cpu_mask);
+}
+
+static void argos_free_affinity_lists(struct argos *cnode)
+{
+	struct argos_task_affinity *task, *task_next;
+	struct argos_irq_affinity *irq, *irq_next;
+
+	spin_lock(&argos_task_lock);
+	list_for_each_entry_safe(task, task_next, &cnode->task_affinity_list,
+				 entry) {
+		list_del(&task->entry);
+		kfree(task);
+	}
+	spin_unlock(&argos_task_lock);
+
+	spin_lock(&argos_irq_lock);
+	list_for_each_entry_safe(irq, irq_next, &cnode->irq_affinity_list,
+				 entry) {
+		list_del(&irq->entry);
+		kfree(irq);
+	}
+	spin_unlock(&argos_irq_lock);
 }
 
 static int argos_task_affinity_apply(struct argos *cnode, bool enable)
@@ -742,7 +794,11 @@ static int argos_probe(struct platform_device *pdev)
 	pdata->pm_qos_nfb.notifier_call = argos_pm_qos_notify;
 	pm_qos_add_notifier(PM_QOS_NETWORK_THROUGHPUT, &pdata->pm_qos_nfb);
 	register_reboot_notifier(&argos_cpuidle_reboot_nb);
+
+	mutex_lock(&argos_pdata_lock);
 	argos_pdata = pdata;
+	mutex_unlock(&argos_pdata_lock);
+
 	platform_set_drvdata(pdev, pdata);
 
 	return 0;
@@ -753,17 +809,45 @@ static int argos_remove(struct platform_device *pdev)
 	struct argos_platform_data *pdata = platform_get_drvdata(pdev);
 	int i;
 
-	if (!pdata || !argos_pdata)
+	mutex_lock(&argos_pdata_lock);
+
+	if (!pdata || !argos_pdata) {
+		mutex_unlock(&argos_pdata_lock);
 		return 0;
+	}
+
+	/*
+	 * Both are blocking notifier chains. Unregistration takes the write side
+	 * of the chain rwsem, so it cannot return while a callback is running.
+	 * No notification or reboot event can reach this instance afterwards.
+	 */
 	pm_qos_remove_notifier(PM_QOS_NETWORK_THROUGHPUT, &pdata->pm_qos_nfb);
 	unregister_reboot_notifier(&argos_cpuidle_reboot_nb);
+
+	/*
+	 * Withdraw the global alias while still holding the lock that exported
+	 * entry points take, so no reader can resolve a label against storage
+	 * that devres frees once ->remove returns.
+	 */
+	argos_pdata = NULL;
+	mutex_unlock(&argos_pdata_lock);
 
 	for (i = 0; i < pdata->ndevice; i++) {
 		struct argos *cnode = &pdata->devices[i];
 
 		mutex_lock(&cnode->level_mutex);
 		argos_hmpboost_apply(cnode, false);
+		argos_freq_unlock(cnode);
+		REMOVE_PM_QOS(&cnode->qos->hotplug_min_qos_req);
+		cnode->prev_level = -1;
 		mutex_unlock(&cnode->level_mutex);
+
+		/*
+		 * Release the bookkeeping only. Restoring affinity would
+		 * dereference a task pointer this driver never takes a
+		 * reference on, so it is deliberately not done here.
+		 */
+		argos_free_affinity_lists(cnode);
 	}
 
 	return 0;
