@@ -35,7 +35,6 @@ struct esg_cpu {
 	struct esg_io io;
 	struct esg_rt rt;
 	struct esg_demand demand;
-	bool had_rt;
 	unsigned int cpu;
 };
 
@@ -85,42 +84,25 @@ static bool esg_refresh_range(struct esg_policy *esg)
 
 /*
  * One RT task rarely needs a whole OPP, but the burst must not start on the
- * frequency CFS left behind. Name an OPP index inside the live range so thermal
- * caps, PM QoS and OCP limits are honoured without converting calibrated
- * capacity into utilization and back. Returns zero when no row is available.
+ * frequency CFS left behind. Anchor on the second-lowest OPP so the floor is
+ * capacity-aware and never scales with how many tasks arrive at once.
  */
-static unsigned int esg_rt_opp_index(struct esg_policy *esg)
+static unsigned int esg_rt_floor(struct esg_policy *esg)
 {
 	const struct esg_opp *rows = esg->group ? esg->calibrated : esg->rates;
 
-	if (!esg->have_range || esg->count <= ESG_RT_FLOOR_OPP_INDEX)
-		return 0;
-	/* Clamp the preferred row into the range esg_ceil() would walk. */
-	if (ESG_RT_FLOOR_OPP_INDEX < esg->range.first)
-		return esg->range.first;
-	if (ESG_RT_FLOOR_OPP_INDEX > esg->range.last)
-		return 0;
-	if (rows[ESG_RT_FLOOR_OPP_INDEX].boost && !esg->range.boost)
-		return esg->range.first;
-	return ESG_RT_FLOOR_OPP_INDEX;
-}
-
-/* Frequency an OPP index denotes in the live table, or zero when unknown. */
-static unsigned int esg_rt_target_freq(struct esg_policy *esg, unsigned int opp)
-{
-	const struct esg_opp *rows = esg->group ? esg->calibrated : esg->rates;
-
-	if (!opp || opp >= esg->count)
-		return 0;
-	return rows[opp].freq;
+	if (esg->count <= ESG_RT_FLOOR_OPP_INDEX || !esg->reference)
+		return esg->io_floor;
+	return max_t(unsigned int, 1,
+		     div_u64(rows[ESG_RT_FLOOR_OPP_INDEX].capacity *
+			     SCHED_CAPACITY_SCALE, esg->reference));
 }
 
 static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 			       bool *urgent, u64 *recheck)
 {
 	const struct esg_opp *rows = esg->group ? esg->calibrated : esg->rates;
-	unsigned int fref = rows[esg->count - 1].freq, cpu, index, demand = 0;
-	unsigned int running_demand = 0;
+	unsigned int fref = rows[esg->count - 1].freq, cpu, demand = 0, running_demand = 0;
 	unsigned int patient = esg->calibration[ESG_PATIENT_WINDOWS];
 
 	*urgent = false;
@@ -131,7 +113,7 @@ static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 	for_each_cpu(cpu, esg->policy->cpus) {
 		struct esg_cpu *sample = &esg->samples[cpu];
 		const struct esg_demand *local = &sample->demand;
-		unsigned int step = 0, io, util;
+		unsigned int step = 0, io, rt, util;
 		u64 expires = sample->part.stamp + ESG_IDLE_SAMPLE_NS;
 
 		/* Running samples are refreshed locally and retired on idle entry. */
@@ -149,9 +131,13 @@ static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 					     patient);
 
 		io = esg_io_util(&sample->io, now, esg->io_floor, sample_io);
+		rt = div_u64(esg_rt_util(&sample->rt, now) * esg->reference,
+			     SCHED_CAPACITY_SCALE);
 		util = esg_target_util(local->measured, max(local->forecast, local->fork_floor),
 				       step, io, esg->reference, sample->part.running, local->boost,
 				       esg->calibration[ESG_MEASURED_MARGIN]);
+		/* The floor only lifts a request; it never lowers one. */
+		util = max(util, rt);
 		trace_energy_step_sample(cpu, local->measured, local->forecast,
 					 local->fork_floor, step, io, util, !!esg->group);
 		if (sample->part.running)
@@ -163,26 +149,8 @@ static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 
 	if (running_demand == demand)
 		*recheck = 0;
-	index = esg_ceil(rows, &esg->range,
-			 div_u64((u64)demand * fref, esg->reference));
-	/*
-	 * An RT grant names a row directly. It only lifts the selection and it
-	 * publishes its own hold deadline, so running-demand equality above cannot
-	 * discard it and expiry does not need an unrelated scheduler callback.
-	 */
-	for_each_cpu(cpu, esg->policy->cpus) {
-		unsigned int grant = esg_rt_opp(&esg->samples[cpu].rt, now);
-
-		if (!grant)
-			continue;
-		if (!*recheck || esg->samples[cpu].rt.stamp + ESG_RT_FLOOR_HOLD_NS < *recheck)
-			*recheck = esg->samples[cpu].rt.stamp + ESG_RT_FLOOR_HOLD_NS;
-		/* Re-clamp against the live range in case a cap moved. */
-		index = max(index, min_t(unsigned int, grant, esg->range.last));
-	}
-	if (index < esg->range.first)
-		index = esg->range.first;
-	return rows[index].freq;
+	return rows[esg_ceil(rows, &esg->range,
+			    div_u64((u64)demand * fref, esg->reference))].freq;
 }
 
 static void esg_recheck(struct esg_policy *esg)
@@ -318,8 +286,7 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 	const struct esg_demand *old = &sample->demand;
 	unsigned long irqflags, forecast, basis;
 	u64 now, next;
-	bool fork, limits_changed, local_event, rt_event, rt_runnable;
-	bool rt_transition, changed, urgent;
+	bool fork, limits_changed, local_event, rt_event, changed, urgent;
 
 	lockdep_assert_held(&rq->lock);
 	raw_spin_lock_irqsave(&esg->lock, irqflags);
@@ -358,17 +325,10 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 	 * inc_rt_tasks() runs after the PELT publications in enqueue_task_rt(),
 	 * so runnable state is already visible here under rq->lock. Throttled RT
 	 * groups still count as running but cannot execute; leave those to PELT.
-	 * A grant needs a genuine transition: the queue was empty at the previous
-	 * sample, or the live frequency sits below the OPP the burst would want.
 	 */
-	rt_runnable = !idle && rq->rt.rt_nr_running && !rq->rt.rt_throttled;
-	rt_transition = rt_runnable &&
-			(!sample->part.valid || !sample->had_rt ||
-			 READ_ONCE(esg->policy->cur) <
-			 esg_rt_target_freq(esg, sample->rt.opp));
-	rt_event = esg_rt_update(&sample->rt, now, rt_transition, rt_runnable,
-				 esg_rt_opp_index(esg));
-	sample->had_rt = rt_runnable;
+	rt_event = esg_rt_update(&sample->rt, now,
+				 !idle && rq->rt.rt_nr_running && !rq->rt.rt_throttled,
+				 esg_rt_floor(esg));
 	local_event |= part.valid != sample->part.valid || part.running != sample->part.running;
 	urgent = demand.deadline && (!old->deadline || !sample->part.valid);
 	changed = (esg->group && (part.epoch != sample->part.epoch ||

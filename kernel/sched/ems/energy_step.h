@@ -39,15 +39,10 @@ struct esg_io {
  * has not run yet, so util_avg is still near zero when the burst begins. The
  * floor covers that gap from runnable state alone and expires on its own clock,
  * independent of PELT convergence or further enqueue events.
- *
- * The grant names an OPP index rather than a utilization ratio. Calibrated
- * capacities are absolute CoreMark-scale values whose top entry is not 1024, so
- * converting one into a ratio and back loses the anchor; an index selects the
- * same row esg_ceil() would return and works for uncalibrated policies too.
  */
 struct esg_rt {
 	u64 stamp;
-	unsigned int opp;
+	unsigned int ratio;
 };
 
 struct ems_group;
@@ -65,14 +60,11 @@ unsigned int esg_measured_demand(struct rq *rq, const struct ems_group *group,
 #define ESG_NO_WORK	100
 
 /*
- * The grant holds for one sampling interval and expires after a second, so a
- * burst is covered for at most 8ms. Re-arming requires the queue to have gone
- * idle in between, which bounds periodic RT activity without a separate timer:
- * each arming publishes its own recheck deadline through esg_recheck().
+ * The floor holds one sampling interval, then halves once per interval until it
+ * reaches the little-core floor. Two halvings bound the tail to 8ms without
+ * letting periodic RT activity renew urgency indefinitely.
  */
 #define ESG_RT_FLOOR_HOLD_NS	ESG_INTERVAL_NS
-#define ESG_RT_FLOOR_EXPIRE_NS	(2ULL * ESG_INTERVAL_NS)
-/* Second-lowest OPP, clamped into the live range by esg_rt_opp(). */
 #define ESG_RT_FLOOR_OPP_INDEX	1
 
 static inline bool esg_same_range(const struct esg_range *a,
@@ -94,9 +86,8 @@ unsigned int esg_step_util(const struct esg_opp *rows, const struct esg_range *r
 			   unsigned int patient);
 bool esg_io_update(struct esg_io *io, u64 now, bool event, unsigned int floor);
 unsigned int esg_io_util(struct esg_io *io, u64 now, unsigned int floor, bool advance);
-bool esg_rt_update(struct esg_rt *rt, u64 now, bool idle_transition,
-		   bool runnable, unsigned int opp);
-unsigned int esg_rt_opp(const struct esg_rt *rt, u64 now);
+bool esg_rt_update(struct esg_rt *rt, u64 now, bool runnable, unsigned int ratio);
+unsigned int esg_rt_util(const struct esg_rt *rt, u64 now);
 unsigned int esg_target_util(unsigned int measured, unsigned int part,
 			    unsigned int step, unsigned int io, unsigned int capacity,
 			    bool running, int boost, unsigned int measured_margin);

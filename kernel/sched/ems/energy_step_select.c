@@ -121,34 +121,36 @@ unsigned int esg_io_util(struct esg_io *io, u64 now, unsigned int floor, bool ad
 	return io->vote;
 }
 
-bool esg_rt_update(struct esg_rt *rt, u64 now, bool idle_transition,
-		   bool runnable, unsigned int opp)
+bool esg_rt_update(struct esg_rt *rt, u64 now, bool runnable, unsigned int ratio)
 {
-	if (rt->opp && now - rt->stamp > ESG_RT_FLOOR_EXPIRE_NS)
+	if (rt->ratio && now - rt->stamp > 2 * ESG_RT_FLOOR_HOLD_NS)
 		*rt = (struct esg_rt) {};
 	if (!runnable) {
-		if (!rt->opp)
+		if (!rt->ratio)
 			return false;
 		*rt = (struct esg_rt) {};
 		return true;
 	}
 	/*
-	 * Only an idle-to-RT transition arms the grant. Periodic RT work that
-	 * never leaves the runqueue cannot renew it, so ordinary audio playback
-	 * at a fixed period does not hold frequency up indefinitely.
+	 * The stamp marks when the burst began and is never refreshed, so decay
+	 * stays on its own clock and repeated enqueues cannot renew urgency. A
+	 * new burst may arm only after the previous floor has fully expired.
 	 */
-	if (!idle_transition || !opp)
+	if (rt->ratio)
 		return false;
-	rt->opp = opp;
+	rt->ratio = ratio;
 	rt->stamp = now;
 	return true;
 }
 
-unsigned int esg_rt_opp(const struct esg_rt *rt, u64 now)
+unsigned int esg_rt_util(const struct esg_rt *rt, u64 now)
 {
-	if (!rt->opp || now - rt->stamp > ESG_RT_FLOOR_HOLD_NS)
+	u64 age = now - rt->stamp;
+
+	if (!rt->ratio || age > 2 * ESG_RT_FLOOR_HOLD_NS)
 		return 0;
-	return rt->opp;
+	/* One halving per interval bounds the tail without PELT convergence. */
+	return age <= ESG_RT_FLOOR_HOLD_NS ? rt->ratio : rt->ratio >> 1;
 }
 
 unsigned int esg_target_util(unsigned int measured, unsigned int part,
