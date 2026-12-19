@@ -1,0 +1,32 @@
+--- a/kernel/hook/setuid_hook.c	2026-12-19 16:25:23.960612090 +0100
++++ b/kernel/hook/setuid_hook.c	2026-12-19 16:25:31.299674459 +0100
+@@ -34,6 +34,14 @@
+ 
+     if (unlikely(is_uid_manager(new_uid))) {
+ 
++
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
++        if (current->seccomp.mode == SECCOMP_MODE_FILTER && current->seccomp.filter) {
++            ksu_seccomp_allow_cache(current->seccomp.filter, __NR_reboot);
++        }
++#else
++		disable_seccomp();
++#endif
+ #ifdef KSU_KPROBES_HOOK
+         ksu_set_task_tracepoint_flag(current);
+ #endif
+@@ -44,6 +52,14 @@
+     }
+ 
+     if (ksu_is_allow_uid_for_current(new_uid)) {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
++        if (current->seccomp.mode == SECCOMP_MODE_FILTER && current->seccomp.filter) {
++            ksu_seccomp_allow_cache(current->seccomp.filter, __NR_reboot);
++        }
++#else
++		disable_seccomp();
++#endif
++
+ #ifdef KSU_KPROBES_HOOK
+ 		ksu_set_task_tracepoint_flag(current);
+ #endif

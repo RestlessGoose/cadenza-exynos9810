@@ -15,6 +15,7 @@ manifest = json.loads((patches / 'legacy-34-manifest.json').read_text())
 donor = patches / 'legacy-34-exynos9810.patch'
 local = patches / 'cadenza.patch'
 uapi5 = patches / 'uapi5-compat.patch'
+seccomp_compat = patches / 'legacy-seccomp-compat.patch'
 
 
 def digest(file):
@@ -67,6 +68,9 @@ def stage(obj):
         # Verify the UAPI 5 patch was applied correctly
         for name, hashes in manifest['uapi5_files'].items():
             check(digest(tree / name) == hashes['patched'], 'UAPI 5 mismatch for ' + name)
+        # Apply legacy seccomp compatibility patch
+        subprocess.run(['patch', '--batch', '--fuzz=0', '-s', '-p1', '-i', seccomp_compat],
+                       cwd=tree, check=True, stdout=sys.stderr)
         dest = obj / '.cadenza-src'
         check(not dest.is_symlink(), 'unexpected output symlink')
         if dest.exists() and contents(dest) == contents(tree / 'kernel'):

@@ -80,5 +80,6 @@
     "kernel/include/uapi/supercall.h": {
       "patched": "a1b9dc0f3c5f2eadfd78106715aa194e076d832bb03231e416e79dc37203e58e"
     }
-  }
+  },
+  "seccomp_compat_patch_sha256": "d1ac3f28efda9777f46e14a4cfd28bf24855e088e53aee197ee617689f37a8ae"
 }
