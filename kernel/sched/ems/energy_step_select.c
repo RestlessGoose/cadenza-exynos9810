@@ -121,38 +121,6 @@ unsigned int esg_io_util(struct esg_io *io, u64 now, unsigned int floor, bool ad
 	return io->vote;
 }
 
-bool esg_rt_update(struct esg_rt *rt, u64 now, bool runnable, unsigned int ratio)
-{
-	if (rt->ratio && now - rt->stamp > 2 * ESG_RT_FLOOR_HOLD_NS)
-		*rt = (struct esg_rt) {};
-	if (!runnable) {
-		if (!rt->ratio)
-			return false;
-		*rt = (struct esg_rt) {};
-		return true;
-	}
-	/*
-	 * The stamp marks when the burst began and is never refreshed, so decay
-	 * stays on its own clock and repeated enqueues cannot renew urgency. A
-	 * new burst may arm only after the previous floor has fully expired.
-	 */
-	if (rt->ratio)
-		return false;
-	rt->ratio = ratio;
-	rt->stamp = now;
-	return true;
-}
-
-unsigned int esg_rt_util(const struct esg_rt *rt, u64 now)
-{
-	u64 age = now - rt->stamp;
-
-	if (!rt->ratio || age > 2 * ESG_RT_FLOOR_HOLD_NS)
-		return 0;
-	/* One halving per interval bounds the tail without PELT convergence. */
-	return age <= ESG_RT_FLOOR_HOLD_NS ? rt->ratio : rt->ratio >> 1;
-}
-
 unsigned int esg_target_util(unsigned int measured, unsigned int part,
 			    unsigned int step, unsigned int io, unsigned int capacity,
 			    bool running, int boost, unsigned int measured_margin)
