@@ -26,6 +26,9 @@
 #include <linux/major.h>
 #include <linux/device.h>
 #include <linux/cdev.h>
+#ifdef CONFIG_SEC_INPUT_BOOSTER
+#include <linux/input/input_booster.h>
+#endif
 #include "input-compat.h"
 
 enum evdev_clock_type {
@@ -36,6 +39,9 @@ enum evdev_clock_type {
 };
 
 struct evdev {
+#ifdef CONFIG_SEC_INPUT_BOOSTER
+	struct t_ib_source *booster;
+#endif
 	int open;
 	struct input_handle handle;
 	wait_queue_head_t wait;
@@ -296,6 +302,10 @@ static void evdev_pass_values(struct evdev_client *client,
 		wake_up_interruptible(&evdev->wait);
 }
 
+#ifdef CONFIG_SEC_INPUT_BOOSTER
+#include "evdev_booster.c"
+#endif
+
 /*
  * Pass incoming events to all connected clients.
  */
@@ -306,6 +316,9 @@ static void evdev_events(struct input_handle *handle,
 	struct evdev_client *client;
 	ktime_t ev_time[EV_CLK_MAX];
 
+#ifdef CONFIG_SEC_INPUT_BOOSTER
+	input_booster(evdev->booster, handle->dev, vals, count);
+#endif
 	ev_time[EV_CLK_MONO] = ktime_get();
 	ev_time[EV_CLK_REAL] = ktime_mono_to_real(ev_time[EV_CLK_MONO]);
 	ev_time[EV_CLK_BOOT] = ktime_mono_to_any(ev_time[EV_CLK_MONO],
@@ -402,6 +415,24 @@ static void evdev_detach_client(struct evdev *evdev,
 	synchronize_rcu();
 }
 
+#ifdef CONFIG_SEC_INPUT_BOOSTER
+/* Serialize publication and detachment with input_pass_values(), even
+ * during disconnect when input core may already have cleared handle.open.
+ */
+static void evdev_set_booster(struct evdev *evdev, struct t_ib_source *source)
+{
+	struct input_dev *dev = evdev->handle.dev;
+	struct t_ib_source *old;
+	unsigned long flags;
+
+	spin_lock_irqsave(&dev->event_lock, flags);
+	old = evdev->booster;
+	evdev->booster = source;
+	spin_unlock_irqrestore(&dev->event_lock, flags);
+	input_booster_close(old);
+}
+#endif
+
 static int evdev_open_device(struct evdev *evdev)
 {
 	int retval;
@@ -413,13 +444,28 @@ static int evdev_open_device(struct evdev *evdev)
 	if (!evdev->exist)
 		retval = -ENODEV;
 	else if (!evdev->open++) {
+#ifdef CONFIG_SEC_INPUT_BOOSTER
+		evdev_set_booster(evdev, input_booster_open());
+#endif
 		retval = input_open_device(&evdev->handle);
-		if (retval)
+		if (retval) {
+#ifdef CONFIG_SEC_INPUT_BOOSTER
+			evdev_set_booster(evdev, NULL);
+#endif
 			evdev->open--;
+		}
 	}
 
 	mutex_unlock(&evdev->mutex);
 	return retval;
+}
+
+static void evdev_stop(struct evdev *evdev)
+{
+	input_close_device(&evdev->handle);
+#ifdef CONFIG_SEC_INPUT_BOOSTER
+	evdev_set_booster(evdev, NULL);
+#endif
 }
 
 static void evdev_close_device(struct evdev *evdev)
@@ -427,7 +473,7 @@ static void evdev_close_device(struct evdev *evdev)
 	mutex_lock(&evdev->mutex);
 
 	if (evdev->exist && !--evdev->open)
-		input_close_device(&evdev->handle);
+		evdev_stop(evdev);
 
 	mutex_unlock(&evdev->mutex);
 }
@@ -1348,7 +1394,7 @@ static void evdev_cleanup(struct evdev *evdev)
 	/* evdev is marked dead so no one else accesses evdev->open */
 	if (evdev->open) {
 		input_flush_device(handle, NULL);
-		input_close_device(handle);
+		evdev_stop(evdev);
 	}
 }
 
@@ -1458,12 +1504,25 @@ static struct input_handler evdev_handler = {
 
 static int __init evdev_init(void)
 {
-	return input_register_handler(&evdev_handler);
+	int error;
+
+#ifdef CONFIG_SEC_INPUT_BOOSTER
+	input_booster_init();
+#endif
+	error = input_register_handler(&evdev_handler);
+#ifdef CONFIG_SEC_INPUT_BOOSTER
+	if (error)
+		input_booster_exit();
+#endif
+	return error;
 }
 
 static void __exit evdev_exit(void)
 {
 	input_unregister_handler(&evdev_handler);
+#ifdef CONFIG_SEC_INPUT_BOOSTER
+	input_booster_exit();
+#endif
 }
 
 module_init(evdev_init);

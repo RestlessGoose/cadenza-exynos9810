@@ -160,6 +160,17 @@ config INPUT_EVDEV
 	  To compile this driver as a module, choose M here: the
 	  module will be called evdev.
 
+config SEC_INPUT_BOOSTER
+	bool "Samsung input booster for Exynos 9810"
+	depends on INPUT_EVDEV=y && SOC_EXYNOS9810 && OF
+	default y
+	help
+	  Apply the device tree head and tail resource profiles to input
+	  events delivered to evdev. The profiles control CPU and bus
+	  minimum frequencies, scheduler preference and idle states.
+	  This requires built-in evdev. Disable to omit both the booster
+	  and its Exynos resource backend.
+
 config INPUT_EVBUG
 	tristate "Event debugging"
 	help
