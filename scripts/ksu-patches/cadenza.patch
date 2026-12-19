@@ -1,18 +1,18 @@
-diff -ruN kernel/Kbuild Kbuild
---- a/kernel/Kbuild	2026-12-19 16:02:34.919939451 +0100
-+++ Kbuild	2026-12-19 16:02:52.766534869 +0100
-@@ -17,6 +17,10 @@
+diff --git a/kernel/Kbuild b/kernel/Kbuild
+index a45c3159..2466d6f9 100644
+--- a/kernel/Kbuild
++++ b/kernel/Kbuild
+@@ -17,6 +17,9 @@ kernelsu-objs += infra/seccomp_cache.o
  kernelsu-objs += infra/su_mount_ns.o
  kernelsu-objs += infra/symbol_resolver.o
  
 +ifneq ($(strip $(CONFIG_KSU_DISABLE_MANAGER) $(CONFIG_KSU_DISABLE_POLICY) $(CONFIG_KSU_DEBUG) $(CONFIG_KSU_KPROBES_HOOK) $(CONFIG_KSU_SYSCALL_TABLE_HOOK)),)
 +$(error Cadenza requires verified manager, policy and manual hooks)
 +endif
-+
  ifneq ($(CONFIG_KSU_DISABLE_MANAGER),y)
  kernelsu-objs += manager/apk_sign.o
  kernelsu-objs += manager/throne_tracker.o
-@@ -42,7 +46,6 @@
+@@ -42,7 +45,6 @@ kernelsu-objs += supercall/perm.o
  kernelsu-objs += supercall/supercall.o
  
  kernelsu-objs += feature/adb_root.o
@@ -20,9 +20,288 @@ diff -ruN kernel/Kbuild Kbuild
  
  ifdef KBUILD_EXTMOD
  ifeq ($(CONFIG_KSU_DISABLE_MANAGER),y)
-diff -ruN kernel/infra/event_queue.h infra/event_queue.h
---- a/kernel/infra/event_queue.h	2026-12-19 16:02:34.920500895 +0100
-+++ infra/event_queue.h	2026-12-19 16:02:52.766688404 +0100
+@@ -73,74 +75,16 @@ ccflags-y += -DKSU_NO_PREINIT
+ 
+ obj-$(CONFIG_KSU) += kernelsu.o
+ 
+-LPATH := /usr/bin/env PATH="$$PATH":/usr/bin:/usr/local/bin
+-MDIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+-
+-# Check if this is a git repository
+-# Try to detect Git repo intelligently
+-GIT_ROOT := $(shell cd $(MDIR) && $(LPATH) git rev-parse --show-toplevel 2>/dev/null)
+-ifneq ($(GIT_ROOT),)
+-KERNEL_GIT_ROOT := $(shell cd $(srctree) && $(LPATH) git rev-parse --show-toplevel 2>/dev/null)
+-ifneq ($(GIT_ROOT),$(KERNEL_GIT_ROOT))
+-# Only set version if it's a different repo from kernel
+-$(shell cd $(GIT_ROOT) && [ -f .git/shallow ] && $(LPATH) git fetch --unshallow 2>/dev/null || true)
+-KSU_GIT_VERSION := $(shell cd $(GIT_ROOT) && $(LPATH) git rev-list --count HEAD 2>/dev/null)
+-KSU_GIT_TAG := $(shell cd $(GIT_ROOT) && $(LPATH) git describe --tags --abbrev=0 2>/dev/null)
+-KSU_GIT_VERSION_VALID := 1
+-$(info -- KernelSU-Next Git repo detected at: $(GIT_ROOT))
+-endif
+-endif
+-
+-# Calculate version if git version is available
+-ifdef KSU_GIT_VERSION_VALID
+-$(eval KSU_VERSION=$(shell expr 30000 + $(KSU_GIT_VERSION) + 289))
+-$(info -- KernelSU-Next version: $(KSU_VERSION))
+-else
+-# If there is no .git directory, use default version
+-$(warning "KSU_GIT_VERSION not defined! It is better to make KernelSU-Next a git repository!")
+-KSU_VERSION_FALLBACK := 1
+-$(info -- KernelSU-Next version fallback: $(KSU_VERSION_FALLBACK))
+-KSU_VERSION := $(KSU_VERSION_FALLBACK)
+-endif
+-
+-# Allow integrators to pin the reported version (e.g. when backporting
+-# onto release branches where the commit count does not match releases)
+-# legacy: keep version derived from commit count, with a +289 offset so
+-# the reported ksuver stays in line with the manager versionCode
+-# (maintainer preference, #1549)
+-ifdef KSU_VERSION_OVERRIDE
+-KSU_VERSION := $(KSU_VERSION_OVERRIDE)
+-$(info -- KernelSU-Next version override: $(KSU_VERSION))
+-endif
++# Fixed legacy revision, including shallow recursive clones.
++override KSU_VERSION := 33327
++override KSU_VERSION_TAG := v3.4.0-legacy
+ ccflags-y += -DKSU_VERSION=$(KSU_VERSION)
+-
+-ifdef KSU_GIT_VERSION_VALID
+-$(eval KSU_VERSION_TAG=$(KSU_GIT_TAG))
+-else
+-$(warning "KSU_VERSION_TAG not defined! It is better to make KernelSU-Next a git submodule!")
+-KSU_VERSION_TAG_FALLBACK := v0.0.1
+-KSU_VERSION_TAG=$(KSU_VERSION_TAG_FALLBACK)
+-endif
+-
+-ifdef KSU_VERSION_TAG_OVERRIDE
+-KSU_VERSION_TAG := $(KSU_VERSION_TAG_OVERRIDE)
+-endif
+-
+ $(info -- KernelSU-Next tag: $(KSU_VERSION_TAG))
+ ccflags-y += -DKSU_VERSION_TAG=\"$(KSU_VERSION_TAG)\"
+ 
+-ifndef KSU_NEXT_MANAGER_SIZE
+-KSU_NEXT_MANAGER_SIZE := 0x3e6
+-endif
++override KSU_NEXT_MANAGER_SIZE := 0x3e6
+ 
+-ifndef KSU_NEXT_MANAGER_HASH
+-KSU_NEXT_MANAGER_HASH := 79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7
+-endif
+-
+-ifdef KSU_MANAGER_PACKAGE
+-ccflags-y += -DKSU_MANAGER_PACKAGE=\"$(KSU_MANAGER_PACKAGE)\"
+-$(info -- KernelSU-Next Manager package name: $(KSU_MANAGER_PACKAGE))
+-endif
++override KSU_NEXT_MANAGER_HASH := 79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7
+ 
+ $(info -- KernelSU-Next Manager signature size: $(KSU_NEXT_MANAGER_SIZE))
+ $(info -- KernelSU-Next Manager signature hash: $(KSU_NEXT_MANAGER_HASH))
+@@ -176,108 +120,6 @@ ifneq ($(HAVE_KSU_HOOK),0)
+ $(error -- KernelSU-Next: No hooks were defined, please integrate manual hooks in your kernel!)
+ endif
+ 
+-# some backports
+-ifneq ($(shell grep -Eq "^static int can_umount" $(srctree)/fs/namespace.c; echo $$?),0)
+-$(info -- KSU_NEXT: adding function 'static int can_umount(const struct path *path, int flags);' to $(srctree)/fs/namespace.c)
+-CAN_UMOUNT = static int can_umount(const struct path *path, int flags)\n\
+-{\n\t\
+-        struct mount *mnt = real_mount(path->mnt);\n\t\
+-        if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))\n\t\t\
+-                return -EINVAL;\n\t\
+-        if (!may_mount())\n\t\t\
+-                return -EPERM;\n\t\
+-        if (path->dentry != path->mnt->mnt_root)\n\t\t\
+-                return -EINVAL;\n\t\
+-        if (!check_mnt(mnt))\n\t\t\
+-                return -EINVAL;\n\t\
+-        if (mnt->mnt.mnt_flags & MNT_LOCKED)\n\t\t\
+-                return -EINVAL;\n\t\
+-        if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))\n\t\t\
+-                return -EPERM;\n\t\
+-        return 0;\n\
+-}\n
+-$(shell sed -i '/^static bool is_mnt_ns_file/i $(CAN_UMOUNT)' $(srctree)/fs/namespace.c;)
+-endif
+-
+-ifneq ($(shell grep -Eq "^int path_umount" $(srctree)/fs/namespace.c; echo $$?),0)
+-$(info -- KSU_NEXT: adding function 'int path_umount(struct path *path, int flags);' to $(srctree)/fs/namespace.c)
+-PATH_UMOUNT = int path_umount(struct path *path, int flags)\n\
+-{\n\t\
+-        struct mount *mnt = real_mount(path->mnt);\n\t\
+-        int ret;\n\t\
+-        ret = can_umount(path, flags);\n\t\
+-        if (!ret)\n\t\t\
+-                ret = do_umount(mnt, flags);\n\t\
+-        dput(path->dentry);\n\t\
+-        mntput_no_expire(mnt);\n\t\
+-        return ret;\n\
+-}\n
+-$(shell sed -i '/^static bool is_mnt_ns_file/i $(PATH_UMOUNT)' $(srctree)/fs/namespace.c;)
+-endif
+-
+-ifneq ($(shell grep -Eq "^int path_umount" $(srctree)/fs/internal.h; echo $$?),0)
+-$(shell sed -i '/^extern void __init mnt_init/a int path_umount(struct path *path, int flags);' $(srctree)/fs/internal.h;)
+-$(info -- KSU_NEXT: adding 'int path_umount(struct path *path, int flags);' to $(srctree)/fs/internal.h)
+-endif
+-
+-ifneq ($(shell grep -q "atomic_t filter_count;" $(srctree)/include/linux/seccomp.h; echo $$?),0)
+-$(info -- KSU_NEXT: patching struct seccomp for filter_count)
+-$(shell sed -i \
+-        -e '/int mode;/a\	atomic_t filter_count;' \
+-        -e '/#include <linux\/thread_info.h>/a\#include <linux/atomic.h>' \
+-$(srctree)/include/linux/seccomp.h)
+-endif
+-
+-# security/selinux backports
+-ifneq ($(shell grep -q "selinux_inode(inode)" $(srctree)/security/selinux/hooks.c; echo $$?),0)
+-$(info -- KSU_NEXT: patching selinux/hooks.c for selinux_inode)
+-$(shell sed -i \
+-        -e 's/struct inode_security_struct \*isec = inode->i_security/struct inode_security_struct *isec = selinux_inode(inode)/g' \
+-        -e 's/return inode->i_security/return selinux_inode(inode)/g' \
+-        -e 's/\bisec = inode->i_security;/isec = selinux_inode(inode);/' \
+-$(srctree)/security/selinux/hooks.c)
+-endif
+-
+-ifneq ($(shell grep -Eq 'selinux_cred\(.*\)' $(srctree)/security/selinux/hooks.c; echo $$?),0)
+-$(info -- KSU_NEXT: patching selinux/hooks.c for selinux_cred)
+-$(shell sed -i \
+-        -e 's/tsec = cred->security;/tsec = selinux_cred(cred);/g' \
+-        -e 's/const struct task_security_struct \*tsec = cred->security;/const struct task_security_struct *tsec = selinux_cred(cred);/g' \
+-        -e 's/const struct task_security_struct \*tsec = current_security();/const struct task_security_struct *tsec = selinux_cred(current_cred());/g' \
+-        -e 's/old_tsec = current_security();/old_tsec = selinux_cred(current_cred());/g' \
+-        -e 's/new_tsec = bprm->cred->security;/new_tsec = selinux_cred(bprm->cred);/g' \
+-        -e 's/tsec = new->security;/tsec = selinux_cred(new);/g' \
+-        -e 's/tsec = new_creds->security;/tsec = selinux_cred(new_creds);/g' \
+-        -e 's/old_tsec = old->security;/old_tsec = selinux_cred(old);/g' \
+-        -e 's/const struct task_security_struct \*old_tsec = old->security;/const struct task_security_struct *old_tsec = selinux_cred(old);/g' \
+-        -e 's/struct task_security_struct \*tsec = new->security;/struct task_security_struct *tsec = selinux_cred(new);/g' \
+-        -e 's/__tsec = current_security();/__tsec = selinux_cred(current_cred());/' \
+-        -e 's/__tsec = __task_cred(p)->security;/__tsec = selinux_cred(__task_cred(p));/' \
+-        -e 's/current_security()/selinux_cred(current_cred())/g' \
+-        -e 's/old->security/selinux_cred(old)/g' \
+-$(srctree)/security/selinux/hooks.c)
+-endif
+-
+-ifneq ($(shell grep -q "selinux_inode(inode)" $(srctree)/security/selinux/selinuxfs.c; echo $$?),0)
+-$(info -- KSU_NEXT: patching selinux/selinuxfs.c for selinux_inode)
+-$(shell sed -i 's/(struct inode_security_struct \*)inode->i_security/selinux_inode(inode)/g' $(srctree)/security/selinux/selinuxfs.c)
+-endif
+-
+-ifneq ($(shell grep -q "selinux_cred" $(srctree)/security/selinux/xfrm.c; echo $$?),0)
+-$(info -- KSU_NEXT: patching selinux/xfrm.c for selinux_cred)
+-$(shell sed -i 's/const struct task_security_struct \*tsec = current_security();/const struct task_security_struct *tsec = selinux_cred(current_cred());/g' $(srctree)/security/selinux/xfrm.c)
+-endif
+-
+-ifneq ($(shell grep -q "selinux_inode" $(srctree)/security/selinux/include/objsec.h; echo $$?),0)
+-$(info -- KSU_NEXT: patching selinux/include/objsec.h for selinux_inode)
+-$(shell sed -i '/#endif \/\* _SELINUX_OBJSEC_H_ \*\//i\static inline struct inode_security_struct *selinux_inode(\n\t\t\t\t\t\tconst struct inode *inode)\n{\n\treturn inode->i_security;\n}\n' $(srctree)/security/selinux/include/objsec.h)
+-endif
+-
+-ifneq ($(shell grep -q "task_security_struct\s\+\*selinux_cred" $(srctree)/security/selinux/include/objsec.h; echo $$?),0)
+-$(info -- KSU_NEXT: patching selinux/include/objsec.h for selinux_cred)
+-$(shell sed -i '/#endif \/\* _SELINUX_OBJSEC_H_ \*\//i\static inline struct task_security_struct *selinux_cred(const struct cred *cred)\n{\n\treturn cred->security;\n}\n' $(srctree)/security/selinux/include/objsec.h)
+-endif
+-
+ # SELinux drivers check
+ ifeq ($(shell grep -q "current_sid(void)" $(srctree)/security/selinux/include/objsec.h; echo $$?),0)
+ ccflags-y += -DKSU_COMPAT_HAS_CURRENT_SID
+diff --git a/kernel/core/init.c b/kernel/core/init.c
+index 7bf07af4..5f8c0fc6 100644
+--- a/kernel/core/init.c
++++ b/kernel/core/init.c
+@@ -24,7 +24,6 @@
+ #include "feature/sulog.h"
+ #include "infra/file_wrapper.h"
+ #include "selinux/selinux.h"
+-#include "feature/selinux_hide.h"
+ #include "feature/shell_su_adb_only.h"
+ #include "feature/adb_root.h"
+ 
+@@ -172,7 +171,6 @@ int __init kernelsu_init(void)
+ 
+ 	ksu_lsm_hook_init();
+ 
+-	ksu_selinux_hide_init();
+ 
+ 	ksu_supercalls_init();
+ 
+@@ -261,7 +259,6 @@ void __exit kernelsu_exit(void)
+ 
+ 	ksu_allowlist_exit();
+ 
+-	ksu_selinux_hide_exit();
+ 
+ 	ksu_sulog_exit();
+ 
+diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
+index f6bd4da9..34dd8c3f 100644
+--- a/kernel/feature/sucompat.c
++++ b/kernel/feature/sucompat.c
+@@ -240,6 +240,7 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
+ 	const char su[] = SU_PATH;
+ 	static const char ksud_path[] = KSUD_PATH;
+ 	struct ksu_sulog_pending_event *pending_root = NULL;
++	int ret;
+ 	const char *const *sucompat_argv = (const char *const *)__never_use_argv;
+ 
+ 	if (unlikely(!filename_ptr))
+@@ -262,10 +263,10 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
+ 
+ 	pending_root = ksu_sulog_capture_root_execve_kern(filename->name, sucompat_argv, GFP_KERNEL);
+ 
+-	memcpy((void *)filename->name, ksud_path, sizeof(ksud_path));
+-
+-	escape_with_root_profile();
+-	ksu_sulog_emit_pending(pending_root, 0, GFP_KERNEL);
++	ret = escape_with_root_profile();
++	ksu_sulog_emit_pending(pending_root, ret, GFP_KERNEL);
++	if (!ret)
++		memcpy((void *)filename->name, ksud_path, sizeof(ksud_path));
+ 
+ 	return 0;
+ }
+diff --git a/kernel/hook/setuid_hook.c b/kernel/hook/setuid_hook.c
+index 56e2e8ec..bf50b526 100644
+--- a/kernel/hook/setuid_hook.c
++++ b/kernel/hook/setuid_hook.c
+@@ -34,14 +34,6 @@ int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
+ 
+     if (unlikely(is_uid_manager(new_uid))) {
+ 
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+-        if (current->seccomp.mode == SECCOMP_MODE_FILTER && current->seccomp.filter) {
+-            ksu_seccomp_allow_cache(current->seccomp.filter, __NR_reboot);
+-        }
+-#else
+-		disable_seccomp();
+-#endif
+-
+ #ifdef KSU_KPROBES_HOOK
+         ksu_set_task_tracepoint_flag(current);
+ #endif
+@@ -52,14 +44,6 @@ int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
+     }
+ 
+     if (ksu_is_allow_uid_for_current(new_uid)) {
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+-        if (current->seccomp.mode == SECCOMP_MODE_FILTER && current->seccomp.filter) {
+-            ksu_seccomp_allow_cache(current->seccomp.filter, __NR_reboot);
+-        }
+-#else
+-		disable_seccomp();
+-#endif
+-
+ #ifdef KSU_KPROBES_HOOK
+ 		ksu_set_task_tracepoint_flag(current);
+ #endif
+diff --git a/kernel/infra/event_queue.h b/kernel/infra/event_queue.h
+index fa366eb9..9751cef2 100644
+--- a/kernel/infra/event_queue.h
++++ b/kernel/infra/event_queue.h
 @@ -10,7 +10,8 @@
  #include <linux/types.h>
  #include <linux/wait.h>
@@ -33,10 +312,77 @@ diff -ruN kernel/infra/event_queue.h infra/event_queue.h
  
  #define KSU_EVENT_RECORD_FLAG_INTERNAL (1U << 0)
  #define KSU_EVENT_QUEUE_TYPE_DROPPED ((__u16)0xFFFF)
-diff -ruN kernel/policy/app_profile.c policy/app_profile.c
---- a/kernel/policy/app_profile.c	2026-12-19 16:02:34.920933502 +0100
-+++ policy/app_profile.c	2026-12-19 16:02:52.766791825 +0100
-@@ -151,6 +151,9 @@
+diff --git a/kernel/policy/app_profile.c b/kernel/policy/app_profile.c
+index 8350b259..7777c15f 100644
+--- a/kernel/policy/app_profile.c
++++ b/kernel/policy/app_profile.c
+@@ -83,65 +83,6 @@ void seccomp_filter_release(struct task_struct *tsk);
+ static bool has_call_to_spin_lock = false;
+ #endif
+ 
+-void disable_seccomp(void)
+-{
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0) ||                          \
+-     defined(KSU_OPTIONAL_SECCOMP_FILTER_RELEASE))
+-	struct task_struct *fake;
+-
+-	fake = kmalloc(sizeof(*fake), GFP_ATOMIC);
+-	if (!fake) {
+-		pr_err("%s: cannot allocate fake struct!\n", __func__);
+-		return;
+-	}
+-#endif
+-
+-    // Refer to kernel/seccomp.c: seccomp_set_mode_strict
+-    // When disabling Seccomp, ensure that current->sighand->siglock is held during the operation.
+-    spin_lock_irq(&current->sighand->siglock);
+-    // disable seccomp
+-#if defined(CONFIG_GENERIC_ENTRY) &&                                           \
+-    LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
+-    clear_syscall_work(SECCOMP);
+-#else
+-    clear_thread_flag(TIF_SECCOMP);
+-#endif
+-
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0) ||                          \
+-     defined(KSU_OPTIONAL_SECCOMP_FILTER_RELEASE))
+-    memcpy(fake, current, sizeof(*fake));
+-    atomic_set(&current->seccomp.filter_count, 0);
+-#endif
+-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 9, 0) &&                           \
+-     !defined(KSU_OPTIONAL_SECCOMP_FILTER_RELEASE))
+-    // put_seccomp_filter is allowed while we holding sighand
+-    put_seccomp_filter(current);
+-#endif
+-    current->seccomp.mode = 0;
+-    current->seccomp.filter = NULL;
+-
+-    spin_unlock_irq(&current->sighand->siglock);
+-
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0) ||                          \
+-     defined(KSU_OPTIONAL_SECCOMP_FILTER_RELEASE))
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)
+-    // https://github.com/torvalds/linux/commit/bfafe5efa9754ebc991750da0bcca2a6694f3ed3#diff-45eb79a57536d8eccfc1436932f093eb5c0b60d9361c39edb46581ad313e8987R576-R577
+-    fake->flags |= PF_EXITING;
+-#elif NEED_BACKPORT_COMPAT
+-    if (has_call_to_spin_lock) {
+-        fake->flags |= PF_EXITING;
+-    } else {
+-        fake->sighand = NULL;
+-    }
+-#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
+-    // https://github.com/torvalds/linux/commit/0d8315dddd2899f519fe1ca3d4d5cdaf44ea421e#diff-45eb79a57536d8eccfc1436932f093eb5c0b60d9361c39edb46581ad313e8987R556-R558
+-    fake->sighand = NULL;
+-#endif
+-    seccomp_filter_release(fake);
+-    kfree(fake);
+-#endif
+-}
+-
+ int escape_with_root_profile(void)
+ {
+     int ret = 0;
+@@ -151,6 +92,9 @@ int escape_with_root_profile(void)
      struct root_profile *profile = NULL;
      struct user_struct *new_user;
  
@@ -46,10 +392,71 @@ diff -ruN kernel/policy/app_profile.c policy/app_profile.c
      cred = prepare_creds();
      if (!cred) {
          pr_warn("prepare_creds failed!\n");
-diff -ruN kernel/selinux/rules.c selinux/rules.c
---- a/kernel/selinux/rules.c	2026-12-19 16:02:34.921234684 +0100
-+++ selinux/rules.c	2026-12-19 16:02:52.766986388 +0100
-@@ -107,7 +107,6 @@
+@@ -227,7 +171,6 @@ int escape_with_root_profile(void)
+ 
+     commit_creds(cred);
+ 
+-    disable_seccomp();
+ 
+     if (profile->flags & FLAG_KSU_NO_NEW_PRIVS) {
+         set_thread_flag(TIF_KSU_DISABLE_ESCAPE_WITH_ROOT);
+diff --git a/kernel/policy/app_profile.h b/kernel/policy/app_profile.h
+index d3e91964..15475fe8 100644
+--- a/kernel/policy/app_profile.h
++++ b/kernel/policy/app_profile.h
+@@ -10,7 +10,6 @@
+ int escape_with_root_profile(void);
+ 
+ // Drop the current task's seccomp filter (no kernel equivalent on < 5.10)
+-void disable_seccomp(void);
+ 
+ void escape_to_root_for_init(void);
+ 
+diff --git a/kernel/runtime/boot_event.c b/kernel/runtime/boot_event.c
+index 73d9d3ff..3316d535 100644
+--- a/kernel/runtime/boot_event.c
++++ b/kernel/runtime/boot_event.c
+@@ -4,7 +4,6 @@
+ #include <linux/printk.h>
+ #include <linux/workqueue.h>
+ 
+-#include "feature/selinux_hide.h"
+ 
+ #include "policy/allowlist.h"
+ #include "klog.h" // IWYU pragma: keep
+@@ -72,7 +71,6 @@ void on_post_fs_data(void)
+ 	pr_info("ksud %s\n", ksu_ksud_present ? "present" : "not installed");
+ 	// sanity check, this may influence the performance
+ 	ksu_stop_input_hook_runtime();
+-	ksu_selinux_hide_handle_post_fs_data();
+ }
+ 
+ extern void ext4_unregister_sysfs(struct super_block *sb);
+diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
+index 443be5a9..3c7ef211 100644
+--- a/kernel/runtime/ksud_integration.c
++++ b/kernel/runtime/ksud_integration.c
+@@ -41,7 +41,6 @@
+ #include "ksu.h"
+ #include "ksud.h"
+ #include "ksud_boot.h"
+-#include "feature/selinux_hide.h"
+ #include "selinux/selinux.h"
+ #include "policy/feature.h"
+ #include "compat/kernel_compat.h"
+@@ -274,7 +273,6 @@ static bool check_argv(struct user_arg_ptr argv, int index,
+ 
+ static void ksu_initialize_selinux_tw_func(struct callback_head *cb)
+ {
+-	ksu_selinux_hide_handle_second_stage();
+ 	apply_kernelsu_rules();
+ 	ksu_feature_apply_forced();
+ 	cache_sid();
+diff --git a/kernel/selinux/rules.c b/kernel/selinux/rules.c
+index b52ba3ca..3d648433 100644
+--- a/kernel/selinux/rules.c
++++ b/kernel/selinux/rules.c
+@@ -107,7 +107,6 @@ static int apply_kernelsu_rules_fn(void *ptr)
  	struct policydb *db = (struct policydb *)ptr;
  
      ksu_type(db, KERNEL_SU_DOMAIN, "domain");
@@ -57,7 +464,7 @@ diff -ruN kernel/selinux/rules.c selinux/rules.c
      ksu_typeattribute(db, KERNEL_SU_DOMAIN, "mlstrustedsubject");
      ksu_typeattribute(db, KERNEL_SU_DOMAIN, "netdomain");
      ksu_typeattribute(db, KERNEL_SU_DOMAIN, "bluetoothdomain");
-@@ -425,7 +424,7 @@
+@@ -425,7 +424,7 @@ static int apply_one_sepolicy_cmd(struct policydb *db,
          }
  
          if (header->subcmd == KSU_SEPOLICY_SUBCMD_TYPE_STATE_PERMISSIVE) {
