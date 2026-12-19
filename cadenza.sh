@@ -240,13 +240,13 @@ check_inputs() {
         fi
         local clang_version
         clang_version=$("$clang_bin/clang" --version) || die "Clang failed to run"
-        [[ ${clang_version%%$'\n'*} == *"clang version $clang_major."* ]] ||
+        [[ ${clang_version%%$'\n'*} == *"clang version $clang_major "* ]] ||
             die "expected Clang $clang_major"
         if [[ $use_lld == true || $use_llvm == true ]]; then
             [[ -x $clang_bin/ld.lld ]] || die "missing LLD executable: $clang_bin/ld.lld"
             local lld_version
             lld_version=$("$clang_bin/ld.lld" --version) || die "LLD failed to run"
-            [[ $lld_version == "LLD $clang_major."* ]] || die "expected LLD $clang_major"
+            [[ $lld_version == "LLD $clang_major "* ]] || die "expected LLD $clang_major"
         fi
     else
         [[ -x ${toolchain}gcc ]] || die "missing Samsung compiler wrapper"
