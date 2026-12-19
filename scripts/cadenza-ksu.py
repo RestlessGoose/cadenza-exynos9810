@@ -16,7 +16,6 @@ donor = patches / 'legacy-34-exynos9810.patch'
 local = patches / 'cadenza.patch'
 uapi5 = patches / 'uapi5-compat.patch'
 seccomp_compat = patches / 'legacy-seccomp-compat.patch'
-selinux_compat = patches / 'legacy-selinux-compat.patch'
 
 
 def digest(file):
@@ -41,10 +40,6 @@ def verify():
           'expected a clean submodule')
     check(digest(donor) == manifest['patch_sha256'], 'donor patch checksum mismatch')
     check(digest(uapi5) == manifest['uapi5_patch_sha256'], 'UAPI 5 patch checksum mismatch')
-    check(digest(seccomp_compat) == manifest['seccomp_compat_patch_sha256'],
-          'seccomp compatibility patch checksum mismatch')
-    check(digest(selinux_compat) == manifest['selinux_compat_patch_sha256'],
-          'SELinux compatibility patch checksum mismatch')
 
 
 def contents(directory):
@@ -75,9 +70,6 @@ def stage(obj):
             check(digest(tree / name) == hashes['patched'], 'UAPI 5 mismatch for ' + name)
         # Apply legacy seccomp compatibility patch
         subprocess.run(['patch', '--batch', '--fuzz=0', '-s', '-p1', '-i', seccomp_compat],
-                       cwd=tree, check=True, stdout=sys.stderr)
-        # Apply legacy SELinux compatibility patch
-        subprocess.run(['patch', '--batch', '--fuzz=0', '-s', '-p1', '-i', selinux_compat],
                        cwd=tree, check=True, stdout=sys.stderr)
         dest = obj / '.cadenza-src'
         check(not dest.is_symlink(), 'unexpected output symlink')

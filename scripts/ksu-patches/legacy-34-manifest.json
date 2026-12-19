@@ -81,6 +81,5 @@
       "patched": "a1b9dc0f3c5f2eadfd78106715aa194e076d832bb03231e416e79dc37203e58e"
     }
   },
-  "seccomp_compat_patch_sha256": "57279e803872dc2de246bcb1e014cb99ad602fc8d9090f5af38491cf22209d9f",
-  "selinux_compat_patch_sha256": "2836cb83e4b86259d296b5ff3973a686012386b5324c6872344b99b1ec716e4a"
+  "seccomp_compat_patch_sha256": "57279e803872dc2de246bcb1e014cb99ad602fc8d9090f5af38491cf22209d9f"
 }
