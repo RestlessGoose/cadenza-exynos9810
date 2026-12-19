@@ -7,6 +7,23 @@ readonly KOR_FRAGMENT=arch/arm64/configs/exynos9810-kor.config
 readonly DTB_HW_REV_START=26
 readonly DTB_HW_REV_END=255
 readonly BUILD_OUTPUT=out
+# Google's official Linux x86-64 Android Clang prebuilt. Pinned to the exact
+# upstream commit that introduced clang-r639965 (LLVM 24.0.1, build 17033917)
+# so a moving branch can never change what this tree compiles with.
+readonly CLANG_PREBUILTS_REPO="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86"
+readonly CLANG_DEFAULT_REVISION=r639965
+declare -A CLANG_COMMIT=(
+    [r639965]=c85766b30cc6996057b3414cb30a8b2f0f98f75c
+    [r614150]=clang-23.0.1-r614150
+)
+declare -A CLANG_DIR=(
+    [r639965]=clang-r639965
+    [r614150]=clang-23.0.1-r614150
+)
+declare -A CLANG_MAJOR=(
+    [r639965]=24.0.1
+    [r614150]=23.0.1
+)
 
 stage=initialization
 scratch=
@@ -20,6 +37,8 @@ Usage: ./cadenza.sh
                     [--all | --device=crownlte|starlte|star2lte [--region=INTL|KOR]]
                     [--ksu|--no-ksu]
                     [--selinux=enforcing|--selinux=permissive] [-c|--clean]
+                    [--clang-version=r639965|r614150]
+       ./cadenza.sh --download-toolchain [--clang-version=r639965|r614150]
        ./cadenza.sh --help
 
 With no arguments, an interactive terminal opens the build wizard. Pass
@@ -36,11 +55,19 @@ or use --no-ksu for a build without the driver.
 The ZIP replaces the full boot image. See scripts/cadenza-installer/README.md.
 Native EMS is the shipped scheduler policy.
 
-The default compiler is Samsung GCC. --clang uses Clang 23 with its integrated
-assembler and the GNU kernel linker. Add --lld to use Clang 23's LLD for kernel
+The default compiler is Samsung GCC. --clang uses Clang 24 with its integrated
+assembler and the GNU kernel linker. Add --lld to use Clang's LLD for kernel
 links, or --llvm for the complete LLVM target toolchain. Add --thinlto to
 --clang --llvm for experimental ThinLTO. Set CADENZA_CLANG_BIN to override
 the Clang bin directory.
+
+Clang revisions are pinned to an exact upstream prebuilt commit and installed
+under ../compiler/ relative to this repository. A missing revision is
+downloaded automatically on first use; an existing valid one is reused without
+network access. --clang-version selects r639965 (Clang 24, default) or
+r614150 (Clang 23). Set CADENZA_COMPILER_ROOT to relocate the compiler
+directory. --download-toolchain provisions a revision and exits without
+building.
 
 Single targets use out/. Universal builds use separate target directories
 under out-universal/. Command-line builds with --no-ksu
@@ -83,6 +110,111 @@ cleanup() {
     fi
 }
 
+compiler_root() {
+    # Resolve relative to the kernel repository, never the caller's cwd.
+    printf '%s\n' "${CADENZA_COMPILER_ROOT:-$root/../compiler}"
+}
+
+clang_dir_for() {
+    local revision=$1
+    [[ -n ${CLANG_DIR[$revision]:-} ]] ||
+        die "unknown Clang revision: $revision (supported: ${!CLANG_DIR[*]})"
+    printf '%s\n' "${CLANG_DIR[$revision]}"
+}
+
+# An installation counts as valid only when the compiler runs, reports the
+# expected version and every LLVM utility this tree links against is an
+# executable. Symlinks are followed so a broken link fails the check.
+validate_clang() {
+    local bin=$1 major=$2 tool
+    [[ -x $bin/clang ]] || return 1
+    "$bin/clang" --version >/dev/null 2>&1 || return 1
+    "$bin/clang" --version 2>/dev/null |
+        grep -q "clang version ${major} " || return 1
+    for tool in ar nm objdump objcopy readelf strip; do
+        [[ -x $bin/llvm-$tool ]] || return 1
+    done
+    return 0
+}
+
+provision_clang() {
+    stage=toolchain
+    local revision=$1 dir bin root_dir archive tmp lock_fd url major
+    dir=$(clang_dir_for "$revision")
+    major=${CLANG_MAJOR[$revision]:-}
+    [[ -n $major ]] || die "no known version for Clang revision: $revision"
+    root_dir=$(compiler_root)
+    bin=$root_dir/$dir/bin
+
+    if validate_clang "$bin" "$major"; then
+        log "Reusing $dir at $bin"
+        return 0
+    fi
+    # r614150 predates this script's downloader; it is only ever reused.
+    [[ ${CLANG_COMMIT[$revision]:-} == *[!0-9a-f]* ]] &&
+        die "$revision is not installed and has no pinned upstream commit"
+    command -v curl >/dev/null || die "missing curl utility"
+
+    mkdir -p -- "$root_dir" || die "cannot create $root_dir"
+    # Serialize concurrent builds so two downloads cannot interleave into the
+    # same installation directory.
+    exec {lock_fd}>"$root_dir/.toolchain.lock"
+    flock -w 1800 "$lock_fd" || die "another Cadenza process holds the toolchain lock"
+
+    if validate_clang "$bin" "$major"; then
+        log "Reusing $dir at $bin"
+        return 0
+    fi
+
+    url=$CLANG_PREBUILTS_REPO/+archive/${CLANG_COMMIT[$revision]}/$dir.tar.gz
+    log "Downloading $dir from the Android Clang prebuilts repository"
+    tmp=$(mktemp -d -- "${TMPDIR:-/tmp}/cadenza-clang.XXXXXX") ||
+        die "cannot create a temporary directory"
+    # Drop the staging area if this process is interrupted, not just on the
+    # ordinary failure paths below.
+    trap 'rm -rf -- "$tmp"' EXIT INT TERM
+
+    # Write to a partial name and rename only after a clean extraction, so an
+    # interrupted download can never leave a usable-looking tree behind.
+    if ! curl --fail --location --retry 3 --retry-delay 5 --silent --show-error \
+              --output "$tmp/$dir.tar.gz.part" -- "$url"; then
+        rm -rf -- "$tmp"
+        die "failed to download $dir (see the URL above)"
+    fi
+    mkdir -p -- "$tmp/extract"
+    if ! tar --extract --gzip --file "$tmp/$dir.tar.gz.part" \
+             --directory "$tmp/extract"; then
+        rm -rf -- "$tmp"
+        die "$dir archive is truncated or corrupt"
+    fi
+
+    if [[ ! -d $tmp/extract/bin ]] || ! validate_clang "$tmp/extract/bin" "$major"; then
+        rm -rf -- "$tmp"
+        die "downloaded $dir failed validation (version or LLVM utilities)"
+    fi
+
+    # Replace atomically: move any incomplete tree aside, install the new one,
+    # then drop the old copy.
+    if [[ -e $root_dir/$dir ]]; then
+        mv -- "$root_dir/$dir" "$tmp/stale" || {
+            rm -rf -- "$tmp"
+            die "cannot replace an invalid $dir installation"
+        }
+    fi
+    mkdir -p -- "$root_dir"
+    if ! mv -- "$tmp/extract" "$root_dir/$dir"; then
+        [[ -d $tmp/stale ]] && mv -- "$tmp/stale" "$root_dir/$dir"
+        rm -rf -- "$tmp"
+        die "cannot install $dir into $root_dir"
+    fi
+    rm -rf -- "$tmp/stale" "$tmp"
+    trap - EXIT INT TERM
+
+    validate_clang "$bin" "$major" ||
+        die "$dir failed validation after installation"
+    log "Installed $dir at $bin"
+}
+
 check_inputs() {
     stage=preflight
     local tool suffix tf path
@@ -108,13 +240,13 @@ check_inputs() {
         fi
         local clang_version
         clang_version=$("$clang_bin/clang" --version) || die "Clang failed to run"
-        [[ ${clang_version%%$'\n'*} == *'clang version 23.0.1 '* ]] ||
-            die "expected Clang 23.0.1"
+        [[ ${clang_version%%$'\n'*} == *"clang version $clang_major."* ]] ||
+            die "expected Clang $clang_major"
         if [[ $use_lld == true || $use_llvm == true ]]; then
             [[ -x $clang_bin/ld.lld ]] || die "missing LLD executable: $clang_bin/ld.lld"
             local lld_version
             lld_version=$("$clang_bin/ld.lld" --version) || die "LLD failed to run"
-            [[ $lld_version == 'LLD 23.0.1 '* ]] || die "expected LLD 23.0.1"
+            [[ $lld_version == "LLD $clang_major."* ]] || die "expected LLD $clang_major"
         fi
     else
         [[ -x ${toolchain}gcc ]] || die "missing Samsung compiler wrapper"
@@ -423,6 +555,11 @@ defaults() {
     use_lld=false
     use_llvm=false
     use_thinlto=false
+    download_toolchain=false
+    clang_revision=$CLANG_DEFAULT_REVISION
+    # Major version reported by clang --version and ld.lld --version.
+    clang_major=${CLANG_MAJOR[$clang_revision]:-}
+    [[ -n $clang_major ]] || die "no known version for Clang revision: $clang_revision"
 }
 
 parse_args() {
@@ -441,6 +578,8 @@ parse_args() {
             --thinlto) use_thinlto=true ;;
             --selinux=enforcing|--selinux=permissive) selinux=${option#*=} ;;
             -c|--clean) clean=true ;;
+            --download-toolchain) download_toolchain=true ;;
+            --clang-version=*) clang_revision=${option#*=} ;;
             *) die "unknown option: $option (see --help)" ;;
         esac
     done
@@ -450,6 +589,10 @@ parse_args() {
     [[ $use_llvm == false || $use_clang == true ]] || die "--llvm requires --clang"
     [[ $use_llvm == false || $use_lld == false ]] || die "--lld and --llvm select different profiles"
     [[ $use_thinlto == false || $use_llvm == true ]] || die "--thinlto requires --clang --llvm"
+    [[ $download_toolchain == false || $use_gcc == false ]] ||
+        die "--download-toolchain cannot select Samsung GCC"
+    # Validate the revision even for a download-only run so a typo fails fast.
+    clang_dir_for "$clang_revision" >/dev/null
 }
 
 select_target() {
@@ -466,18 +609,19 @@ select_target() {
 select_profile() {
     profile=gcc
     profile_label="Samsung GCC"
+    local clang_tag=${clang_revision#r}
     if [[ $use_thinlto == true ]]; then
-        profile=clang23-thinlto
-        profile_label="Clang 23.0.1 with LLVM tools and ThinLTO"
+        profile=clang$clang_tag-thinlto
+        profile_label="Clang $clang_major with LLVM tools and ThinLTO"
     elif [[ $use_llvm == true ]]; then
-        profile=clang23-llvm
-        profile_label="Clang 23.0.1 with LLVM tools"
+        profile=clang$clang_tag-llvm
+        profile_label="Clang $clang_major with LLVM tools"
     elif [[ $use_lld == true ]]; then
-        profile=clang23-lld
-        profile_label="Clang 23.0.1 with LLD and GNU utilities"
+        profile=clang$clang_tag-lld
+        profile_label="Clang $clang_major with LLD and GNU utilities"
     elif [[ $use_clang == true ]]; then
-        profile=clang23
-        profile_label="Clang 23.0.1 with GNU linker and utilities"
+        profile=clang$clang_tag
+        profile_label="Clang $clang_major with GNU linker and utilities"
     fi
 }
 
@@ -541,9 +685,9 @@ wizard() {
     fi
 
     heading "3 / 8  Compiler profile"
-    printf '%s\n' '  1) Clang 23.0.1 (GNU linker and utilities)' \
-                   '  2) Clang 23.0.1 LLVM' \
-                   '  3) Clang 23.0.1 LLVM ThinLTO (default)'
+    printf '%s\n' "  1) Clang ${clang_major} (GNU linker and utilities)" \
+                   "  2) Clang ${clang_major} LLVM" \
+                   "  3) Clang ${clang_major} LLVM ThinLTO (default)"
     ask 'Select a compiler [3]:' 3 '[1-3]' || return 1
     case $answer in
         1) parse_args --clang ;;
@@ -624,7 +768,8 @@ build_target() {
     log "Building $device $region with $profile ($selinux SELinux mode)"
     local clang_bin llvm=
     if [[ $use_clang == true ]]; then
-        local clang_path=${CADENZA_CLANG_BIN:-$HOME/kernels/compiler/clang-23.0.1-r614150/bin}
+        provision_clang "$clang_revision"
+        local clang_path=${CADENZA_CLANG_BIN:-$(compiler_root)/$(clang_dir_for "$clang_revision")/bin}
         clang_bin=$(cd -- "$clang_path" && pwd -P) || die "invalid Clang bin directory: $clang_path"
         [[ $clang_bin != *[[:space:]:]* ]] || die "Clang path contains whitespace or colons"
     fi
@@ -755,6 +900,10 @@ main() {
         artifact=universal
     else
         select_target
+    fi
+    if [[ $download_toolchain == true ]]; then
+        provision_clang "$clang_revision"
+        return 0
     fi
     if [[ $save_log == true ]]; then
         build_with_log
