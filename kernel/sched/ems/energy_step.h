@@ -34,6 +34,17 @@ struct esg_io {
 	bool pending;
 };
 
+/*
+ * Transient floor for newly runnable RT work. PELT cannot describe a task that
+ * has not run yet, so util_avg is still near zero when the burst begins. The
+ * floor covers that gap from runnable state alone and expires on its own clock,
+ * independent of PELT convergence or further enqueue events.
+ */
+struct esg_rt {
+	u64 stamp;
+	unsigned int ratio;
+};
+
 struct ems_group;
 struct rq;
 
@@ -47,6 +58,14 @@ unsigned int esg_measured_demand(struct rq *rq, const struct ems_group *group,
 #define ESG_DEFAULT_PATIENT_WINDOWS	0
 #define ESG_DEFAULT_MEASURED_MARGIN	25
 #define ESG_NO_WORK	100
+
+/*
+ * The floor holds one sampling interval, then halves once per interval until it
+ * reaches the little-core floor. Two halvings bound the tail to 8ms without
+ * letting periodic RT activity renew urgency indefinitely.
+ */
+#define ESG_RT_FLOOR_HOLD_NS	ESG_INTERVAL_NS
+#define ESG_RT_FLOOR_OPP_INDEX	1
 
 static inline bool esg_same_range(const struct esg_range *a,
 				  const struct esg_range *b)
@@ -67,6 +86,8 @@ unsigned int esg_step_util(const struct esg_opp *rows, const struct esg_range *r
 			   unsigned int patient);
 bool esg_io_update(struct esg_io *io, u64 now, bool event, unsigned int floor);
 unsigned int esg_io_util(struct esg_io *io, u64 now, unsigned int floor, bool advance);
+bool esg_rt_update(struct esg_rt *rt, u64 now, bool runnable, unsigned int ratio);
+unsigned int esg_rt_util(const struct esg_rt *rt, u64 now);
 unsigned int esg_target_util(unsigned int measured, unsigned int part,
 			    unsigned int step, unsigned int io, unsigned int capacity,
 			    bool running, int boost, unsigned int measured_margin);

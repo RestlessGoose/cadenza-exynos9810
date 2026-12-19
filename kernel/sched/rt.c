@@ -1588,6 +1588,16 @@ enqueue_task_rt(struct rq *rq, struct task_struct *p, int flags)
 
 	if (!task_current(rq, p) && tsk_nr_cpus_allowed(p) > 1)
 		enqueue_pushable_task(rq, p);
+
+	/*
+	 * Notify after inc_rt_tasks() so a governor sees the new runnable state.
+	 * PELT cannot describe work that has not run yet, so this is the only
+	 * chance to react before the task executes. Only the first RT task on an
+	 * idle-ish queue matters; rq->lock serialises concurrent enqueues.
+	 */
+	if (rq->rt.rt_nr_running == rt_se_nr_running(rt_se) &&
+	    !task_current(rq, p))
+		cpufreq_update_this_cpu(rq, SCHED_CPUFREQ_RT);
 }
 
 static void dequeue_task_rt(struct rq *rq, struct task_struct *p, int flags)

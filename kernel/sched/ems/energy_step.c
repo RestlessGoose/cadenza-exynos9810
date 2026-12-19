@@ -33,6 +33,7 @@ struct esg_cpu {
 	struct ems_part_snapshot part;
 	struct esg_step step;
 	struct esg_io io;
+	struct esg_rt rt;
 	struct esg_demand demand;
 	unsigned int cpu;
 };
@@ -81,6 +82,22 @@ static bool esg_refresh_range(struct esg_policy *esg)
 	return changed;
 }
 
+/*
+ * One RT task rarely needs a whole OPP, but the burst must not start on the
+ * frequency CFS left behind. Anchor on the second-lowest OPP so the floor is
+ * capacity-aware and never scales with how many tasks arrive at once.
+ */
+static unsigned int esg_rt_floor(struct esg_policy *esg)
+{
+	const struct esg_opp *rows = esg->group ? esg->calibrated : esg->rates;
+
+	if (esg->count <= ESG_RT_FLOOR_OPP_INDEX || !esg->reference)
+		return esg->io_floor;
+	return max_t(unsigned int, 1,
+		     div_u64(rows[ESG_RT_FLOOR_OPP_INDEX].capacity *
+			     SCHED_CAPACITY_SCALE, esg->reference));
+}
+
 static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 			       bool *urgent, u64 *recheck)
 {
@@ -96,7 +113,7 @@ static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 	for_each_cpu(cpu, esg->policy->cpus) {
 		struct esg_cpu *sample = &esg->samples[cpu];
 		const struct esg_demand *local = &sample->demand;
-		unsigned int step = 0, io, util;
+		unsigned int step = 0, io, rt, util;
 		u64 expires = sample->part.stamp + ESG_IDLE_SAMPLE_NS;
 
 		/* Running samples are refreshed locally and retired on idle entry. */
@@ -114,9 +131,13 @@ static unsigned int esg_select(struct esg_policy *esg, u64 now, bool sample_io,
 					     patient);
 
 		io = esg_io_util(&sample->io, now, esg->io_floor, sample_io);
+		rt = div_u64(esg_rt_util(&sample->rt, now) * esg->reference,
+			     SCHED_CAPACITY_SCALE);
 		util = esg_target_util(local->measured, max(local->forecast, local->fork_floor),
 				       step, io, esg->reference, sample->part.running, local->boost,
 				       esg->calibration[ESG_MEASURED_MARGIN]);
+		/* The floor only lifts a request; it never lowers one. */
+		util = max(util, rt);
 		trace_energy_step_sample(cpu, local->measured, local->forecast,
 					 local->fork_floor, step, io, util, !!esg->group);
 		if (sample->part.running)
@@ -229,6 +250,7 @@ static void esg_prepare_model(struct work_struct *work)
 			esg->samples[cpu].part.valid = false;
 			esg->samples[cpu].step.valid = false;
 			esg->samples[cpu].io = (struct esg_io) {};
+			esg->samples[cpu].rt = (struct esg_rt) {};
 		}
 		WRITE_ONCE(esg->sampled_at, 0);
 		esg->have_samples = false;
@@ -264,7 +286,7 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 	const struct esg_demand *old = &sample->demand;
 	unsigned long irqflags, forecast, basis;
 	u64 now, next;
-	bool fork, limits_changed, local_event, changed, urgent;
+	bool fork, limits_changed, local_event, rt_event, changed, urgent;
 
 	lockdep_assert_held(&rq->lock);
 	raw_spin_lock_irqsave(&esg->lock, irqflags);
@@ -299,6 +321,14 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 	}
 	local_event = esg_io_update(&sample->io, now, flags & SCHED_CPUFREQ_IOWAIT,
 				    esg->io_floor);
+	/*
+	 * inc_rt_tasks() runs after the PELT publications in enqueue_task_rt(),
+	 * so runnable state is already visible here under rq->lock. Throttled RT
+	 * groups still count as running but cannot execute; leave those to PELT.
+	 */
+	rt_event = esg_rt_update(&sample->rt, now,
+				 !idle && rq->rt.rt_nr_running && !rq->rt.rt_throttled,
+				 esg_rt_floor(esg));
 	local_event |= part.valid != sample->part.valid || part.running != sample->part.running;
 	urgent = demand.deadline && (!old->deadline || !sample->part.valid);
 	changed = (esg->group && (part.epoch != sample->part.epoch ||
@@ -315,6 +345,10 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 		esg_request(esg, now);
 		if (limits_changed)
 			cpufreq_deferred_invalidate(&esg->deferred);
+	} else if (rt_event) {
+		/* A fresh RT burst outranks the sampling interval; the floor is
+		 * upward-only, so OPP-distance throttling still applies. */
+		esg_request(esg, now);
 	} else if (esg->have_range && !esg->sample_recheck_at &&
 		   (local_event || (changed && esg->deferred.armed))) {
 		/*
