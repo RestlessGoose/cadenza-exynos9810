@@ -615,6 +615,10 @@ void sec_cmd_exit(struct sec_cmd_data *data, int devt)
 
 	pr_info("%s %s", SECLOG, __func__);
 	sysfs_remove_group(&data->fac_dev->kobj, &sec_fac_attr_group);
+#ifdef USE_SEC_CMD_QUEUE
+	/* A queued command can still use the device and FIFO on completion. */
+	cancel_delayed_work_sync(&data->cmd_work);
+#endif
 	dev_set_drvdata(data->fac_dev, NULL);
 #ifdef CONFIG_SEC_SYSFS
 	sec_device_destroy(data->fac_dev->devt);
@@ -633,9 +637,6 @@ void sec_cmd_exit(struct sec_cmd_data *data, int devt)
 	mutex_unlock(&data->fifo_lock);
 	mutex_destroy(&data->fifo_lock);
 	kfifo_free(&data->cmd_queue);
-
-	cancel_delayed_work_sync(&data->cmd_work);
-	flush_delayed_work(&data->cmd_work);
 #endif
 	mutex_destroy(&data->cmd_lock);
 	list_del(&data->cmd_list_head);
