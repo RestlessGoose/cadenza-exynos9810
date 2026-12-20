@@ -738,6 +738,10 @@ struct sec_ts_data {
 	struct mutex device_mutex;
 	struct mutex i2c_mutex;
 	struct mutex eventlock;
+	struct delayed_work home_timeout;
+	unsigned long home_deadline;
+	bool home_down;
+	bool home_wake;
 	struct mutex modechange;
 
 	int nv;
@@ -997,6 +1001,7 @@ int sec_ts_set_custom_library(struct sec_ts_data *ts);
 #ifdef SEC_TS_SUPPORT_SPONGELIB
 int sec_ts_check_custom_library(struct sec_ts_data *ts);
 #endif
+void sec_ts_force_reset(struct sec_ts_data *ts);
 void sec_ts_unlocked_release_all_finger(struct sec_ts_data *ts);
 void sec_ts_locked_release_all_finger(struct sec_ts_data *ts);
 void sec_ts_fn_remove(struct sec_ts_data *ts);
@@ -1038,14 +1043,6 @@ extern int get_lcd_attached(char *mode);
 
 #if defined(CONFIG_EXYNOS_DECON_FB)
 extern int get_lcd_info(char *arg);
-#endif
-
-#if defined(CONFIG_MOTOR_DRV_MAX77705) || defined(CONFIG_MOTOR_DRV_MAX77865) || defined(CONFIG_SS_VIBRATOR)
-extern int haptic_homekey_press(void);
-extern int haptic_homekey_release(void);
-#else
-#define haptic_homekey_press() {}
-#define haptic_homekey_release() {}
 #endif
 
 extern bool tsp_init_done;

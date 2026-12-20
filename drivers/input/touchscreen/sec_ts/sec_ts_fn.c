@@ -789,18 +789,22 @@ static ssize_t pressure_enable_store(struct device *dev,
 
 	input_info(true, &ts->client->dev, "%s: caller_id[%d]\n", __func__, value);
 
-	if (value == 1 || value == 3) {
-		ts->lowpower_mode |= SEC_TS_MODE_SPONGE_FORCE_KEY;
-	} else if (value == 0 || value == 2) {
-		ts->lowpower_mode &= ~SEC_TS_MODE_SPONGE_FORCE_KEY;
-	} else {
-		input_err(true, &ts->client->dev, "%s: Abnormal input value[%d]\n",
-				__func__, value);
+	if (value > 3)
 		return -EINVAL;
+
+	mutex_lock(&ts->eventlock);
+	if (value & 1) {
+		ts->lowpower_mode |= SEC_TS_MODE_SPONGE_FORCE_KEY;
+	} else {
+		ts->lowpower_mode &= ~SEC_TS_MODE_SPONGE_FORCE_KEY;
+		sec_ts_force_reset(ts);
 	}
 	ts->pressure_caller_id = value;
+	mutex_unlock(&ts->eventlock);
 
-	sec_ts_set_custom_library(ts);
+	ret = sec_ts_set_custom_library(ts);
+	if (ret < 0)
+		return ret;
 
 	if (ts->pressure_user_level) {
 		addr[0] = SEC_TS_CMD_SPONGE_OFFSET_PRESSURE_LEVEL;
@@ -4820,10 +4824,14 @@ static void drawing_test_enable(void *device_data)
 		sec->cmd_state = SEC_CMD_STATUS_FAIL;
 	} else {
 		if (ts->use_sponge) {
-			if (sec->cmd_param[0])
+			mutex_lock(&ts->eventlock);
+			if (sec->cmd_param[0]) {
 				ts->lowpower_mode &= ~SEC_TS_MODE_SPONGE_FORCE_KEY;
-			else
+				sec_ts_force_reset(ts);
+			} else {
 				ts->lowpower_mode |= SEC_TS_MODE_SPONGE_FORCE_KEY;
+			}
+			mutex_unlock(&ts->eventlock);
 
 			ret = sec_ts_set_custom_library(ts);
 			if (ret < 0) {
@@ -6569,6 +6577,7 @@ static void set_pressure_user_level(void *device_data)
 		snprintf(buff, sizeof(buff), "%s", "TSP turned off");
 		sec_cmd_set_cmd_result(sec, buff, strnlen(buff, sizeof(buff)));
 		sec->cmd_state = SEC_CMD_STATUS_NOT_APPLICABLE;
+		sec_cmd_set_cmd_exit(sec);
 		return;
 	}
 
@@ -6711,7 +6720,11 @@ static void set_pressure_setting_mode_enable(void *device_data)
 		goto NG;
 	}
 
+	mutex_lock(&ts->eventlock);
 	ts->pressure_setting_mode = sec->cmd_param[0];
+	if (ts->pressure_setting_mode)
+		sec_ts_force_reset(ts);
+	mutex_unlock(&ts->eventlock);
 
 	input_info(true, &ts->client->dev,
 				"%s: %s\n", __func__, ts->pressure_setting_mode ? "enabled" : "disabled");
@@ -7382,6 +7395,7 @@ static void dex_enable(void *device_data)
 		goto NG;
 	}
 
+	mutex_lock(&ts->eventlock);
 	sec_ts_unlocked_release_all_finger(ts);
 
 	ts->dex_mode = sec->cmd_param[0];
@@ -7401,6 +7415,7 @@ static void dex_enable(void *device_data)
 		ts->input_dev = ts->input_dev_touch;
 		ts->dex_name = "";
 	}
+	mutex_unlock(&ts->eventlock);
 
 	if (ts->power_status == SEC_TS_STATE_POWER_OFF) {
 		input_err(true, &ts->client->dev, "%s: Touch is stopped!\n", __func__);

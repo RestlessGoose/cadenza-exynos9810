@@ -13,6 +13,7 @@
 struct sec_ts_data *tsp_info;
 
 #include "sec_ts.h"
+#include "../sec_ts_force.h"
 
 struct sec_ts_data *ts_dup;
 
@@ -113,7 +114,7 @@ static ssize_t secure_touch_enable_store(struct device *dev,
 		}
 
 		/* Release All Finger */
-		sec_ts_unlocked_release_all_finger(ts);
+		sec_ts_locked_release_all_finger(ts);
 
 		if (pm_runtime_get_sync(ts->client->adapter->dev.parent) < 0) {
 			enable_irq(ts->client->irq);
@@ -298,7 +299,7 @@ void trustedui_mode_on(void)
 	if (!tsp_info)
 		return;
 
-	sec_ts_unlocked_release_all_finger(tsp_info);
+	sec_ts_locked_release_all_finger(tsp_info);
 #ifdef CONFIG_INPUT_WACOM
 	epen_disable_mode(1);
 #endif
@@ -951,8 +952,6 @@ static void sec_ts_read_event(struct sec_ts_data *ts)
 			return;
 		}
 
-		input_info(true, &ts->client->dev, "%s: run LPM interrupt handler, %d\n", __func__, ret);
-		/* run lpm interrupt handler */
 	}
 
 	ret = t_id = event_id = curr_pos = remain_event_count = 0;
@@ -1343,6 +1342,12 @@ static void sec_ts_read_event(struct sec_ts_data *ts)
 		case SEC_TS_GESTURE_EVENT:
 			p_gesture_status = (struct sec_ts_gesture_status *)event_buff;
 
+			if (p_gesture_status->stype ==
+			    SEC_TS_GESTURE_CODE_FORCE) {
+				sec_ts_force_event(ts, p_gesture_status);
+				break;
+			}
+
 			switch (p_gesture_status->stype) {
 			case SEC_TS_GESTURE_CODE_SPAY:
 				ts->scrub_id = SPONGE_EVENT_TYPE_SPAY;
@@ -1380,54 +1385,6 @@ static void sec_ts_read_event(struct sec_ts_data *ts)
 						__func__, ts->scrub_id, ts->scrub_x, ts->scrub_y);
 #endif
 				input_report_key(ts->input_dev, KEY_BLACK_UI_GESTURE, 1);
-				break;
-			case SEC_TS_GESTURE_CODE_FORCE:
-				if (ts->power_status == SEC_TS_STATE_POWER_ON) {
-					if (p_gesture_status->gesture_id == SEC_TS_EVENT_PRESSURE_TOUCHED) {
-						ts->all_force_count++;
-						ts->scrub_id = SPONGE_EVENT_TYPE_PRESSURE_TOUCHED;
-					} else {
-						if (ts->scrub_id == SPONGE_EVENT_TYPE_AOD_HOMEKEY_PRESS) {
-							input_report_key(ts->input_dev, KEY_HOMEPAGE, 0);
-							ts->scrub_id = SPONGE_EVENT_TYPE_AOD_HOMEKEY_RELEASE;
-						} else {
-							ts->scrub_id = SPONGE_EVENT_TYPE_PRESSURE_RELEASED;
-						}
-					}
-
-					if (ts->pressure_setting_mode)
-						input_info(true, &ts->client->dev, "%s: skip force events in pressure setting mode\n", __func__);
-					else
-						input_report_key(ts->input_dev, KEY_BLACK_UI_GESTURE, 1);
-				} else {
-					if (p_gesture_status->gesture_id == SEC_TS_EVENT_PRESSURE_RELEASED) {
-						input_report_key(ts->input_dev, KEY_HOMEPAGE, 0);
-						input_report_key(ts->input_dev, KEY_BLACK_UI_GESTURE, 1);
-						ts->scrub_id = SPONGE_EVENT_TYPE_AOD_HOMEKEY_RELEASE_NO_HAPTIC;
-						input_sync(ts->input_dev);
-
-						haptic_homekey_release();
-					} else {
-						input_report_key(ts->input_dev, KEY_HOMEPAGE, 1);
-						ts->scrub_id = SPONGE_EVENT_TYPE_AOD_HOMEKEY_PRESS;
-						input_sync(ts->input_dev);
-
-						haptic_homekey_press();
-						ts->all_force_count++;
-					}
-				}
-
-				ts->scrub_x = (p_gesture_status->gesture_data_1 << 4)
-							| (p_gesture_status->gesture_data_3 >> 4);
-				ts->scrub_y = (p_gesture_status->gesture_data_2 << 4)
-							| (p_gesture_status->gesture_data_3 & 0x0F);
-
-#ifdef CONFIG_SAMSUNG_PRODUCT_SHIP
-				input_info(true, &ts->client->dev, "%s: FORCE: %d\n", __func__, ts->scrub_id);
-#else
-				input_info(true, &ts->client->dev, "%s: FORCE: %d, %d, %d\n",
-								__func__, ts->scrub_id, ts->scrub_x, ts->scrub_y);
-#endif
 				break;
 			}
 
@@ -2091,8 +2048,10 @@ int sec_ts_set_custom_library(struct sec_ts_data *ts)
 	data[2] = ts->lowpower_mode;
 
 	ret = sec_ts_i2c_write(ts, SEC_TS_CMD_SPONGE_WRITE_PARAM, &data[0], 3);
-	if (ret < 0)
+	if (ret < 0) {
 		input_err(true, &ts->client->dev, "%s: Failed to Sponge\n", __func__);
+		return ret;
+	}
 
 	ret = sec_ts_i2c_write(ts, SEC_TS_CMD_SPONGE_NOTIFY_PACKET, NULL, 0);
 	if (ret < 0)
@@ -2314,6 +2273,7 @@ static int sec_ts_probe(struct i2c_client *client, const struct i2c_device_id *i
 	mutex_init(&ts->device_mutex);
 	mutex_init(&ts->i2c_mutex);
 	mutex_init(&ts->eventlock);
+	INIT_DELAYED_WORK(&ts->home_timeout, sec_ts_home_timeout);
 	mutex_init(&ts->modechange);
 
 	wake_lock_init(&ts->wakelock, WAKE_LOCK_SUSPEND, "tsp_wakelock");
@@ -2577,7 +2537,7 @@ error_allocate_pdata:
 	return ret;
 }
 
-void sec_ts_unlocked_release_all_finger(struct sec_ts_data *ts)
+static void sec_ts_release_contacts(struct sec_ts_data *ts)
 {
 	int i;
 	char location[6] = { 0, };
@@ -2635,75 +2595,21 @@ void sec_ts_unlocked_release_all_finger(struct sec_ts_data *ts)
 		input_report_key(ts->input_dev, KEY_SIDE_GESTURE_RIGHT, 0);
 	}
 
-	input_report_key(ts->input_dev, KEY_HOMEPAGE, 0);
 	input_sync(ts->input_dev);
 
 }
 
+void sec_ts_unlocked_release_all_finger(struct sec_ts_data *ts)
+{
+	sec_ts_release_contacts(ts);
+	sec_ts_force_reset(ts);
+}
+
 void sec_ts_locked_release_all_finger(struct sec_ts_data *ts)
 {
-	int i;
-	char location[6] = { 0, };
-
 	mutex_lock(&ts->eventlock);
-
-	for (i = 0; i < MAX_SUPPORT_TOUCH_COUNT; i++) {
-		input_mt_slot(ts->input_dev, i);
-		input_mt_report_slot_state(ts->input_dev, MT_TOOL_FINGER, false);
-
-		if ((ts->coord[i].action == SEC_TS_COORDINATE_ACTION_PRESS) ||
-				(ts->coord[i].action == SEC_TS_COORDINATE_ACTION_MOVE)) {
-
-			location_detect(ts, location, ts->coord[i].x, ts->coord[i].y);
-#if !defined(CONFIG_SAMSUNG_PRODUCT_SHIP)
-			input_info(true, &ts->client->dev,
-					"[RA] tID:%d p:%s dd:%d,%d mc:%d tc:%d lx:%d ly:%d p:%d noise:%x\n",
-					i, location,
-					ts->coord[i].x - ts->coord[i].p_x,
-					ts->coord[i].y - ts->coord[i].p_y,
-					ts->coord[i].mcount, ts->touch_count,
-					ts->coord[i].x, ts->coord[i].y,
-					ts->coord[i].palm_count,
-					ts->touch_noise_status);
-#else
-			input_info(true, &ts->client->dev,
-					"[RA] tID:%d p:%s dd:%d,%d mc:%d tc:%d p:%d noise:%x\n",
-					i, location,
-					ts->coord[i].x - ts->coord[i].p_x,
-					ts->coord[i].y - ts->coord[i].p_y,
-					ts->coord[i].mcount, ts->touch_count,
-					ts->coord[i].palm_count,
-					ts->touch_noise_status);
-#endif
-
-			ts->coord[i].action = SEC_TS_COORDINATE_ACTION_RELEASE;
-		}
-
-		ts->coord[i].mcount = 0;
-		ts->coord[i].palm_count = 0;
-
-	}
-
-	input_mt_slot(ts->input_dev, 0);
-
-	input_report_key(ts->input_dev, BTN_TOUCH, false);
-	input_report_key(ts->input_dev, BTN_TOOL_FINGER, false);
-	input_report_switch(ts->input_dev, SW_GLOVE, false);
-	ts->touchkey_glove_mode_status = false;
-	ts->touch_count = 0;
-	ts->check_multi = 0;
-
-	if (ts->plat_data->support_sidegesture) {
-		input_report_key(ts->input_dev, KEY_SIDE_GESTURE, 0);
-		input_report_key(ts->input_dev, KEY_SIDE_GESTURE_LEFT, 0);
-		input_report_key(ts->input_dev, KEY_SIDE_GESTURE_RIGHT, 0);
-	}
-
-	input_report_key(ts->input_dev, KEY_HOMEPAGE, 0);
-	input_sync(ts->input_dev);
-
+	sec_ts_unlocked_release_all_finger(ts);
 	mutex_unlock(&ts->eventlock);
-
 }
 
 #ifdef USE_POWER_RESET_WORK
@@ -2945,7 +2851,12 @@ retry_pmode:
 		}
 	}
 
-	sec_ts_locked_release_all_finger(ts);
+	/* A pressure wake can span the return to touch mode. */
+	mutex_lock(&ts->eventlock);
+	sec_ts_release_contacts(ts);
+	ts->power_status = mode == TO_LOWPOWER_MODE ?
+			   SEC_TS_STATE_LPM : SEC_TS_STATE_POWER_ON;
+	mutex_unlock(&ts->eventlock);
 
 	if (device_may_wakeup(&ts->client->dev)) {
 		if (mode)
@@ -2953,11 +2864,6 @@ retry_pmode:
 		else
 			disable_irq_wake(ts->client->irq);
 	}
-
-	if (mode == TO_LOWPOWER_MODE)
-		ts->power_status = SEC_TS_STATE_LPM;
-	else
-		ts->power_status = SEC_TS_STATE_POWER_ON;
 
 i2c_error:
 	input_info(true, &ts->client->dev, "%s: end %d\n", __func__, ret);
@@ -3203,12 +3109,15 @@ static void sec_ts_input_close(struct input_dev *dev)
 	cancel_delayed_work(&ts->reset_work);
 #endif
 
+	mutex_lock(&ts->eventlock);
 #ifndef CONFIG_SEC_FACTORY
-	if (ts->plat_data->always_lpmode && ts->plat_data->support_pressure)
+	if (ts->plat_data->always_lpmode && ts->plat_data->support_pressure &&
+	    ts->pressure_caller_id < 0)
 		ts->lowpower_mode |= SEC_TS_MODE_SPONGE_FORCE_KEY;
 #endif
 
 	ts->pressure_setting_mode = 0;
+	mutex_unlock(&ts->eventlock);
 
 	if (ts->prox_power_off) {
 		sec_ts_stop_device(ts);
@@ -3271,6 +3180,10 @@ static int sec_ts_remove(struct i2c_client *client)
 #endif
 
 	sec_ts_fn_remove(ts);
+	mutex_lock(&ts->eventlock);
+	sec_ts_force_reset(ts);
+	mutex_unlock(&ts->eventlock);
+	cancel_delayed_work_sync(&ts->home_timeout);
 
 #ifdef CONFIG_TOUCHSCREEN_DUMP_MODE
 	p_ghost_check = NULL;
@@ -3512,8 +3425,11 @@ static int sec_ts_pm_suspend(struct device *dev)
 
 out:
 #endif
+	mutex_lock(&ts->eventlock);
+	sec_ts_force_reset(ts);
 	if (ts->lowpower_mode)
 		reinit_completion(&ts->resume_done);
+	mutex_unlock(&ts->eventlock);
 
 	return 0;
 }
