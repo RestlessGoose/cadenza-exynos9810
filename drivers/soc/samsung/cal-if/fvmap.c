@@ -298,6 +298,86 @@ int fvmap_get_opp_voltage(unsigned int id, unsigned int rate,
 	return fvmap_match_opp(rows, count, rate, microvolt);
 }
 
+int fvmap_patch(unsigned int id, unsigned int rate,
+		unsigned int volt)
+{
+	const struct fvmap_header __iomem *header;
+	struct rate_volt_header __iomem *sram;
+	const struct rate_volt *rows;
+	struct rate_volt *ram;
+	unsigned int idx = GET_IDX(id);
+	unsigned int count, offset, levels;
+	int match = -1;
+	unsigned int i;
+
+	if (!rate || !volt || !sram_fvmap_base)
+		return -EINVAL;
+
+	if (volt > UINT_MAX - (STEP_UV - 1))
+		return -ERANGE;
+
+	volt = roundup(volt, STEP_UV);
+
+	rows = fvmap_get_opps(id, &count);
+	if (!rows)
+		return -ENODATA;
+
+	header = sram_fvmap_base;
+	offset = readw_relaxed(&header[idx].o_ratevolt);
+	levels = readb_relaxed(&header[idx].num_of_lv);
+
+	if (!fvmap_rate_span_valid(offset, levels))
+		return -EINVAL;
+
+	if (levels != count)
+		return -EINVAL;
+
+	sram = sram_fvmap_base + offset;
+	ram = fvmap_base +
+		((struct fvmap_header *)fvmap_base)[idx].o_ratevolt;
+
+	for (i = 0; i < count; i++) {
+		if (rows[i].rate !=
+		    readl_relaxed(&sram->table[i].rate))
+			return -EINVAL;
+
+		if (rows[i].rate == rate) {
+			if (match >= 0)
+				return -EINVAL;
+
+			match = i;
+		}
+	}
+
+	if (match < 0)
+		return -ENOENT;
+
+	writel_relaxed(volt, &sram->table[match].volt);
+	readl_relaxed(&sram->table[match].volt);
+
+	WRITE_ONCE(ram[match].volt, volt);
+
+	return 0;
+}
+
+ssize_t fvmap_print(char *buf, unsigned int id)
+{
+	const struct rate_volt *rows;
+	unsigned int count, i;
+	ssize_t len = 0;
+
+	rows = fvmap_get_opps(id, &count);
+	if (!rows)
+		return -ENODATA;
+
+	for (i = 0; i < count && len < PAGE_SIZE - 1; i++)
+		len += scnprintf(buf + len, PAGE_SIZE - len,
+				 "%u %u\n", rows[i].rate,
+				 READ_ONCE(rows[i].volt));
+
+	return len;
+}
+
 int fvmap_get_raw_voltage_table(unsigned int id)
 {
 	const struct fvmap_header __iomem *fvmap_header = sram_fvmap_base;

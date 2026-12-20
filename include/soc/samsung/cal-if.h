@@ -54,6 +54,9 @@ extern int cal_dfs_get_asv_table(unsigned int id, unsigned int *table,
 				 unsigned int size);
 extern int cal_dfs_get_opp_voltage(unsigned int id, unsigned int rate,
 				  unsigned int *microvolt);
+int fvmap_patch(unsigned int id, unsigned int rate,
+		unsigned int volt);
+ssize_t fvmap_print(char *buf, unsigned int id);
 extern int cal_dfs_get_bigturbo_max_freq(unsigned int *table);
 extern unsigned int cal_dfs_get_boot_freq(unsigned int id);
 extern unsigned int cal_dfs_get_resume_freq(unsigned int id);
