@@ -21,6 +21,8 @@
 #include <linux/exynos_sched_boost.h>
 #include <linux/exynos-ucc.h>
 
+#include <linux/string.h>
+#include <soc/samsung/cal-if.h>
 #include <soc/samsung/exynos-cpu_hotplug.h>
 
 #include "exynos-acme.h"
@@ -64,6 +66,118 @@ static ssize_t show_cpufreq_table(struct kobject *kobj,
 	count += snprintf(&buf[count - 1], 2, "\n");
 
 	return count - 1;
+}
+
+/* CPU rail limits from the Exynos9810 board regulator constraints. */
+#define CPU_VOLT_MIN_UV 450000U
+#define CPU_VOLT_MAX_UV 1300000U
+
+static struct exynos_cpufreq_domain *find_voltage_domain(int qos_class)
+{
+	struct exynos_cpufreq_domain *domain;
+
+	list_for_each_entry(domain, get_domain_list(), list) {
+		if (domain->pm_qos_max_class == qos_class)
+			return domain;
+	}
+
+	return NULL;
+}
+
+static ssize_t show_cpuvolt_table(char *buf, int qos_class)
+{
+	struct exynos_cpufreq_domain *domain;
+	unsigned int rate, volt, i;
+	ssize_t len = 0;
+
+	domain = find_voltage_domain(qos_class);
+	if (!domain)
+		return -ENODEV;
+
+	mutex_lock(&domain->lock);
+	for (i = 0; i < domain->table_size; i++) {
+		rate = domain->freq_table[i].frequency;
+		if (!rate || rate == CPUFREQ_ENTRY_INVALID ||
+		    rate == CPUFREQ_TABLE_END)
+			continue;
+		if (cal_dfs_get_opp_voltage(domain->cal_id, rate, &volt))
+			continue;
+		len += scnprintf(buf + len, PAGE_SIZE - len,
+				 "%u %u\n", rate, volt);
+		if (len >= PAGE_SIZE - 1)
+			break;
+	}
+	mutex_unlock(&domain->lock);
+
+	return len;
+}
+
+static ssize_t store_cpuvolt_table(const char *buf, size_t count,
+				   int qos_class)
+{
+	struct exynos_cpufreq_domain *domain;
+	unsigned int rate, volt, i;
+	char input[64], *args, *token;
+	int ret;
+
+	if (!count || count >= sizeof(input) || memchr(buf, '\0', count))
+		return -EINVAL;
+	memcpy(input, buf, count);
+	input[count] = '\0';
+	args = strim(input);
+	token = strsep(&args, " \t");
+	if (!args || kstrtouint(token, 10, &rate) ||
+	    kstrtouint(skip_spaces(args), 10, &volt))
+		return -EINVAL;
+	if (!rate || rate == CPUFREQ_ENTRY_INVALID ||
+	    rate == CPUFREQ_TABLE_END)
+		return -EINVAL;
+	if (volt < CPU_VOLT_MIN_UV || volt > CPU_VOLT_MAX_UV)
+		return -ERANGE;
+
+	domain = find_voltage_domain(qos_class);
+	if (!domain)
+		return -ENODEV;
+
+	mutex_lock(&domain->lock);
+	ret = -EINVAL;
+	for (i = 0; i < domain->table_size; i++) {
+		if (domain->freq_table[i].frequency != rate)
+			continue;
+		ret = fvmap_patch(domain->cal_id, rate, volt);
+		break;
+	}
+	mutex_unlock(&domain->lock);
+
+	if (ret)
+		return ret;
+	return count;
+}
+
+static ssize_t show_cpucl0volt_table(struct kobject *kobj,
+				    struct kobj_attribute *attr, char *buf)
+{
+	return show_cpuvolt_table(buf, PM_QOS_CLUSTER0_FREQ_MAX);
+}
+
+static ssize_t store_cpucl0volt_table(struct kobject *kobj,
+				     struct kobj_attribute *attr,
+				     const char *buf, size_t count)
+{
+	return store_cpuvolt_table(buf, count, PM_QOS_CLUSTER0_FREQ_MAX);
+}
+
+static ssize_t show_cpucl1volt_table(struct kobject *kobj,
+				    struct kobj_attribute *attr, char *buf)
+{
+	return show_cpuvolt_table(buf, PM_QOS_CLUSTER1_FREQ_MAX);
+}
+
+static ssize_t store_cpucl1volt_table(struct kobject *kobj,
+				     struct kobj_attribute *attr,
+				     const char *buf, size_t count)
+{
+	return store_cpuvolt_table(buf, count, PM_QOS_CLUSTER1_FREQ_MAX);
 }
 
 static ssize_t show_cpufreq_min_limit(struct kobject *kobj,
@@ -563,6 +677,10 @@ static ssize_t store_cstate_control(struct kobject *kobj,
 
 static struct kobj_attribute cpufreq_table =
 __ATTR(cpufreq_table, 0444 , show_cpufreq_table, NULL);
+static struct kobj_attribute cpucl0volt_table =
+__ATTR(cpucl0volt_table, 0644, show_cpucl0volt_table, store_cpucl0volt_table);
+static struct kobj_attribute cpucl1volt_table =
+__ATTR(cpucl1volt_table, 0644, show_cpucl1volt_table, store_cpucl1volt_table);
 static struct kobj_attribute cpufreq_min_limit =
 __ATTR(cpufreq_min_limit, 0644,
 		show_cpufreq_min_limit, store_cpufreq_min_limit);
@@ -580,6 +698,12 @@ __ATTR(cstate_control, 0644, show_cstate_control, store_cstate_control);
 
 static __init void init_sysfs(bool enable_ucc)
 {
+	if (sysfs_create_file(power_kobj, &cpucl0volt_table.attr))
+		pr_err("failed to create cpucl0volt_table node\n");
+
+	if (sysfs_create_file(power_kobj, &cpucl1volt_table.attr))
+		pr_err("failed to create cpucl1volt_table node\n");
+
 	if (sysfs_create_file(power_kobj, &cpufreq_table.attr))
 		pr_err("failed to create cpufreq_table node\n");
 
