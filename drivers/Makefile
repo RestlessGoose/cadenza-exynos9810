@@ -200,6 +200,9 @@ obj-$(CONFIG_GPS_BCMxxxxx)	+= gps/
 # Motor
 obj-y	+= motor/
 
+# Vibrator (S21 driver)
+obj-$(CONFIG_SEC_VIBRATOR)	+= vibrator/
+
 # CCIC
 obj-y	+= ccic/
 
