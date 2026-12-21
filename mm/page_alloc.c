@@ -2737,7 +2737,9 @@ void free_hot_cold_page(struct page *page, bool cold)
 		list_add_tail(&page->lru, &pcp->lists[migratetype]);
 	pcp->count++;
 	if (pcp->count >= pcp->high) {
-		unsigned long batch = READ_ONCE(pcp->batch);
+		/* The batch may have changed since the high check. */
+		int batch = min(pcp->count, READ_ONCE(pcp->batch));
+
 		free_pcppages_bulk(zone, batch, pcp);
 		pcp->count -= batch;
 	}
