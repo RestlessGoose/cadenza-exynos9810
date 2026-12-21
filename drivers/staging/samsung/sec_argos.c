@@ -100,7 +100,11 @@ struct argos {
 	bool hmpboost_enable;
 	bool argos_block;
 	struct blocking_notifier_head argos_notifier;
-	/* protect prev_level, qos, task/irq_hotplug_disable, hmpboost_enable */
+	/* One callback owns the votes. Others only publish pending state. */
+	bool reset;
+	bool applying;
+	bool pending;
+	unsigned long pending_speed;
 	struct mutex level_mutex;
 };
 
@@ -116,12 +120,16 @@ struct argos_platform_data {
  * chain, so the order is consistent.
  *
  * Constraint: a notifier callback must never call back into these exported
- * entry points. argos_pm_qos_notify() invokes consumer callbacks while
- * holding level_mutex, so a re-entrant callback would take this lock while
+ * entry points. argos_pm_qos_notify() invokes consumer callbacks under
+ * the PM QoS chain read lock. Re-entry would take this lock while
  * the chain read side is held, and deadlock against remove(). No current
  * consumer does this; keep it that way.
  */
 static DEFINE_MUTEX(argos_pdata_lock);
+/* Block requests may originate inside a consumer. Pin the provider without
+ * taking the registration mutex, which removal holds across chain drainage.
+ */
+static DEFINE_MUTEX(argos_block_lock);
 static struct argos_platform_data *argos_pdata;
 
 static inline void UPDATE_PM_QOS(struct pm_qos_request *req, int class_id, int arg)
@@ -447,7 +455,7 @@ static void argos_ems_boost(bool enable)
 
 static void argos_hmpboost_apply(struct argos *cnode, bool enable)
 {
-	/* The callers serialize each client with its level mutex. */
+	/* Only the per-type owner or quiesced teardown changes this vote. */
 	if (cnode->hmpboost_enable == enable)
 		return;
 
@@ -539,34 +547,95 @@ static void argos_freq_lock(struct argos *cnode, const struct boost_table *t)
 		__func__, cname, cpu_min_freq, cpu_max_freq, kfc_min_freq, kfc_max_freq, mif_freq, int_freq);
 }
 
-void argos_block_enable(char *req_name, bool set)
+static void argos_reset_level(struct argos *cnode)
 {
-	int dev_num;
-	struct argos *cnode;
+	argos_freq_unlock(cnode);
+	argos_task_affinity_apply(cnode, 0);
+	argos_irq_affinity_apply(cnode, 0);
+	argos_hmpboost_apply(cnode, 0);
+	cnode->prev_level = -1;
+}
 
-	dev_num = argos_find_index(req_name);
+static void argos_apply_speed(struct argos *cnode, unsigned long speed)
+{
+	const struct boost_table *table;
+	int level;
 
-	if (dev_num < 0) {
-		pr_err("%s: No match found for label: %s", __func__, req_name);
+	for (level = 0; level < cnode->ntables; level++)
+		if (speed < cnode->tables[level].items[THRESHOLD])
+			break;
+	level--;
+	if (level == cnode->prev_level)
+		return;
+
+	/* Consumers see the old votes on release and the new ones on boost. */
+	if (level < 0) {
+		blocking_notifier_call_chain(&cnode->argos_notifier, speed, NULL);
+		argos_reset_level(cnode);
 		return;
 	}
 
-	cnode = &argos_pdata->devices[dev_num];
+	table = &cnode->tables[level];
+	argos_freq_lock(cnode, table);
+	argos_task_affinity_apply(cnode, table->items[TASK_AFFINITY_EN]);
+	argos_irq_affinity_apply(cnode, table->items[IRQ_AFFINITY_EN]);
+	argos_hmpboost_apply(cnode, table->items[HMP_BOOST_EN]);
+	blocking_notifier_call_chain(&cnode->argos_notifier, speed, NULL);
+	cnode->prev_level = level;
+}
 
-	if (set) {
-		cnode->argos_block = true;
-		mutex_lock(&cnode->level_mutex);
-		argos_freq_unlock(cnode);
-		argos_task_affinity_apply(cnode, 0);
-		argos_irq_affinity_apply(cnode, 0);
-		argos_hmpboost_apply(cnode, 0);
-		cnode->prev_level = -1;
+/*
+ * Called with level_mutex held, returns with it released. The owner stays
+ * inside the blocking QoS callback until the last publication is consumed.
+ * Never hold a state lock over votes or consumer calls, which may re-enter.
+ */
+static void argos_drain(struct argos *cnode)
+{
+	unsigned long speed;
+
+	if (cnode->applying) {
 		mutex_unlock(&cnode->level_mutex);
-	} else {
-		cnode->argos_block = false;
+		return;
 	}
-	pr_info("%s req_name:%s block:%d\n",
-		__func__, req_name, cnode->argos_block);
+	cnode->applying = true;
+	while (cnode->reset || cnode->pending) {
+		if (cnode->reset) {
+			cnode->reset = false;
+			mutex_unlock(&cnode->level_mutex);
+			argos_reset_level(cnode);
+			mutex_lock(&cnode->level_mutex);
+			continue;
+		}
+		speed = cnode->pending_speed;
+		cnode->pending = false;
+		mutex_unlock(&cnode->level_mutex);
+		argos_apply_speed(cnode, speed);
+		mutex_lock(&cnode->level_mutex);
+	}
+	cnode->applying = false;
+	mutex_unlock(&cnode->level_mutex);
+}
+
+void argos_block_enable(char *req_name, bool set)
+{
+	struct argos *cnode;
+	int dev_num;
+
+	mutex_lock(&argos_block_lock);
+	dev_num = argos_find_index(req_name);
+	if (dev_num >= 0) {
+		cnode = &argos_pdata->devices[dev_num];
+		mutex_lock(&cnode->level_mutex);
+		cnode->argos_block = set;
+		if (set) {
+			cnode->pending = false;
+			cnode->reset = true;
+			argos_drain(cnode);
+		} else {
+			mutex_unlock(&cnode->level_mutex);
+		}
+	}
+	mutex_unlock(&argos_block_lock);
 }
 
 static int argos_cpuidle_reboot_notifier(struct notifier_block *this,
@@ -594,86 +663,33 @@ static int argos_pm_qos_notify(struct notifier_block *nfb,
 {
 	struct argos_platform_data *pdata =
 		container_of(nfb, struct argos_platform_data, pm_qos_nfb);
-	int type, level, prev_level;
-	unsigned long speed;
-	bool argos_blocked;
 	struct argos *cnode;
+	unsigned long live;
+	int type = (speedtype & TYPE_MASK_BIT) - 1;
 
-	type = (int)(speedtype & TYPE_MASK_BIT) - 1;
-	if (type < 0 || type >= pdata->ndevice) {
-		pr_err("There is no type for devices type[%d], ndevice[%d]\n",
-		       type, pdata->ndevice);
+	if (type < 0 || type >= pdata->ndevice)
 		return NOTIFY_BAD;
-	}
 
-	speed = speedtype >> TYPE_SHIFT;
 	cnode = &pdata->devices[type];
+	if ((speedtype >> TYPE_SHIFT) >= 300)
+		perflog(PERFLOG_ARGOS, "name:%s, speed:%ldMbps",
+			cnode->desc, speedtype >> TYPE_SHIFT);
 
-	prev_level = cnode->prev_level;
-
-	pr_debug("%s name:%s, speed:%ldMbps\n", __func__, cnode->desc, speed);
-	if(speed >= 300) {
-		perflog(PERFLOG_ARGOS, "name:%s, speed:%ldMbps", cnode->desc, speed);
+	mutex_lock(&cnode->level_mutex);
+	if (cnode->argos_block) {
+		mutex_unlock(&cnode->level_mutex);
+		return NOTIFY_OK;
 	}
 
-	argos_blocked = cnode->argos_block;
-
-	/* The last eligible level owns the request. No match releases it. */
-	for (level = 0; level < cnode->ntables; level++)
-		if (speed < cnode->tables[level].items[THRESHOLD])
-			break;
-
-	/* decrease 1 level to match proper table */
-	level--;
-	if (!argos_blocked) {
-		if (level != prev_level) {
-			if (mutex_trylock(&cnode->level_mutex) == 0) {
-			/*
-			 * If the mutex is already locked, it means this argos
-			 * is being blocked or is handling another change.
-			 * We don't need to wait.
-			 */
-				pr_warn("%s: skip name:%s, speed:%ldMbps, prev level:%d, request level:%d\n",
-					__func__, cnode->desc, speed, prev_level, level);
-				goto out;
-			}
-			pr_info("%s: name:%s, speed:%ldMbps, prev level:%d, request level:%d\n",
-				__func__, cnode->desc, speed, prev_level, level);
-
-			if (level == -1) {
-				if (cnode->argos_notifier.head) {
-					pr_debug("%s: Call argos notifier(%s lev:%d)\n",
-						 __func__, cnode->desc, level);
-					blocking_notifier_call_chain(&cnode->argos_notifier,
-								     speed, NULL);
-				}
-				argos_freq_unlock(cnode);
-				argos_task_affinity_apply(cnode, 0);
-				argos_irq_affinity_apply(cnode, 0);
-				argos_hmpboost_apply(cnode, 0);
-			} else {
-				const struct boost_table *table = &cnode->tables[level];
-
-				argos_freq_lock(cnode, table);
-				argos_task_affinity_apply(cnode, table->items[TASK_AFFINITY_EN]);
-				argos_irq_affinity_apply(cnode, table->items[IRQ_AFFINITY_EN]);
-				argos_hmpboost_apply(cnode, table->items[HMP_BOOST_EN]);
-
-				if (cnode->argos_notifier.head) {
-					pr_debug("%s: Call argos notifier(%s lev:%d)\n",
-						 __func__, cnode->desc, level);
-					blocking_notifier_call_chain(&cnode->argos_notifier,
-								     speed, NULL);
-				}
-			}
-
-			cnode->prev_level = level;
-			mutex_unlock(&cnode->level_mutex);
-		} else {
-			pr_debug("%s:same level (%d) is requested", __func__, level);
-		}
-	}
-out:
+	/* QoS drops its spinlock before notification. A newer aggregate can
+	 * overtake us. Only the same packed type can supersede this event.
+	 */
+	live = pm_qos_request(PM_QOS_NETWORK_THROUGHPUT);
+	if ((live & TYPE_MASK_BIT) == type + 1)
+		speedtype = live;
+	cnode->pending_speed = speedtype >> TYPE_SHIFT;
+	cnode->pending = true;
+	argos_drain(cnode);
 	return NOTIFY_OK;
 }
 
@@ -796,7 +812,9 @@ static int argos_probe(struct platform_device *pdev)
 	register_reboot_notifier(&argos_cpuidle_reboot_nb);
 
 	mutex_lock(&argos_pdata_lock);
+	mutex_lock(&argos_block_lock);
 	argos_pdata = pdata;
+	mutex_unlock(&argos_block_lock);
 	mutex_unlock(&argos_pdata_lock);
 
 	platform_set_drvdata(pdev, pdata);
@@ -829,7 +847,9 @@ static int argos_remove(struct platform_device *pdev)
 	 * entry points take, so no reader can resolve a label against storage
 	 * that devres frees once ->remove returns.
 	 */
+	mutex_lock(&argos_block_lock);
 	argos_pdata = NULL;
+	mutex_unlock(&argos_block_lock);
 	mutex_unlock(&argos_pdata_lock);
 
 	for (i = 0; i < pdata->ndevice; i++) {
