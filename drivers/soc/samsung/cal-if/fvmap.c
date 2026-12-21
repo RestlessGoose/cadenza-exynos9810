@@ -210,7 +210,16 @@ int fvmap_set_raw_voltage_table(unsigned int id, int uV)
 	const struct fvmap_header __iomem *fvmap_header = sram_fvmap_base;
 	struct rate_volt_header __iomem *fv_table;
 	int num_of_lv;
+	struct vclk *vclk;
 	int idx, i;
+
+	/* CPU rows must go through the serialized, verified OPP path. */
+	if (!IS_ACPM_VCLK(id) || GET_IDX(id) >= cmucal_get_list_size(ACPM_VCLK_TYPE))
+		return -EINVAL;
+	vclk = cmucal_get_node(id);
+	if (!vclk || vclk->margin_id == MARGIN_LIT ||
+	    vclk->margin_id == MARGIN_BIG)
+		return -EINVAL;
 
 	idx = GET_IDX(id);
 
@@ -264,7 +273,7 @@ int fvmap_get_voltage_table(unsigned int id, unsigned int *table,
 	if (count > size)
 		return 0;
 	for (i = 0; i < count; i++)
-		table[i] = rows[i].volt;
+		table[i] = READ_ONCE(rows[i].volt);
 
 	return count;
 }
@@ -277,9 +286,11 @@ static int fvmap_match_opp(const struct rate_volt *rows, unsigned int count,
 	for (i = 0; i < count; i++) {
 		if (rows[i].rate != rate)
 			continue;
-		if (voltage || !rows[i].volt)
+		if (voltage)
 			return -EINVAL;
-		voltage = rows[i].volt;
+		voltage = READ_ONCE(rows[i].volt);
+		if (!voltage)
+			return -EINVAL;
 	}
 
 	if (!voltage)
@@ -306,7 +317,7 @@ int fvmap_patch(unsigned int id, unsigned int rate,
 	const struct rate_volt *rows;
 	struct rate_volt *ram;
 	unsigned int idx = GET_IDX(id);
-	unsigned int count, offset, levels;
+	unsigned int count, offset, levels, old;
 	int match = -1;
 	unsigned int i;
 
@@ -352,12 +363,29 @@ int fvmap_patch(unsigned int id, unsigned int rate,
 	if (match < 0)
 		return -ENOENT;
 
+	/* Zero marks an unverified mirror. Never use it as a rollback target. */
+	old = READ_ONCE(ram[match].volt);
+	if (!old)
+		return -EIO;
+	if (readl_relaxed(&sram->table[match].volt) != old)
+		goto invalidate;
+
 	writel_relaxed(volt, &sram->table[match].volt);
-	readl_relaxed(&sram->table[match].volt);
+	if (readl_relaxed(&sram->table[match].volt) != volt) {
+		writel_relaxed(old, &sram->table[match].volt);
+		if (readl_relaxed(&sram->table[match].volt) != old)
+			goto invalidate;
+		return -EIO;
+	}
 
 	WRITE_ONCE(ram[match].volt, volt);
 
 	return 0;
+
+invalidate:
+	WRITE_ONCE(ram[match].volt, 0);
+	pr_err("FVMAP %#x rate %u: SRAM diverged, invalidating mirror\n", id, rate);
+	return -EIO;
 }
 
 ssize_t fvmap_print(char *buf, unsigned int id)
