@@ -371,8 +371,10 @@ static int __panel_seq_exit_alpm(struct panel_device *panel)
 	if (ret)
 		panel_err("PANEL:ERR:%s, failed to alpm-exit\n", __func__);
 #ifdef CONFIG_SUPPORT_AOD_BL
-	panel->panel_data.props.lpm_brightness = -1;
-	panel_bl_set_subdev(panel_bl, PANEL_BL_SUBDEV_TYPE_DISP);
+	if (!ret) {
+		panel->panel_data.props.lpm_brightness = -1;
+		panel_bl_set_subdev(panel_bl, PANEL_BL_SUBDEV_TYPE_DISP);
+	}
 #endif
 	mutex_unlock(&panel->op_lock);
 	mutex_unlock(&panel_bl->lock);
@@ -452,8 +454,16 @@ static int __panel_seq_set_alpm(struct panel_device *panel)
 	mutex_lock(&panel->op_lock);
 
 	ret = panel_do_seqtbl_by_index_nolock(panel, PANEL_ALPM_ENTER_SEQ);
-	if (ret)
+	if (ret) {
 		panel_err("PANEL:ERR:%s, failed to alpm-enter\n", __func__);
+		mutex_unlock(&panel->op_lock);
+		mutex_unlock(&panel_bl->lock);
+#ifdef CONFIG_DISP_PMIC_SSD
+		if (!IS_ERR_OR_NULL(elvss))
+			regulator_put(elvss);
+#endif
+		return ret;
+	}
 #ifdef CONFIG_SUPPORT_AOD_BL
 	panel_bl_set_subdev(panel_bl, PANEL_BL_SUBDEV_TYPE_AOD);
 #endif
@@ -472,6 +482,8 @@ static int __panel_seq_set_alpm(struct panel_device *panel)
 	mutex_unlock(&panel->op_lock);
 	mutex_unlock(&panel_bl->lock);
 
+	/* ALPM entry succeeded even if a later AOD command fails. */
+	panel->state.cur_state = PANEL_STATE_ALPM;
 #ifdef CONFIG_EXTEND_LIVE_CLOCK
 	ret = panel_aod_enter_to_lpm(panel);
 	if (ret)
@@ -1444,6 +1456,7 @@ static int panel_doze(struct panel_device *panel, unsigned int cmd)
 		if (ret) {
 			panel_err("PANEL:ERR:%s, failed to write alpm\n",
 				__func__);
+			goto do_exit;
 		}
 		if (cmd == PANEL_IOC_DOZE_SUSPEND) {
 			ret = panel_update_doze_suspend(panel);
@@ -1453,7 +1466,6 @@ static int panel_doze(struct panel_device *panel, unsigned int cmd)
 			goto do_exit;
 			}
 		}
-		state->cur_state = PANEL_STATE_ALPM;
 		break;
 	default:
 		break;
@@ -1731,30 +1743,32 @@ static int panel_set_finger_layer(struct panel_device *panel, void *arg)
 }
 #endif
 
+static int panel_frame_display_on(struct panel_device *panel)
+{
 #ifdef CONFIG_SUPPORT_DOZE
-static int fix_green(struct panel_device *panel) {
-    int ret = 0;
+	/* FRAME_DONE permits display-on in both NORMAL and ALPM. Never
+	 * cycle an existing AOD session or retry the optional workaround.
+	 */
+	if (READ_ONCE(fix_green_screen) &&
+	    panel->state.cur_state == PANEL_STATE_NORMAL) {
+		int ret = panel_doze(panel, PANEL_IOC_DOZE);
 
-    if (panel->state.cur_state == PANEL_STATE_ALPM) {
-        return 0;
-    }
+		if (panel->state.cur_state == PANEL_STATE_ALPM) {
+			int exit_ret;
 
-    ret = panel_doze(panel, PANEL_IOC_DOZE);
-    if (ret) {
-        panel_err("PANEL:ERR:%s:failed to enter alpm\n", __func__);
-        return ret;
-    }
-
-    // sleep 126msec (ALPM spec)
-    usleep_range(126 * 1000, 126 * 1000 + 10);
-
-    ret = panel_sleep_out(panel);
-    if (ret)
-        panel_err("PANEL:ERR:%s:failed to panel exit alpm\n", __func__);
-
-    return ret;
-}
+			/* ALPM minimum dwell before sleep-out. */
+			usleep_range(126000, 126010);
+			exit_ret = panel_sleep_out(panel);
+			if (!ret)
+				ret = exit_ret;
+		}
+		if (ret)
+			panel_warn("green workaround failed (%d), display-on in state %d\n",
+				   ret, panel->state.cur_state);
+	}
 #endif
+	return panel_display_on(panel);
+}
 
 static long panel_core_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 {
@@ -1841,12 +1855,7 @@ static long panel_core_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg
 			panel_info("PANEL:INFO:%s:FRAME_DONE (panel_state:%s, display on)\n",
 					__func__, panel_state_names[panel->state.cur_state]);
 
-#ifdef CONFIG_SUPPORT_DOZE
-            if (fix_green_screen)
-                fix_green(panel);
-#endif
-
-			ret = panel_display_on(panel);
+			ret = panel_frame_display_on(panel);
 		}
 		copr_update_start(&panel->copr, 3);
 		break;

@@ -1057,11 +1057,8 @@ int excute_seqtbl_nolock(struct panel_device *panel, struct seqinfo *seqtbl, int
 	if (unlikely(ret < 0)) {
 		pr_err("%s, failed to excute seqtbl %s\n",
 				__func__, tbl[index].name);
-		ret = -EIO;
-		goto do_exit;
 	}
 
-do_exit:
 	if (panel_data->props.key[CMD_LEVEL_1] != 0 ||
 			panel_data->props.key[CMD_LEVEL_2] != 0 ||
 			panel_data->props.key[CMD_LEVEL_3] != 0) {
@@ -1084,7 +1081,7 @@ do_exit:
 	pr_debug("seq:%s done (elapsed %2lld.%03lld msec)\n",
 			tbl[index].name, elapsed_usec / 1000, elapsed_usec % 1000);
 
-	return 0;
+	return ret;
 }
 
 int panel_do_seqtbl_by_index_nolock(struct panel_device *panel, int index)
