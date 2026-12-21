@@ -883,6 +883,8 @@ static const struct of_device_id argos_dt_ids[] = {
 static struct platform_driver argos_driver = {
 	.driver = {
 		.name = ARGOS_NAME,
+		/* Built-in consumers register once at probe. */
+		.suppress_bind_attrs = true,
 		.owner = THIS_MODULE,
 #ifdef CONFIG_OF
 		.of_match_table	= of_match_ptr(argos_dt_ids),
