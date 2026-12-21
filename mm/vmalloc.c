@@ -1745,6 +1745,7 @@ static void *__vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 		if (unlikely(!page)) {
 			/* Successfully allocated i pages, free them in __vunmap() */
 			area->nr_pages = i;
+			atomic_long_add(i, &nr_vmalloc_pages);
 			goto fail;
 		}
 		area->pages[i] = page;
@@ -2881,7 +2882,6 @@ static struct notifier_block vmalloc_size_nb = {
 static int __init proc_vmalloc_init(void)
 {
 	proc_create("vmallocinfo", S_IRUSR, NULL, &proc_vmalloc_operations);
-	atomic_long_set(&nr_vmalloc_pages, 0);
 	show_mem_extra_notifier_register(&vmalloc_size_nb);
 	return 0;
 }
