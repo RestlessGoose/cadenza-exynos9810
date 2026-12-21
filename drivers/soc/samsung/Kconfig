@@ -149,7 +149,7 @@ config CADENZA_POWER_ENVELOPE_EXPERIMENTAL
 	bool "Experimental Exynos9810 electrical envelope"
 	depends on CADENZA_POWER_ENVELOPE
 	help
-	  On crownlte revision 26, use the DT's experimental physical-core
+	  On Crown, Star and Star2 revision 26, use the physical-core
 	  ceilings when they match the admitted M3 OPP table.
 	  Independent protections and the conservative fallback remain in effect.
 	  Keep disabled for production pending stock-voltage qualification.

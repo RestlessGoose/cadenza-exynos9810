@@ -86,7 +86,7 @@ struct s2mps18_info {
 	struct s2mps18_dev *iodev;
 	struct mutex lock;
 	bool g3d_en;
-	bool crown_rails;
+	bool m3_rails;
 	struct i2c_client *i2c;
 	struct i2c_client *debug_i2c;
 	int th120C_irq;
@@ -918,10 +918,10 @@ static irqreturn_t s2mps18_buck_ocp_irq(int irq, void *data)
 	pr_info("%s:irq(%d)\n", __func__, irq);
 	for (i = 0; i < NUM_OCP_IRQS; i++) {
 		if (buck_ocp_irqs[i] == irq) {
-			/* Crown INT5 starts at BUCK1. Only CL1 and CL1_M feed M3. */
-			if (s2mps18->crown_rails && i == 1)
+			/* S2MPS18 INT5 starts at BUCK1. Only CL1 and CL1_M feed M3. */
+			if (s2mps18->m3_rails && i == 1)
 				cadenza_pe_ocp(CADENZA_PE_BUCK2);
-			else if (s2mps18->crown_rails && i == 6)
+			else if (s2mps18->m3_rails && i == 6)
 				cadenza_pe_ocp(CADENZA_PE_BUCK7);
 			buck_ocp_cnt[i]++;
 #ifdef CONFIG_SEC_PM_BIGDATA
@@ -1163,6 +1163,7 @@ static int s2mps18_pmic_probe(struct platform_device *pdev)
 	struct s2mps18_info *s2mps18;
 	int irq_base;
 	int i, ret, val = 0;
+	bool rails_ready = true;
 	int buck_ocp_irq;
 
 	if (iodev->dev->of_node) {
@@ -1187,8 +1188,7 @@ static int s2mps18_pmic_probe(struct platform_device *pdev)
 		return -ENODEV;
 	}
 
-	s2mps18->crown_rails = IS_ENABLED(CONFIG_CADENZA_POWER_ENVELOPE) &&
-			       of_machine_is_compatible("Samsung, Crown rev0.6");
+	s2mps18->m3_rails = cadenza_pe_supported_board();
 	s2mps18->iodev = iodev;
 	s2mps18->i2c = iodev->pmic;
 	s2mps18->debug_i2c = iodev->debug_i2c;
@@ -1360,6 +1360,8 @@ static int s2mps18_pmic_probe(struct platform_device *pdev)
 		ret = devm_request_threaded_irq(&pdev->dev, buck_ocp_irq + i,
 				NULL, s2mps18_buck_ocp_irq, 0,
 				buck_ocp_irqname[i], s2mps18);
+		if (ret < 0 && (i == 1 || i == 6))
+			rails_ready = false;
 		if (ret < 0)
 			dev_err(&pdev->dev, "Failed to request BUCK OCP: %d: %d\n",
 					i + 1, ret);
@@ -1391,6 +1393,8 @@ static int s2mps18_pmic_probe(struct platform_device *pdev)
 	WRITE_ONCE(s2mps18_ocp_pmic, s2mps18);
 	mutex_unlock(&s2mps18_ocp_lock);
 #endif
+	if (s2mps18->m3_rails && pdata->cpu_ocp_warn_en && rails_ready)
+		cadenza_pe_pmic_ready(true);
 	return 0;
 err:
 	for (i = 0; i < S2MPS18_REGULATOR_MAX; i++)
@@ -1404,6 +1408,8 @@ static int s2mps18_pmic_remove(struct platform_device *pdev)
 	struct s2mps18_info *s2mps18 = platform_get_drvdata(pdev);
 	int i;
 
+	if (s2mps18->m3_rails)
+		cadenza_pe_pmic_ready(false);
 #ifdef CONFIG_EXYNOS_OCP
 	mutex_lock(&s2mps18_ocp_lock);
 	WRITE_ONCE(s2mps18_ocp_pmic, NULL);

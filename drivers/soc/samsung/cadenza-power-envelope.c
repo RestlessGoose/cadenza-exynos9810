@@ -37,7 +37,7 @@ static unsigned int pe_table_max;
 static unsigned int pe_dt_ceilings[CADENZA_PE_MAX_CPUS];
 static unsigned int pe_count;
 static bool pe_ready, pe_attempted, pe_suspended, pe_uncertain;
-static bool pe_started;
+static bool pe_started, pe_pmic_ready;
 static DEFINE_MUTEX(pe_pm_lock);
 static struct pe_recovery pe_recovery;
 static u64 pe_events[CADENZA_PE_SOURCES], pe_epoch;
@@ -142,6 +142,23 @@ static void pe_notify(void)
 	atomic_notifier_call_chain(&pe_notifiers, 0, NULL);
 }
 
+/* These rev26 boards share S2MPS18 BUCK2 (CL1) and BUCK7 (CL1_M). */
+bool cadenza_pe_supported_board(void)
+{
+	return of_machine_is_compatible("Samsung, Crown rev0.6") ||
+	       of_machine_is_compatible("Samsung, Star rev26") ||
+	       of_machine_is_compatible("Samsung, Star2 rev26");
+}
+
+void cadenza_pe_pmic_ready(bool ready)
+{
+	smp_store_release(&pe_pmic_ready, ready);
+	if (!ready && smp_load_acquire(&pe_ready)) {
+		pe_kick();
+		pe_notify();
+	}
+}
+
 enum pe_admission {
 	PE_NOT_REQUESTED,
 	PE_UNSUPPORTED_BOARD,
@@ -177,7 +194,8 @@ static unsigned int pe_nominal_limit(void)
 {
 	unsigned int limit = cadenza_pe_limit(pe_limits, smp_load_acquire(&pe_count),
 				pe_safe_limit,
-				pe_admission != PE_ADMITTED || READ_ONCE(pe_uncertain) ||
+				pe_admission != PE_ADMITTED || !smp_load_acquire(&pe_pmic_ready) ||
+				READ_ONCE(pe_uncertain) ||
 				READ_ONCE(pe_suspended));
 
 	return READ_ONCE(pe_held) ? min(limit, PE_OCP_LIMIT) : limit;
@@ -505,7 +523,7 @@ static bool pe_has_opp(const struct cpufreq_frequency_table *table,
 	return false;
 }
 
-static enum pe_admission pe_select_profile(bool requested, bool crown_v06,
+static enum pe_admission pe_select_profile(bool requested, bool supported,
 					   unsigned int revision,
 					   int ceiling_count,
 					   const struct cpufreq_frequency_table *table)
@@ -516,7 +534,7 @@ static enum pe_admission pe_select_profile(bool requested, bool crown_v06,
 	pe_missing_opp = 0;
 	if (!requested)
 		return PE_NOT_REQUESTED;
-	if (!crown_v06 || revision != 26)
+	if (!supported || revision != 26)
 		return PE_UNSUPPORTED_BOARD;
 	if (ceiling_count == -ENOENT)
 		return PE_MISSING_DT;
@@ -525,7 +543,7 @@ static enum pe_admission pe_select_profile(bool requested, bool crown_v06,
 	candidate[0] = pe_dt_ceilings[CADENZA_PE_MAX_CPUS - 1];
 	memcpy(candidate + 1, pe_dt_ceilings, sizeof(pe_dt_ceilings));
 	if (!cadenza_pe_limits_valid(candidate) || candidate[1] > pe_dt_max ||
-	    candidate[1] > 2314000 || candidate[2] > PE_OCP_LIMIT)
+	    candidate[1] > PE_OCP_LIMIT)
 		return PE_INVALID_DT;
 	if (!table || !pe_has_opp(table, pe_safe_limit)) {
 		pe_missing_opp = pe_safe_limit;
@@ -542,14 +560,25 @@ static enum pe_admission pe_select_profile(bool requested, bool crown_v06,
 	return PE_ADMITTED;
 }
 
-static void __init pe_connect_warning(void)
+static void __init pe_connect_warning(bool complete)
 {
 #ifndef CONFIG_EXYNOS_OCP
 	int ret;
+#endif
 
 	if (pe_admission != PE_ADMITTED)
 		return;
 
+	if (!complete) {
+		pe_admission = PE_PARTIAL_DOMAIN;
+		return;
+	}
+	if (!smp_load_acquire(&pe_pmic_ready)) {
+		pe_admission = PE_NO_IRQ;
+		pr_warn("cadenza-pe: PMIC warning or M3 rail IRQs unavailable\n");
+		return;
+	}
+#ifndef CONFIG_EXYNOS_OCP
 	ret = pe_request_irq();
 	if (ret) {
 		pe_admission = PE_NO_IRQ;
@@ -602,9 +631,9 @@ int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
 	}
 	of_property_read_u32(of_root, "model_info-hw_rev", &revision);
 	pe_admission = pe_select_profile(IS_ENABLED(CONFIG_CADENZA_POWER_ENVELOPE_EXPERIMENTAL),
-					 of_machine_is_compatible("Samsung, Crown rev0.6"),
+					 cadenza_pe_supported_board(),
 					 revision, ceiling_count, table);
-	/* ACME only manages CPUs online when it creates the domain. */
+	/* A partial ACME mask cannot be repaired by a later online event. */
 	if (pe_admission == PE_ADMITTED && !cpumask_subset(cpus, cpu_online_mask))
 		pe_admission = PE_PARTIAL_DOMAIN;
 	if (pe_admission != PE_NOT_REQUESTED && pe_admission != PE_ADMITTED)
@@ -620,7 +649,7 @@ int __init cadenza_pe_init(const struct cpumask *cpus, unsigned int cal_id,
 	pe_track(-1, false);
 	ret = __register_cpu_notifier(&pe_cpu_nb);
 	if (!ret) {
-		pe_connect_warning();
+		pe_connect_warning(cpumask_subset(cpus, cpu_online_mask));
 		if (pe_admission != PE_ADMITTED)
 			for (i = 0; i < ARRAY_SIZE(pe_limits); i++)
 				pe_limits[i] = pe_safe_limit;
