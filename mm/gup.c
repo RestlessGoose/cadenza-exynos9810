@@ -88,7 +88,7 @@ static int __migrate_cma_pinpage(struct page *page, struct vm_area_struct *vma)
 	INIT_LIST_HEAD(&migratepages);
 
 	list_add(&page->lru, &migratepages);
-	inc_zone_page_state(page, NR_ISOLATED_ANON + page_is_file_cache(page));
+	inc_node_page_state(page, NR_ISOLATED_ANON + page_is_file_cache(page));
 
 	while (!list_empty(&migratepages) && tries++ < 5) {
 		ret = migrate_pages(&migratepages, __alloc_nonmovable_userpage,
