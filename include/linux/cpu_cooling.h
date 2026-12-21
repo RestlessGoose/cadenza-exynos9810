@@ -70,6 +70,8 @@ struct cpufreq_cooling_device {
 	u32 last_load;
 	u64 *time_in_idle;
 	u64 *time_in_idle_timestamp;
+	struct list_head power_node;
+	u32 capacitance;
 	struct power_table *dyn_power_table;
 	int dyn_power_table_entries;
 	struct device *cpu_dev;
@@ -82,6 +84,8 @@ struct cpufreq_cooling_device {
 };
 
 #ifdef CONFIG_CPU_THERMAL
+void cpufreq_power_update_begin(void);
+void cpufreq_power_update_end(struct device *dev, unsigned int khz, int uv);
 /**
  * cpufreq_cooling_register - function to create cpufreq cooling device.
  * @clip_cpus: cpumask of cpus where the frequency constraints will happen

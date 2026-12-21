@@ -112,7 +112,7 @@ unsigned long dev_pm_opp_get_voltage(struct dev_pm_opp *opp)
 	if (IS_ERR_OR_NULL(tmp_opp))
 		pr_err("%s: Invalid parameters\n", __func__);
 	else
-		v = tmp_opp->u_volt;
+		v = READ_ONCE(tmp_opp->u_volt);
 
 	return v;
 }
@@ -401,6 +401,43 @@ struct dev_pm_opp *dev_pm_opp_find_freq_exact(struct device *dev,
 	return opp;
 }
 EXPORT_SYMBOL_GPL(dev_pm_opp_find_freq_exact);
+
+/*
+ * Firmware-owned dynamic v1 rows only. The caller serializes transitions.
+ * apply() must not re-enter OPP. It returns verified uV or a negative error.
+ * Hold the writer lock through validation and commit so no removal or
+ * availability change can intervene. Preserve RCU and debugfs object identity.
+ */
+int dev_pm_opp_update_dynamic_voltage(struct device *dev, unsigned long freq,
+				      int (*apply)(void *data), void *data)
+{
+	struct dev_pm_opp *opp;
+	int ret;
+
+	mutex_lock(&opp_table_lock);
+	opp = dev_pm_opp_find_freq_exact(dev, freq, true);
+	if (IS_ERR(opp)) {
+		ret = PTR_ERR(opp);
+		goto out;
+	}
+	if (!opp->dynamic || !IS_ERR(opp->opp_table->regulator) ||
+	    opp->opp_table->voltage_tolerance_v1) {
+		ret = -EOPNOTSUPP;
+		goto out;
+	}
+
+	ret = apply(data);
+	if (ret > 0) {
+		WRITE_ONCE(opp->u_volt_min, ret);
+		WRITE_ONCE(opp->u_volt_max, ret);
+		WRITE_ONCE(opp->u_volt, ret);
+	} else if (!ret) {
+		ret = -EIO;
+	}
+out:
+	mutex_unlock(&opp_table_lock);
+	return ret;
+}
 
 static noinline struct dev_pm_opp *_find_freq_ceil(struct opp_table *opp_table,
 						   unsigned long *freq)

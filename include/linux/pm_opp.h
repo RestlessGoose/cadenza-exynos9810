@@ -27,6 +27,8 @@ enum dev_pm_opp_event {
 
 #if defined(CONFIG_PM_OPP)
 
+int dev_pm_opp_update_dynamic_voltage(struct device *dev, unsigned long freq,
+				      int (*apply)(void *data), void *data);
 unsigned long dev_pm_opp_get_voltage(struct dev_pm_opp *opp);
 
 unsigned long dev_pm_opp_get_freq(struct dev_pm_opp *opp);

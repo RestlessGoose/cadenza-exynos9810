@@ -1139,6 +1139,7 @@ static __init int init_table(struct exynos_cpufreq_domain *domain, bool cl1)
 
 	domain->base_max_freq = domain->max_freq;
 	dev = get_cpu_device(cpumask_first_and(&domain->cpus, cpu_online_mask));
+	domain->opp_dev = dev;
 	init_extra_opps(domain, table, dev, false);
 	init_extra_opps(domain, table, dev, true);
 	for (index = 0; index < domain->table_size; index++) {

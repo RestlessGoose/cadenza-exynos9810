@@ -324,7 +324,7 @@ int fvmap_patch(unsigned int id, unsigned int rate,
 	if (!rate || !volt || !sram_fvmap_base)
 		return -EINVAL;
 
-	if (volt > UINT_MAX - (STEP_UV - 1))
+	if (volt > INT_MAX - (STEP_UV - 1))
 		return -ERANGE;
 
 	volt = roundup(volt, STEP_UV);
@@ -380,7 +380,7 @@ int fvmap_patch(unsigned int id, unsigned int rate,
 
 	WRITE_ONCE(ram[match].volt, volt);
 
-	return 0;
+	return volt;
 
 invalidate:
 	WRITE_ONCE(ram[match].volt, 0);

@@ -18,6 +18,7 @@
 #include <linux/cpumask.h>
 #include <linux/cpufreq.h>
 #include <linux/pm_opp.h>
+#include <linux/cpu_cooling.h>
 #include <linux/exynos_sched_boost.h>
 #include <linux/exynos-ucc.h>
 
@@ -112,11 +113,23 @@ static ssize_t show_cpuvolt_table(char *buf, int qos_class)
 	return len;
 }
 
+struct cpuvolt_change {
+	unsigned int id, rate, volt;
+};
+
+static int cpuvolt_apply(void *data)
+{
+	struct cpuvolt_change *change = data;
+
+	return fvmap_patch(change->id, change->rate, change->volt);
+}
+
 static ssize_t store_cpuvolt_table(const char *buf, size_t count,
 				   int qos_class)
 {
 	struct exynos_cpufreq_domain *domain;
 	unsigned int rate, volt, i;
+	struct cpuvolt_change change;
 	char input[64], *args, *token;
 	int ret;
 
@@ -144,7 +157,24 @@ static ssize_t store_cpuvolt_table(const char *buf, size_t count,
 	for (i = 0; i < domain->table_size; i++) {
 		if (domain->freq_table[i].frequency != rate)
 			continue;
-		ret = fvmap_patch(domain->cal_id, rate, volt);
+		/* Domain -> power tables -> OPP writer. No policy callbacks. */
+		if (!domain->opp_dev) {
+			ret = -ENODEV;
+			break;
+		}
+		change.id = domain->cal_id;
+		change.rate = rate;
+		change.volt = volt;
+#ifdef CONFIG_CPU_THERMAL
+		cpufreq_power_update_begin();
+#endif
+		ret = dev_pm_opp_update_dynamic_voltage(domain->opp_dev,
+				rate * 1000UL, cpuvolt_apply, &change);
+#ifdef CONFIG_CPU_THERMAL
+		cpufreq_power_update_end(domain->opp_dev, rate, ret);
+#endif
+		if (ret > 0)
+			ret = 0;
 		break;
 	}
 	mutex_unlock(&domain->lock);

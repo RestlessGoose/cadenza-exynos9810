@@ -230,6 +230,57 @@ static int cpufreq_thermal_notifier(struct notifier_block *nb,
 	return NOTIFY_OK;
 }
 
+/* Power tables can be read during cooling registration and unregister.
+ * Track their actual lifetime separately from the cpufreq notifier list.
+ */
+static DEFINE_MUTEX(cpu_power_lock);
+static LIST_HEAD(cpu_power_tables);
+
+static u32 cpu_opp_power(u32 capacitance, u32 khz, u32 uv)
+{
+	u32 mv = uv / 1000;
+	u64 power = (u64)capacitance * (khz / 1000) * mv * mv;
+
+	do_div(power, 1000000000);
+	return power;
+}
+
+void cpufreq_power_update_begin(void)
+{
+	mutex_lock(&cpu_power_lock);
+}
+
+/* No allocation, OPP calls or thermal callbacks after a verified commit. */
+void cpufreq_power_update_end(struct device *dev, unsigned int khz, int uv)
+{
+	struct cpufreq_cooling_device *c;
+	int i;
+
+	if (uv > 0) {
+		list_for_each_entry(c, &cpu_power_tables, power_node) {
+			if (c->cpu_dev != dev)
+				continue;
+			for (i = 0; i < c->dyn_power_table_entries; i++) {
+				struct power_table *row = &c->dyn_power_table[i];
+
+				if (row->frequency == khz)
+					row->power = cpu_opp_power(c->capacitance, khz, uv);
+			}
+		}
+	}
+	mutex_unlock(&cpu_power_lock);
+}
+
+static void free_dyn_power_table(struct cpufreq_cooling_device *c)
+{
+	if (!c->dyn_power_table)
+		return;
+	mutex_lock(&cpu_power_lock);
+	list_del(&c->power_node);
+	mutex_unlock(&cpu_power_lock);
+	kfree(c->dyn_power_table);
+}
+
 /**
  * build_dyn_power_table() - create a dynamic power to frequency table
  * @cpufreq_device:	the cpufreq cooling device in which to store the table
@@ -281,8 +332,6 @@ static int build_dyn_power_table(struct cpufreq_cooling_device *cpufreq_device,
 	for (freq = 0, i = 0;
 	     opp = dev_pm_opp_find_freq_ceil(dev, &freq), !IS_ERR(opp);
 	     freq++, i++) {
-		u32 freq_mhz, voltage_mv;
-		u64 power;
 
 		if (i >= num_opps) {
 			rcu_read_unlock();
@@ -290,21 +339,9 @@ static int build_dyn_power_table(struct cpufreq_cooling_device *cpufreq_device,
 			goto free_power_table;
 		}
 
-		freq_mhz = freq / 1000000;
-		voltage_mv = dev_pm_opp_get_voltage(opp) / 1000;
-
-		/*
-		 * Do the multiplication with MHz and millivolt so as
-		 * to not overflow.
-		 */
-		power = (u64)capacitance * freq_mhz * voltage_mv * voltage_mv;
-		do_div(power, 1000000000);
-
-		/* frequency is stored in power_table in KHz */
 		power_table[i].frequency = freq / 1000;
-
-		/* power is stored in mW */
-		power_table[i].power = power;
+		power_table[i].power = cpu_opp_power(capacitance,
+				power_table[i].frequency, dev_pm_opp_get_voltage(opp));
 	}
 
 	rcu_read_unlock();
@@ -314,6 +351,8 @@ static int build_dyn_power_table(struct cpufreq_cooling_device *cpufreq_device,
 		goto free_power_table;
 	}
 
+	cpufreq_device->capacitance = capacitance;
+	list_add(&cpufreq_device->power_node, &cpu_power_tables);
 	cpufreq_device->cpu_dev = dev;
 	cpufreq_device->dyn_power_table = power_table;
 	cpufreq_device->dyn_power_table_entries = i;
@@ -746,8 +785,10 @@ static int cpufreq_get_requested_power(struct thermal_cooling_device *cdev,
 
 	cpufreq_device->last_load = total_load;
 
+	mutex_lock(&cpu_power_lock);
 	dynamic_power = get_dynamic_power(cpufreq_device, freq);
 	ret = get_static_power(cpufreq_device, tz, freq, &static_power);
+	mutex_unlock(&cpu_power_lock);
 	if (ret) {
 		kfree(load_cpu);
 		return ret;
@@ -803,8 +844,10 @@ static int cpufreq_state2power(struct thermal_cooling_device *cdev,
 	if (!freq)
 		return -EINVAL;
 
+	mutex_lock(&cpu_power_lock);
 	dynamic_power = cpu_freq_to_power(cpufreq_device, freq) * num_cpus;
 	ret = get_static_power(cpufreq_device, tz, freq, &static_power);
+	mutex_unlock(&cpu_power_lock);
 	if (ret)
 		return ret;
 
@@ -854,14 +897,18 @@ static int cpufreq_power2state(struct thermal_cooling_device *cdev,
 		return -ENODEV;
 
 	cur_freq = cpufreq_quick_get(cpu);
+	mutex_lock(&cpu_power_lock);
 	ret = get_static_power(cpufreq_device, tz, cur_freq, &static_power);
-	if (ret)
+	if (ret) {
+		mutex_unlock(&cpu_power_lock);
 		return ret;
+	}
 
 	dyn_power = power - static_power;
 	dyn_power = dyn_power > 0 ? dyn_power : 0;
 	normalised_power = dyn_power / num_cpus;
 	target_freq = cpu_power_to_freq(cpufreq_device, normalised_power);
+	mutex_unlock(&cpu_power_lock);
 
 	*state = cpufreq_cooling_get_level(cpu, target_freq);
 	if (*state == THERMAL_CSTATE_INVALID) {
@@ -1030,7 +1077,9 @@ __cpufreq_cooling_register(struct device_node *np,
 	cpumask_copy(&cpufreq_dev->allowed_cpus, clip_cpus);
 
 	if (capacitance) {
+		mutex_lock(&cpu_power_lock);
 		ret = build_dyn_power_table(cpufreq_dev, capacitance);
+		mutex_unlock(&cpu_power_lock);
 		if (ret) {
 			cool_dev = ERR_PTR(ret);
 			goto free_table;
@@ -1039,7 +1088,7 @@ __cpufreq_cooling_register(struct device_node *np,
 		ret = build_static_power_table(cpufreq_dev);
 		if (ret) {
 			cool_dev = ERR_PTR(ret);
-			goto free_table;
+			goto free_power_table;
 		}
 
 		cooling_ops = &cpufreq_power_cooling_ops;
@@ -1094,7 +1143,7 @@ __cpufreq_cooling_register(struct device_node *np,
 remove_idr:
 	release_idr(&cpufreq_idr, cpufreq_dev->id);
 free_power_table:
-	kfree(cpufreq_dev->dyn_power_table);
+	free_dyn_power_table(cpufreq_dev);
 free_table:
 	kfree(cpufreq_dev->freq_table);
 free_time_in_idle_timestamp:
@@ -1247,7 +1296,7 @@ void cpufreq_cooling_unregister(struct thermal_cooling_device *cdev)
 
 	thermal_cooling_device_unregister(cpufreq_dev->cool_dev);
 	release_idr(&cpufreq_idr, cpufreq_dev->id);
-	kfree(cpufreq_dev->dyn_power_table);
+	free_dyn_power_table(cpufreq_dev);
 	kfree(cpufreq_dev->time_in_idle_timestamp);
 	kfree(cpufreq_dev->time_in_idle);
 	kfree(cpufreq_dev->freq_table);

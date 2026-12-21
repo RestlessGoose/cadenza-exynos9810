@@ -29,6 +29,9 @@ struct exynos_cpufreq_domain {
 	/* lock */
 	struct mutex			lock;
 
+	/* Owner of the cluster OPP table, independent of hotplug. */
+	struct device		*opp_dev;
+
 	/* dt node */
 	struct device_node		*dn;
 
