@@ -709,11 +709,15 @@ int fvmap_init(void __iomem *sram_base)
 
 	/* percent margin for each doamin at runtime */
 	kobj = kobject_create_and_add("percent_margin", power_kobj);
-	if (!kobj)
-		pr_err("Fail to create percent_margin kboject\n");
+	if (!kobj) {
+		pr_err("Fail to create percent_margin kobject\n");
+		return 0;
+	}
 
-	if (sysfs_create_group(kobj, &percent_margin_group))
+	if (sysfs_create_group(kobj, &percent_margin_group)) {
 		pr_err("Fail to create percent_margin group\n");
+		kobject_put(kobj);
+	}
 
 	return 0;
 }
