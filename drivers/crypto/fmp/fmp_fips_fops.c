@@ -1023,6 +1023,8 @@ int fmp_fips_open(struct inode *inode, struct file *file)
 
 	for (i = 0; i < DEF_COP_RINGSIZE; i++) {
 		tmp = kzalloc(sizeof(struct todo_list_item), GFP_KERNEL);
+		if (!tmp)
+			goto err_ring;
 		info->itemcount++;
 		dev_info(fmp->dev, "%s: allocated new item at %lx\n",
 				__func__, (unsigned long)tmp);
@@ -1034,6 +1036,21 @@ int fmp_fips_open(struct inode *inode, struct file *file)
 
 	dev_info(fmp->dev, "%s opened.\n", dev_name(fmp->dev));
 	return ret;
+
+err_ring:
+	while (!list_empty(&info->free.list)) {
+		tmp = list_first_entry(&info->free.list,
+				       struct todo_list_item, __hook);
+		list_del(&tmp->__hook);
+		kzfree(tmp);
+	}
+	mutex_destroy(&info->done.lock);
+	mutex_destroy(&info->todo.lock);
+	mutex_destroy(&info->free.lock);
+	mutex_destroy(&info->fcrypt.sem);
+	do_fmp_fips_exit(info->data);
+	kzfree(info);
+	return -ENOMEM;
 }
 
 /* this function has to be called from process context */
