@@ -207,37 +207,43 @@ int gpex_dvfs_set_polling_speed(int polling_speed)
 	return 0;
 }
 
-static int gpu_dvfs_on_off(bool enable)
+static int gpu_dvfs_on_off(bool enable, int manual_clock)
 {
+	int ret = 0;
+
 	mutex_lock(&dvfs.timer_lock);
 	if (enable && !dvfs.status) {
 		mutex_lock(&dvfs.handler_lock);
-		gpex_clock_set(gpex_clock_get_cur_clock());
 		gpu_dvfs_handler_init();
 		mutex_unlock(&dvfs.handler_lock);
 
 		gpu_dvfs_timer_control(true);
-	} else if (!enable && dvfs.status) {
+	} else if (!enable && (dvfs.status || manual_clock)) {
 		gpu_dvfs_timer_control(false);
 
 		mutex_lock(&dvfs.handler_lock);
 		gpu_dvfs_handler_deinit();
-		gpex_clock_set(dvfs.gpu_dvfs_config_clock);
+		ret = gpex_clock_set(manual_clock ?: dvfs.gpu_dvfs_config_clock);
 		mutex_unlock(&dvfs.handler_lock);
 	}
 	mutex_unlock(&dvfs.timer_lock);
 
-	return 0;
+	return ret;
+}
+
+int gpex_dvfs_set_manual_clock(int clk)
+{
+	return gpu_dvfs_on_off(false, clk);
 }
 
 int gpex_dvfs_enable(void)
 {
-	return gpu_dvfs_on_off(true);
+	return gpu_dvfs_on_off(true, 0);
 }
 
 int gpex_dvfs_disable(void)
 {
-	return gpu_dvfs_on_off(false);
+	return gpu_dvfs_on_off(false, 0);
 }
 
 static int gpu_dvfs_handler_init(void)

@@ -68,6 +68,7 @@ int gpex_dvfs_enable(void);
  * Returns: 0 on success
  */
 int gpex_dvfs_disable(void);
+int gpex_dvfs_set_manual_clock(int clk);
 
 /**
  * gpex_dvfs_start() - starts dvfs events/timer

@@ -20,6 +20,7 @@
 
 #include <linux/device.h>
 #include <gpex_dvfs.h>
+#include <gpex_clock.h>
 #include "../gpex_dvfs_internal.h"
 
 int gpex_dvfs_init(struct device **dev)
@@ -40,6 +41,11 @@ int gpex_dvfs_set_clock_callback(void)
 int gpex_dvfs_enable(void)
 {
 	return 0;
+}
+
+int gpex_dvfs_set_manual_clock(int clk)
+{
+	return gpex_clock_set(clk);
 }
 
 int gpex_dvfs_disable(void)
