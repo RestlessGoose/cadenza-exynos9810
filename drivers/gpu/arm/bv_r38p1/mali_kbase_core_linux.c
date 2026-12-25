@@ -3469,8 +3469,9 @@ static ssize_t shader_fixed_store(struct device *dev, struct device_attribute *a
 
 	if (!kbdev)
 		return -ENODEV;
-	if (kstrtobool(buf, &fixed))
+	if (!sysfs_streq(buf, "0") && !sysfs_streq(buf, "1"))
 		return -EINVAL;
+	fixed = buf[0] == '1';
 
 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
 	WRITE_ONCE(kbdev->pm.backend.shader_tick_timer.fixed_ticks, fixed);

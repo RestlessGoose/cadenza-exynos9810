@@ -44,8 +44,9 @@ static ssize_t set_ifpo_enabled(const char *buf, size_t count)
 {
 	bool enable;
 
-	if (kstrtobool(buf, &enable))
+	if (!sysfs_streq(buf, "0") && !sysfs_streq(buf, "1"))
 		return -EINVAL;
+	enable = buf[0] == '1';
 
 	/* Only gate future idle entries. Never touch a suspended domain. */
 	gpex_clock_mutex_lock();
