@@ -3448,6 +3448,38 @@ static ssize_t pm_poweroff_show(struct device *dev,
 
 static DEVICE_ATTR_RW(pm_poweroff);
 
+#if !MALI_USE_CSF
+static ssize_t shader_fixed_show(struct device *dev, struct device_attribute *attr,
+				 char *buf)
+{
+	struct kbase_device *kbdev = to_kbase_device(dev);
+
+	if (!kbdev)
+		return -ENODEV;
+	return scnprintf(buf, PAGE_SIZE, "%d\n",
+			 READ_ONCE(kbdev->pm.backend.shader_tick_timer.fixed_ticks));
+}
+
+static ssize_t shader_fixed_store(struct device *dev, struct device_attribute *attr,
+				  const char *buf, size_t count)
+{
+	struct kbase_device *kbdev = to_kbase_device(dev);
+	unsigned long flags;
+	bool fixed;
+
+	if (!kbdev)
+		return -ENODEV;
+	if (kstrtobool(buf, &fixed))
+		return -EINVAL;
+
+	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+	WRITE_ONCE(kbdev->pm.backend.shader_tick_timer.fixed_ticks, fixed);
+	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+	return count;
+}
+static DEVICE_ATTR_RW(shader_fixed);
+#endif
+
 /**
  * reset_timeout_store - Store callback for the reset_timeout sysfs file.
  * @dev:   The device with sysfs file is for
@@ -5293,6 +5325,9 @@ static struct attribute *kbase_attrs[] = {
 	&dev_attr_gpuinfo.attr,
 	&dev_attr_dvfs_period.attr,
 	&dev_attr_pm_poweroff.attr,
+#if !MALI_USE_CSF
+	&dev_attr_shader_fixed.attr,
+#endif
 	&dev_attr_reset_timeout.attr,
 #if !MALI_USE_CSF
 	&dev_attr_js_scheduling_period.attr,

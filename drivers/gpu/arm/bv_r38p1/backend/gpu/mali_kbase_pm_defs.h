@@ -196,6 +196,7 @@ struct kbasep_pm_metrics_state {
  *                 required to ensure that it is not queued twice, e.g. after
  *                 a reset, which could cause the timer to be incorrectly
  *                 cancelled later by a delayed workitem.
+ * @fixed_ticks: Use the user tick count even when adaptive policy reduces it
  * @needed: Whether the timer should restart itself
  */
 struct kbasep_pm_tick_timer_state {
@@ -208,6 +209,7 @@ struct kbasep_pm_tick_timer_state {
 	unsigned int configured_ticks;
 	unsigned int remaining_ticks;
 
+	bool fixed_ticks;
 	bool cancel_queued;
 	bool needed;
 };

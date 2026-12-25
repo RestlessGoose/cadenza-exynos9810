@@ -1696,22 +1696,28 @@ static int kbase_pm_shaders_update_state(struct kbase_device *kbdev)
 				/* Wait for being disabled */
 				;
 			} else if (!backend->shaders_desired) {
+				unsigned int ticks;
+
 				if (backend->pm_current_policy &&
 				    backend->pm_current_policy->handle_event)
 					backend->pm_current_policy->handle_event(
 						kbdev,
 						KBASE_PM_POLICY_EVENT_IDLE);
 
+				/* Snapshot once per idle entry. Leave running timers alone. */
+				ticks = stt->fixed_ticks ? stt->default_ticks :
+					stt->configured_ticks;
+
 				if (kbdev->pm.backend.protected_transition_override ||
 #ifdef CONFIG_MALI_ARBITER_SUPPORT
 						kbase_pm_is_suspending(kbdev) ||
 						kbase_pm_is_gpu_lost(kbdev) ||
 #endif /* CONFIG_MALI_ARBITER_SUPPORT */
-						!stt->configured_ticks ||
+						!ticks ||
 						WARN_ON(stt->cancel_queued)) {
 					backend->shaders_state = KBASE_SHADERS_WAIT_FINISHED_CORESTACK_ON;
 				} else {
-					stt->remaining_ticks = stt->configured_ticks;
+					stt->remaining_ticks = ticks;
 					stt->needed = true;
 
 					/* The shader hysteresis timer is not
@@ -2083,6 +2089,7 @@ int kbase_pm_state_machine_init(struct kbase_device *kbdev)
 
 	INIT_WORK(&stt->work, shader_poweroff_timer_stop_callback);
 
+	stt->fixed_ticks = false;
 	stt->needed = false;
 	hrtimer_init(&stt->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	stt->timer.function = shader_tick_timer_callback;
