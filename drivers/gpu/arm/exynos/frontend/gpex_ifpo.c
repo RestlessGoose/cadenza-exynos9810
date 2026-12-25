@@ -21,6 +21,7 @@
 #include <linux/errno.h>
 
 #include <gpex_ifpo.h>
+#include <gpex_utils.h>
 #include <gpex_clock.h>
 #include <gpexbe_devicetree.h>
 #include <gpexbe_pm.h>
@@ -33,17 +34,40 @@ struct ifpo_info {
 
 static struct ifpo_info ifpo;
 
+static ssize_t show_ifpo_enabled(char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", gpex_ifpo_get_mode());
+}
+CREATE_SYSFS_DEVICE_READ_FUNCTION(show_ifpo_enabled);
+
+static ssize_t set_ifpo_enabled(const char *buf, size_t count)
+{
+	bool enable;
+
+	if (kstrtobool(buf, &enable))
+		return -EINVAL;
+
+	/* Only gate future idle entries. Never touch a suspended domain. */
+	gpex_clock_mutex_lock();
+	WRITE_ONCE(ifpo.mode, enable ? IFPO_ENABLED : IFPO_DISABLED);
+	gpex_clock_mutex_unlock();
+	return count;
+}
+CREATE_SYSFS_DEVICE_WRITE_FUNCTION(set_ifpo_enabled);
+
 int gpex_ifpo_power_down(void)
 {
 	int ret = 0;
-
-	if (!ifpo.mode)
-		return 0;
 
 	if (gpexwa_platform_boost_skip_ifpo_power_down())
 		return 0;
 
 	gpex_clock_mutex_lock();
+
+	if (!ifpo.mode) {
+		gpex_clock_mutex_unlock();
+		return 0;
+	}
 
 	/* inter frame power off */
 	ret = gpexbe_pm_pd_control_down();
@@ -62,10 +86,13 @@ int gpex_ifpo_power_up(void)
 {
 	int ret = 0;
 
-	if (!ifpo.mode)
-		return 0;
-
 	gpex_clock_mutex_lock();
+
+	/* A disable while down still owes a wake, including before RTPM off. */
+	if (!ifpo.mode && ifpo.status != IFPO_POWER_DOWN) {
+		gpex_clock_mutex_unlock();
+		return 0;
+	}
 
 	/* inter frame power on */
 	ret = gpexbe_pm_pd_control_up();
@@ -86,7 +113,7 @@ ifpo_status gpex_ifpo_get_status(void)
 
 ifpo_mode gpex_ifpo_get_mode(void)
 {
-	return ifpo.mode;
+	return READ_ONCE(ifpo.mode);
 }
 
 int gpex_ifpo_init(void)
@@ -94,6 +121,9 @@ int gpex_ifpo_init(void)
 	ifpo.mode = gpexbe_devicetree_get_int(gpu_inter_frame_pm) ?
 		IFPO_ENABLED : IFPO_DISABLED;
 	ifpo.status = IFPO_POWER_UP;
+	if (ifpo.mode)
+		GPEX_UTILS_SYSFS_DEVICE_FILE_ADD(ifpo_enabled, show_ifpo_enabled,
+						set_ifpo_enabled);
 
 	return 0;
 }
