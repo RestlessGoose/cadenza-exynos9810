@@ -77,14 +77,23 @@ void gpex_gts_set_hcm_mode(int hcm_mode_val);
 int gpex_gts_get_hcm_mode(void);
 
 /**
+ * gpex_gts_consume_jobslot_util() - snapshot/reset the job-slot interval
+ *
+ * Caller must hold Mali metrics.lock, which also protects event accounting.
+ * Return: utilization from 0 to 100, or 0 for an empty interval
+ */
+int gpex_gts_consume_jobslot_util(void);
+
+/**
  * gpex_gts_update_gpu_data() - calculate the values required for gts using current status
+ * @jobslot_utilization: previously captured job-slot utilization percentage
  *
  * values calculated here are stored internally, and then are read by user space through ioctl
  * (via gpex_gts_get_ioctl_gts_info function)
  *
  * Return: true if all values have been updated (return value not used currently)
  */
-bool gpex_gts_update_gpu_data(void);
+bool gpex_gts_update_gpu_data(int jobslot_utilization);
 
 /**
  * gpex_gts_init() - initializes gpex_gts module

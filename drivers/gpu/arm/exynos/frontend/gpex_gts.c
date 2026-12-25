@@ -18,6 +18,7 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#include <linux/math64.h>
 #include <gpex_clock.h>
 #include <gpex_tsg.h>
 #include <gpex_gts.h>
@@ -97,9 +98,17 @@ int gpex_gts_get_ioctl_gts_info(struct mali_exynos_ioctl_gts_info *info)
 	return 0;
 }
 
-static int calculate_jobslot_util(void)
+/* Caller holds Mali metrics.lock, also held by job-slot event writers. */
+int gpex_gts_consume_jobslot_util(void)
 {
-	return 100 * gts_info.busy_js / (gts_info.idle_js + gts_info.busy_js);
+	u64 total = (u64)gts_info.idle_js + gts_info.busy_js;
+	int utilization = 0;
+
+	if (total)
+		utilization = div64_u64(100ULL * gts_info.busy_js, total);
+
+	gpex_gts_clear();
+	return utilization;
 }
 
 static void calculate_heavy_compute_count(void)
@@ -150,13 +159,13 @@ static void calculate_heavy_compute_count(void)
 	/* HCM Stuff end */
 }
 
-bool gpex_gts_update_gpu_data(void)
+bool gpex_gts_update_gpu_data(int jobslot_utilization)
 {
 	ktime_t now = ktime_get();
 	u64 out_data;
 
-	int jsutil;
 	int input2;
+	int jsutil = jobslot_utilization;
 
 	if (unlikely(!gpud.get_out_data)) {
 		gpud.sd.input = 0;
@@ -164,7 +173,6 @@ bool gpex_gts_update_gpu_data(void)
 		return false;
 	}
 
-	jsutil = calculate_jobslot_util();
 	calculate_heavy_compute_count();
 	input2 = atomic_read(&gts_info.heavy_compute_util_count);
 

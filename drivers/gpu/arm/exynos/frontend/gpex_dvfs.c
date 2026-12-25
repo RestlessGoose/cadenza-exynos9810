@@ -89,23 +89,6 @@ static int gpex_dvfs_context_init(struct device **dev)
 	return 0;
 }
 
-static int gpu_dvfs_calculate_env_data(void)
-{
-	unsigned long flags;
-	static int polling_period;
-
-	spin_lock_irqsave(&dvfs.spinlock, flags);
-	dvfs.env_data.utilization = gpexbe_utilization_calc_utilization();
-	gpexbe_utilization_calculate_compute_ratio();
-	spin_unlock_irqrestore(&dvfs.spinlock, flags);
-
-	polling_period -= dvfs.polling_speed;
-	if (polling_period > 0)
-		return 0;
-
-	return 0;
-}
-
 static int kbase_platform_dvfs_event(u32 utilisation)
 {
 	/* TODO: find out why this is needed and add back if necessary */
@@ -120,10 +103,14 @@ static int kbase_platform_dvfs_event(u32 utilisation)
 
 	mutex_lock(&dvfs.handler_lock);
 	if (gpex_pm_get_status(true)) {
-		int clk = 0;
-		gpu_dvfs_calculate_env_data();
-		clk = gpu_dvfs_decide_next_freq(dvfs.env_data.utilization);
-		gpex_clock_set(clk);
+		int util = gpexbe_utilization_calc_utilization();
+
+		/* Empty intervals are not idle votes. Keep the last valid report. */
+		if (util >= 0 && util <= 100) {
+			gpexbe_utilization_calculate_compute_ratio();
+			WRITE_ONCE(dvfs.env_data.utilization, util);
+			gpex_clock_set(gpu_dvfs_decide_next_freq(util));
+		}
 	}
 	mutex_unlock(&dvfs.handler_lock);
 
@@ -157,6 +144,13 @@ static void gpu_dvfs_timer_control(bool timer_state)
 	if (dvfs.timer_active == timer_state)
 		return;
 
+	if (timer_state) {
+		if (!gpex_pm_get_power_status())
+			return;
+		gpexbe_utilization_rebase();
+		WRITE_ONCE(dvfs.env_data.utilization, 0);
+	}
+
 	spin_lock_irqsave(&dvfs.spinlock, flags);
 	dvfs.timer_active = timer_state;
 	if (timer_state) {
@@ -168,8 +162,12 @@ static void gpu_dvfs_timer_control(bool timer_state)
 	spin_unlock_irqrestore(&dvfs.spinlock, flags);
 
 	/* The callback can no longer rearm the timer. */
-	if (!timer_state)
+	if (!timer_state) {
 		cancel_delayed_work_sync(&dvfs.dvfs_work);
+		/* Do not carry a compute-only vote into wake-time QoS. */
+		gpexbe_utilization_invalidate();
+		WRITE_ONCE(dvfs.env_data.utilization, 0);
+	}
 }
 
 void gpex_dvfs_start(void)
@@ -329,7 +327,7 @@ int gpex_dvfs_get_governor_type(void)
 
 int gpex_dvfs_get_utilization(void)
 {
-	return dvfs.env_data.utilization;
+	return READ_ONCE(dvfs.env_data.utilization);
 }
 
 int gpex_dvfs_get_polling_speed(void)

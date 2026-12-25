@@ -481,7 +481,7 @@ int gpu_dvfs_governor_setting(int governor_type)
 	dvfs->step = gpex_clock_get_table_idx(governor_info[governor_type].start_clk);
 	gpu_dvfs_get_next_level = (GET_NEXT_LEVEL)(governor_info[governor_type].governor);
 
-	dvfs->env_data.utilization = 80;
+	WRITE_ONCE(dvfs->env_data.utilization, 80);
 
 	dvfs->down_requirement = 1;
 	dvfs->governor_type = governor_type;

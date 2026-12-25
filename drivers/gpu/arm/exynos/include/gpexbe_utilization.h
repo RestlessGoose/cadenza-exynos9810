@@ -40,9 +40,11 @@ void gpexbe_utilization_term(void);
 /**
  * gpexbe_utilization_calc_utilization() - calculate and return the current overall GPU utilization
  *
- * Return: GPU utilization from 0 to 100
+ * Return: GPU utilization from 0 to 100, or -1 without a valid interval
  */
 int gpexbe_utilization_calc_utilization(void);
+void gpexbe_utilization_rebase(void);
+void gpexbe_utilization_invalidate(void);
 
 /**
  * gpexbe_utilization_calculate_compute_ratio() - calculate pure compute and graphics utilization ratio

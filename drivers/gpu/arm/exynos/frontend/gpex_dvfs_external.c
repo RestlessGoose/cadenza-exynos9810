@@ -66,7 +66,7 @@ int gpu_dvfs_get_utilization(void)
 	int util = 0;
 
 	if (gpex_pm_get_status(true) == 1)
-		util = dvfs->env_data.utilization;
+		util = READ_ONCE(dvfs->env_data.utilization);
 
 	return util;
 }

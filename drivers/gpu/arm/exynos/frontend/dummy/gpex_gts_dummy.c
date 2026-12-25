@@ -60,7 +60,12 @@ void gpex_gts_term(void)
 	return;
 }
 
-bool gpex_gts_update_gpu_data(void)
+int gpex_gts_consume_jobslot_util(void)
+{
+	return 0;
+}
+
+bool gpex_gts_update_gpu_data(int jobslot_utilization)
 {
 	return true;
 }

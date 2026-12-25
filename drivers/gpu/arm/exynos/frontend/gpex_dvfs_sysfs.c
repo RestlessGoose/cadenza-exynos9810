@@ -431,7 +431,7 @@ static ssize_t show_utilization(char *buf)
 	ssize_t ret = 0;
 
 	ret += snprintf(buf + ret, PAGE_SIZE - ret, "%d",
-			gpex_pm_get_status(true) * dvfs->env_data.utilization);
+			gpex_pm_get_status(true) * READ_ONCE(dvfs->env_data.utilization));
 
 	if (ret < PAGE_SIZE - 1) {
 		ret += snprintf(buf + ret, PAGE_SIZE - ret, "\n");
@@ -449,7 +449,7 @@ static ssize_t show_kernel_sysfs_utilization(char *buf)
 {
 	ssize_t ret = 0;
 
-	ret += snprintf(buf + ret, PAGE_SIZE - ret, "%3d%%", dvfs->env_data.utilization);
+	ret += snprintf(buf + ret, PAGE_SIZE - ret, "%3d%%", READ_ONCE(dvfs->env_data.utilization));
 
 	if (ret < PAGE_SIZE - 1) {
 		ret += snprintf(buf + ret, PAGE_SIZE - ret, "\n");

@@ -126,6 +126,7 @@ struct kbasep_pm_metrics {
 /**
  * struct kbasep_pm_metrics_state - State required to collect the metrics in
  *                                  struct kbasep_pm_metrics
+ *  @exynos_ready: metrics lock and counters are initialized for GPEX
  *  @time_period_start: time at which busy/idle measurements started
  *  @ipa_control_client: Handle returned on registering DVFS as a
  *                       kbase_ipa_control client
@@ -150,6 +151,9 @@ struct kbasep_pm_metrics {
  *  @dvfs_diff: different between the current and previous PM metrics.
  */
 struct kbasep_pm_metrics_state {
+#ifdef CONFIG_MALI_EXYNOS_DVFS
+	bool exynos_ready;
+#endif
 	ktime_t time_period_start;
 #if MALI_USE_CSF
 	void *ipa_control_client;

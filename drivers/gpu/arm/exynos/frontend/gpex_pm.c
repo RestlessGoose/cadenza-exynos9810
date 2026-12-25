@@ -326,7 +326,7 @@ int gpex_pm_runtime_on_prepare(struct device *dev)
 	GPU_LOG_DETAILED(MALI_EXYNOS_DEBUG, LSI_GPU_ON, 0u, 0u, "runtime on callback\n");
 
 	gpex_clock_mutex_lock();
-	pm.power_status = true;
+	WRITE_ONCE(pm.power_status, true);
 	gpex_clock_mutex_unlock();
 
 	gpexbe_smc_notify_power_on();
@@ -370,14 +370,16 @@ void gpex_pm_runtime_off_prepare(struct device *dev)
 	/* power up from ifpo down state before going to full rtpm power off */
 	gpex_ifpo_power_up();
 	gpex_tsg_reset_count(0);
-	gpex_dvfs_stop();
-
 	gpexwa_wakeup_clock_set();
+	/* Close admission before stopping the worker. A concurrent sysfs
+	 * enable must not start a new sample across runtime suspend.
+	 */
 	gpex_clock_mutex_lock();
-	pm.power_status = false;
+	WRITE_ONCE(pm.power_status, false);
 	gpex_clock_idle_locked();
-	gpex_qos_set_from_clock(0);
 	gpex_clock_mutex_unlock();
+	gpex_dvfs_stop();
+	gpex_qos_set_from_clock(0);
 }
 
 int gpex_pm_init(void)

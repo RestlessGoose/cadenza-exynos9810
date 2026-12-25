@@ -173,12 +173,18 @@ int kbasep_pm_metrics_init(struct kbase_device *kbdev)
 		of_machine_is_compatible("arm,juno");
 #endif
 
+#ifdef CONFIG_MALI_EXYNOS_DVFS
+	smp_store_release(&kbdev->pm.backend.metrics.exynos_ready, true);
+#endif
 	return 0;
 }
 KBASE_EXPORT_TEST_API(kbasep_pm_metrics_init);
 
 void kbasep_pm_metrics_term(struct kbase_device *kbdev)
 {
+#ifdef CONFIG_MALI_EXYNOS_DVFS
+	smp_store_release(&kbdev->pm.backend.metrics.exynos_ready, false);
+#endif
 #ifdef CONFIG_MALI_MIDGARD_DVFS
 	KBASE_DEBUG_ASSERT(kbdev != NULL);
 
@@ -315,6 +321,7 @@ static void kbase_pm_get_dvfs_utilisation_calc(struct kbase_device *kbdev,
 					       ktime_t now)
 {
 	ktime_t diff;
+	u32 ns_time;
 
 	lockdep_assert_held(&kbdev->pm.backend.metrics.lock);
 
@@ -322,9 +329,8 @@ static void kbase_pm_get_dvfs_utilisation_calc(struct kbase_device *kbdev,
 	if (ktime_to_ns(diff) < 0)
 		return;
 
+	ns_time = (u32)(ktime_to_ns(diff) >> KBASE_PM_TIME_SHIFT);
 	if (kbdev->pm.backend.metrics.gpu_active) {
-		u32 ns_time = (u32) (ktime_to_ns(diff) >> KBASE_PM_TIME_SHIFT);
-
 		kbdev->pm.backend.metrics.values.time_busy += ns_time;
 		if (kbdev->pm.backend.metrics.active_cl_ctx[0])
 			kbdev->pm.backend.metrics.values.busy_cl[0] += ns_time;
@@ -337,33 +343,46 @@ static void kbase_pm_get_dvfs_utilisation_calc(struct kbase_device *kbdev,
 		if (kbdev->pm.backend.metrics.active_gl_ctx[2])
 			kbdev->pm.backend.metrics.values.busy_gl += ns_time;
 	} else {
-		kbdev->pm.backend.metrics.values.time_idle +=
-			(u32)(ktime_to_ns(diff) >> KBASE_PM_TIME_SHIFT);
+		kbdev->pm.backend.metrics.values.time_idle += ns_time;
 	}
 
 	mali_exynos_update_jobslot_util(0, kbdev->pm.backend.metrics.gpu_active,
-			(u32)ktime_to_ns(diff) >> KBASE_PM_TIME_SHIFT);
+			ns_time);
 
 	kbdev->pm.backend.metrics.time_period_start = now;
 }
 #endif  /* MALI_USE_CSF */
 
-#if defined(CONFIG_MALI_DEVFREQ) || defined(CONFIG_MALI_MIDGARD_DVFS)
+#if defined(CONFIG_MALI_DEVFREQ) || defined(CONFIG_MALI_MIDGARD_DVFS) || \
+	(defined(CONFIG_MALI_EXYNOS_DVFS) && !MALI_USE_CSF)
 void kbase_pm_get_dvfs_metrics(struct kbase_device *kbdev,
 			       struct kbasep_pm_metrics *last,
 			       struct kbasep_pm_metrics *diff)
 {
 	struct kbasep_pm_metrics *cur = &kbdev->pm.backend.metrics.values;
 	unsigned long flags;
+#if !MALI_USE_CSF
+	ktime_t now;
+#endif
 
+	memset(diff, 0, sizeof(*diff));
+#ifdef CONFIG_MALI_EXYNOS_DVFS
+	/* Platform polling can precede the JM metrics initialization. */
+	if (!smp_load_acquire(&kbdev->pm.backend.metrics.exynos_ready))
+		return;
+#endif
 	spin_lock_irqsave(&kbdev->pm.backend.metrics.lock, flags);
 #if MALI_USE_CSF
 	kbase_pm_get_dvfs_utilisation_calc(kbdev);
 #else
-	kbase_pm_get_dvfs_utilisation_calc(kbdev, ktime_get_raw());
+	now = ktime_get_raw();
+	if (ktime_compare(now, kbdev->pm.backend.metrics.time_period_start) < 0) {
+		spin_unlock_irqrestore(&kbdev->pm.backend.metrics.lock, flags);
+		return;
+	}
+	kbase_pm_get_dvfs_utilisation_calc(kbdev, now);
 #endif
 
-	memset(diff, 0, sizeof(*diff));
 	diff->time_busy = cur->time_busy - last->time_busy;
 	diff->time_idle = cur->time_idle - last->time_idle;
 

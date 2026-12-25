@@ -18,7 +18,9 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#include <linux/math64.h>
 #include <mali_kbase.h>
+#include <backend/gpu/mali_kbase_pm_internal.h>
 #include <gpexbe_utilization.h>
 #include <gpex_gts.h>
 
@@ -27,6 +29,7 @@
 
 struct _util_info {
 	struct kbase_device *kbdev;
+	struct kbasep_pm_metrics last_metrics;
 	int pure_compute_time_rate;
 	atomic_t time_compute_jobs;
 	atomic_t time_vertex_jobs;
@@ -93,7 +96,11 @@ static inline bool is_compute_job(struct kbase_jd_atom *katom)
 /* Precondition: katom and end_timestamp are not NULL */
 void gpexbe_utilization_update_job_load(struct kbase_jd_atom *katom, ktime_t *end_timestamp)
 {
-	u64 ns_spent = ktime_to_ns(ktime_sub(*end_timestamp, katom->start_timestamp));
+	s64 ns_spent = ktime_to_ns(ktime_sub(*end_timestamp,
+					     katom->start_timestamp));
+
+	if (ns_spent < 0)
+		return;
 
 	if (is_pure_compute_job(katom)) {
 		update_compute_job_load(ns_spent);
@@ -124,122 +131,99 @@ int gpexbe_utilization_get_fragment_job_time(void)
 
 int gpexbe_utilization_get_compute_job_cnt(void)
 {
-	int ret = atomic_read(&util_info.cnt_compute_jobs);
-
-	atomic_set(&util_info.cnt_compute_jobs, 0);
-
-	return ret;
+	return atomic_xchg(&util_info.cnt_compute_jobs, 0);
 }
 
 int gpexbe_utilization_get_vertex_job_cnt(void)
 {
-	int ret = atomic_read(&util_info.cnt_vertex_jobs);
-
-	atomic_set(&util_info.cnt_vertex_jobs, 0);
-
-	return ret;
+	return atomic_xchg(&util_info.cnt_vertex_jobs, 0);
 }
 
 int gpexbe_utilization_get_fragment_job_cnt(void)
 {
-	int ret = atomic_read(&util_info.cnt_fragment_jobs);
-
-	atomic_set(&util_info.cnt_fragment_jobs, 0);
-
-	return ret;
+	return atomic_xchg(&util_info.cnt_fragment_jobs, 0);
 }
 
 int gpexbe_utilization_get_utilization(void)
 {
-	return util_info.cur_utilization;
+	return READ_ONCE(util_info.cur_utilization);
 }
 
 int gpexbe_utilization_get_pure_compute_time_rate(void)
 {
-	return util_info.pure_compute_time_rate;
+	return READ_ONCE(util_info.pure_compute_time_rate);
 }
 
 void gpexbe_utilization_calculate_compute_ratio(void)
 {
-	int compute_time = atomic_read(&util_info.time_compute_jobs);
-	int vertex_time = atomic_read(&util_info.time_vertex_jobs);
-	int fragment_time = atomic_read(&util_info.time_fragment_jobs);
-	int total_time = compute_time + vertex_time + fragment_time;
+	u64 compute = (u32)atomic_xchg(&util_info.time_compute_jobs, 0);
+	u64 vertex = (u32)atomic_xchg(&util_info.time_vertex_jobs, 0);
+	u64 fragment = (u32)atomic_xchg(&util_info.time_fragment_jobs, 0);
+	u64 total = compute + vertex + fragment;
 
-	if (compute_time > 0 && total_time > 0)
-		util_info.pure_compute_time_rate = (100 * compute_time) / total_time;
-	else
-		util_info.pure_compute_time_rate = 0;
-
-	atomic_set(&util_info.time_compute_jobs, 0);
-	atomic_set(&util_info.time_vertex_jobs, 0);
-	atomic_set(&util_info.time_fragment_jobs, 0);
+	WRITE_ONCE(util_info.pure_compute_time_rate,
+		   total ? div64_u64(100 * compute, total) : 0);
 }
 
-/* TODO: Refactor this function */
+/* Called with polling stopped. Preserve other consumers' cumulative data. */
+void gpexbe_utilization_rebase(void)
+{
+#if defined(CONFIG_MALI_EXYNOS_DVFS) && !MALI_USE_CSF
+	struct kbase_device *kbdev = util_info.kbdev;
+	struct kbasep_pm_metrics unused;
+	unsigned long flags;
+
+	kbase_pm_get_dvfs_metrics(kbdev, &util_info.last_metrics, &unused);
+	if (smp_load_acquire(&kbdev->pm.backend.metrics.exynos_ready)) {
+		spin_lock_irqsave(&kbdev->pm.backend.metrics.lock, flags);
+		gpex_gts_clear();
+		spin_unlock_irqrestore(&kbdev->pm.backend.metrics.lock, flags);
+	}
+#endif
+	atomic_xchg(&util_info.time_compute_jobs, 0);
+	atomic_xchg(&util_info.time_vertex_jobs, 0);
+	atomic_xchg(&util_info.time_fragment_jobs, 0);
+	atomic_xchg(&util_info.cnt_compute_jobs, 0);
+	atomic_xchg(&util_info.cnt_vertex_jobs, 0);
+	atomic_xchg(&util_info.cnt_fragment_jobs, 0);
+	gpexbe_utilization_invalidate();
+}
+
+void gpexbe_utilization_invalidate(void)
+{
+	WRITE_ONCE(util_info.pure_compute_time_rate, 0);
+	WRITE_ONCE(util_info.cur_utilization, -1);
+}
+
 int gpexbe_utilization_calc_utilization(void)
 {
-	unsigned long flags;
-	int utilisation = 0;
+	int utilization = -1;
+#if defined(CONFIG_MALI_EXYNOS_DVFS) && !MALI_USE_CSF
 	struct kbase_device *kbdev = util_info.kbdev;
+	struct kbasep_pm_metrics diff;
+	unsigned long flags;
+	u64 total;
+	int jobslot;
 
-	ktime_t now = ktime_get();
-	ktime_t diff;
-	u32 ns_time;
-
-	spin_lock_irqsave(&kbdev->pm.backend.metrics.lock, flags);
-	diff = ktime_sub(now, kbdev->pm.backend.metrics.time_period_start);
-	ns_time = (u32)(ktime_to_ns(diff) >> KBASE_PM_TIME_SHIFT);
-
-	if (kbdev->pm.backend.metrics.gpu_active) {
-		kbdev->pm.backend.metrics.values.time_busy += ns_time;
-		/* TODO: busy_cl can be a static global here */
-		kbdev->pm.backend.metrics.values.busy_cl[0] +=
-			ns_time * kbdev->pm.backend.metrics.active_cl_ctx[0];
-		kbdev->pm.backend.metrics.values.busy_cl[1] +=
-			ns_time * kbdev->pm.backend.metrics.active_cl_ctx[1];
-
-		kbdev->pm.backend.metrics.time_period_start = now;
-	} else {
-		kbdev->pm.backend.metrics.values.time_idle += ns_time;
-		kbdev->pm.backend.metrics.time_period_start = now;
+	/* handler_lock serializes this consumer. JM owns the RAW timestamp. */
+	kbase_pm_get_dvfs_metrics(kbdev, &util_info.last_metrics, &diff);
+	total = (u64)diff.time_busy + diff.time_idle;
+	if (total) {
+		utilization = div64_u64(100ULL * diff.time_busy, total);
+		spin_lock_irqsave(&kbdev->pm.backend.metrics.lock, flags);
+		jobslot = gpex_gts_consume_jobslot_util();
+		spin_unlock_irqrestore(&kbdev->pm.backend.metrics.lock, flags);
+		gpex_gts_update_gpu_data(jobslot);
 	}
-
-	gpex_gts_update_jobslot_util(kbdev->pm.backend.metrics.gpu_active, ns_time);
-
-	spin_unlock_irqrestore(&kbdev->pm.backend.metrics.lock, flags);
-
-	if (kbdev->pm.backend.metrics.values.time_idle +
-		    kbdev->pm.backend.metrics.values.time_busy ==
-	    0) {
-		/* No data - so we return NOP */
-		utilisation = -1;
-		goto out;
-	}
-
-	utilisation = (100 * kbdev->pm.backend.metrics.values.time_busy) /
-		      (kbdev->pm.backend.metrics.values.time_idle +
-		       kbdev->pm.backend.metrics.values.time_busy);
-
-	gpex_gts_update_gpu_data();
-
-out:
-	spin_lock_irqsave(&kbdev->pm.backend.metrics.lock, flags);
-	kbdev->pm.backend.metrics.values.time_idle = 0;
-	kbdev->pm.backend.metrics.values.time_busy = 0;
-	kbdev->pm.backend.metrics.values.busy_cl[0] = 0;
-	kbdev->pm.backend.metrics.values.busy_cl[1] = 0;
-	kbdev->pm.backend.metrics.values.busy_gl = 0;
-
-	gpex_gts_clear();
-	util_info.cur_utilization = utilisation;
-	spin_unlock_irqrestore(&kbdev->pm.backend.metrics.lock, flags);
-
-	return utilisation;
+#endif
+	WRITE_ONCE(util_info.cur_utilization, utilization);
+	return utilization;
 }
 
 int gpexbe_utilization_init(struct device **dev)
 {
+	memset(&util_info.last_metrics, 0, sizeof(util_info.last_metrics));
+	util_info.cur_utilization = -1;
 	util_info.kbdev = container_of(dev, struct kbase_device, dev);
 
 	atomic_set(&util_info.time_compute_jobs, 0);
