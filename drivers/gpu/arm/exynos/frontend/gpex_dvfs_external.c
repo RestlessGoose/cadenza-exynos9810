@@ -44,7 +44,7 @@ EXPORT_SYMBOL_GPL(gpu_dvfs_get_voltage);
 
 int gpu_dvfs_get_step(void)
 {
-	return dvfs->table_size;
+	return dvfs && dvfs->table ? dvfs->table_size : 0;
 }
 EXPORT_SYMBOL_GPL(gpu_dvfs_get_step);
 
@@ -87,12 +87,13 @@ EXPORT_SYMBOL_GPL(gpu_dvfs_get_max_freq);
 int gpu_dvfs_get_max_locked_freq(void)
 {
 	unsigned long flags;
-	int locked_clock = -1;
+	int locked_clock, limit;
 
 	gpex_dvfs_spin_lock(&flags);
+	limit = gpex_clock_get_max_clock_limit();
 	locked_clock = gpex_clock_get_max_lock();
-	if (locked_clock <= 0)
-		locked_clock = gpex_clock_get_max_clock();
+	if (locked_clock <= 0 || locked_clock > limit)
+		locked_clock = limit;
 	gpex_dvfs_spin_unlock(&flags);
 
 	return locked_clock;
