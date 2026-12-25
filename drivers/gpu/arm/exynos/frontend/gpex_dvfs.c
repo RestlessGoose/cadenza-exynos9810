@@ -18,6 +18,7 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#include <trace/events/gpex.h>
 #include <linux/slab.h>
 
 #include <gpex_dvfs.h>
@@ -107,9 +108,13 @@ static int kbase_platform_dvfs_event(u32 utilisation)
 
 		/* Empty intervals are not idle votes. Keep the last valid report. */
 		if (util >= 0 && util <= 100) {
+			int requested;
+
 			gpexbe_utilization_calculate_compute_ratio();
 			WRITE_ONCE(dvfs.env_data.utilization, util);
-			gpex_clock_set(gpu_dvfs_decide_next_freq(util));
+			requested = gpu_dvfs_decide_next_freq(util);
+			trace_gpex_sample(util, requested);
+			gpex_clock_set(requested);
 		}
 	}
 	mutex_unlock(&dvfs.handler_lock);

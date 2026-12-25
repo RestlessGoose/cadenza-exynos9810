@@ -18,6 +18,9 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#define CREATE_TRACE_POINTS
+#include <trace/events/gpex.h>
+#undef CREATE_TRACE_POINTS
 #include <linux/slab.h>
 
 #include <gpex_clock.h>
@@ -347,6 +350,11 @@ static int gpex_clock_apply_locked(int requested)
 		gpex_pm_unlock();
 	}
 
+	trace_gpex_clock(requested, target, actual,
+			 max(clk_info.gpu_min_clock, clk_info.min_lock),
+			 min(clk_info.gpu_max_clock_limit,
+			     clk_info.max_lock ?: clk_info.gpu_max_clock_limit), ret);
+
 	/* Report and account the observed row even on a failed IPC. */
 	if (gpex_clock_get_table_idx(actual) < 0) {
 		gpex_clock_idle_locked();
@@ -466,6 +474,9 @@ int gpex_clock_lock_clock(gpex_clock_lock_cmd_t lock_command, gpex_clock_lock_ty
 	else
 		clk_info.max_lock = bound;
 	gpex_dvfs_spin_unlock(&flags);
+
+	trace_gpex_lock(lock_type, lock_command, clock, value,
+			clk_info.min_lock, clk_info.max_lock);
 
 	/* Reevaluate both directions, including a floor unmasked by unlock. */
 	/* Check live CAL on cap admission even if the cached row fits. */

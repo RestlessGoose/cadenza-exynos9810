@@ -18,6 +18,7 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#include <trace/events/gpex.h>
 #include <linux/suspend.h>
 #include <linux/pm_runtime.h>
 
@@ -241,6 +242,7 @@ static void gpu_poweroff_delay_recovery_callback(struct work_struct *data)
 	pm.recovery_pending = false;
 	if (pm.dev->power.use_autosuspend)
 		pm_runtime_set_autosuspend_delay(pm.dev, pm.runtime_pm_delay_time);
+	trace_gpex_delay(1, pm.runtime_pm_delay_time, pm.recover_mm);
 	if (pm.recover_mm)
 		gpex_clock_lock_clock(GPU_CLOCK_MIN_UNLOCK, MM_LOCK, 0);
 	pm.recover_mm = false;
@@ -268,6 +270,7 @@ static ssize_t set_sysfs_poweroff_delay(const char *buf, size_t count)
 	pm.recover_mm = gpex_clock_has_mm_lock();
 	pm.recovery_deadline = jiffies + period;
 	pm.recovery_pending = true;
+	trace_gpex_delay(0, delay, pm.recover_mm);
 	mod_delayed_work(system_wq, &gpu_poweroff_delay_set_work, period);
 	mutex_unlock(&hint_lock);
 	return count;

@@ -18,6 +18,7 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#include <trace/events/gpex.h>
 #include <linux/version.h>
 #include <linux/device.h>
 #include <linux/spinlock.h>
@@ -98,6 +99,7 @@ int gpex_qos_set(gpex_qos_flag flags, int val)
 		return -ENOENT;
 	}
 
+	trace_gpex_qos(flags, val, 0);
 	gpexbe_qos_request_update((mali_pmqos_flags)flags, val);
 
 	/* TODO: record PMQOS state somewhere */
@@ -111,6 +113,7 @@ int gpex_qos_unset(gpex_qos_flag flags)
 		GPU_LOG(MALI_EXYNOS_ERROR, "%s: PM QOS ERROR : pm_qos not initialized\n", __func__);
 		return -ENOENT;
 	}
+	trace_gpex_qos(flags, 0, 1);
 	gpexbe_qos_request_unset((mali_pmqos_flags)flags);
 
 	/* TODO: record PMQOS state somewhere */

@@ -18,6 +18,7 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#include <trace/events/gpex.h>
 #include <linux/errno.h>
 
 /* TODO: separate cal-if and pmu-if dependent stuff */
@@ -86,7 +87,9 @@ static int gpexbe_pm_pd_control(int target_status)
 		return 0;
 	}
 
+	trace_gpex_ifpo(target_status, -EINPROGRESS);
 	if (cal_pd_control(exynos_pm_domain->cal_pdid, target_status) != 0) {
+		trace_gpex_ifpo(target_status, -EIO);
 		gpexbe_pm_access_unlock();
 		GPU_LOG(MALI_EXYNOS_ERROR, "%s: failed to gpu inter frame power %d\n", __func__,
 			target_status);
@@ -94,6 +97,7 @@ static int gpexbe_pm_pd_control(int target_status)
 	}
 
 	status = cal_pd_status(exynos_pm_domain->cal_pdid);
+	trace_gpex_ifpo(target_status, status == target_status ? 0 : -EIO);
 	if (status != target_status) {
 		gpexbe_pm_access_unlock();
 		GPU_LOG(MALI_EXYNOS_ERROR, "%s: status error : gpu inter frame power %d\n",
