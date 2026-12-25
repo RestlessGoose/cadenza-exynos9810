@@ -1963,8 +1963,11 @@ static int mfc_chg_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_MAX ... POWER_SUPPLY_EXT_PROP_MAX:
 		switch (ext_psp) {
 		case POWER_SUPPLY_EXT_PROP_WIRELESS_OP_FREQ:
-			val->intval = mfc_get_adc(charger, MFC_ADC_OP_FRQ);
-			pr_info("%s: Operating FQ %dkHz\n", __func__, val->intval);
+			if (charger->pdata->ic_on_mode || charger->pdata->is_charging) {
+				val->intval = mfc_get_adc(charger, MFC_ADC_OP_FRQ);
+				pr_info("%s: Operating FQ %dkHz\n", __func__, val->intval);
+			} else
+				val->intval = 0;
 			break;
 		case POWER_SUPPLY_EXT_PROP_WIRELESS_TX_CMD:
 			val->intval = charger->pdata->tx_data_cmd;
