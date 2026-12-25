@@ -1704,7 +1704,7 @@ static int kbase_pm_shaders_update_state(struct kbase_device *kbdev)
 						kbdev,
 						KBASE_PM_POLICY_EVENT_IDLE);
 
-				/* Snapshot once per idle entry. Leave running timers alone. */
+				/* Snapshot the budget once per idle entry. */
 				ticks = stt->fixed_ticks ? stt->default_ticks :
 					stt->configured_ticks;
 
@@ -1732,7 +1732,10 @@ static int kbase_pm_shaders_update_state(struct kbase_device *kbdev)
 					 * when the shaders are re-requested
 					 * before the timeout expires.
 					 */
-					if (!hrtimer_active(&stt->timer))
+					/* Fixed mode starts a full tick at this idle edge.
+					 * Otherwise keep the stock rolling tick phase.
+					 */
+					if (stt->fixed_ticks || !hrtimer_active(&stt->timer))
 						hrtimer_start(&stt->timer,
 								stt->configured_interval,
 								HRTIMER_MODE_REL);
@@ -2058,6 +2061,14 @@ shader_tick_timer_callback(struct hrtimer *timer)
 
 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
 
+	/* An idle edge may have rearmed this timer while an old callback
+	 * waited for hwaccess_lock. Leave the new queue entry untouched.
+	 */
+	if (hrtimer_is_queued(timer)) {
+		spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+		return HRTIMER_NORESTART;
+	}
+
 	if (stt->remaining_ticks &&
 			backend->shaders_state == KBASE_SHADERS_WAIT_OFF_CORESTACK_ON) {
 		stt->remaining_ticks--;
@@ -2069,7 +2080,7 @@ shader_tick_timer_callback(struct hrtimer *timer)
 			kbase_pm_update_state(kbdev);
 	}
 
-	if (stt->needed) {
+	if (stt->needed && !hrtimer_is_queued(timer)) {
 		hrtimer_forward_now(timer, stt->configured_interval);
 		restart = HRTIMER_RESTART;
 	}
