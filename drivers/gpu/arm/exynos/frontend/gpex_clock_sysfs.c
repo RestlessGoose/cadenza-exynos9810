@@ -22,7 +22,6 @@
 #include <gpex_pm.h>
 #include <gpex_dvfs.h>
 #include <gpex_utils.h>
-#include <gpex_clboost.h>
 
 #include "gpex_clock_internal.h"
 
@@ -289,38 +288,21 @@ CREATE_SYSFS_KOBJECT_READ_FUNCTION(show_min_lock_dvfs_kobj)
 
 GPEX_STATIC ssize_t set_mm_min_lock_dvfs(const char *buf, size_t count)
 {
-	int ret, clock = 0;
+	int ret, clock;
 
-	if (sysfs_streq("0", buf)) {
-		gpex_clock_lock_clock(GPU_CLOCK_MIN_UNLOCK, MM_LOCK, 0);
-	} else {
-		ret = kstrtoint(buf, 0, &clock);
-		if (ret) {
-			GPU_LOG(MALI_EXYNOS_WARNING, "%s: invalid value\n", __func__);
-			return -ENOENT;
-		}
-
+	if (kstrtoint(buf, 0, &clock) || clock < 0)
+		return -EINVAL;
+	if (clock) {
 		clock = gpex_get_valid_gpu_clock(clock, true);
-
-		ret = gpex_clock_get_table_idx(clock);
-		if ((ret < gpex_clock_get_table_idx(gpex_clock_get_max_clock())) ||
-		    (ret > gpex_clock_get_table_idx(gpex_clock_get_min_clock()))) {
-			GPU_LOG(MALI_EXYNOS_WARNING, "%s: invalid clock value (%d)\n", __func__,
-				clock);
-			return -ENOENT;
-		}
-
-		if (clock > gpex_clock_get_max_clock_limit())
-			clock = gpex_clock_get_max_clock_limit();
-
-		gpex_clboost_set_state(CLBOOST_DISABLE);
-
+		if (clock < 0)
+			return -EINVAL;
+		clock = min(clock, gpex_clock_get_max_clock_limit());
 		if (clock == gpex_clock_get_min_clock())
-			gpex_clock_lock_clock(GPU_CLOCK_MIN_UNLOCK, MM_LOCK, 0);
-		else
-			gpex_clock_lock_clock(GPU_CLOCK_MIN_LOCK, MM_LOCK, clock);
+			clock = 0;
 	}
-
+	ret = gpex_pm_set_mm_clock(clock);
+	if (ret)
+		return ret;
 	return count;
 }
 CREATE_SYSFS_KOBJECT_WRITE_FUNCTION(set_mm_min_lock_dvfs)

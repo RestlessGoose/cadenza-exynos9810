@@ -61,6 +61,11 @@ int gpex_clock_get_max_lock(void)
 {
 	return clk_info.max_lock;
 }
+bool gpex_clock_has_mm_lock(void)
+{
+	return READ_ONCE(clk_info.user_min_lock[MM_LOCK]) > 0;
+}
+
 int gpex_clock_get_min_lock(void)
 {
 	return clk_info.min_lock;
@@ -449,7 +454,7 @@ int gpex_clock_lock_clock(gpex_clock_lock_cmd_t lock_command, gpex_clock_lock_ty
 		}
 	}
 	slots = floor ? clk_info.user_min_lock : clk_info.user_max_lock;
-	slots[lock_type] = value;
+	WRITE_ONCE(slots[lock_type], value);
 	for (i = 0; i < NUMBER_LOCK; i++) {
 		if (!slots[i])
 			continue;

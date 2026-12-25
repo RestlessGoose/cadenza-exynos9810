@@ -42,7 +42,6 @@
 #include <gpexbe_smc.h>
 
 #include <gpex_tsg.h>
-#include <gpex_clboost.h>
 
 #include <gpexwa_wakeup_clock.h>
 
@@ -52,6 +51,10 @@
 
 struct pm_info {
 	int runtime_pm_delay_time;
+	bool recovery_ready;
+	bool recovery_pending;
+	bool recover_mm;
+	unsigned long recovery_deadline;
 	bool power_status;
 	int state;
 	bool skip_auto_suspend;
@@ -208,60 +211,65 @@ void gpex_pm_suspend(struct device *dev)
 }
 
 static struct delayed_work gpu_poweroff_delay_set_work;
+static DEFINE_MUTEX(hint_lock);
+
+int gpex_pm_set_mm_clock(int clock)
+{
+	int ret;
+
+	mutex_lock(&hint_lock);
+	ret = gpex_clock_lock_clock(clock ? GPU_CLOCK_MIN_LOCK : GPU_CLOCK_MIN_UNLOCK,
+				    MM_LOCK, clock);
+	/* Even a same-rate renewal is a new request. An older delay still
+	 * owns its autosuspend change, but can no longer release this floor.
+	 */
+	if (!ret)
+		pm.recover_mm = false;
+	mutex_unlock(&hint_lock);
+	return ret;
+}
 
 static void gpu_poweroff_delay_recovery_callback(struct work_struct *data)
 {
-	if (!pm.dev->power.use_autosuspend)
-		return;
+	mutex_lock(&hint_lock);
+	/* A running callback may have waited here while mod_delayed_work()
+	 * queued the replacement. Only consume a due, outstanding deadline.
+	 */
+	if (!pm.recovery_pending || time_before(jiffies, pm.recovery_deadline))
+		goto out;
 
-	device_lock(pm.dev);
-	pm_runtime_set_autosuspend_delay(pm.dev, pm.runtime_pm_delay_time);
-	device_unlock(pm.dev);
-
-	gpex_clock_lock_clock(GPU_CLOCK_MIN_UNLOCK, MM_LOCK, 0);
-	GPU_LOG(MALI_EXYNOS_DEBUG, "gpu poweroff delay recovery done & clock min unlock\n");
-
-	gpex_clboost_set_state(CLBOOST_ENABLE);
-}
-
-static int gpu_poweroff_delay_recovery(unsigned int period)
-{
-#define POWEROFF_DELAY_MAX_PERIOD 1500
-#define POWEROFF_DELAY_MIN_PERIOD 50
-
-	/* boundary */
-	if (period > POWEROFF_DELAY_MAX_PERIOD)
-		period = POWEROFF_DELAY_MAX_PERIOD;
-	else if (period < POWEROFF_DELAY_MIN_PERIOD)
-		period = POWEROFF_DELAY_MIN_PERIOD;
-
-	GPU_LOG(MALI_EXYNOS_DEBUG, "gpu poweroff delay set wq start(%u)\n", period);
-
-	cancel_delayed_work_sync(&gpu_poweroff_delay_set_work);
-	schedule_delayed_work(&gpu_poweroff_delay_set_work, msecs_to_jiffies(period));
-
-	return 0;
+	pm.recovery_pending = false;
+	if (pm.dev->power.use_autosuspend)
+		pm_runtime_set_autosuspend_delay(pm.dev, pm.runtime_pm_delay_time);
+	if (pm.recover_mm)
+		gpex_clock_lock_clock(GPU_CLOCK_MIN_UNLOCK, MM_LOCK, 0);
+	pm.recover_mm = false;
+out:
+	mutex_unlock(&hint_lock);
 }
 
 static ssize_t set_sysfs_poweroff_delay(const char *buf, size_t count)
 {
-	long delay;
+	int delay;
+	unsigned long period;
 
-	if (!pm.dev->power.use_autosuspend)
-		return -EIO;
-
-	if (kstrtol(buf, 10, &delay) != 0 || delay != (int)delay)
+	if (kstrtoint(buf, 10, &delay))
 		return -EINVAL;
 
-	if (delay < pm.runtime_pm_delay_time)
-		delay = pm.runtime_pm_delay_time;
+	mutex_lock(&hint_lock);
+	if (!pm.recovery_ready || !pm.dev->power.use_autosuspend) {
+		mutex_unlock(&hint_lock);
+		return -EIO;
+	}
 
-	device_lock(pm.dev);
+	delay = max(delay, pm.runtime_pm_delay_time);
+	period = msecs_to_jiffies(clamp(delay, 50, 1500));
 	pm_runtime_set_autosuspend_delay(pm.dev, delay);
-	device_unlock(pm.dev);
-
-	gpu_poweroff_delay_recovery((unsigned int)delay);
-
+	pm.recover_mm = gpex_clock_has_mm_lock();
+	pm.recovery_deadline = jiffies + period;
+	pm.recovery_pending = true;
+	mod_delayed_work(system_wq, &gpu_poweroff_delay_set_work, period);
+	mutex_unlock(&hint_lock);
 	return count;
 }
 CREATE_SYSFS_KOBJECT_WRITE_FUNCTION(set_sysfs_poweroff_delay)
@@ -286,11 +294,19 @@ CREATE_SYSFS_KOBJECT_READ_FUNCTION(show_sysfs_poweroff_delay)
 
 static void gpu_poweroff_delay_wq_init(void)
 {
+	mutex_lock(&hint_lock);
 	INIT_DELAYED_WORK(&gpu_poweroff_delay_set_work, gpu_poweroff_delay_recovery_callback);
+	pm.recovery_ready = true;
+	mutex_unlock(&hint_lock);
 }
 
 static void gpu_poweroff_delay_wq_deinit(void)
 {
+	mutex_lock(&hint_lock);
+	pm.recovery_ready = false;
+	pm.recovery_pending = false;
+	pm.recover_mm = false;
+	mutex_unlock(&hint_lock);
 	cancel_delayed_work_sync(&gpu_poweroff_delay_set_work);
 }
 
@@ -316,9 +332,8 @@ int gpex_pm_runtime_init(struct device *dev)
 
 void gpex_pm_runtime_term(struct device *dev)
 {
-	pm_runtime_disable(dev);
-
 	gpu_poweroff_delay_wq_deinit();
+	pm_runtime_disable(dev);
 }
 
 int gpex_pm_runtime_on_prepare(struct device *dev)

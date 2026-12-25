@@ -103,6 +103,11 @@ int gpex_clock_get_cur_clock(void)
 	return 0;
 }
 
+bool gpex_clock_has_mm_lock(void)
+{
+	return false;
+}
+
 int gpex_clock_get_min_lock(void)
 {
 	return 0;

@@ -21,6 +21,11 @@
 #include <gpex_pm.h>
 #include <gpex_dvfs.h>
 
+int gpex_pm_set_mm_clock(int clock)
+{
+	return -EOPNOTSUPP;
+}
+
 int gpex_pm_init(void)
 {
 	return 0;

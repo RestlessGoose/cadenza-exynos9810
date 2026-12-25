@@ -20,6 +20,7 @@
 
 /* Implements */
 #include <gpex_clboost.h>
+#include <gpex_clock.h>
 
 /* Uses */
 #include <gpexbe_utilization.h>
@@ -32,9 +33,15 @@ struct _clboost_info {
 
 static struct _clboost_info clboost_info;
 
+/* An MM floor inhibits CL boost without changing the user's setting. */
+static bool clboost_enabled(void)
+{
+	return READ_ONCE(clboost_info.state) == CLBOOST_ENABLE && !gpex_clock_has_mm_lock();
+}
+
 int gpex_clboost_check_activation_condition(void)
 {
-	if (clboost_info.state == CLBOOST_DISABLE)
+	if (!clboost_enabled())
 		return false;
 
 	return gpexbe_utilization_get_pure_compute_time_rate() >=
@@ -43,7 +50,7 @@ int gpex_clboost_check_activation_condition(void)
 
 void gpex_clboost_set_state(clboost_state state)
 {
-	clboost_info.state = state;
+	WRITE_ONCE(clboost_info.state, state);
 }
 
 static ssize_t sysfs_wrapup(ssize_t count, char *buf)
@@ -64,7 +71,7 @@ static ssize_t show_clboost_state(char *buf)
 	ssize_t ret = 0;
 
 	ret += snprintf(buf + ret, PAGE_SIZE - ret, "enabled(%d) active(%d) compute_ratio(%d)",
-			clboost_info.state, gpex_clboost_check_activation_condition(),
+			clboost_enabled(), gpex_clboost_check_activation_condition(),
 			gpexbe_utilization_get_pure_compute_time_rate());
 
 	return sysfs_wrapup(ret, buf);
@@ -76,7 +83,7 @@ static ssize_t show_clboost_disable(char *buf)
 	ssize_t ret = 0;
 	bool clboost_disabled = false;
 
-	if (clboost_info.state == CLBOOST_DISABLE)
+	if (!clboost_enabled())
 		clboost_disabled = true;
 
 	ret += snprintf(buf + ret, PAGE_SIZE - ret, "%d", clboost_disabled);
@@ -96,10 +103,7 @@ static ssize_t set_clboost_disable(const char *buf, size_t count)
 		return -ENOENT;
 	}
 
-	if (clboost_disable == 0)
-		clboost_info.state = CLBOOST_ENABLE;
-	else
-		clboost_info.state = CLBOOST_DISABLE;
+	gpex_clboost_set_state(clboost_disable ? CLBOOST_DISABLE : CLBOOST_ENABLE);
 
 	return count;
 }

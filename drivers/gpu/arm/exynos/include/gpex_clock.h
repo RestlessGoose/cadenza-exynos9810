@@ -172,6 +172,7 @@ int gpex_clock_get_cur_clock(void);
  * Return: gpu min lock clock
  */
 int gpex_clock_get_min_lock(void);
+bool gpex_clock_has_mm_lock(void);
 
 /**
  * gpex_clock_get_max_lock() - get current gpu max lock clock

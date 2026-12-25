@@ -36,6 +36,7 @@ enum {
  * Return: 0 on success
  */
 int gpex_pm_init(void);
+int gpex_pm_set_mm_clock(int clock);
 
 /**
  * gpex_pm_term() - terminates gpex_pm module
