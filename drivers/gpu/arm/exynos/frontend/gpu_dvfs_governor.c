@@ -143,7 +143,9 @@ static int gpu_dvfs_governor_interactive(int utilization)
 	if ((dvfs->step > gpex_clock_get_table_idx(gpex_clock_get_max_clock())) &&
 	    (utilization > dvfs->table[dvfs->step].max_threshold)) {
 		int highspeed_level = gpex_clock_get_table_idx(dvfs->interactive.highspeed_clock);
-		if ((highspeed_level > 0) && (dvfs->step > highspeed_level) &&
+		if ((highspeed_level >= 0) &&
+		    (highspeed_level < dvfs->table_size) &&
+		    (dvfs->step > highspeed_level) &&
 		    (utilization > dvfs->interactive.highspeed_load)) {
 			if (dvfs->interactive.delay_count == dvfs->interactive.highspeed_delay) {
 				dvfs->step = highspeed_level;
