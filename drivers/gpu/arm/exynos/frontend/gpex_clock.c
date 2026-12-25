@@ -468,7 +468,8 @@ int gpex_clock_lock_clock(gpex_clock_lock_cmd_t lock_command, gpex_clock_lock_ty
 	gpex_dvfs_spin_unlock(&flags);
 
 	/* Reevaluate both directions, including a floor unmasked by unlock. */
-	if (!clk_info.resident_clock ||
+	/* Check live CAL on cap admission even if the cached row fits. */
+	if ((!floor && !release) || !clk_info.resident_clock ||
 	    gpu_check_target_clock(clk_info.manual_clock ?: clk_info.cur_clock) !=
 		    clk_info.cur_clock)
 		gpex_clock_reconcile_locked();
