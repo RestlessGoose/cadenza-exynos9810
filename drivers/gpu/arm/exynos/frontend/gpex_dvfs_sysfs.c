@@ -420,7 +420,9 @@ static ssize_t set_polling_speed(const char *buf, size_t count)
 		return -ENOENT;
 	}
 
-	gpex_dvfs_set_polling_speed(polling_speed);
+	ret = gpex_dvfs_set_polling_speed(polling_speed);
+	if (ret)
+		return ret;
 
 	return count;
 }

@@ -131,7 +131,7 @@ static void dvfs_callback(struct work_struct *data)
 
 	if (dvfs.timer_active)
 		queue_delayed_work_on(0, dvfs.dvfs_wq, &dvfs.dvfs_work,
-				      msecs_to_jiffies(dvfs.polling_speed));
+				      msecs_to_jiffies(gpex_dvfs_get_polling_speed()));
 
 	spin_unlock_irqrestore(&dvfs.spinlock, flags);
 }
@@ -157,7 +157,7 @@ static void gpu_dvfs_timer_control(bool timer_state)
 		dvfs.down_requirement = dvfs.table[dvfs.step].down_staycount;
 		dvfs.interactive.delay_count = 0;
 		queue_delayed_work_on(0, dvfs.dvfs_wq, &dvfs.dvfs_work,
-				      msecs_to_jiffies(dvfs.polling_speed));
+				      msecs_to_jiffies(gpex_dvfs_get_polling_speed()));
 	}
 	spin_unlock_irqrestore(&dvfs.spinlock, flags);
 
@@ -196,7 +196,8 @@ int gpex_dvfs_set_polling_speed(int polling_speed)
 		return -ENOENT;
 	}
 
-	dvfs.polling_speed = polling_speed;
+	/* The pending sample keeps its deadline. Apply on the next queue. */
+	WRITE_ONCE(dvfs.polling_speed, polling_speed);
 
 	return 0;
 }
@@ -332,7 +333,7 @@ int gpex_dvfs_get_utilization(void)
 
 int gpex_dvfs_get_polling_speed(void)
 {
-	return dvfs.polling_speed;
+	return READ_ONCE(dvfs.polling_speed);
 }
 
 void gpex_dvfs_spin_lock(unsigned long *flags)
