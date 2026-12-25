@@ -28,7 +28,6 @@
 #include <gpexbe_pm.h>
 #include <gpexbe_devicetree.h>
 #include <gpexbe_utilization.h>
-#include <gpex_qos.h>
 
 #include "gpu_dvfs_governor.h"
 #include "gpex_dvfs_internal.h"
@@ -157,9 +156,6 @@ static void gpu_dvfs_timer_control(bool timer_state)
 	lockdep_assert_held(&dvfs.timer_lock);
 	if (dvfs.timer_active == timer_state)
 		return;
-
-	if (timer_state)
-		gpex_qos_set_from_clock(gpex_clock_get_cur_clock());
 
 	spin_lock_irqsave(&dvfs.spinlock, flags);
 	dvfs.timer_active = timer_state;

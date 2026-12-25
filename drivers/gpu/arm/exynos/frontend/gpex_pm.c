@@ -103,7 +103,7 @@ int gpex_pm_get_status(bool clock_lock)
 /* Read the power_status value set by gpex_pm module */
 int gpex_pm_get_power_status(void)
 {
-	return pm.power_status;
+	return READ_ONCE(pm.power_status);
 }
 
 void gpex_pm_lock(void)
@@ -158,14 +158,19 @@ int gpex_pm_power_on(struct device *dev)
 #endif
 
 	if (ret >= 0) {
-		gpex_ifpo_power_up();
+		if (gpex_ifpo_power_up()) {
+			dev_err_ratelimited(dev, "GPU inter-frame wake failed\n");
+		} else {
+			/* Keep the runtime-PM return value for the Kbase state-loss ABI. */
+			if (gpex_clock_resume())
+				dev_warn_ratelimited(dev, "GPU wake clock reconciliation failed\n");
+			gpex_dvfs_start();
+		}
 		GPU_LOG_DETAILED(MALI_EXYNOS_INFO, LSI_GPU_RPM_RESUME_API, ret, 0u, "power on\n");
 	} else {
 		GPU_LOG(MALI_EXYNOS_ERROR, "runtime pm returned %d\n", ret);
 		gpex_debug_incr_error_cnt(HIST_RTPM);
 	}
-
-	gpex_dvfs_start();
 
 	return ret;
 }
@@ -320,7 +325,9 @@ int gpex_pm_runtime_on_prepare(struct device *dev)
 {
 	GPU_LOG_DETAILED(MALI_EXYNOS_DEBUG, LSI_GPU_ON, 0u, 0u, "runtime on callback\n");
 
+	gpex_clock_mutex_lock();
 	pm.power_status = true;
+	gpex_clock_mutex_unlock();
 
 	gpexbe_smc_notify_power_on();
 
@@ -365,11 +372,12 @@ void gpex_pm_runtime_off_prepare(struct device *dev)
 	gpex_tsg_reset_count(0);
 	gpex_dvfs_stop();
 
-	gpex_clock_prepare_runtime_off();
 	gpexwa_wakeup_clock_set();
-	gpex_qos_set_from_clock(0);
-
+	gpex_clock_mutex_lock();
 	pm.power_status = false;
+	gpex_clock_idle_locked();
+	gpex_qos_set_from_clock(0);
+	gpex_clock_mutex_unlock();
 }
 
 int gpex_pm_init(void)

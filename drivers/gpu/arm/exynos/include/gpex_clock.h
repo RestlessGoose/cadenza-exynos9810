@@ -70,6 +70,8 @@ void gpex_clock_term(void);
  * Return: 0 on success
  */
 int gpex_clock_prepare_runtime_off(void);
+int gpex_clock_resume(void);
+void gpex_clock_idle_locked(void);
 
 /*************************************
  * SETTERS

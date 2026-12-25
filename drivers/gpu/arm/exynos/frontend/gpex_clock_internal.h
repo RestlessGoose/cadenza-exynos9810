@@ -37,7 +37,9 @@ struct _clock_info {
 	int gpu_min_clock;
 	int gpu_max_clock_limit;
 	int boot_clock; // was known as gpu_dvfs_start_clock
-	int cur_clock;
+	int cur_clock; /* last valid CAL readback */
+	int manual_clock; /* unconstrained manual request, zero in DVFS mode */
+	int resident_clock; /* zero while off or readback is unknown */
 	gpu_clock_info *table;
 	int table_size;
 
@@ -55,7 +57,7 @@ struct _clock_info {
 
 int gpex_clock_sysfs_init(struct _clock_info *_clk_info);
 
-int gpex_clock_update_time_in_state(int clock);
+void gpex_clock_account_locked(int next);
 int gpex_clock_init_time_in_state(void);
 
 #endif /* _MALI_EXYNOS_CLOCK_INTERNAL_H_ */

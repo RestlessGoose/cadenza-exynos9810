@@ -55,7 +55,7 @@ int gpex_clock_get_min_clock(void)
 }
 int gpex_clock_get_cur_clock(void)
 {
-	return clk_info.cur_clock;
+	return READ_ONCE(clk_info.cur_clock);
 }
 int gpex_clock_get_max_lock(void)
 {
@@ -150,46 +150,6 @@ static int gpex_clock_update_config_data_from_dt(void)
 	return 0;
 }
 
-static int set_clock_using_calapi(int clk)
-{
-	int ret = 0;
-
-	gpex_pm_lock();
-
-	if (!gpex_pm_get_status(false)) {
-		ret = -1;
-		GPU_LOG(MALI_EXYNOS_INFO, "%s: can't set clock in the power-off state!\n",
-			__func__);
-		goto err;
-	}
-
-	if (clk == clk_info.cur_clock) {
-		ret = 0;
-		GPU_LOG(MALI_EXYNOS_DEBUG, "%s: skipped to set clock for %dMhz!\n", __func__,
-			clk_info.cur_clock);
-
-		gpex_pm_unlock();
-
-		return ret;
-	}
-
-	gpexbe_debug_dbg_snapshot_freq_in(clk_info.cur_clock, clk);
-
-	gpexbe_clock_set_rate(clk);
-
-	gpexbe_debug_dbg_snapshot_freq_out(clk_info.cur_clock, clk);
-
-	clk_info.cur_clock = gpexbe_clock_get_rate();
-
-	GPU_LOG_DETAILED(MALI_EXYNOS_DEBUG, LSI_CLOCK_VALUE, clk, clk_info.cur_clock,
-			 "clock set: %d, clock get: %d\n", clk, clk_info.cur_clock);
-
-err:
-	gpex_pm_unlock();
-
-	return ret;
-}
-
 int gpex_get_valid_gpu_clock(int clock, bool is_round_up)
 {
 	int i, min_clock_idx, max_clock_idx;
@@ -221,75 +181,31 @@ int gpex_get_valid_gpu_clock(int clock, bool is_round_up)
 	return -1;
 }
 
-int gpex_clock_update_time_in_state(int clock)
+void gpex_clock_account_locked(int next)
 {
-	u64 current_time;
-	int level = gpex_clock_get_table_idx(clock);
+	u64 now = get_jiffies_64();
+	u64 delta = now - clk_info.prev_time_in_state_time;
+	int level = gpex_clock_get_table_idx(clk_info.resident_clock);
+	int util = gpexbe_utilization_get_utilization();
 
-	if (clk_info.prev_time_in_state_time == 0)
-		clk_info.prev_time_in_state_time = get_jiffies_64();
-
-	current_time = get_jiffies_64();
-	if ((level >= gpex_clock_get_table_idx(clk_info.gpu_max_clock)) &&
-	    (level <= gpex_clock_get_table_idx(clk_info.gpu_min_clock))) {
-		clk_info.table[level].time += current_time - clk_info.prev_time_in_state_time;
-		clk_info.table[level].time_busy +=
-			(u64)((current_time - clk_info.prev_time_in_state_time)
-					* gpexbe_utilization_get_utilization());
-		GPU_LOG(MALI_EXYNOS_DEBUG,
-			"%s: util = %d cur_clock[%d] = %d time_busy[%d] = %llu(%llu)\n", __func__,
-			gpexbe_utilization_get_utilization(), level, clock, level,
-			clk_info.table[level].time_busy / 100, clk_info.table[level].time);
+	lockdep_assert_held(&clk_info.clock_lock);
+	if (level >= 0) {
+		clk_info.table[level].time += delta;
+		if (util >= 0 && util <= 100)
+			clk_info.table[level].time_busy += delta * util;
 	}
+	clk_info.prev_time_in_state_time = now;
+	clk_info.resident_clock = next;
+}
 
-	clk_info.prev_time_in_state_time = current_time;
-
-	return 0;
+void gpex_clock_idle_locked(void)
+{
+	gpex_clock_account_locked(0);
 }
 
 u64 gpex_clock_get_time_in_state_last_update(void)
 {
 	return clk_info.prev_time_in_state_time;
-}
-
-static int gpex_clock_set_helper(int clock)
-{
-	int ret = 0;
-	bool is_up = false;
-	static int prev_clock = -1;
-	int clk_idx = 0;
-
-	if (gpex_ifpo_get_status() == IFPO_POWER_DOWN) {
-		GPU_LOG(MALI_EXYNOS_INFO,
-			"%s: can't set clock in the ifpo mode (requested clock %d)\n", __func__,
-			clock);
-		return 0;
-	}
-
-	clk_idx = gpex_clock_get_table_idx(clock);
-	if (clk_idx < 0) {
-		GPU_LOG(MALI_EXYNOS_ERROR, "%s: mismatch clock error (%d)\n", __func__, clock);
-		return -1;
-	}
-
-	is_up = prev_clock < clock;
-
-	/* TODO: is there a need to set PMQOS before or after setting gpu clock?
-	 * Why not move this call so pmqos is set in set_clock_using_calapi ?
-	 */
-	/* TODO: better range checking for platform step */
-	if (is_up)
-		gpex_qos_set_from_clock(clock);
-
-	set_clock_using_calapi(clock);
-
-	if (!is_up)
-		gpex_qos_set_from_clock(clock);
-
-	gpex_clock_update_time_in_state(prev_clock);
-	prev_clock = clock;
-
-	return ret;
 }
 
 int gpex_clock_init_time_in_state(void)
@@ -302,6 +218,7 @@ int gpex_clock_init_time_in_state(void)
 	    gpex_clock_get_table_idx(clk_info.boot_clock) < 0)
 		return -EINVAL;
 
+	clk_info.prev_time_in_state_time = get_jiffies_64();
 	for (i = max_clk_idx; i <= min_clk_idx; i++) {
 		clk_info.table[i].time = 0;
 		clk_info.table[i].time_busy = 0;
@@ -386,22 +303,69 @@ int gpex_clock_get_clock_slow(void)
 	return gpexbe_clock_get_rate();
 }
 
-static int gpex_clock_apply_locked(int clk)
+static int gpex_clock_apply_locked(int requested)
 {
-	int target = gpu_check_target_clock(clk);
-	int ret;
+	int target = gpu_check_target_clock(requested);
+	int before, actual, ret = 0;
+	bool raised;
 
 	if (target < 0)
 		return target;
-	if (!gpex_pm_get_power_status() || !gpex_pm_get_status(false) ||
-	    gpex_ifpo_get_status() == IFPO_POWER_DOWN)
-		return -EAGAIN;
+	if (!gpex_pm_get_power_status() || gpex_ifpo_get_status() == IFPO_POWER_DOWN)
+		return -EHOSTDOWN;
 
-	ret = gpex_clock_set_helper(target);
-	if (ret)
-		return ret;
+	/* IFPO and runtime suspend can invalidate a cached rate. */
+	gpex_pm_lock();
+	if (!gpex_pm_get_status(false)) {
+		gpex_pm_unlock();
+		return -EHOSTDOWN;
+	}
+	before = gpexbe_clock_get_rate();
+	gpex_pm_unlock();
 
-	return gpex_dvfs_set_clock_callback();
+	raised = target > before;
+	if (raised)
+		gpex_qos_set_from_clock(target);
+
+	actual = before;
+	if (target != before) {
+		gpex_pm_lock();
+		if (!gpex_pm_get_status(false)) {
+			gpex_pm_unlock();
+			gpex_clock_idle_locked();
+			return -EHOSTDOWN;
+		}
+		gpexbe_debug_dbg_snapshot_freq_in(before, target);
+		ret = gpexbe_clock_set_rate(target);
+		actual = gpexbe_clock_get_rate();
+		gpexbe_debug_dbg_snapshot_freq_out(before, actual);
+		gpex_pm_unlock();
+	}
+
+	/* Report and account the observed row even on a failed IPC. */
+	if (gpex_clock_get_table_idx(actual) < 0) {
+		gpex_clock_idle_locked();
+	} else {
+		if (!raised || actual != target)
+			gpex_qos_set_from_clock(actual);
+		gpex_clock_account_locked(actual);
+		WRITE_ONCE(clk_info.cur_clock, actual);
+		gpex_dvfs_set_clock_callback();
+	}
+
+	if (ret || actual != target) {
+		pr_warn_ratelimited("GPU clock kHz requested=%d target=%d actual=%d CAL=%d\n",
+				    requested, target, actual, ret);
+		return ret < 0 ? ret : -EIO;
+	}
+	return 0;
+}
+
+static int gpex_clock_reconcile_locked(void)
+{
+	int requested = clk_info.manual_clock ?: clk_info.cur_clock;
+
+	return gpex_clock_apply_locked(requested ?: clk_info.boot_clock);
 }
 
 int gpex_clock_set(int clk)
@@ -409,15 +373,34 @@ int gpex_clock_set(int clk)
 	int ret;
 
 	mutex_lock(&clk_info.clock_lock);
-	ret = gpex_clock_apply_locked(clk);
+	if (gpex_clock_get_table_idx(clk) < 0) {
+		ret = -EINVAL;
+	} else {
+		clk_info.manual_clock = gpex_dvfs_get_status() ? 0 : clk;
+		ret = gpex_clock_apply_locked(clk);
+		/* An admitted manual request remains pending until power-on. */
+		if (ret == -EHOSTDOWN && clk_info.manual_clock)
+			ret = 0;
+	}
+	mutex_unlock(&clk_info.clock_lock);
+	return ret;
+}
+
+int gpex_clock_resume(void)
+{
+	int ret;
+
+	mutex_lock(&clk_info.clock_lock);
+	ret = gpex_clock_reconcile_locked();
 	mutex_unlock(&clk_info.clock_lock);
 	return ret;
 }
 
 int gpex_clock_prepare_runtime_off(void)
 {
-	gpex_clock_update_time_in_state(clk_info.cur_clock);
-
+	mutex_lock(&clk_info.clock_lock);
+	gpex_clock_idle_locked();
+	mutex_unlock(&clk_info.clock_lock);
 	return 0;
 }
 
@@ -480,8 +463,10 @@ int gpex_clock_lock_clock(gpex_clock_lock_cmd_t lock_command, gpex_clock_lock_ty
 	gpex_dvfs_spin_unlock(&flags);
 
 	/* Reevaluate both directions, including a floor unmasked by unlock. */
-	if (gpu_check_target_clock(clk_info.cur_clock) != clk_info.cur_clock)
-		gpex_clock_apply_locked(clk_info.cur_clock);
+	if (!clk_info.resident_clock ||
+	    gpu_check_target_clock(clk_info.manual_clock ?: clk_info.cur_clock) !=
+		    clk_info.cur_clock)
+		gpex_clock_reconcile_locked();
 	mutex_unlock(&clk_info.clock_lock);
 	return 0;
 }

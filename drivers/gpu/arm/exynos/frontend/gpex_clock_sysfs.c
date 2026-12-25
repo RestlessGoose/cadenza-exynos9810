@@ -113,7 +113,8 @@ GPEX_STATIC ssize_t show_time_in_state(char *buf)
 	ssize_t ret = 0;
 	int i;
 
-	gpex_clock_update_time_in_state(gpex_pm_get_status(true) * clk_info->cur_clock);
+	gpex_clock_mutex_lock();
+	gpex_clock_account_locked(clk_info->resident_clock);
 
 	for (i = gpex_clock_get_table_idx(clk_info->gpu_min_clock);
 	     i >= gpex_clock_get_table_idx(clk_info->gpu_max_clock); i--) {
@@ -121,6 +122,7 @@ GPEX_STATIC ssize_t show_time_in_state(char *buf)
 				clk_info->table[i].clock, clk_info->table[i].time,
 				clk_info->table[i].time_busy / 100);
 	}
+	gpex_clock_mutex_unlock();
 
 	if (ret >= PAGE_SIZE - 1) {
 		buf[PAGE_SIZE - 2] = '\n';
@@ -134,7 +136,9 @@ CREATE_SYSFS_DEVICE_READ_FUNCTION(show_time_in_state)
 
 GPEX_STATIC ssize_t reset_time_in_state(const char *buf, size_t count)
 {
+	gpex_clock_mutex_lock();
 	gpex_clock_init_time_in_state();
+	gpex_clock_mutex_unlock();
 
 	return count;
 }

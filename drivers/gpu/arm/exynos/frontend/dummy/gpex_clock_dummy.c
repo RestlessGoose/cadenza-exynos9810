@@ -33,6 +33,15 @@ void gpex_clock_term(void)
 	return;
 }
 
+int gpex_clock_resume(void)
+{
+	return 0;
+}
+
+void gpex_clock_idle_locked(void)
+{
+}
+
 int gpex_clock_prepare_runtime_off(void)
 {
 	return 0;
