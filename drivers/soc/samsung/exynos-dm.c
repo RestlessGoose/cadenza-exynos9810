@@ -219,6 +219,26 @@ show_dm_policy(DM_IVA, dm_iva);
 show_dm_policy(DM_SCORE, dm_score);
 show_dm_policy(DM_GPU, dm_gpu);
 
+static ssize_t dynamic_disable_show(struct device *dev,
+				    struct device_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%u\n", READ_ONCE(exynos_dm->dynamic_disable));
+}
+
+static ssize_t dynamic_disable_store(struct device *dev,
+				     struct device_attribute *attr,
+				     const char *buf, size_t count)
+{
+	bool disable;
+	int ret;
+
+	ret = kstrtobool(buf, &disable);
+	if (ret)
+		return ret;
+	ret = exynos_dm_set_dynamic_disable(disable);
+	return ret ? ret : count;
+}
+static DEVICE_ATTR(dynamic_disable, 0640, dynamic_disable_show, dynamic_disable_store);
 static DEVICE_ATTR(available, 0440, show_available, NULL);
 static DEVICE_ATTR(constraint_tables_dm_cpu_cl0, 0440, show_constraint_tables_dm_cpu_cl0, NULL);
 static DEVICE_ATTR(constraint_tables_dm_cpu_cl1, 0440, show_constraint_tables_dm_cpu_cl1, NULL);
@@ -247,6 +267,7 @@ static DEVICE_ATTR(dm_policy_dm_gpu, 0440, show_dm_policy_dm_gpu, NULL);
 
 static struct attribute *exynos_dm_sysfs_entries[] = {
 	&dev_attr_available.attr,
+	&dev_attr_dynamic_disable.attr,
 	&dev_attr_constraint_tables_dm_cpu_cl0.attr,
 	&dev_attr_constraint_tables_dm_cpu_cl1.attr,
 	&dev_attr_constraint_tables_dm_mif.attr,
@@ -413,6 +434,8 @@ int exynos_dm_data_init(enum exynos_dm_type dm_type,
 	if (ret)
 		return ret;
 
+	if (exynos_dm_in_devfreq_scaler())
+		return -EDEADLK;
 	mutex_lock(&exynos_dm->lock);
 
 	if (!exynos_dm->dm_data[dm_type].available) {
@@ -443,9 +466,8 @@ out:
 	return ret;
 }
 
-/*
- * 	Initialize sequence Step.2
- */
+static int dm_reconcile(unsigned long mask);
+
 /*
  * Samsung SM-G998B Android 15 exynos-dm.c, adapted to the fixed 9810
  * domain set. MIN points consumer -> supplier. Reverse MAX for ordering,
@@ -555,6 +577,8 @@ int register_exynos_dm_constraint_table(enum exynos_dm_type owner,
 		    (i && c->freq_table[i - 1].master_freq <= c->freq_table[i].master_freq))
 			return -EINVAL;
 
+	if (exynos_dm_in_devfreq_scaler())
+		return -EDEADLK;
 	mutex_lock(&exynos_dm->lock);
 	if (!exynos_dm->dm_data[owner].available ||
 	    !exynos_dm->dm_data[c->constraint_dm_type].available)
@@ -588,8 +612,18 @@ int register_exynos_dm_constraint_table(enum exynos_dm_type owner,
 	}
 	dm_link(owner, c);
 	ret = dm_rebuild();
-	if (ret)
+	if (ret) {
 		dm_detach(c);
+	} else if (exynos_dm->dm_data[owner].active) {
+		unsigned long mask = exynos_dm->dm_data[owner].component;
+
+		ret = dm_reconcile(mask);
+		if (ret) {
+			/* Registration transfers no ownership on failure. */
+			dm_detach(c);
+			dm_rebuild();
+		}
+	}
 out:
 	mutex_unlock(&exynos_dm->lock);
 	return ret;
@@ -603,10 +637,19 @@ int unregister_exynos_dm_constraint_table(enum exynos_dm_type owner,
 	if (!c || exynos_dm_index_validate(owner))
 		return -EINVAL;
 
+	if (exynos_dm_in_devfreq_scaler())
+		return -EDEADLK;
 	mutex_lock(&exynos_dm->lock);
 	if (c->registered && !c->derived && c->owner == owner) {
+		/* Recompute both halves even if this was the last connecting edge.
+		 * Detach is final even when a remaining scaler needs a retry.
+		 */
+		unsigned long mask = exynos_dm->dm_data[owner].component;
+
 		dm_detach(c);
 		ret = dm_rebuild();
+		if (!ret)
+			ret = dm_reconcile(mask);
 	}
 	mutex_unlock(&exynos_dm->lock);
 	return ret;
@@ -624,6 +667,8 @@ int register_exynos_dm_freq_scaler(enum exynos_dm_type type,
 	if (exynos_dm_index_validate(type) || !ops || !ctx ||
 	    !ops->select || !ops->apply || !ops->read)
 		return -EINVAL;
+	if (exynos_dm_in_devfreq_scaler())
+		return -EDEADLK;
 	mutex_lock(&exynos_dm->lock);
 	d = &exynos_dm->dm_data[type];
 	if (!d->available || !d->policy_max_freq)
@@ -641,17 +686,21 @@ int register_exynos_dm_freq_scaler(enum exynos_dm_type type,
 int unregister_exynos_dm_freq_scaler(enum exynos_dm_type type)
 {
 	struct exynos_dm_data *d;
+	int ret;
 
 	if (exynos_dm_index_validate(type))
 		return -EINVAL;
+	if (exynos_dm_in_devfreq_scaler())
+		return -EDEADLK;
 	mutex_lock(&exynos_dm->lock);
 	d = &exynos_dm->dm_data[type];
 	d->active = false;
 	d->uncertain = false;
 	d->ops = NULL;
 	d->ctx = NULL;
+	ret = dm_reconcile(d->component);
 	mutex_unlock(&exynos_dm->lock);
-	return 0;
+	return ret;
 }
 
 #define POLICY_REQ	4
@@ -879,6 +928,33 @@ static int dm_reconcile(unsigned long mask)
 		ret = dm_pass(mask, false);
 out:
 	WRITE_ONCE(devfreq_scaler_task, NULL);
+	return ret;
+}
+
+/* Unlike the donor flag-only setter, reconcile on every write. An
+ * accepted mode survives a scaler failure, so a repeated write retries.
+ */
+int exynos_dm_set_dynamic_disable(bool disable)
+{
+	struct exynos_dm_constraint *c;
+	struct exynos_dm_data *d;
+	unsigned long mask = 0;
+	int i, ret;
+
+	if (!exynos_dm)
+		return -ENODEV;
+	if (exynos_dm_in_devfreq_scaler())
+		return -EDEADLK;
+	mutex_lock(&exynos_dm->lock);
+	WRITE_ONCE(exynos_dm->dynamic_disable, disable);
+	for (i = 0; i < exynos_dm->count; i++) {
+		d = &exynos_dm->dm_data[exynos_dm->order[i]];
+		list_for_each_entry(c, &d->min_clist, node)
+			if (c->optional)
+				mask |= d->component;
+	}
+	ret = dm_reconcile(mask);
+	mutex_unlock(&exynos_dm->lock);
 	return ret;
 }
 
