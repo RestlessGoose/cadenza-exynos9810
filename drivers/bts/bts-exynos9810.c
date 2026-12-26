@@ -1490,6 +1490,8 @@ static const struct file_operations debug_idq_status_fops = {
 	.release	= single_release,
 };
 
+static void bts_bw_debugfs(struct dentry *dir);
+
 static int bts_debugfs(void)
 {
 	struct dentry *den;
@@ -1522,11 +1524,7 @@ static int bts_debugfs(void)
 	if (!debugfs_create_u32("log", 0644, den, &exynos_bts_log))
 		pr_err("[BTS]: could't create debugfs bts log\n");
 
-	if (!debugfs_create_u32("mif_util", 0644, den, &exynos_mif_util))
-		pr_err("[BTS]: could't create debugfs mif util\n");
-
-	if (!debugfs_create_u32("int_util", 0644, den, &exynos_int_util))
-		pr_err("[BTS]: could't create debugfs int util\n");
+	bts_bw_debugfs(den);
 
 	return 0;
 }
@@ -1715,25 +1713,37 @@ static const struct bts_mif_point mif_curve[] = {
 	MIF_POINT(1794000, MIF_UTIL),
 };
 
-static unsigned int bts_mif_khz(u64 bw, bool adaptive, unsigned int fixed)
+static unsigned int bts_mif_khz(u64 bw, bool adaptive, unsigned int fixed,
+				unsigned int *util_bp)
 {
-	const struct bts_mif_point *lo, *hi;
 	unsigned int i;
 
-	if (!adaptive)
-		return bts_bw_to_khz(bw, fixed);
-	if (bw <= mif_curve[0].bw)
-		return bts_bw_to_khz(bw, 40);
+	if (adaptive && bw <= mif_curve[0].bw) {
+		fixed = 40;
+	} else if (adaptive) {
+		for (i = 1; i < ARRAY_SIZE(mif_curve); i++) {
+			const struct bts_mif_point *lo = &mif_curve[i - 1];
+			const struct bts_mif_point *hi = &mif_curve[i];
+			u32 span = hi->bw - lo->bw;
+			u64 numerator;
 
-	for (i = 1; i < ARRAY_SIZE(mif_curve); i++) {
-		lo = &mif_curve[i - 1];
-		hi = &mif_curve[i];
-		if (bw <= hi->bw)
-			return lo->khz + div_u64((bw - lo->bw) *
-					(hi->khz - lo->khz), hi->bw - lo->bw);
+			if (bw > hi->bw)
+				continue;
+
+			numerator = (u64)lo->khz * span +
+				    (bw - lo->bw) * (hi->khz - lo->khz);
+			/* Report the factor before kHz rounding. */
+			if (util_bp)
+				*util_bp = div64_u64(bw * 10000 * span,
+						     numerator * BUS_WIDTH);
+			return div_u64(numerator, span);
+		}
+		fixed = MIF_UTIL;
 	}
 
-	return bts_bw_to_khz(bw, MIF_UTIL);
+	if (util_bp)
+		*util_bp = fixed * 100;
+	return bts_bw_to_khz(bw, fixed);
 }
 
 /* Each native type owns one replaceable triplet. All zeros release it. */
@@ -1745,6 +1755,7 @@ struct bts_bw_vote {
 };
 
 static struct bts_bw_vote bts_vote;
+static unsigned int bts_adaptive;
 static bool bts_qos_ready;
 static DEFINE_MUTEX(bts_publish_mutex);
 static struct task_struct *bts_publisher;
@@ -1762,9 +1773,9 @@ static void bts_calculate_locked(void)
 		vote.peak = max_t(u64, vote.peak, bts_clients[i].peak);
 	}
 	vote.peak = max(vote.peak, max(vote.read, vote.write) / NUM_CHANNEL);
-	vote.mif = bts_mif_khz(vote.read + vote.write, false,
-			       READ_ONCE(exynos_mif_util) ?: MIF_UTIL);
-	vote.intr = bts_bw_to_khz(vote.peak, READ_ONCE(exynos_int_util) ?: INT_UTIL);
+	vote.mif = bts_mif_khz(vote.read + vote.write, bts_adaptive,
+			       exynos_mif_util, NULL);
+	vote.intr = bts_bw_to_khz(vote.peak, exynos_int_util);
 	bts_vote = vote;
 }
 
@@ -1791,12 +1802,13 @@ static void bts_publish_locked(void)
 	bts_publisher = current;
 	while (bts_mif_sent != bts_vote.mif || bts_int_sent != bts_vote.intr) {
 		bool mif = bts_vote.mif > bts_mif_sent ||
-			   (bts_vote.mif != bts_mif_sent && bts_vote.intr <= bts_int_sent);
+			   (bts_vote.mif != bts_mif_sent &&
+			    bts_vote.intr <= bts_int_sent);
 		unsigned int freq = mif ? bts_vote.mif : bts_vote.intr;
 
 		mutex_unlock(&media_mutex);
-		pm_qos_update_request(mif ? &exynos_mif_bts_qos : &exynos_int_bts_qos,
-				      freq);
+		pm_qos_update_request(mif ? &exynos_mif_bts_qos :
+					    &exynos_int_bts_qos, freq);
 		mutex_lock(&media_mutex);
 		if (mif)
 			bts_mif_sent = freq;
@@ -1816,10 +1828,11 @@ void bts_update_bw(enum bts_bw_type type, struct bts_bw bw)
 
 	mutex_lock(&media_mutex);
 	old = &bts_clients[type];
-	if (old->peak != bw.peak || old->read != bw.read || old->write != bw.write) {
+	if (old->peak != bw.peak || old->read != bw.read ||
+	    old->write != bw.write) {
 		*old = bw;
 		bts_calculate_locked();
-		BTS_DBG("[BTS] type %u read %llu write %llu peak %llu KB/s mif %u int %u kHz\n",
+		BTS_DBG("[BTS] %u r%llu w%llu p%llu KB/s M%u I%u kHz\n",
 			type, bts_vote.read, bts_vote.write, bts_vote.peak,
 			bts_vote.mif, bts_vote.intr);
 	}
@@ -1837,6 +1850,91 @@ static void __init bts_bw_init(void)
 	bts_calculate_locked();
 	bts_publish_locked();
 	mutex_unlock(&media_mutex);
+}
+
+static int bts_control_get(void *data, u64 *value)
+{
+	mutex_lock(&media_mutex);
+	*value = *(unsigned int *)data;
+	mutex_unlock(&media_mutex);
+	return 0;
+}
+
+static int bts_control_set(void *data, u64 value)
+{
+	unsigned int *control = data;
+	int ret = 0;
+
+	if (control == &bts_adaptive) {
+		if (value > 1)
+			return -EINVAL;
+	} else if (!value || value > 100) {
+		return -EINVAL;
+	}
+
+	mutex_lock(&media_mutex);
+	if (control == &exynos_mif_util && bts_adaptive) {
+		ret = -EBUSY;
+	} else {
+		*control = value;
+		bts_calculate_locked();
+		bts_publish_locked();
+	}
+	mutex_unlock(&media_mutex);
+	return ret;
+}
+
+DEFINE_SIMPLE_ATTRIBUTE(bts_control_fops, bts_control_get,
+			bts_control_set, "%llu\n");
+
+static int bts_bandwidth_show(struct seq_file *s, void *unused)
+{
+	unsigned int i, util_bp;
+
+	mutex_lock(&media_mutex);
+	bts_mif_khz(bts_vote.read + bts_vote.write, bts_adaptive,
+		    exynos_mif_util, &util_bp);
+	seq_printf(s, "policy=%s mif_util_bp=%u int_util_pct=%u legacy_mif_util_pct=%u\n",
+		   bts_adaptive ? "adaptive" : "legacy", util_bp,
+		   exynos_int_util, exynos_mif_util);
+	seq_printf(s, "read_KBps=%llu write_KBps=%llu total_KBps=%llu peak_KBps=%llu\n",
+		   bts_vote.read, bts_vote.write,
+		   bts_vote.read + bts_vote.write, bts_vote.peak);
+	seq_printf(s, "mif_khz=%u int_khz=%u sent_mif_khz=%u sent_int_khz=%u publishing=%u\n",
+		   bts_vote.mif, bts_vote.intr, bts_mif_sent, bts_int_sent,
+		   !!bts_publisher);
+	for (i = 0; i < BTS_BW_MAX; i++) {
+		struct bts_bw *bw = &bts_clients[i];
+
+		if (bw->read || bw->write || bw->peak)
+			seq_printf(s, "client=%u read_KBps=%u write_KBps=%u peak_KBps=%u\n",
+				   i, bw->read, bw->write, bw->peak);
+	}
+	mutex_unlock(&media_mutex);
+	return 0;
+}
+
+static int bts_bandwidth_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, bts_bandwidth_show, NULL);
+}
+
+static const struct file_operations bts_bandwidth_fops = {
+	.open = bts_bandwidth_open,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
+
+static void bts_bw_debugfs(struct dentry *dir)
+{
+	debugfs_create_file("mif_util", 0644, dir, &exynos_mif_util,
+			    &bts_control_fops);
+	debugfs_create_file("int_util", 0644, dir, &exynos_int_util,
+			    &bts_control_fops);
+	debugfs_create_file("adaptive", 0600, dir, &bts_adaptive,
+			    &bts_control_fops);
+	debugfs_create_file("bandwidth", 0440, dir, NULL, &bts_bandwidth_fops);
 }
 
 static int __init exynos_bts_init(void)
