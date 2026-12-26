@@ -19,6 +19,7 @@
  */
 
 #include <linux/errno.h>
+#include <linux/of.h>
 
 #include <gpex_ifpo.h>
 #include <gpex_utils.h>
@@ -119,10 +120,14 @@ ifpo_mode gpex_ifpo_get_mode(void)
 
 int gpex_ifpo_init(void)
 {
+	gpu_dt *dt = gpexbe_devicetree_get_gpu_dt();
+
 	ifpo.mode = gpexbe_devicetree_get_int(gpu_inter_frame_pm) ?
 		IFPO_ENABLED : IFPO_DISABLED;
 	ifpo.status = IFPO_POWER_UP;
-	if (ifpo.mode)
+	/* A qualified device may boot with IFPO disabled. */
+	if (ifpo.mode || of_property_read_bool(dt->dev->of_node,
+					       "cadenza,ifpo-supported"))
 		GPEX_UTILS_SYSFS_DEVICE_FILE_ADD(ifpo_enabled, show_ifpo_enabled,
 						set_ifpo_enabled);
 

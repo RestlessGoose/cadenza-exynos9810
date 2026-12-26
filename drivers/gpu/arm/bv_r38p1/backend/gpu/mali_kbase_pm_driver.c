@@ -2100,7 +2100,8 @@ int kbase_pm_state_machine_init(struct kbase_device *kbdev)
 
 	INIT_WORK(&stt->work, shader_poweroff_timer_stop_callback);
 
-	stt->fixed_ticks = false;
+	stt->fixed_ticks = of_property_read_bool(kbdev->dev->of_node,
+						 "cadenza,fixed-shader-hysteresis");
 	stt->needed = false;
 	hrtimer_init(&stt->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	stt->timer.function = shader_tick_timer_callback;
