@@ -1495,7 +1495,7 @@ static int bts_debugfs(void)
 	struct dentry *den;
 
 	den = debugfs_create_dir("bts", NULL);
-	if (IS_ERR(den)) {
+	if (IS_ERR_OR_NULL(den)) {
 		pr_err("[BTS]: could't create debugfs dir\n");
 		return -ENOMEM;
 	}
@@ -1736,67 +1736,113 @@ static unsigned int bts_mif_khz(u64 bw, bool adaptive, unsigned int fixed)
 	return bts_bw_to_khz(bw, MIF_UTIL);
 }
 
+/* Each native type owns one replaceable triplet. All zeros release it. */
+static struct bts_bw bts_clients[BTS_BW_MAX];
+
+struct bts_bw_vote {
+	u64 read, write, peak;
+	unsigned int mif, intr;
+};
+
+static struct bts_bw_vote bts_vote;
+static bool bts_qos_ready;
+static DEFINE_MUTEX(bts_publish_mutex);
+static struct task_struct *bts_publisher;
+static unsigned int bts_mif_sent, bts_int_sent;
+
+static void bts_calculate_locked(void)
+{
+	struct bts_bw_vote vote = { 0 };
+	unsigned int i;
+
+	lockdep_assert_held(&media_mutex);
+	for (i = 0; i < BTS_BW_MAX; i++) {
+		vote.read += bts_clients[i].read;
+		vote.write += bts_clients[i].write;
+		vote.peak = max_t(u64, vote.peak, bts_clients[i].peak);
+	}
+	vote.peak = max(vote.peak, max(vote.read, vote.write) / NUM_CHANNEL);
+	vote.mif = bts_mif_khz(vote.read + vote.write, false,
+			       READ_ONCE(exynos_mif_util) ?: MIF_UTIL);
+	vote.intr = bts_bw_to_khz(vote.peak, READ_ONCE(exynos_int_util) ?: INT_UTIL);
+	bts_vote = vote;
+}
+
+/*
+ * Preserve synchronous pre-frame votes. Serialize the two persistent QoS
+ * handles, but drop the client lock across blocking notifiers. A recursive
+ * update by the publisher only changes the desired snapshot. Recheck it
+ * after each notification and finish raises before reducing either floor.
+ * QoS requests survive sleep. DEVFREQ resume consumes their latest values;
+ * syscore resume only restores hardware and must never take these mutexes.
+ */
+static void bts_publish_locked(void)
+{
+	lockdep_assert_held(&media_mutex);
+	if (!bts_qos_ready || bts_publisher == current)
+		return;
+	if (!bts_publisher && bts_mif_sent == bts_vote.mif &&
+	    bts_int_sent == bts_vote.intr)
+		return;
+
+	mutex_unlock(&media_mutex);
+	mutex_lock(&bts_publish_mutex);
+	mutex_lock(&media_mutex);
+	bts_publisher = current;
+	while (bts_mif_sent != bts_vote.mif || bts_int_sent != bts_vote.intr) {
+		bool mif = bts_vote.mif > bts_mif_sent ||
+			   (bts_vote.mif != bts_mif_sent && bts_vote.intr <= bts_int_sent);
+		unsigned int freq = mif ? bts_vote.mif : bts_vote.intr;
+
+		mutex_unlock(&media_mutex);
+		pm_qos_update_request(mif ? &exynos_mif_bts_qos : &exynos_int_bts_qos,
+				      freq);
+		mutex_lock(&media_mutex);
+		if (mif)
+			bts_mif_sent = freq;
+		else
+			bts_int_sent = freq;
+	}
+	bts_publisher = NULL;
+	mutex_unlock(&bts_publish_mutex);
+}
+
 void bts_update_bw(enum bts_bw_type type, struct bts_bw bw)
 {
-	static struct bts_bw ip_bw[BTS_BW_MAX];
-	unsigned int mif_freq;
-	unsigned int int_freq;
-	unsigned int mif_util, int_util;
-	u64 total_bw;
-	u64 bw_r = 0;
-	u64 bw_w = 0;
-	u64 int_bw = 0;
-	int i;
+	struct bts_bw *old;
 
-	if (type >= BTS_BW_MAX)
+	if ((unsigned int)type >= BTS_BW_MAX)
 		return;
+
 	mutex_lock(&media_mutex);
-	if (ip_bw[type].peak == bw.peak
-	    && ip_bw[type].read == bw.read
-	    && ip_bw[type].write == bw.write)
-		goto out;
-
-	ip_bw[type] = bw;
-	for (i = 0; i < BTS_BW_MAX; i++) {
-		if (int_bw < ip_bw[i].peak)
-			int_bw = ip_bw[i].peak;
-		bw_r += ip_bw[i].read;
-		bw_w += ip_bw[i].write;
+	old = &bts_clients[type];
+	if (old->peak != bw.peak || old->read != bw.read || old->write != bw.write) {
+		*old = bw;
+		bts_calculate_locked();
+		BTS_DBG("[BTS] type %u read %llu write %llu peak %llu KB/s mif %u int %u kHz\n",
+			type, bts_vote.read, bts_vote.write, bts_vote.peak,
+			bts_vote.mif, bts_vote.intr);
 	}
-	total_bw = bw_r + bw_w;
-	if (int_bw < (bw_w / NUM_CHANNEL))
-		int_bw = bw_w / NUM_CHANNEL;
-	if (int_bw < (bw_r / NUM_CHANNEL))
-		int_bw = bw_r / NUM_CHANNEL;
+	/* Even a duplicate may need to wait for an in-flight publication. */
+	bts_publish_locked();
+	mutex_unlock(&media_mutex);
+}
 
-	/* Read each writable utilization factor once and handle zero. */
-	mif_util = READ_ONCE(exynos_mif_util) ?: MIF_UTIL;
-	int_util = READ_ONCE(exynos_int_util) ?: INT_UTIL;
-	mif_freq = bts_mif_khz(total_bw, false, mif_util);
-	int_freq = bts_bw_to_khz(int_bw, int_util);
-
-	pm_qos_update_request(&exynos_mif_bts_qos, mif_freq);
-	pm_qos_update_request(&exynos_int_bts_qos, int_freq);
-
-	BTS_DBG("[BTS] BW(KB/s): type%i bw %up %ur %uw, \
-		int %llu total %llu, read %llu, write %llu, \
-		freq(Khz): mif %u, int %u\n",
-		type, bw.peak, bw.read, bw.write, int_bw, total_bw,
-		bw_r, bw_w, mif_freq, int_freq);
-
-out:
+static void __init bts_bw_init(void)
+{
+	pm_qos_add_request(&exynos_mif_bts_qos, PM_QOS_BUS_THROUGHPUT, 0);
+	pm_qos_add_request(&exynos_int_bts_qos, PM_QOS_DEVICE_THROUGHPUT, 0);
+	mutex_lock(&media_mutex);
+	bts_qos_ready = true;
+	bts_calculate_locked();
+	bts_publish_locked();
 	mutex_unlock(&media_mutex);
 }
 
 static int __init exynos_bts_init(void)
 {
-	int ret;
 	unsigned long i;
 	struct bts_info *bts;
-
-	ret = bts_debugfs();
-	if (ret)
-		return ret;
 
 	for (bts = exynos_bts;
 	     bts <= &exynos_bts[ARRAY_SIZE(exynos_bts) - 1]; bts++) {
@@ -1842,20 +1888,19 @@ static int __init exynos_bts_init(void)
 
 	bts_initialize_domains();
 
-	pm_qos_add_request(&exynos_mif_bts_qos, PM_QOS_BUS_THROUGHPUT, 0);
-	pm_qos_add_request(&exynos_int_bts_qos, PM_QOS_DEVICE_THROUGHPUT, 0);
-
 #if defined(CONFIG_EXYNOS_ITMON)
-	bts_dbg = kmalloc(sizeof(struct bts_itmon), GFP_KERNEL);
-	if (!bts_dbg)
-		return -ENOMEM;
-
-	bts_dbg->itmon_nb.notifier_call = bts_itmon_notifier;
-	itmon_notifier_chain_register(&bts_dbg->itmon_nb);
-	bts_dbg->notified = false;
+	bts_dbg = kzalloc(sizeof(*bts_dbg), GFP_KERNEL);
+	if (bts_dbg) {
+		bts_dbg->itmon_nb.notifier_call = bts_itmon_notifier;
+		itmon_notifier_chain_register(&bts_dbg->itmon_nb);
+	} else {
+		pr_warn("[BTS]: ITMON diagnostic registration skipped\n");
+	}
 #endif
 
+	bts_bw_init();
 	register_syscore_ops(&exynos_bts_syscore_ops);
+	bts_debugfs();
 	pr_info("BTS: driver is initialized\n");
 	return 0;
 }
