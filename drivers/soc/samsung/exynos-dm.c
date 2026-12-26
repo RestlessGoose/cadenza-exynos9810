@@ -76,12 +76,12 @@ static ssize_t show_constraint_tables_##type_name					\
 	ssize_t count = 0;								\
 	int i;										\
 											\
-	mutex_lock(&dm->lock);\
+	mutex_lock(&dm->lock);								\
 	if (!dm->dm_data[dm_type].available) {						\
 		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"This dm_type is not available\n");			\
-		mutex_unlock(&dm->lock);\
-	return count;								\
+		mutex_unlock(&dm->lock);							\
+		return count;								\
 	}										\
 											\
 	count += scnprintf(buf + count, PAGE_SIZE - count, "dm_type: %s\n",			\
@@ -121,8 +121,8 @@ next:											\
 	if (list_empty(constraint_list)) {						\
 		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"This dm_type have not max constraint tables\n\n");	\
-		mutex_unlock(&dm->lock);\
-	return count;								\
+		mutex_unlock(&dm->lock);							\
+		return count;								\
 	}										\
 											\
 	list_for_each_entry(constraint, constraint_list, node) {			\
@@ -147,7 +147,7 @@ next:											\
 				"-------------------------------------------------\n");	\
 	}										\
 											\
-	mutex_unlock(&dm->lock);\
+	mutex_unlock(&dm->lock);							\
 	return count;									\
 }
 
@@ -161,12 +161,12 @@ static ssize_t show_dm_policy_##type_name						\
 	u32 gov_min_freq, min_freq, max_freq;						\
 	u32 policy_min_freq, policy_max_freq, cur_freq, target_freq;			\
 											\
-	mutex_lock(&dm->lock);\
+	mutex_lock(&dm->lock);								\
 	if (!dm->dm_data[dm_type].available) {						\
 		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"This dm_type is not available\n");			\
-		mutex_unlock(&dm->lock);\
-	return count;								\
+		mutex_unlock(&dm->lock);							\
+		return count;								\
 	}										\
 											\
 	count += scnprintf(buf + count, PAGE_SIZE - count, "dm_type: %s\n",			\
@@ -189,7 +189,7 @@ static ssize_t show_dm_policy_##type_name						\
 	count += scnprintf(buf + count, PAGE_SIZE - count, "current_freq = %u\n", cur_freq);	\
 	count += scnprintf(buf + count, PAGE_SIZE - count, "target_freq = %u\n", target_freq);	\
 											\
-	mutex_unlock(&dm->lock);\
+	mutex_unlock(&dm->lock);							\
 	return count;									\
 }
 
@@ -430,6 +430,8 @@ int exynos_dm_data_init(enum exynos_dm_type dm_type,
 {
 	int ret = 0;
 
+	if (!exynos_dm)
+		return -EPROBE_DEFER;
 	ret = exynos_dm_index_validate(dm_type);
 	if (ret)
 		return ret;
@@ -848,14 +850,22 @@ static int dm_plan(unsigned long mask)
 	}
 	for (i = 0; i < exynos_dm->count; i++) {
 		d = &all[exynos_dm->order[i]];
-		if (!(mask & BIT(d->dm_type)) || !d->active)
+		if (!(mask & BIT(d->dm_type)) || !d->ops)
 			continue;
-		d->target_freq = min(d->min_freq, d->max_freq);
-		ret = d->ops->select(d->ctx, d->target_freq, d->max_freq, &d->selected);
-		if (ret)
-			return ret;
-		if (!d->selected || d->selected > d->max_freq)
-			return -ERANGE;
+		if (!d->active) {
+			/* Before the first policy submission we cannot scale this
+			 * consumer, but its boot row still needs its suppliers.
+			 */
+			d->selected = d->cur_freq;
+		} else {
+			d->target_freq = min(d->min_freq, d->max_freq);
+			ret = d->ops->select(d->ctx, d->target_freq, d->max_freq,
+					     &d->selected);
+			if (ret)
+				return ret;
+			if (!d->selected || d->selected > d->max_freq)
+				return -ERANGE;
+		}
 		list_for_each_entry(c, &d->min_clist, node) {
 			slave = &all[c->constraint_dm_type];
 			c->min_freq = dm_floor_vote(c, d->selected);
@@ -891,7 +901,7 @@ static int dm_pass(unsigned long mask, bool up)
 		if (!up) {
 			list_for_each_entry(c, &d->incoming, incoming) {
 				if (c->constraint_type == CONSTRAINT_MIN && c->guidance &&
-				    all[c->owner].active && c->min_freq > d->selected)
+				    all[c->owner].ops && c->min_freq > d->selected)
 					return -ERANGE;
 			}
 		}

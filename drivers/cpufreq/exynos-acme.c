@@ -686,6 +686,8 @@ static int dm_cpu_read(void *ctx, u32 *rate)
 	u32 observed;
 	int ret = -EAGAIN;
 
+	if (!cpumask_intersects(&domain->cpus, cpu_online_mask))
+		return -EAGAIN;
 	mutex_lock(&domain->lock);
 	observed = cal_dfs_get_rate(domain->cal_id);
 	if (observed && exynos_cpufreq_opp_floor(domain->freq_table, observed) == observed) {
