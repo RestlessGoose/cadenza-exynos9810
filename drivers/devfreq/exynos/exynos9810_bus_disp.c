@@ -35,14 +35,15 @@ static int exynos9810_devfreq_disp_cmu_dump(struct exynos_devfreq_data *data)
 
 static int exynos9810_devfreq_disp_reboot(struct exynos_devfreq_data *data)
 {
-	data->max_freq = data->reboot_freq;
-	data->devfreq->max_freq = data->max_freq;
+	int ret;
 
 	mutex_lock(&data->devfreq->lock);
-	update_devfreq(data->devfreq);
+	data->max_freq = data->reboot_freq;
+	WRITE_ONCE(data->devfreq->max_freq, data->max_freq);
+	ret = update_devfreq(data->devfreq);
 	mutex_unlock(&data->devfreq->lock);
 
-	return 0;
+	return ret;
 }
 
 static int exynos9810_devfreq_disp_get_freq(struct device *dev, u32 *cur_freq,
@@ -60,10 +61,12 @@ static int exynos9810_devfreq_disp_get_freq(struct device *dev, u32 *cur_freq,
 static int exynos9810_devfreq_disp_set_freq(struct device *dev, u32 new_freq,
 		struct clk *clk, struct exynos_devfreq_data *data)
 {
-	if (cal_dfs_set_rate(data->dfs_id, (unsigned long)new_freq)) {
+	int ret = cal_dfs_set_rate(data->dfs_id, new_freq);
+
+	if (ret) {
 		dev_err(dev, "failed to set frequency via CAL (%uKhz)\n",
 				new_freq);
-		return -EINVAL;
+		return ret;
 	}
 
 	return 0;
