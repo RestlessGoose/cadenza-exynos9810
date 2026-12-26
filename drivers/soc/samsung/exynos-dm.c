@@ -81,74 +81,78 @@ static ssize_t show_constraint_tables_##type_name					\
 	ssize_t count = 0;								\
 	int i;										\
 											\
+	mutex_lock(&dm->lock);\
 	if (!dm->dm_data[dm_type].available) {						\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"This dm_type is not available\n");			\
-		return count;								\
+		mutex_unlock(&dm->lock);\
+	return count;								\
 	}										\
 											\
-	count += snprintf(buf + count, PAGE_SIZE, "dm_type: %s\n",			\
+	count += scnprintf(buf + count, PAGE_SIZE - count, "dm_type: %s\n",			\
 				dm->dm_data[dm_type].dm_type_name);			\
 											\
 	constraint_list = get_min_constraint_list(&dm->dm_data[dm_type]);		\
 	if (list_empty(constraint_list)) {						\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"This dm_type have not min constraint tables\n\n");	\
 		goto next;								\
 	}										\
 											\
 	list_for_each_entry(constraint, constraint_list, node) {			\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"-------------------------------------------------\n");	\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"constraint_dm_type = %s\n", constraint->dm_type_name);	\
-		count += snprintf(buf + count, PAGE_SIZE, "constraint_type: %s\n",	\
+		count += scnprintf(buf + count, PAGE_SIZE - count, "constraint_type: %s\n",	\
 				constraint->constraint_type ? "MAX" : "MIN");		\
-		count += snprintf(buf + count, PAGE_SIZE, "guidance: %s\n",		\
+		count += scnprintf(buf + count, PAGE_SIZE - count, "guidance: %s\n",		\
 				constraint->guidance ? "true" : "false");		\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"min_freq = %u, max_freq =%u\n",			\
 				constraint->min_freq, constraint->max_freq);		\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"master_freq\t constraint_freq\n");			\
 		for (i = 0; i < constraint->table_length; i++)				\
-			count += snprintf(buf + count, PAGE_SIZE, "%10u\t %10u\n",	\
+			count += scnprintf(buf + count, PAGE_SIZE - count, "%10u\t %10u\n",	\
 					constraint->freq_table[i].master_freq,		\
 					constraint->freq_table[i].constraint_freq);	\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"-------------------------------------------------\n");	\
 	}										\
 											\
 next:											\
 	constraint_list = get_max_constraint_list(&dm->dm_data[dm_type]);		\
 	if (list_empty(constraint_list)) {						\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"This dm_type have not max constraint tables\n\n");	\
-		return count;								\
+		mutex_unlock(&dm->lock);\
+	return count;								\
 	}										\
 											\
 	list_for_each_entry(constraint, constraint_list, node) {			\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"-------------------------------------------------\n");	\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"constraint_dm_type = %s\n", constraint->dm_type_name);	\
-		count += snprintf(buf + count, PAGE_SIZE, "constraint_type: %s\n",	\
+		count += scnprintf(buf + count, PAGE_SIZE - count, "constraint_type: %s\n",	\
 				constraint->constraint_type ? "MAX" : "MIN");		\
-		count += snprintf(buf + count, PAGE_SIZE, "guidance: %s\n",		\
+		count += scnprintf(buf + count, PAGE_SIZE - count, "guidance: %s\n",		\
 				constraint->guidance ? "true" : "false");		\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"min_freq = %u, max_freq =%u\n",			\
 				constraint->min_freq, constraint->max_freq);		\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"master_freq\t constraint_freq\n");			\
 		for (i = 0; i < constraint->table_length; i++)				\
-			count += snprintf(buf + count, PAGE_SIZE, "%10u\t %10u\n",	\
+			count += scnprintf(buf + count, PAGE_SIZE - count, "%10u\t %10u\n",	\
 					constraint->freq_table[i].master_freq,		\
 					constraint->freq_table[i].constraint_freq);	\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"-------------------------------------------------\n");	\
 	}										\
 											\
+	mutex_unlock(&dm->lock);\
 	return count;									\
 }
 
@@ -162,13 +166,15 @@ static ssize_t show_dm_policy_##type_name						\
 	u32 gov_min_freq, min_freq, max_freq;						\
 	u32 policy_min_freq, policy_max_freq, cur_freq, target_freq;			\
 											\
+	mutex_lock(&dm->lock);\
 	if (!dm->dm_data[dm_type].available) {						\
-		count += snprintf(buf + count, PAGE_SIZE,				\
+		count += scnprintf(buf + count, PAGE_SIZE - count,				\
 				"This dm_type is not available\n");			\
-		return count;								\
+		mutex_unlock(&dm->lock);\
+	return count;								\
 	}										\
 											\
-	count += snprintf(buf + count, PAGE_SIZE, "dm_type: %s\n",			\
+	count += scnprintf(buf + count, PAGE_SIZE - count, "dm_type: %s\n",			\
 				dm->dm_data[dm_type].dm_type_name);			\
 											\
 	get_governor_min_freq(&dm->dm_data[dm_type], &gov_min_freq);			\
@@ -178,16 +184,17 @@ static ssize_t show_dm_policy_##type_name						\
 	get_current_freq(&dm->dm_data[dm_type], &cur_freq);				\
 	get_target_freq(&dm->dm_data[dm_type], &target_freq);				\
 											\
-	count += snprintf(buf + count, PAGE_SIZE,					\
+	count += scnprintf(buf + count, PAGE_SIZE - count,					\
 			"governor_min_freq = %u\n", gov_min_freq);			\
-	count += snprintf(buf + count, PAGE_SIZE,					\
+	count += scnprintf(buf + count, PAGE_SIZE - count,					\
 			"policy_min_freq = %u, policy_max_freq = %u\n",			\
 			policy_min_freq, policy_max_freq);				\
-	count += snprintf(buf + count, PAGE_SIZE,					\
+	count += scnprintf(buf + count, PAGE_SIZE - count,					\
 			"min_freq = %u, max_freq = %u\n", min_freq, max_freq);		\
-	count += snprintf(buf + count, PAGE_SIZE, "current_freq = %u\n", cur_freq);	\
-	count += snprintf(buf + count, PAGE_SIZE, "target_freq = %u\n", target_freq);	\
+	count += scnprintf(buf + count, PAGE_SIZE - count, "current_freq = %u\n", cur_freq);	\
+	count += scnprintf(buf + count, PAGE_SIZE - count, "target_freq = %u\n", target_freq);	\
 											\
+	mutex_unlock(&dm->lock);\
 	return count;									\
 }
 
@@ -298,7 +305,7 @@ static void print_available_dm_data(struct exynos_dm_device *dm)
 static int exynos_dm_index_validate(enum exynos_dm_type index)
 {
 	if ((index < DM_CPU_CL0) || (index >= DM_TYPE_END)) {
-		dev_err(exynos_dm->dev, "invalid dm_index (%d)\n", index);
+		pr_err("invalid dm_index (%d)\n", index);
 		return -EINVAL;
 	}
 
@@ -359,6 +366,7 @@ static int exynos_dm_parse_dt(struct device_node *np, struct exynos_dm_device *d
 			dm->dm_data[index].dvfs_type = exynos_dm_dvfs_type(index);
 			strncpy(dm->dm_data[index].dm_type_name, dm_type_name[index],
 							EXYNOS_DM_TYPE_NAME_LEN);
+			INIT_LIST_HEAD(&dm->dm_data[index].incoming);
 			INIT_LIST_HEAD(&dm->dm_data[index].min_clist);
 			INIT_LIST_HEAD(&dm->dm_data[index].max_clist);
 		} else {
@@ -442,135 +450,170 @@ out:
 /*
  * 	Initialize sequence Step.2
  */
-int register_exynos_dm_constraint_table(enum exynos_dm_type dm_type,
-				struct exynos_dm_constraint *constraint)
+/*
+ * Samsung SM-G998B Android 15 exynos-dm.c, adapted to the fixed 9810
+ * domain set. MIN points consumer -> supplier. Reverse MAX for ordering,
+ * so inverse guidance and parallel votes share a single precedence arc.
+ * Publish a new order only after Kahn's algorithm has accepted every node.
+ */
+static int dm_rebuild(void)
 {
-	struct exynos_dm_constraint *sub_constraint;
-	int i, ret = 0;
+	unsigned long before[DM_TYPE_END] = { };
+	unsigned long peers[DM_TYPE_END] = { };
+	enum exynos_dm_type order[DM_TYPE_END];
+	unsigned long remaining = 0;
+	struct exynos_dm_constraint *c;
+	struct exynos_dm_data *d;
+	int i, j, count = 0;
 
-	ret = exynos_dm_index_validate(dm_type);
-	if (ret)
-		return ret;
-
-	if (!constraint) {
-		dev_err(exynos_dm->dev, "constraint is not valid\n");
-		return -EINVAL;
+	lockdep_assert_held(&exynos_dm->lock);
+	for (i = 0; i < DM_TYPE_END; i++) {
+		d = &exynos_dm->dm_data[i];
+		if (!d->available)
+			continue;
+		remaining |= BIT(i);
+		peers[i] |= BIT(i);
+		list_for_each_entry(c, &d->incoming, incoming) {
+			j = c->owner;
+			if (c->constraint_type == CONSTRAINT_MIN)
+				before[i] |= BIT(j);
+			else
+				before[j] |= BIT(i);
+			peers[i] |= BIT(j);
+			peers[j] |= BIT(i);
+		}
 	}
-
-	/* check member invalid */
-	if ((constraint->constraint_type < CONSTRAINT_MIN) ||
-		(constraint->constraint_type > CONSTRAINT_MAX)) {
-		dev_err(exynos_dm->dev, "constraint_type is invalid\n");
-		return -EINVAL;
+	while (remaining) {
+		for (i = 0; i < DM_TYPE_END; i++)
+			if ((remaining & BIT(i)) && !(remaining & before[i]))
+				break;
+		if (i == DM_TYPE_END)
+			return -ELOOP;
+		order[count++] = i;
+		remaining &= ~BIT(i);
 	}
+	for (i = 0; i < DM_TYPE_END; i++)
+		for (j = 0; j < DM_TYPE_END; j++)
+			if (peers[j] & BIT(i))
+				peers[j] |= peers[i];
 
-	ret = exynos_dm_index_validate(constraint->constraint_dm_type);
-	if (ret)
-		return ret;
+	memcpy(exynos_dm->order, order, count * sizeof(*order));
+	exynos_dm->count = count;
+	for (i = 0; i < DM_TYPE_END; i++)
+		exynos_dm->dm_data[i].component = peers[i];
+	return 0;
+}
 
-	if (!constraint->freq_table) {
-		dev_err(exynos_dm->dev, "No frequency table for constraint\n");
-		return -EINVAL;
+static void dm_link(enum exynos_dm_type owner, struct exynos_dm_constraint *c)
+{
+	struct exynos_dm_data *d = &exynos_dm->dm_data[owner];
+	struct exynos_dm_data *slave = &exynos_dm->dm_data[c->constraint_dm_type];
+
+	c->owner = owner;
+	c->registered = true;
+	c->min_freq = 0;
+	c->max_freq = UINT_MAX;
+	strlcpy(c->dm_type_name, slave->dm_type_name, sizeof(c->dm_type_name));
+	list_add(&c->node, c->constraint_type == CONSTRAINT_MIN ?
+		 &d->min_clist : &d->max_clist);
+	list_add(&c->incoming, &slave->incoming);
+}
+
+static void dm_unlink(struct exynos_dm_constraint *c)
+{
+	list_del_init(&c->node);
+	list_del_init(&c->incoming);
+	c->registered = false;
+}
+
+static void dm_detach(struct exynos_dm_constraint *c)
+{
+	struct exynos_dm_constraint *inverse = c->sub_constraint;
+
+	if (inverse) {
+		dm_unlink(inverse);
+		kfree(inverse->freq_table);
+		kfree(inverse);
+		c->sub_constraint = NULL;
 	}
+	dm_unlink(c);
+}
+
+int register_exynos_dm_constraint_table(enum exynos_dm_type owner,
+				       struct exynos_dm_constraint *c)
+{
+	struct exynos_dm_constraint *inverse;
+	unsigned int i;
+	int ret = -EINVAL;
+
+	if (!c || exynos_dm_index_validate(owner) ||
+	    exynos_dm_index_validate(c->constraint_dm_type) ||
+	    (unsigned int)c->constraint_type >= CONSTRAINT_END ||
+	    !c->freq_table || !c->table_length || owner == c->constraint_dm_type)
+		return -EINVAL;
+	if (c->optional && (c->guidance || c->constraint_type != CONSTRAINT_MIN ||
+			    c->constraint_dm_type != DM_MIF || owner > DM_CPU_CL1))
+		return -EINVAL;
+	for (i = 0; i < c->table_length; i++)
+		if (!c->freq_table[i].master_freq ||
+		    (i && c->freq_table[i - 1].master_freq <= c->freq_table[i].master_freq))
+			return -EINVAL;
 
 	mutex_lock(&exynos_dm->lock);
-
-	strncpy(constraint->dm_type_name,
-			dm_type_name[constraint->constraint_dm_type],
-			EXYNOS_DM_TYPE_NAME_LEN);
-	constraint->min_freq = 0;
-	constraint->max_freq = UINT_MAX;
-
-	if (constraint->constraint_type == CONSTRAINT_MIN)
-		list_add(&constraint->node, &exynos_dm->dm_data[dm_type].min_clist);
-	else if (constraint->constraint_type == CONSTRAINT_MAX)
-		list_add(&constraint->node, &exynos_dm->dm_data[dm_type].max_clist);
-
-	/* check guidance and sub constraint table generations */
-	if (constraint->guidance && (constraint->constraint_type == CONSTRAINT_MIN)) {
-		sub_constraint = kzalloc(sizeof(struct exynos_dm_constraint), GFP_KERNEL);
-		if (sub_constraint == NULL) {
-			dev_err(exynos_dm->dev, "failed to allocate sub constraint\n");
-			ret = -ENOMEM;
-			goto err_sub_const;
-		}
-
-		sub_constraint->guidance = true;
-		sub_constraint->table_length = constraint->table_length;
-		sub_constraint->constraint_type = CONSTRAINT_MAX;
-		sub_constraint->constraint_dm_type = dm_type;
-		strncpy(sub_constraint->dm_type_name,
-				dm_type_name[sub_constraint->constraint_dm_type],
-				EXYNOS_DM_TYPE_NAME_LEN);
-		sub_constraint->min_freq = 0;
-		sub_constraint->max_freq = UINT_MAX;
-
-		sub_constraint->freq_table =
-			kzalloc(sizeof(struct exynos_dm_freq) * sub_constraint->table_length, GFP_KERNEL);
-		if (sub_constraint->freq_table == NULL) {
-			dev_err(exynos_dm->dev, "failed to allocate freq table for sub const\n");
-			ret = -ENOMEM;
-			goto err_freq_table;
-		}
-
-		/* generation table */
-		for (i = 0; i < constraint->table_length; i++) {
-			sub_constraint->freq_table[i].master_freq =
-					constraint->freq_table[i].constraint_freq;
-			sub_constraint->freq_table[i].constraint_freq =
-					constraint->freq_table[i].master_freq;
-		}
-
-		list_add(&sub_constraint->node,
-			&exynos_dm->dm_data[constraint->constraint_dm_type].max_clist);
-
-		/* linked sub constraint */
-		constraint->sub_constraint = sub_constraint;
+	if (!exynos_dm->dm_data[owner].available ||
+	    !exynos_dm->dm_data[c->constraint_dm_type].available)
+		goto out;
+	if (c->registered) {
+		ret = -EEXIST;
+		goto out;
 	}
-
+	if (c->guidance && c->constraint_type == CONSTRAINT_MIN) {
+		ret = -ENOMEM;
+		inverse = kzalloc(sizeof(*inverse), GFP_KERNEL);
+		if (!inverse)
+			goto out;
+		inverse->freq_table = kcalloc(c->table_length, sizeof(*c->freq_table),
+					     GFP_KERNEL);
+		if (!inverse->freq_table) {
+			kfree(inverse);
+			goto out;
+		}
+		inverse->guidance = true;
+		inverse->derived = true;
+		inverse->constraint_type = CONSTRAINT_MAX;
+		inverse->constraint_dm_type = owner;
+		inverse->table_length = c->table_length;
+		for (i = 0; i < c->table_length; i++) {
+			inverse->freq_table[i].master_freq = c->freq_table[i].constraint_freq;
+			inverse->freq_table[i].constraint_freq = c->freq_table[i].master_freq;
+		}
+		c->sub_constraint = inverse;
+		dm_link(c->constraint_dm_type, inverse);
+	}
+	dm_link(owner, c);
+	ret = dm_rebuild();
+	if (ret)
+		dm_detach(c);
+out:
 	mutex_unlock(&exynos_dm->lock);
-
-	return 0;
-
-err_freq_table:
-	kfree(sub_constraint);
-err_sub_const:
-	list_del(&constraint->node);
-
-	mutex_unlock(&exynos_dm->lock);
-
 	return ret;
 }
 
-int unregister_exynos_dm_constraint_table(enum exynos_dm_type dm_type,
-				struct exynos_dm_constraint *constraint)
+int unregister_exynos_dm_constraint_table(enum exynos_dm_type owner,
+					 struct exynos_dm_constraint *c)
 {
-	struct exynos_dm_constraint *sub_constraint;
-	int ret = 0;
+	int ret = -ENOENT;
 
-	ret = exynos_dm_index_validate(dm_type);
-	if (ret)
-		return ret;
-
-	if (!constraint) {
-		dev_err(exynos_dm->dev, "constraint is not valid\n");
+	if (!c || exynos_dm_index_validate(owner))
 		return -EINVAL;
-	}
 
 	mutex_lock(&exynos_dm->lock);
-
-	if (constraint->sub_constraint) {
-		sub_constraint = constraint->sub_constraint;
-		list_del(&sub_constraint->node);
-		kfree(sub_constraint->freq_table);
-		kfree(sub_constraint);
+	if (c->registered && !c->derived && c->owner == owner) {
+		dm_detach(c);
+		ret = dm_rebuild();
 	}
-
-	list_del(&constraint->node);
-
 	mutex_unlock(&exynos_dm->lock);
-
-	return 0;
+	return ret;
 }
 
 /*
@@ -1198,14 +1241,17 @@ static int exynos_dm_probe(struct platform_device *pdev)
 		goto err_parse_dt;
 	}
 
+	platform_set_drvdata(pdev, dm);
+	exynos_dm = dm;
+	mutex_lock(&dm->lock);
+	dm_rebuild();
+	mutex_unlock(&dm->lock);
 	print_available_dm_data(dm);
 
 	ret = sysfs_create_group(&dm->dev->kobj, &exynos_dm_attr_group);
 	if (ret)
 		dev_warn(dm->dev, "failed create sysfs for DVFS Manager\n");
 
-	exynos_dm = dm;
-	platform_set_drvdata(pdev, dm);
 
 	return 0;
 
@@ -1256,6 +1302,7 @@ static struct platform_driver exynos_dm_driver = {
 	.driver	= {
 		.name	= EXYNOS_DM_MODULE_NAME,
 		.owner	= THIS_MODULE,
+		.suppress_bind_attrs = true,
 		.pm	= &exynos_dm_pm_ops,
 		.of_match_table = exynos_dm_match,
 	},

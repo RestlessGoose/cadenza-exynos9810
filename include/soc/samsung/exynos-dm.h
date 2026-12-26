@@ -75,6 +75,11 @@ struct exynos_dm_freq {
 };
 
 struct exynos_dm_constraint {
+	struct list_head		incoming;
+	enum exynos_dm_type		owner;
+	bool				registered;
+	bool				derived;
+	bool				optional;
 	struct list_head		node;
 
 	bool				guidance;		/* check constraint table by hw guide */
@@ -103,6 +108,8 @@ typedef int (*exynos_devfreq_scaler_t)(struct devfreq *df, u32 *freq,
 				       u32 ceiling);
 
 struct exynos_dm_data {
+	struct list_head incoming;
+	unsigned long component;
 	struct devfreq *df;
 	exynos_devfreq_scaler_t df_scaler;
 	bool				available;		/* use for DVFS domain available */
@@ -136,6 +143,8 @@ struct exynos_dm_data {
 };
 
 struct exynos_dm_device {
+	enum exynos_dm_type order[DM_TYPE_END];
+	int count;
 	struct device			*dev;
 	struct mutex			lock;
 	struct exynos_dm_data		dm_data[DM_TYPE_END];

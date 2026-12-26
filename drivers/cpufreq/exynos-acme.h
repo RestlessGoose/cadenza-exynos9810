@@ -43,6 +43,7 @@ struct exynos_cpufreq_domain {
 
 	/* frequency scaling */
 	bool				enabled;
+	bool				dm_registered;
 
 	unsigned int			table_size;
 	struct cpufreq_frequency_table	*freq_table;
