@@ -593,13 +593,41 @@ int register_exynos_dm_freq_scaler(enum exynos_dm_type dm_type,
 		goto out;
 	}
 
-	if (!exynos_dm->dm_data[dm_type].freq_scaler)
+	if (exynos_dm->dm_data[dm_type].df_scaler ||
+	    exynos_dm->dm_data[dm_type].freq_scaler)
+		ret = -EBUSY;
+	else
 		exynos_dm->dm_data[dm_type].freq_scaler = scaler_func;
 
 out:
 	mutex_unlock(&exynos_dm->lock);
+	return ret;
+}
 
-	return 0;
+/* The DM mutex pins df across each call and drains it on unregister.
+ * Never acquire devfreq_list_lock from a scaler or its worker.
+ */
+int register_exynos_dm_devfreq_scaler(enum exynos_dm_type type,
+		struct devfreq *df, exynos_devfreq_scaler_t scaler)
+{
+	struct exynos_dm_data *dm;
+	int ret = 0;
+
+	if (exynos_dm_index_validate(type) || !df || !scaler)
+		return -EINVAL;
+
+	mutex_lock(&exynos_dm->lock);
+	dm = &exynos_dm->dm_data[type];
+	if (!dm->available)
+		ret = -ENODEV;
+	else if (dm->df_scaler || dm->freq_scaler)
+		ret = -EBUSY;
+	else {
+		dm->df = df;
+		dm->df_scaler = scaler;
+	}
+	mutex_unlock(&exynos_dm->lock);
+	return ret;
 }
 
 int unregister_exynos_dm_freq_scaler(enum exynos_dm_type dm_type)
@@ -619,13 +647,13 @@ int unregister_exynos_dm_freq_scaler(enum exynos_dm_type dm_type)
 		goto out;
 	}
 
-	if (exynos_dm->dm_data[dm_type].freq_scaler)
-		exynos_dm->dm_data[dm_type].freq_scaler = NULL;
+	exynos_dm->dm_data[dm_type].df_scaler = NULL;
+	exynos_dm->dm_data[dm_type].df = NULL;
+	exynos_dm->dm_data[dm_type].freq_scaler = NULL;
 
 out:
 	mutex_unlock(&exynos_dm->lock);
-
-	return 0;
+	return ret;
 }
 
 /*
@@ -1030,6 +1058,15 @@ static int scale_dm_order(const enum exynos_dm_type *order, bool reverse,
 			continue;
 
 		dm->constraint_checked = 0;
+		if (dm->df_scaler) {
+			u32 applied = dm->target_freq;
+
+			ret = dm->df_scaler(dm->df, &applied, relation);
+			if (ret)
+				return ret;
+			dm->cur_freq = applied;
+			continue;
+		}
 		if (!dm->freq_scaler)
 			continue;
 		ret = dm->freq_scaler(dm->dm_type, dm->target_freq, relation);

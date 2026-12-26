@@ -210,30 +210,12 @@ static struct devfreq_governor *find_devfreq_governor(const char *name)
 }
 
 #if defined(CONFIG_EXYNOS_DVFS_MANAGER)
-static int devfreq_frequency_scaler(enum exynos_dm_type dm_type,
-				u32 target_freq, unsigned int relation)
+static int devfreq_frequency_scaler(struct devfreq *devfreq,
+				u32 *target_freq, unsigned int relation)
 {
-	struct device *dev;
-	struct devfreq *devfreq;
-	unsigned long freq = target_freq;
+	unsigned long freq = *target_freq;
 	u32 flags = 0;
-	int err = 0;
-
-	dev = find_exynos_devfreq_device(dm_type);
-	if (IS_ERR(dev)) {
-		pr_err("%s: No such devfreq device for dm_type(%d)\n", __func__, dm_type);
-		err = -ENODEV;
-		goto err_out;
-	}
-
-	mutex_lock(&devfreq_list_lock);
-	devfreq = find_device_devfreq(dev);
-	mutex_unlock(&devfreq_list_lock);
-	if (IS_ERR(devfreq)) {
-		dev_err(dev, "%s: No such devfreq for the device\n", __func__);
-		err = -ENODEV;
-		goto err_out;
-	}
+	int err;
 
 	/*
 	 * Adjust the freuqency with user freq and QoS.
@@ -259,8 +241,8 @@ static int devfreq_frequency_scaler(enum exynos_dm_type dm_type,
 	if (devfreq_update_status(devfreq, freq))
 		dev_err(&devfreq->dev, "Couldn't update frequency transition information.\n");
 
-err_out:
-	return err;
+	*target_freq = freq;
+	return 0;
 }
 #endif
 
@@ -702,7 +684,8 @@ struct devfreq *devfreq_add_device(struct device *dev,
 	if (err)
 		goto err_dm_type;
 
-	err = register_exynos_dm_freq_scaler(dm_type, devfreq_frequency_scaler);
+	err = register_exynos_dm_devfreq_scaler(dm_type, devfreq,
+					       devfreq_frequency_scaler);
 	if (err)
 		goto err_dm_scaler;
 #endif

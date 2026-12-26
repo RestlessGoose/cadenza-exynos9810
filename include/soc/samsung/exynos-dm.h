@@ -98,7 +98,13 @@ enum exynos_dm_acpm_policy_state {
 };
 #endif
 
+struct devfreq;
+typedef int (*exynos_devfreq_scaler_t)(struct devfreq *df, u32 *freq,
+				       unsigned int relation);
+
 struct exynos_dm_data {
+	struct devfreq *df;
+	exynos_devfreq_scaler_t df_scaler;
 	bool				available;		/* use for DVFS domain available */
 #ifdef CONFIG_EXYNOS_ACPM
 	bool				policy_use;
@@ -148,6 +154,8 @@ int unregister_exynos_dm_constraint_table(enum exynos_dm_type dm_type,
 				struct exynos_dm_constraint *constraint);
 int register_exynos_dm_freq_scaler(enum exynos_dm_type dm_type,
 			int (*scaler_func)(enum exynos_dm_type dm_type, u32 target_freq, unsigned int relation));
+int register_exynos_dm_devfreq_scaler(enum exynos_dm_type type,
+		struct devfreq *df, exynos_devfreq_scaler_t scaler);
 int unregister_exynos_dm_freq_scaler(enum exynos_dm_type dm_type);
 int policy_update_call_to_DM(enum exynos_dm_type dm_type, u32 min_freq, u32 max_freq);
 int DM_CALL(enum exynos_dm_type dm_type, unsigned long *target_freq);
