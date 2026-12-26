@@ -47,8 +47,13 @@ enum isp_noti_state_t {
 
 #if defined(CONFIG_CPU_THERMAL)
 extern int exynos_tmu_add_notifier(struct notifier_block *n);
+extern int exynos_tmu_remove_notifier(struct notifier_block *n);
 #else
 static inline int exynos_tmu_add_notifier(struct notifier_block *n)
+{
+	return 0;
+}
+static inline int exynos_tmu_remove_notifier(struct notifier_block *n)
 {
 	return 0;
 }

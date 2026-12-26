@@ -48,6 +48,7 @@ struct exynos_devfreq_init_func {
 };
 
 static struct exynos_devfreq_init_func exynos_devfreq_init[DEVFREQ_TYPE_END];
+static DEFINE_MUTEX(devfreq_registry_lock);
 static struct exynos_devfreq_data *devfreq_data[DEVFREQ_TYPE_END];
 
 static u32 freq_array[6];
@@ -799,18 +800,6 @@ int find_exynos_devfreq_dm_type(struct device *dev, enum exynos_dm_type *dm_type
 	return 0;
 }
 
-struct device *find_exynos_devfreq_device(enum exynos_dm_type dm_type)
-{
-	enum exynos_devfreq_type devfreq_type;
-
-	devfreq_type = exynos_devfreq_get_devfreq_type(dm_type);
-	if (devfreq_type == DEVFREQ_TYPE_END) {
-		pr_err("%s: failed get Devfreq type\n", __func__);
-		return ERR_PTR(-EINVAL);
-	}
-
-	return devfreq_data[devfreq_type]->dev;
-}
 #endif
 
 #ifdef CONFIG_OF
@@ -1288,14 +1277,16 @@ int exynos_devfreq_sync_voltage(enum exynos_devfreq_type type, bool turn_on)
 	unsigned long freq = 0;
 	int ret = 0;
 
+	mutex_lock(&devfreq_registry_lock);
 	if (type >= DEVFREQ_TYPE_END || !devfreq_data[type]) {
+		mutex_unlock(&devfreq_registry_lock);
 		pr_err("%s: invalied devfreq type(%d)\n", __func__, type);
 		return -EINVAL;
 	}
 
 	data = devfreq_data[type];
-
 	mutex_lock(&data->lock);
+	mutex_unlock(&devfreq_registry_lock);
 
 	if (turn_on) {
 		if (!data->vdd) {
@@ -1648,7 +1639,7 @@ static int exynos_devfreq_target(struct device *dev, unsigned long *target_freq,
 	int ret = 0;
 	enum volt_order_type volt_order;
 
-	if (data->devfreq_disabled)
+	if (smp_load_acquire(&data->devfreq_disabled))
 		return -EAGAIN;
 
 	do_gettimeofday(&before_target);
@@ -1910,7 +1901,7 @@ static int exynos_devfreq_get_dev_status(struct device *dev, struct devfreq_dev_
 	struct exynos_devfreq_data *data = platform_get_drvdata(pdev);
 	u64 cur_time;
 
-	if (data->devfreq_disabled)
+	if (smp_load_acquire(&data->devfreq_disabled))
 		return -EAGAIN;
 
 	cur_time = sched_clock();
@@ -2151,7 +2142,6 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 		goto err_init_table;
 	}
 
-	devfreq_data[data->devfreq_type] = data;
 	platform_set_drvdata(pdev, data);
 
 	if (data->use_regulator) {
@@ -2228,7 +2218,7 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 					   data->governor_name, data->governor_data);
 	if (IS_ERR(data->devfreq)) {
 		dev_err(data->dev, "failed devfreq device added\n");
-		ret = -EINVAL;
+		ret = PTR_ERR(data->devfreq);
 		goto err_devfreq;
 	}
 
@@ -2328,11 +2318,21 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	if (ret)
 		dev_warn(data->dev, "failed create sysfs for devfreq data\n");
 
-	data->devfreq_disabled = false;
+	mutex_lock(&devfreq_registry_lock);
+	devfreq_data[data->devfreq_type] = data;
+	mutex_unlock(&devfreq_registry_lock);
+	smp_store_release(&data->devfreq_disabled, false);
 
 	/* set booting frequency during booting time */
 	pm_qos_update_request_timeout(&data->boot_pm_qos, data->boot_freq,
 					data->boot_qos_timeout * USEC_PER_SEC);
+
+	/* No notifier is sent when the boot vote leaves the aggregate unchanged. */
+	mutex_lock(&data->devfreq->lock);
+	ret = update_devfreq(data->devfreq);
+	mutex_unlock(&data->devfreq->lock);
+	if (ret && ret != -EAGAIN)
+		dev_warn(data->dev, "initial policy reconciliation failed: %d\n", ret);
 
 	dev_info(data->dev, "devfreq is initialized!!\n");
 
@@ -2341,6 +2341,8 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 err_pm_noti:
 	unregister_reboot_notifier(&data->reboot_notifier);
 err_reboot_noti:
+	if (data->use_tmu)
+		exynos_tmu_remove_notifier(&data->tmu_notifier);
 err_tmu_noti:
 	devfreq_unregister_opp_notifier(data->dev, data->devfreq);
 err_opp_noti:
@@ -2359,6 +2361,7 @@ err_um_nb:
 	if (data->ops.exit)
 		data->ops.exit(data);
 err_devfreq_init:
+	devfreq_remove_device(data->devfreq);
 	pm_qos_remove_request(&data->boot_pm_qos);
 	pm_qos_remove_request(&data->default_pm_qos_min);
 	if (data->pm_qos_class_max)
@@ -2368,7 +2371,6 @@ err_devfreq_init:
 	pm_qos_remove_request(&data->debug_pm_qos_max);
 #endif
 	pm_qos_remove_request(&data->sys_pm_qos_min);
-	devfreq_remove_device(data->devfreq);
 err_devfreq:
 #ifdef CONFIG_EXYNOS_DVFS_MANAGER
 err_dm_table:
@@ -2388,7 +2390,6 @@ err_old_idx:
 			regulator_put(data->vdd);
 	}
 err_regulator:
-	devfreq_data[data->devfreq_type] = NULL;
 	platform_set_drvdata(pdev, NULL);
 	for (i = 0; i < data->max_state; i++)
 		dev_pm_opp_remove(data->dev, data->opp_list[i].freq);
@@ -2404,6 +2405,8 @@ err_init_prepare:
 		kfree(data->um_data.channel);
 	}
 err_parse_dt:
+	if (!IS_ERR(data->simple_interactive_data.delay_time))
+		kfree(data->simple_interactive_data.delay_time);
 	mutex_destroy(&data->regulator_lock);
 	mutex_destroy(&data->lock);
 	kfree(data);
@@ -2418,13 +2421,23 @@ static int exynos_devfreq_remove(struct platform_device *pdev)
 #ifdef CONFIG_EXYNOS_DVFS_MANAGER
 	int nr_constraint;
 #endif
+	int i;
+
 	sysfs_remove_file(&data->devfreq->dev.kobj, &dev_attr_scaling_devfreq_min.attr);
 #ifdef CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG
 	sysfs_remove_group(&data->devfreq->dev.kobj, &exynos_devfreq_attr_group);
 #endif
 	sysfs_remove_group(&data->devfreq->dev.kobj, &devfreq_delay_time_attr_group);
 
+	mutex_lock(&devfreq_registry_lock);
+	devfreq_data[data->devfreq_type] = NULL;
+	mutex_unlock(&devfreq_registry_lock);
+	/* Drain voltage sync users that already acquired the device. */
+	mutex_lock(&data->lock);
+	mutex_unlock(&data->lock);
 	unregister_pm_notifier(&data->pm_notifier);
+	if (data->use_tmu)
+		exynos_tmu_remove_notifier(&data->tmu_notifier);
 	unregister_reboot_notifier(&data->reboot_notifier);
 	devfreq_unregister_opp_notifier(data->dev, data->devfreq);
 
@@ -2444,6 +2457,7 @@ static int exynos_devfreq_remove(struct platform_device *pdev)
 	if (data->ops.exit)
 		data->ops.exit(data);
 
+	devfreq_remove_device(data->devfreq);
 	pm_qos_remove_request(&data->boot_pm_qos);
 	pm_qos_remove_request(&data->default_pm_qos_min);
 	if (data->pm_qos_class_max)
@@ -2453,7 +2467,6 @@ static int exynos_devfreq_remove(struct platform_device *pdev)
 	pm_qos_remove_request(&data->debug_pm_qos_max);
 #endif
 	pm_qos_remove_request(&data->sys_pm_qos_min);
-	devfreq_remove_device(data->devfreq);
 #ifdef CONFIG_EXYNOS_DVFS_MANAGER
 	for (nr_constraint = 0; nr_constraint < MAX_NR_CONSTRAINT; nr_constraint++) {
 		if (data->constraint[nr_constraint])
@@ -2466,6 +2479,8 @@ static int exynos_devfreq_remove(struct platform_device *pdev)
 			regulator_put(data->vdd);
 	}
 	platform_set_drvdata(pdev, NULL);
+	for (i = 0; i < data->max_state; i++)
+		dev_pm_opp_remove(data->dev, data->opp_list[i].freq);
 	kfree(data->devfreq_profile.freq_table);
 	if (data->use_get_dev) {
 		kfree(data->um_data.pa_base);
@@ -2474,6 +2489,8 @@ static int exynos_devfreq_remove(struct platform_device *pdev)
 		kfree(data->um_data.mask_a);
 		kfree(data->um_data.channel);
 	}
+	if (!IS_ERR(data->simple_interactive_data.delay_time))
+		kfree(data->simple_interactive_data.delay_time);
 	mutex_destroy(&data->regulator_lock);
 	mutex_destroy(&data->lock);
 	kfree(data);

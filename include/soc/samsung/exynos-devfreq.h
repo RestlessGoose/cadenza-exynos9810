@@ -253,7 +253,6 @@ int exynos_devfreq_sync_voltage(enum exynos_devfreq_type type, bool turn_on);
 #if defined(CONFIG_EXYNOS_DVFS_MANAGER)
 enum exynos_dm_type exynos_devfreq_get_dm_type(enum exynos_devfreq_type devfreq_type);
 enum exynos_devfreq_type exynos_devfreq_get_devfreq_type(enum exynos_dm_type dm_type);
-struct device *find_exynos_devfreq_device(enum exynos_dm_type dm_type);
 int find_exynos_devfreq_dm_type(struct device *dev, enum exynos_dm_type *dm_type);
 #endif
 #else

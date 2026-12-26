@@ -195,6 +195,7 @@ struct devfreq {
 	unsigned int *trans_table;
 	unsigned long *time_in_state;
 	unsigned long last_stat_updated;
+	u64 last_transition;	/* applied change, in jiffies, under stats_lock */
 
 	struct srcu_notifier_head transition_notifier_list;
 
@@ -369,9 +370,16 @@ struct devfreq_simple_interactive_data {
 	int *delay_time;
 	int ndelay_time;
 	unsigned long prev_freq;
-	u64 changed_time;
+	/* df->lock owns policy and admission. IRQ only posts pending. */
+	bool running;
+	bool suspended;
+	wait_queue_head_t wait;
+	atomic_t pending;
 	struct timer_list freq_timer;
+#ifdef CONFIG_EXYNOS_WD_DVFS
+	struct timer_list sample_timer;
 	struct timer_list freq_slack_timer;
+#endif
 	struct task_struct *change_freq_task;
 	int pm_qos_class;
 	int pm_qos_class_max;

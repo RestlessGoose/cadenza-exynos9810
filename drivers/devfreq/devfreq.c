@@ -176,6 +176,8 @@ int devfreq_update_status(struct devfreq *devfreq, unsigned long freq)
 	mutex_lock(&devfreq->stats_lock);
 	if (devfreq->profile->freq_table)
 		ret = devfreq_account_locked(devfreq, freq);
+	if (freq != devfreq->previous_freq)
+		devfreq->last_transition = get_jiffies_64();
 	WRITE_ONCE(devfreq->previous_freq, freq);
 	mutex_unlock(&devfreq->stats_lock);
 
@@ -579,22 +581,16 @@ static void _remove_devfreq(struct devfreq *devfreq)
 	if (devfreq->profile->exit)
 		devfreq->profile->exit(devfreq->dev.parent);
 
-	mutex_destroy(&devfreq->stats_lock);
-	mutex_destroy(&devfreq->lock);
-	kfree(devfreq);
+	srcu_cleanup_notifier_head(&devfreq->transition_notifier_list);
 }
 
-/**
- * devfreq_dev_release() - Callback for struct device to release the device.
- * @dev:	the devfreq device
- *
- * This calls _remove_devfreq() if _remove_devfreq() is not called.
- */
 static void devfreq_dev_release(struct device *dev)
 {
 	struct devfreq *devfreq = to_devfreq(dev);
 
-	_remove_devfreq(devfreq);
+	mutex_destroy(&devfreq->stats_lock);
+	mutex_destroy(&devfreq->lock);
+	kfree(devfreq);
 }
 
 /**
@@ -659,12 +655,10 @@ struct devfreq *devfreq_add_device(struct device *dev,
 		mutex_lock(&devfreq->lock);
 	}
 
-	dev_set_name(&devfreq->dev, "%s", dev_name(dev));
-	err = device_register(&devfreq->dev);
-	if (err) {
-		mutex_unlock(&devfreq->lock);
-		goto err_dev;
-	}
+	device_initialize(&devfreq->dev);
+	err = dev_set_name(&devfreq->dev, "%s", dev_name(dev));
+	if (err)
+		goto err_locked;
 
 	devfreq->trans_table =	devm_kzalloc(&devfreq->dev, sizeof(unsigned int) *
 						devfreq->profile->max_state *
@@ -673,7 +667,12 @@ struct devfreq *devfreq_add_device(struct device *dev,
 	devfreq->time_in_state = devm_kzalloc(&devfreq->dev, sizeof(unsigned long) *
 						devfreq->profile->max_state,
 						GFP_KERNEL);
+	if (!devfreq->trans_table || !devfreq->time_in_state) {
+		err = -ENOMEM;
+		goto err_locked;
+	}
 	devfreq->last_stat_updated = jiffies;
+	devfreq->last_transition = get_jiffies_64();
 
 	srcu_init_notifier_head(&devfreq->transition_notifier_list);
 
@@ -711,7 +710,13 @@ struct devfreq *devfreq_add_device(struct device *dev,
 	}
 	mutex_unlock(&devfreq_list_lock);
 
-	return devfreq;
+	/* Publish sysfs only once all callback targets are live. */
+	err = device_add(&devfreq->dev);
+	if (!err)
+		return devfreq;
+
+	devfreq->governor->event_handler(devfreq, DEVFREQ_GOV_STOP, NULL);
+	mutex_lock(&devfreq_list_lock);
 err_init:
 	list_del(&devfreq->node);
 	mutex_unlock(&devfreq_list_lock);
@@ -720,10 +725,12 @@ err_init:
 err_dm_scaler:
 err_dm_type:
 #endif
-	device_unregister(&devfreq->dev);
-err_dev:
-	if (devfreq)
-		kfree(devfreq);
+	srcu_cleanup_notifier_head(&devfreq->transition_notifier_list);
+	goto put_dev;
+err_locked:
+	mutex_unlock(&devfreq->lock);
+put_dev:
+	put_device(&devfreq->dev);
 err_out:
 	return ERR_PTR(err);
 }
@@ -751,7 +758,9 @@ int devfreq_remove_device(struct devfreq *devfreq)
 
 	unregister_exynos_dm_freq_scaler(dm_type);
 #endif
-	device_unregister(&devfreq->dev);
+	device_del(&devfreq->dev);
+	_remove_devfreq(devfreq);
+	put_device(&devfreq->dev);
 
 	return 0;
 }
