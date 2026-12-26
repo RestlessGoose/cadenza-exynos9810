@@ -1651,7 +1651,14 @@ static int exynos_devfreq_target(struct device *dev, unsigned long *target_freq,
 	mutex_lock(&data->lock);
 
 	rcu_read_lock();
+	/* DM has selected an available OPP. Never silently substitute a
+	 * different row if availability changes between PRE and the write.
+	 */
+#ifdef CONFIG_EXYNOS_DVFS_MANAGER
+	target_opp = dev_pm_opp_find_freq_exact(dev, *target_freq, true);
+#else
 	target_opp = devfreq_recommended_opp(dev, target_freq, flags);
+#endif
 	if (IS_ERR(target_opp)) {
 		rcu_read_unlock();
 		dev_err(dev, "not found valid OPP table\n");
@@ -1675,6 +1682,10 @@ static int exynos_devfreq_target(struct device *dev, unsigned long *target_freq,
 
 	if (data->old_freq == data->new_freq)
 		goto out;
+	if (!data->ops.set_freq) {
+		ret = -EOPNOTSUPP;
+		goto out;
+	}
 
 	dev_dbg(dev, "LV_%d, %uKhz, %uuV ======> LV_%d, %uKhz, %uuV\n",
 		data->old_idx, data->old_freq, data->old_volt,
@@ -2167,8 +2178,6 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 		goto err_devfreq;
 	}
 
-	data->devfreq->min_freq = data->min_freq;
-	data->devfreq->max_freq = data->max_freq;
 
 	pm_qos_add_request(&data->sys_pm_qos_min, (int)data->pm_qos_class, data->min_freq);
 #ifdef CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG
@@ -2266,7 +2275,11 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	mutex_lock(&devfreq_registry_lock);
 	devfreq_data[data->devfreq_type] = data;
 	mutex_unlock(&devfreq_registry_lock);
+	mutex_lock(&data->devfreq->lock);
+	WRITE_ONCE(data->devfreq->min_freq, data->min_freq);
+	WRITE_ONCE(data->devfreq->max_freq, data->max_freq);
 	smp_store_release(&data->devfreq_disabled, false);
+	mutex_unlock(&data->devfreq->lock);
 
 	/* set booting frequency during booting time */
 	pm_qos_update_request_timeout(&data->boot_pm_qos, data->boot_freq,

@@ -19,7 +19,17 @@
 #include <linux/kthread.h>
 #include <linux/pm_opp.h>
 
+#ifdef CONFIG_EXYNOS_DVFS_MANAGER
+#include <soc/samsung/exynos-dm.h>
+#endif
+
 #include "governor.h"
+
+static void interactive_post(struct devfreq_simple_interactive_data *data)
+{
+	atomic_set(&data->pending, 1);
+	wake_up(&data->wait);
+}
 
 static int devfreq_simple_interactive_notifier(struct notifier_block *nb, unsigned long val,
 						void *v)
@@ -27,6 +37,13 @@ static int devfreq_simple_interactive_notifier(struct notifier_block *nb, unsign
 	struct devfreq *df = container_of(nb, struct devfreq_notifier_block, nb)->df;
 	struct devfreq_simple_interactive_data *data = df->data;
 
+#ifdef CONFIG_EXYNOS_DVFS_MANAGER
+	/* Never recurse into the policy lock from a transition observer. */
+	if (exynos_dm_in_devfreq_scaler()) {
+		interactive_post(data);
+		return NOTIFY_OK;
+	}
+#endif
 	/* Keep new floors and thermal ceilings synchronous. */
 	mutex_lock(&df->lock);
 	if (data->running && !data->suspend_depth)
@@ -262,8 +279,7 @@ static void simple_interactive_timer(unsigned long arg)
 {
 	struct devfreq_simple_interactive_data *data = (void *)arg;
 
-	atomic_set(&data->pending, 1);
-	wake_up(&data->wait);
+	interactive_post(data);
 }
 
 #ifdef CONFIG_EXYNOS_WD_DVFS

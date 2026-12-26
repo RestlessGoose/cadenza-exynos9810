@@ -211,44 +211,6 @@ static struct devfreq_governor *find_devfreq_governor(const char *name)
 	return ERR_PTR(-ENODEV);
 }
 
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER)
-static int devfreq_frequency_scaler(struct devfreq *devfreq,
-				u32 *target_freq, unsigned int relation)
-{
-	unsigned long freq = *target_freq;
-	u32 flags = 0;
-	int err;
-
-	/*
-	 * Adjust the freuqency with user freq and QoS.
-	 *
-	 * List from the highest proiority
-	 * max_freq (probably called by thermal when it's too hot)
-	 * min_freq
-	 */
-
-	if (devfreq->min_freq && freq < devfreq->min_freq) {
-		freq = devfreq->min_freq;
-		flags &= ~DEVFREQ_FLAG_LEAST_UPPER_BOUND; /* Use GLB */
-	}
-	if (devfreq->max_freq && freq > devfreq->max_freq) {
-		freq = devfreq->max_freq;
-		flags |= DEVFREQ_FLAG_LEAST_UPPER_BOUND; /* Use LUB */
-	}
-
-	err = devfreq->profile->target(devfreq->dev.parent, &freq, flags);
-	if (err)
-		return err;
-
-	if (devfreq_update_status(devfreq, freq))
-		dev_err(&devfreq->dev, "Couldn't update frequency transition information.\n");
-
-	*target_freq = freq;
-	return 0;
-}
-#endif
-
-#if !defined(CONFIG_EXYNOS_DVFS_MANAGER)
 static int devfreq_notify_transition(struct devfreq *devfreq,
 		struct devfreq_freqs *freqs, unsigned int state)
 {
@@ -271,9 +233,52 @@ static int devfreq_notify_transition(struct devfreq *devfreq,
 
 	return 0;
 }
-#endif
 
-/* Load monitoring helper functions for governors use */
+#ifdef CONFIG_EXYNOS_DVFS_MANAGER
+/* DM holds its mutex. A dependency need not own its governor's lock.
+ * Never acquire a policy lock here or call back into DM from a listener.
+ */
+static int devfreq_frequency_scaler(struct devfreq *df, u32 *target, u32 ceiling)
+{
+	struct devfreq_freqs change = {
+		.old = READ_ONCE(df->previous_freq),
+		.constrained = *target,
+	};
+	unsigned long cap = READ_ONCE(df->max_freq);
+	unsigned long freq = max_t(unsigned long, *target, READ_ONCE(df->min_freq));
+	struct dev_pm_opp *opp;
+	int ret;
+
+	cap = cap ? min_t(unsigned long, cap, ceiling) : ceiling;
+	/* An upward rounding step must never cross this domain's ceiling. */
+	rcu_read_lock();
+	opp = dev_pm_opp_find_freq_ceil(df->dev.parent, &freq);
+	if (opp == ERR_PTR(-ERANGE) || (!IS_ERR(opp) && freq > cap)) {
+		freq = cap;
+		opp = dev_pm_opp_find_freq_floor(df->dev.parent, &freq);
+	}
+	rcu_read_unlock();
+	if (IS_ERR(opp))
+		return PTR_ERR(opp);
+	if (freq == change.old) {
+		*target = freq;
+		return 0;
+	}
+
+	change.new = freq;
+	devfreq_notify_transition(df, &change, DEVFREQ_PRECHANGE);
+	ret = df->profile->target(df->dev.parent, &freq, DEVFREQ_FLAG_LEAST_UPPER_BOUND);
+	if (!ret) {
+		if (devfreq_update_status(df, freq))
+			dev_err(&df->dev, "frequency accounting failed\n");
+		*target = freq;
+	}
+	change.status = ret;
+	change.new = ret ? change.old : freq;
+	devfreq_notify_transition(df, &change, DEVFREQ_POSTCHANGE);
+	return ret;
+}
+#endif
 
 /**
  * update_devfreq() - Reevaluate the device and configure frequency.
@@ -289,7 +294,7 @@ int update_devfreq(struct devfreq *devfreq)
 #ifndef CONFIG_EXYNOS_DVFS_MANAGER
 	u32 flags = 0;
 	unsigned long cur_freq;
-	struct devfreq_freqs freqs;
+	struct devfreq_freqs freqs = { };
 #else
 #if IS_ENABLED(CONFIG_DEVFREQ_GOV_SIMPLE_INTERACTIVE)
 	struct devfreq_simple_interactive_data *gov_data = devfreq->data;
@@ -306,6 +311,10 @@ int update_devfreq(struct devfreq *devfreq)
 	if (!devfreq->governor)
 		return -EINVAL;
 
+#ifdef CONFIG_EXYNOS_DVFS_MANAGER
+	if (exynos_dm_in_devfreq_scaler())
+		return -EDEADLK;
+#endif
 	/* Reevaluate the proper frequency */
 	err = devfreq->governor->get_target_freq(devfreq, &freq);
 	if (err)
@@ -314,19 +323,23 @@ int update_devfreq(struct devfreq *devfreq)
 #if defined(CONFIG_EXYNOS_DVFS_MANAGER)
 	err = find_exynos_devfreq_dm_type(devfreq->dev.parent, &dm_type);
 	if (err)
-		return -EINVAL;
+		return err;
 
+	/* Exynos publishes its qualified bounds after devfreq_add_device. */
+	if (!devfreq->max_freq)
+		return -EAGAIN;
+	WRITE_ONCE(devfreq->requested_freq, freq);
 	pm_qos_max = devfreq->max_freq;
-
 #if IS_ENABLED(CONFIG_DEVFREQ_GOV_SIMPLE_INTERACTIVE)
 	if (!strcmp(devfreq->governor->name, "interactive") && gov_data->pm_qos_class_max)
-		pm_qos_max = (unsigned long)pm_qos_request(gov_data->pm_qos_class_max);
+		pm_qos_max = min_t(unsigned long, pm_qos_max,
+				   pm_qos_request(gov_data->pm_qos_class_max));
 #endif
-	if (devfreq->str_freq)
-		policy_update_with_DM_CALL(dm_type, devfreq->str_freq,
-					 devfreq->str_freq, &freq);
-	else
-		policy_update_with_DM_CALL(dm_type, freq, pm_qos_max, &freq);
+	if (devfreq->str_freq) {
+		pm_qos_max = min(pm_qos_max, devfreq->str_freq);
+		freq = pm_qos_max;
+	}
+	err = policy_update_with_DM_CALL(dm_type, freq, pm_qos_max, &freq);
 #else
 	/*
 	 * Adjust the frequency with user freq and QoS.
@@ -351,11 +364,13 @@ int update_devfreq(struct devfreq *devfreq)
 		cur_freq = devfreq->previous_freq;
 
 	freqs.old = cur_freq;
+	freqs.constrained = freq;
 	freqs.new = freq;
 	devfreq_notify_transition(devfreq, &freqs, DEVFREQ_PRECHANGE);
 
 	err = devfreq->profile->target(devfreq->dev.parent, &freq, flags);
 	if (err) {
+		freqs.status = err;
 		freqs.new = cur_freq;
 		devfreq_notify_transition(devfreq, &freqs, DEVFREQ_POSTCHANGE);
 		return err;
@@ -577,11 +592,6 @@ static void _remove_devfreq(struct devfreq *devfreq)
 	if (devfreq->governor)
 		devfreq->governor->event_handler(devfreq,
 						 DEVFREQ_GOV_STOP, NULL);
-
-	if (devfreq->profile->exit)
-		devfreq->profile->exit(devfreq->dev.parent);
-
-	srcu_cleanup_notifier_head(&devfreq->transition_notifier_list);
 }
 
 static void devfreq_dev_release(struct device *dev)
@@ -644,6 +654,7 @@ struct devfreq *devfreq_add_device(struct device *dev,
 	INIT_LIST_HEAD(&devfreq->node);
 	devfreq->profile = profile;
 	strncpy(devfreq->governor_name, governor_name, DEVFREQ_NAME_LEN);
+	devfreq->requested_freq = profile->initial_freq;
 	devfreq->previous_freq = profile->initial_freq;
 	devfreq->last_status.current_frequency = profile->initial_freq;
 	devfreq->data = data;
@@ -755,11 +766,15 @@ int devfreq_remove_device(struct devfreq *devfreq)
 	err = find_exynos_devfreq_dm_type(devfreq->dev.parent, &dm_type);
 	if (err)
 		return err;
-
-	unregister_exynos_dm_freq_scaler(dm_type);
 #endif
 	device_del(&devfreq->dev);
 	_remove_devfreq(devfreq);
+#ifdef CONFIG_EXYNOS_DVFS_MANAGER
+	unregister_exynos_dm_freq_scaler(dm_type);
+#endif
+	if (devfreq->profile->exit)
+		devfreq->profile->exit(devfreq->dev.parent);
+	srcu_cleanup_notifier_head(&devfreq->transition_notifier_list);
 	put_device(&devfreq->dev);
 
 	return 0;
@@ -1159,6 +1174,16 @@ static ssize_t target_freq_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(target_freq);
 
+#ifdef CONFIG_EXYNOS_DVFS_MANAGER
+/* Keep target_freq's historical last-successful-rate ABI. */
+static ssize_t requested_freq_show(struct device *dev,
+				   struct device_attribute *attr, char *buf)
+{
+	return sprintf(buf, "%lu\n", READ_ONCE(to_devfreq(dev)->requested_freq));
+}
+static DEVICE_ATTR_RO(requested_freq);
+#endif
+
 static ssize_t polling_interval_show(struct device *dev,
 				     struct device_attribute *attr, char *buf)
 {
@@ -1315,6 +1340,9 @@ static struct attribute *devfreq_attrs[] = {
 	&dev_attr_cur_freq.attr,
 	&dev_attr_available_frequencies.attr,
 	&dev_attr_target_freq.attr,
+#ifdef CONFIG_EXYNOS_DVFS_MANAGER
+	&dev_attr_requested_freq.attr,
+#endif
 	&dev_attr_polling_interval.attr,
 	&dev_attr_min_freq.attr,
 	&dev_attr_max_freq.attr,

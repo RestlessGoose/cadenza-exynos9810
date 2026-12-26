@@ -34,6 +34,14 @@ static void get_target_freq(struct exynos_dm_data *dm_data, u32 *target_freq);
 
 #define DM_EMPTY	0xFF
 static struct exynos_dm_device *exynos_dm;
+/* DM serializes all scalers, including synchronous transition observers. */
+static struct task_struct *devfreq_scaler_task;
+
+bool exynos_dm_in_devfreq_scaler(void)
+{
+	return READ_ONCE(devfreq_scaler_task) == current;
+}
+
 static enum exynos_dm_type min_order[DM_TYPE_END + 1] = {DM_EMPTY, };
 static enum exynos_dm_type max_order[DM_TYPE_END + 1] = {DM_EMPTY, };
 
@@ -842,7 +850,7 @@ static int __DM_CALL(enum exynos_dm_type dm_type, unsigned long *target_freq)
 	ret = dm_data_updater(dm_type);
 	if (ret) {
 		pr_err("Failed to update DM DATA!\n");
-		return -EAGAIN;
+		return ret;
 	}
 
 	dm->target_freq = (u32)(*target_freq);
@@ -853,8 +861,6 @@ static int __DM_CALL(enum exynos_dm_type dm_type, unsigned long *target_freq)
 		dm->target_freq = dm->max_freq;
 		relation = EXYNOS_DM_RELATION_H;
 	}
-
-	*target_freq = dm->target_freq;
 
 	/* Constratin checker should be called to decide target frequency */
 	constraint_data_updater(dm_type, 1);
@@ -868,6 +874,10 @@ static int __DM_CALL(enum exynos_dm_type dm_type, unsigned long *target_freq)
 		ret = scaling_callback(UP, relation);
 	else if (dm->min_freq < old_min_freq)
 		ret = scaling_callback(DOWN, relation);
+
+	/* Never return a planned row as the result of a failed transaction. */
+	if (!ret)
+		*target_freq = dm->df_scaler ? dm->cur_freq : dm->target_freq;
 
 	/* Clear the order even when a scaler rejected its target. */
 	max_flag = false;
@@ -938,6 +948,8 @@ int policy_update_call_to_DM(enum exynos_dm_type dm_type, u32 min_freq, u32 max_
 {
 	int ret = 0;
 
+	if (exynos_dm_in_devfreq_scaler())
+		return -EDEADLK;
 	mutex_lock(&exynos_dm->lock);
 	ret = __policy_update_call_to_DM(dm_type, min_freq, max_freq);
 	mutex_unlock(&exynos_dm->lock);
@@ -949,6 +961,8 @@ int DM_CALL(enum exynos_dm_type dm_type, unsigned long *target_freq)
 {
 	int ret = 0;
 
+	if (exynos_dm_in_devfreq_scaler())
+		return -EDEADLK;
 	mutex_lock(&exynos_dm->lock);
 	ret = __DM_CALL(dm_type, target_freq);
 	mutex_unlock(&exynos_dm->lock);
@@ -960,9 +974,12 @@ int policy_update_with_DM_CALL(enum exynos_dm_type dm_type, u32 min_freq, u32 ma
 {
 	int ret = 0;
 
+	if (exynos_dm_in_devfreq_scaler())
+		return -EDEADLK;
 	mutex_lock(&exynos_dm->lock);
-	__policy_update_call_to_DM(dm_type, min_freq, max_freq);
-	ret = __DM_CALL(dm_type, target_freq);
+	ret = __policy_update_call_to_DM(dm_type, min_freq, max_freq);
+	if (!ret)
+		ret = __DM_CALL(dm_type, target_freq);
 	mutex_unlock(&exynos_dm->lock);
 
 	return ret;
@@ -1061,7 +1078,9 @@ static int scale_dm_order(const enum exynos_dm_type *order, bool reverse,
 		if (dm->df_scaler) {
 			u32 applied = dm->target_freq;
 
-			ret = dm->df_scaler(dm->df, &applied, relation);
+			WRITE_ONCE(devfreq_scaler_task, current);
+			ret = dm->df_scaler(dm->df, &applied, dm->max_freq);
+			WRITE_ONCE(devfreq_scaler_task, NULL);
 			if (ret)
 				return ret;
 			dm->cur_freq = applied;

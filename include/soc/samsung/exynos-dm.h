@@ -100,7 +100,7 @@ enum exynos_dm_acpm_policy_state {
 
 struct devfreq;
 typedef int (*exynos_devfreq_scaler_t)(struct devfreq *df, u32 *freq,
-				       unsigned int relation);
+				       u32 ceiling);
 
 struct exynos_dm_data {
 	struct devfreq *df;
@@ -154,6 +154,7 @@ int unregister_exynos_dm_constraint_table(enum exynos_dm_type dm_type,
 				struct exynos_dm_constraint *constraint);
 int register_exynos_dm_freq_scaler(enum exynos_dm_type dm_type,
 			int (*scaler_func)(enum exynos_dm_type dm_type, u32 target_freq, unsigned int relation));
+bool exynos_dm_in_devfreq_scaler(void);
 int register_exynos_dm_devfreq_scaler(enum exynos_dm_type type,
 		struct devfreq *df, exynos_devfreq_scaler_t scaler);
 int unregister_exynos_dm_freq_scaler(enum exynos_dm_type dm_type);

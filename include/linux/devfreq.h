@@ -179,6 +179,7 @@ struct devfreq {
 	struct notifier_block nb;
 	struct delayed_work work;
 
+	unsigned long requested_freq;	/* governor output under lock */
 	unsigned long previous_freq;
 	struct devfreq_dev_status last_status;
 
@@ -205,6 +206,11 @@ struct devfreq {
 struct devfreq_freqs {
 	unsigned long old;
 	unsigned long new;
+	/* DM observers run under the DM mutex. Queue any follow-up work.
+	 * PRE carries the selected OPP, POST the last successful frequency.
+	 */
+	unsigned long constrained;
+	int status;
 };
 
 #if defined(CONFIG_PM_DEVFREQ)
