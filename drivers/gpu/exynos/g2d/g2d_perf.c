@@ -160,8 +160,8 @@ static void g2d_set_qos_frequency(struct g2d_context *g2d_ctx,
 {
 	struct g2d_device *g2d_dev = g2d_ctx->g2d_dev;
 	struct g2d_performance_frame_data *frame;
-	u32 cur_rbw, rbw;
-	u32 cur_wbw, wbw;
+	u64 cur_rbw, rbw;
+	u64 cur_wbw, wbw;
 	int i;
 
 	cur_rbw = 0;
@@ -225,9 +225,10 @@ static void g2d_set_qos_frequency(struct g2d_context *g2d_ctx,
 	if ((rbw != cur_rbw) || (wbw != cur_wbw)) {
 		struct bts_bw bw;
 
-		bw.peak = ((rbw + wbw) / 1000) * BTS_PEAK_FPS_RATIO / 2;
-		bw.write = wbw;
-		bw.read = rbw;
+		bw.peak = min_t(u64, ((rbw + wbw) / 1000) *
+				BTS_PEAK_FPS_RATIO / 2, UINT_MAX);
+		bw.write = min_t(u64, wbw, UINT_MAX);
+		bw.read = min_t(u64, rbw, UINT_MAX);
 		bts_update_bw(BTS_BW_G2D, bw);
 	}
 }
