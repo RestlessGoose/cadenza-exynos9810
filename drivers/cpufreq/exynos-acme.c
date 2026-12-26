@@ -1285,7 +1285,7 @@ static int init_constraint_table_ect(struct exynos_cpufreq_domain *domain,
 					struct exynos_cpufreq_dm *dm,
 					struct device_node *dn)
 {
-	void *block;
+	struct ect_minlock_header *block;
 	struct ect_minlock_domain *ect_domain;
 	const char *ect_name;
 	unsigned int index, c_index;
@@ -1301,11 +1301,16 @@ static int init_constraint_table_ect(struct exynos_cpufreq_domain *domain,
 		return ret;
 
 	block = ect_get_block(BLOCK_MINLOCK);
-	if (!block)
+	if (!block || block->num_of_domain <= 0 || !block->domain_list)
 		return -ENODEV;
 
 	ect_domain = ect_minlock_get_domain(block, (char *)ect_name);
-	if (!ect_domain || !ect_domain->num_of_level)
+	/* Note9 ECT can omit CL0 skew while DT still describes it. */
+	if (!ect_domain && domain->dm_type == DM_CPU_CL0 &&
+	    dm->c.constraint_type == CONSTRAINT_MIN &&
+	    !strcmp(dn->name, "mif-skew") && !strcmp(ect_name, "dvfs_cpucl0"))
+		return -ENOENT;
+	if (!ect_domain || ect_domain->num_of_level <= 0 || !ect_domain->level)
 		return -ENODEV;
 
 	for (index = 0; index < domain->table_size; index++) {
@@ -1419,10 +1424,13 @@ static int init_dm(struct exynos_cpufreq_domain *domain,
 
 		dm->c.guidance = of_property_read_bool(child, "guidance");
 		dm->c.optional = !dm->c.guidance && !strcmp(child->name, "mif-perf");
-		if (dm->c.guidance)
+		if (dm->c.guidance) {
 			ret = init_constraint_table_ect(domain, dm, child);
-		else
+			if (ret == -ENOENT)
+				goto next_constraint;
+		} else {
 			ret = init_constraint_table_dt(domain, dm, child);
+		}
 		if (ret)
 			goto fail;
 
@@ -1431,6 +1439,7 @@ static int init_dm(struct exynos_cpufreq_domain *domain,
 		ret = register_exynos_dm_constraint_table(domain->dm_type, &dm->c);
 		if (ret)
 			goto fail;
+next_constraint:
 		dm = list_next_entry(dm, list);
 	}
 	ret = register_exynos_dm_freq_scaler(domain->dm_type, &dm_cpu_ops, domain);
