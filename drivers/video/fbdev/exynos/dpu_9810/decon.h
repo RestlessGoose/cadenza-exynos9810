@@ -647,14 +647,18 @@ struct decon_win_config_data_old {
 };
 #endif
 
-#ifdef CONFIG_SUPPORT_DSU
+struct decon_win_config_extra {
+	int remained_frames;
+	u32 reserved[7];
+};
+
+/* Samsung Android 13 ABI without the Note9 DSU slot. */
 struct decon_win_config_data_nodsu {
 	int	retire_fence;
 	int	fd_odma;
 	struct decon_win_config config[MAX_DECON_WIN + 1];
 	struct decon_win_config_extra extra;
 };
-#endif
 
 struct decon_win_config_data {
 	int	retire_fence;
@@ -666,15 +670,10 @@ struct decon_win_config_data {
 #endif
 };
 
-/* Samsung Android 13 ABI without the Note9 DSU slot. */
-struct decon_win_config_data_android13 {
-	int	retire_fence;
-	int	fd_odma;
-	struct decon_win_config config[MAX_DECON_WIN + 1];
-	struct {
-		int remained_frames;
-		u32 reserved[7];
-	} extra;
+/* Keep the original WIN_CONFIG and DPU_DUMP payload sizes intact. */
+struct decon_win_config_data_ext {
+	struct decon_win_config_data frame;
+	struct decon_win_config_extra extra;
 };
 
 enum hwc_ver {
@@ -1685,15 +1684,14 @@ void decon_reg_set_dsu(u32 id, enum decon_dsi_mode dsi_mode, struct decon_param 
 #ifdef CONFIG_SUPPORT_DSU
 #define S3CFB_WIN_CONFIG_OLD		_IOW('F', 209, \
 						struct decon_win_config_data_old)
+#define S3CFB_WIN_CONFIG_DSU_EXT	_IOW('F', 209, \
+						struct decon_win_config_data_ext)
 #endif
-#ifdef CONFIG_SUPPORT_DSU
 #define S3CFB_WIN_CONFIG_NODSU		_IOW('F', 209, \
 						struct decon_win_config_data_nodsu)
-#endif
 #define S3CFB_WIN_CONFIG		_IOW('F', 209, \
 						struct decon_win_config_data)
-#define S3CFB_WIN_CONFIG_ANDROID13 \
-	_IOW('F', 209, struct decon_win_config_data_android13)
+#define S3CFB_WIN_CONFIG_ANDROID13	S3CFB_WIN_CONFIG_NODSU
 /* Samsung SM-N975F dpu20 color enumeration ABI. */
 struct decon_color_mode_info {
 	int index;

@@ -2674,8 +2674,6 @@ static int decon_set_win_config(struct decon_device *decon,
 		fd_install(win_data->retire_fence, sync_file->file);
 
 	mutex_unlock(&decon->lock);
-	if (!result)
-		decon_systrace(decon, 'C', "decon_win_config", 0);
 
 	decon_dbg("%s -\n", __func__);
 
@@ -2762,11 +2760,12 @@ static bool decon_frame_fits(const struct decon_frame *frame, u32 w, u32 h)
 }
 
 static int decon_translate_android13(struct decon_device *decon,
-		const struct decon_win_config_data_android13 *request,
+		const struct decon_win_config_data *request,
 		struct decon_win_config_data *win_data)
 {
 	const struct decon_win_config *update =
 		&request->config[DECON_WIN_UPDATE_IDX];
+	u32 width = 0, height = 0;
 	int i;
 
 	if (decon->dt.max_win > MAX_DECON_WIN)
@@ -2818,12 +2817,30 @@ static int decon_translate_android13(struct decon_device *decon,
 		target->rel_fence = -1;
 	}
 
+#ifdef CONFIG_SUPPORT_DSU
+	/* The normalized legacy request has a zeroed DSU slot. */
+	if (decon->dt.out_type == DECON_OUT_DSI) {
+		const struct decon_win_config *dsu = update + 1;
+
+		if (dsu->mode != DSU_MODE_NONE) {
+			win_data->config[DECON_WIN_UPDATE_IDX + 1] = *dsu;
+			if (dsu->mode != decon->dsu.mode) {
+				width = dsu->right;
+				height = dsu->bottom;
+			}
+		}
+	}
+#endif
+
 	switch (update->state) {
 	case DECON_WIN_STATE_DISABLED:
 		break;
 	case DECON_WIN_STATE_UPDATE:
-		if (!decon_frame_fits(&update->dst, decon->lcd_info->xres,
-				     decon->lcd_info->yres))
+		if (!width && !height && decon->lcd_info) {
+			width = decon->lcd_info->xres;
+			height = decon->lcd_info->yres;
+		}
+		if (!decon_frame_fits(&update->dst, width, height))
 			return -EINVAL;
 		win_data->config[DECON_WIN_UPDATE_IDX].state =
 			DECON_WIN_STATE_UPDATE;
@@ -2863,27 +2880,42 @@ static void decon_finish_android13_fences(
 	}
 }
 
-static int decon_ioctl_win_config_android13(struct decon_device *decon,
-		void __user *arg, struct decon_win_config_data *win_data)
+static int decon_ioctl_win_config_ext(struct decon_device *decon,
+		unsigned int cmd, void __user *arg,
+		struct decon_win_config_data *win_data)
 {
-	struct decon_win_config_data_android13 *request;
+	struct decon_win_config_data_ext *request;
 	struct decon_android13_result result = { .remained_frames = -1 };
+	size_t prefix = _IOC_SIZE(cmd) - sizeof(request->extra);
 	int i, ret;
 
 	BUILD_BUG_ON(sizeof(struct decon_win_config) != 200);
-	BUILD_BUG_ON(offsetof(struct decon_win_config_data_android13, extra)
+	BUILD_BUG_ON(offsetof(struct decon_win_config_data_nodsu, extra)
 		     != 1408);
-	BUILD_BUG_ON(S3CFB_WIN_CONFIG_ANDROID13 != 0x45a046d1);
+	BUILD_BUG_ON(S3CFB_WIN_CONFIG_NODSU != 0x45a046d1);
 #ifdef CONFIG_SUPPORT_DSU
+	BUILD_BUG_ON(offsetof(struct decon_win_config_data_ext, extra)
+		     != 1608);
+	BUILD_BUG_ON(S3CFB_WIN_CONFIG_DSU_EXT != 0x466846d1);
 	BUILD_BUG_ON(S3CFB_WIN_CONFIG != 0x464846d1);
 	BUILD_BUG_ON(S3CFB_WIN_CONFIG_OLD != 0x458046d1);
 #endif
 
-	request = memdup_user(arg, sizeof(*request));
-	if (IS_ERR(request))
-		return PTR_ERR(request);
+	/*
+	 * Only the two exact extended commands reach this helper. Keep the
+	 * trailer separate so its bytes can never become a DSU request.
+	 */
+	request = kzalloc(sizeof(*request), GFP_KERNEL);
+	if (!request)
+		return -ENOMEM;
+	if (copy_from_user(&request->frame, arg, prefix) ||
+	    copy_from_user(&request->extra, (u8 __user *)arg + prefix,
+			   sizeof(request->extra))) {
+		ret = -EFAULT;
+		goto out;
+	}
 
-	ret = decon_translate_android13(decon, request, win_data);
+	ret = decon_translate_android13(decon, &request->frame, win_data);
 	if (ret)
 		goto out;
 
@@ -2893,14 +2925,16 @@ static int decon_ioctl_win_config_android13(struct decon_device *decon,
 	decon_systrace(decon, 'C', "decon_win_config", 0);
 	if (!ret) {
 		/* Return outputs without copying back kernel DMA addresses. */
-		request->retire_fence = win_data->retire_fence;
+		request->frame.retire_fence = win_data->retire_fence;
 		for (i = 0; i < MAX_DECON_WIN; i++)
-			request->config[i].rel_fence =
+			request->frame.config[i].rel_fence =
 				win_data->config[i].rel_fence;
 		request->extra.remained_frames = result.remained_frames;
 		memset(request->extra.reserved, 0,
 		       sizeof(request->extra.reserved));
-		if (copy_to_user(arg, request, sizeof(*request)))
+		if (copy_to_user(arg, &request->frame, prefix) ||
+		    copy_to_user((u8 __user *)arg + prefix, &request->extra,
+				 sizeof(request->extra)))
 			ret = -EFAULT;
 	}
 
@@ -2983,10 +3017,12 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 		ret = decon_set_vsync_int(info, active);
 		break;
 
-	case S3CFB_WIN_CONFIG_ANDROID13:
-		ret = decon_ioctl_win_config_android13(decon,
-						     (void __user *)arg,
-						     &win_data);
+	case S3CFB_WIN_CONFIG_NODSU:
+#ifdef CONFIG_SUPPORT_DSU
+	case S3CFB_WIN_CONFIG_DSU_EXT:
+#endif
+		ret = decon_ioctl_win_config_ext(decon, cmd, (void __user *)arg,
+						 &win_data);
 		break;
 
 #ifdef CONFIG_SUPPORT_DSU
@@ -2995,7 +3031,6 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 #endif
 	case S3CFB_WIN_CONFIG:
 		DPU_EVENT_LOG(DPU_EVT_WIN_CONFIG, &decon->sd, ktime_set(0, 0));
-		decon_systrace(decon, 'C', "decon_win_config", 1);
 		if (copy_from_user(&win_data,
 				   (struct decon_win_config_data __user *)arg,
 				   _IOC_SIZE(cmd))) {
@@ -3004,7 +3039,9 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 			break;
 		}
 
+		decon_systrace(decon, 'C', "decon_win_config", 1);
 		ret = decon_set_win_config(decon, &win_data, NULL);
+		decon_systrace(decon, 'C', "decon_win_config", 0);
 		if (ret) {
 			decon_err("DECON:ERR:%s:failed to set win config\n", __func__);
 			break;
@@ -3022,46 +3059,6 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 			break;
 		}
 		break;
-#endif
-#ifdef CONFIG_SUPPORT_DSU
-	case S3CFB_WIN_CONFIG_NODSU: {
-		struct decon_win_config_data_nodsu __user *udata =
-			(struct decon_win_config_data_nodsu __user *)arg;
-
-		DPU_EVENT_LOG(DPU_EVT_WIN_CONFIG, &decon->sd, ktime_set(0, 0));
-		decon_systrace(decon, 'C', "decon_win_config", 1);
-		memset(&win_data, 0, sizeof(struct decon_win_config_data));
-		if (copy_from_user(&win_data, udata,
-				   offsetof(struct decon_win_config_data_nodsu, extra)) ||
-		    copy_from_user(&win_data.extra, &udata->extra,
-				   sizeof(struct decon_win_config_extra))) {
-			decon_err("DECON:ERR:%s:failed to copy nodsu win config data\n", __func__);
-			ret = -EFAULT;
-			break;
-		}
-
-		ret = decon_set_win_config(decon, &win_data);
-		if (ret) {
-			decon_err("DECON:ERR:%s:failed to set win config\n", __func__);
-			break;
-		}
-#if defined(CONFIG_DPU_2_0_RELEASE_FENCES)
-		if (copy_to_user(udata, &win_data,
-				 offsetof(struct decon_win_config_data_nodsu, extra)) ||
-		    copy_to_user(&udata->extra, &win_data.extra,
-				 sizeof(struct decon_win_config_extra))) {
-			ret = -EFAULT;
-			break;
-		}
-#else
-		if (copy_to_user(&udata->retire_fence,
-				 &win_data.retire_fence, sizeof(int))) {
-			ret = -EFAULT;
-			break;
-		}
-#endif
-		break;
-	}
 #endif
 	case S3CFB_GET_HDR_CAPABILITIES:
 		ret = decon_get_hdr_capa(decon, &hdr_capa);
