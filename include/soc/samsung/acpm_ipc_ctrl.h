@@ -1,6 +1,9 @@
 #ifndef __ACPM_IPC_CTRL_H__
 #define __ACPM_IPC_CTRL_H__
 
+/* RX callbacks run under the channel lock. Do not sleep, send IPC or
+ * modify callback registration here. Release drains an in-flight callback.
+ */
 typedef void (*ipc_callback)(unsigned int *cmd, unsigned int size);
 
 struct ipc_config {

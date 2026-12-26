@@ -303,29 +303,46 @@ unsigned int acpm_ipc_request_channel(struct device_node *np, ipc_callback handl
 
 unsigned int acpm_ipc_release_channel(struct device_node *np, unsigned int channel_id)
 {
-	struct acpm_ipc_ch *channel = &acpm_ipc->channel[channel_id];
-	struct list_head *cb_list = &channel->list;
+	struct acpm_ipc_ch *channel;
 	struct callback_info *cb;
+	int i;
 
-	list_for_each_entry(cb, cb_list, list) {
-		if (cb->client == np) {
-			spin_lock(&channel->ch_lock);
+	for (i = 0; i < acpm_ipc->num_channels; i++) {
+		channel = &acpm_ipc->channel[i];
+		if (channel->id != channel_id)
+			continue;
+		spin_lock(&channel->ch_lock);
+		list_for_each_entry(cb, &channel->list, list) {
+			if (cb->client != np)
+				continue;
 			list_del(&cb->list);
 			spin_unlock(&channel->ch_lock);
 			devm_kfree(acpm_ipc->dev, cb);
-			break;
+			return 0;
 		}
+		spin_unlock(&channel->ch_lock);
+		break;
 	}
-
 	return 0;
+}
+
+/* Callbacks must only copy the message and post work. Holding ch_lock
+ * through dispatch makes release synchronous for both buffer and queue.
+ */
+static void acpm_dispatch(struct acpm_ipc_ch *channel)
+{
+	struct callback_info *cb;
+
+	spin_lock(&channel->ch_lock);
+	list_for_each_entry(cb, &channel->list, list)
+		cb->ipc_callback(channel->cmd, channel->rx_ch.size);
+	spin_unlock(&channel->ch_lock);
 }
 
 static bool check_response(struct acpm_ipc_ch *channel, struct ipc_config *cfg)
 {
 	unsigned int front;
 	unsigned int rear;
-	struct list_head *cb_list = &channel->list;
-	struct callback_info *cb;
 	unsigned int data;
 	bool ret = true;
 	unsigned int i;
@@ -357,9 +374,7 @@ static bool check_response(struct acpm_ipc_ch *channel, struct ipc_config *cfg)
 						channel->rx_ch.base + channel->rx_ch.size * rear,
 						channel->rx_ch.size);
 
-			list_for_each_entry(cb, cb_list, list)
-				if (cb && cb->ipc_callback)
-					cb->ipc_callback(channel->cmd, channel->rx_ch.size);
+			acpm_dispatch(channel);
 
 			rear++;
 			rear = rear % channel->rx_ch.len;
@@ -389,17 +404,13 @@ static void dequeue_policy(struct acpm_ipc_ch *channel)
 {
 	unsigned int front;
 	unsigned int rear;
-	struct list_head *cb_list = &channel->list;
-	struct callback_info *cb;
 
 	spin_lock(&channel->rx_lock);
 
 	if (channel->type == TYPE_BUFFER) {
 		memcpy_align_4(channel->cmd, channel->rx_ch.base, channel->rx_ch.size);
 		spin_unlock(&channel->rx_lock);
-		list_for_each_entry(cb, cb_list, list)
-			if (cb && cb->ipc_callback)
-				cb->ipc_callback(channel->cmd, channel->rx_ch.size);
+		acpm_dispatch(channel);
 
 		return;
 	}
@@ -412,9 +423,7 @@ static void dequeue_policy(struct acpm_ipc_ch *channel)
 		memcpy_align_4(channel->cmd, channel->rx_ch.base + channel->rx_ch.size * rear,
 				channel->rx_ch.size);
 
-		list_for_each_entry(cb, cb_list, list)
-			if (cb && cb->ipc_callback)
-				cb->ipc_callback(channel->cmd, channel->rx_ch.size);
+		acpm_dispatch(channel);
 
 		if (channel->rx_ch.len == (rear + 1))
 			rear = 0;
