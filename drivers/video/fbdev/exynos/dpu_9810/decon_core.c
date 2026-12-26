@@ -2583,8 +2583,7 @@ static int decon_set_win_config(struct decon_device *decon,
 #endif
 		win_data->retire_fence = decon_create_fence(decon, &sync_file);
 		if (win_data->retire_fence < 0) {
-			if (result)
-				ret = win_data->retire_fence;
+			ret = win_data->retire_fence;
 			goto err;
 		}
 		if (result)
@@ -2613,8 +2612,10 @@ static int decon_set_win_config(struct decon_device *decon,
 	num_of_window = decon_get_active_win_count(decon, win_data);
 	if (!result && num_of_window) {
 		win_data->retire_fence = decon_create_fence(decon, &sync_file);
-		if (win_data->retire_fence < 0)
+		if (win_data->retire_fence < 0) {
+			ret = win_data->retire_fence;
 			goto err_prepare;
+		}
 	} else if (!result) {
 		decon->timeline_max++;
 		win_data->retire_fence = -1;

@@ -1685,10 +1685,10 @@ void decon_reg_set_dsu(u32 id, enum decon_dsi_mode dsi_mode, struct decon_param 
 #define S3CFB_WIN_CONFIG_OLD		_IOW('F', 209, \
 						struct decon_win_config_data_old)
 #define S3CFB_WIN_CONFIG_DSU_EXT	_IOW('F', 209, \
-						struct decon_win_config_data_ext)
+					struct decon_win_config_data_ext)
 #endif
 #define S3CFB_WIN_CONFIG_NODSU		_IOW('F', 209, \
-						struct decon_win_config_data_nodsu)
+					struct decon_win_config_data_nodsu)
 #define S3CFB_WIN_CONFIG		_IOW('F', 209, \
 						struct decon_win_config_data)
 #define S3CFB_WIN_CONFIG_ANDROID13	S3CFB_WIN_CONFIG_NODSU
