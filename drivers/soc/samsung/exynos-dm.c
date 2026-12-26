@@ -460,7 +460,11 @@ int exynos_dm_data_init(enum exynos_dm_type dm_type,
 	exynos_dm->dm_data[dm_type].target_freq = cur_freq;
 	exynos_dm->dm_data[dm_type].selected = cur_freq;
 #ifdef CONFIG_EXYNOS_ACPM
-	exynos_dm->dm_data[dm_type].acpm_policy_state = EXYNOS_DM_ACPM_UNSENT;
+	exynos_dm->dm_data[dm_type].acpm_error = 0;
+	/* Rebinding must revalidate a previously acknowledged ceiling. */
+	exynos_dm->dm_data[dm_type].acpm_policy_state =
+		exynos_dm->dm_data[dm_type].acpm_max_freq ?
+		EXYNOS_DM_ACPM_PENDING : EXYNOS_DM_ACPM_UNSENT;
 #endif
 out:
 	mutex_unlock(&exynos_dm->lock);
@@ -716,7 +720,7 @@ void exynos_dm_invalidate_acpm_policy(enum exynos_dm_type dm_type)
 }
 
 /* Called with the DM lock held. This message carries only the maximum. */
-static void exynos_dm_sync_acpm_max(struct exynos_dm_data *dm, u32 max_freq,
+static int exynos_dm_sync_acpm_max(struct exynos_dm_data *dm, u32 max_freq,
 				   bool policy_changed)
 {
 	unsigned int channel, size;
@@ -726,15 +730,17 @@ static void exynos_dm_sync_acpm_max(struct exynos_dm_data *dm, u32 max_freq,
 		.response = true,
 		.indirection = false,
 	};
+	bool acked = false;
 	int ret;
 
 	if (!dm->policy_use)
-		return;
-	if (dm->acpm_policy_state == EXYNOS_DM_ACPM_UNSENT && !policy_changed)
-		return;
+		return 0;
+	if (!policy_changed && (dm->acpm_policy_state == EXYNOS_DM_ACPM_UNSENT ||
+				dm->acpm_policy_state == EXYNOS_DM_ACPM_QUEUED))
+		return 0;
 	if (dm->acpm_policy_state == EXYNOS_DM_ACPM_SYNCED &&
 	    dm->acpm_max_freq == max_freq)
-		return;
+		return 0;
 
 	/* Retry on the next policy update while AP caps remain in effect. */
 	dm->acpm_policy_state = EXYNOS_DM_ACPM_PENDING;
@@ -742,15 +748,20 @@ static void exynos_dm_sync_acpm_max(struct exynos_dm_data *dm, u32 max_freq,
 	if (!ret && size != sizeof(cmd))
 		ret = -EINVAL;
 	if (!ret)
-		ret = acpm_ipc_send_data(channel, &config);
+		ret = acpm_ipc_send_dvfs(channel, &config, &acked);
 	if (ret) {
 		dev_err(exynos_dm->dev, "ACPM policy cap %u kHz for %s failed: %d\n",
 			max_freq, dm->dm_type_name, ret);
-		return;
+		return ret;
+	}
+	if (!acked) {
+		dm->acpm_policy_state = EXYNOS_DM_ACPM_QUEUED;
+		return 0;
 	}
 
 	dm->acpm_max_freq = max_freq;
 	dm->acpm_policy_state = EXYNOS_DM_ACPM_SYNCED;
+	return 0;
 }
 #endif
 
@@ -776,7 +787,8 @@ static int __policy_update_call_to_DM(enum exynos_dm_type dm_type, u32 min_freq,
 	if (policy_changed)
 		update_policy_min_max_freq(dm, min_freq, max_freq);
 #ifdef CONFIG_EXYNOS_ACPM
-	exynos_dm_sync_acpm_max(dm, max_freq, policy_changed);
+	/* A failed IPC must not prevent a tighter AP cap taking effect. */
+	dm->acpm_error = exynos_dm_sync_acpm_max(dm, max_freq, policy_changed);
 #endif
 
 	do_gettimeofday(&after);
@@ -830,6 +842,11 @@ static int dm_plan(unsigned long mask)
 			continue;
 		d->min_freq = max(d->policy_min_freq, d->gov_min_freq);
 		d->max_freq = d->policy_max_freq;
+#ifdef CONFIG_EXYNOS_ACPM
+		/* A failed relaxation cannot admit a higher row. */
+		if (d->acpm_max_freq && d->acpm_policy_state != EXYNOS_DM_ACPM_SYNCED)
+			d->max_freq = min(d->max_freq, d->acpm_max_freq);
+#endif
 		list_for_each_entry(c, &d->min_clist, node)
 			c->min_freq = 0;
 		list_for_each_entry(c, &d->max_clist, node)
@@ -982,6 +999,10 @@ static int __DM_CALL(enum exynos_dm_type type, unsigned long *freq)
 	d->gov_min_freq = *freq;
 	d->active = true;
 	ret = dm_reconcile(d->component);
+#ifdef CONFIG_EXYNOS_ACPM
+	if (!ret)
+		ret = d->acpm_error;
+#endif
 	if (!ret)
 		*freq = d->cur_freq;
 	exynos_ss_dm(type, d->cur_freq, 3, 0, ktime_us_delta(ktime_get(), start));
@@ -1000,6 +1021,10 @@ int policy_update_call_to_DM(enum exynos_dm_type dm_type, u32 min_freq, u32 max_
 	ret = __policy_update_call_to_DM(dm_type, min_freq, max_freq);
 	if (!ret)
 		ret = dm_reconcile(exynos_dm->dm_data[dm_type].component);
+#ifdef CONFIG_EXYNOS_ACPM
+	if (!ret)
+		ret = exynos_dm->dm_data[dm_type].acpm_error;
+#endif
 	mutex_unlock(&exynos_dm->lock);
 
 	return ret;

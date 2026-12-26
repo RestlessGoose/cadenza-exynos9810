@@ -99,6 +99,7 @@ struct exynos_dm_constraint {
 enum exynos_dm_acpm_policy_state {
 	EXYNOS_DM_ACPM_UNSENT,
 	EXYNOS_DM_ACPM_PENDING,
+	EXYNOS_DM_ACPM_QUEUED,
 	EXYNOS_DM_ACPM_SYNCED,
 };
 #endif
@@ -143,6 +144,7 @@ struct exynos_dm_data {
 #ifdef CONFIG_EXYNOS_ACPM
 	u32				cal_id;
 	u32				acpm_max_freq;
+	int				acpm_error;
 	enum exynos_dm_acpm_policy_state	acpm_policy_state;
 #endif
 };
