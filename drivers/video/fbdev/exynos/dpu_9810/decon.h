@@ -1052,12 +1052,19 @@ struct decon_win_update {
 	struct decon_rect prev_up_region;
 };
 
+enum dpu_bw_stage {
+	DPU_BW_PREPARE,
+	DPU_BW_COMPLETE,
+	DPU_BW_CANCEL,
+	DPU_BW_HOLD,
+};
+
 struct decon_bts_ops {
 	void (*bts_init)(struct decon_device *decon);
 	void (*bts_calc_bw)(struct decon_device *decon,
 			struct decon_reg_data *regs);
 	void (*bts_update_bw)(struct decon_device *decon,
-			struct decon_reg_data *regs, u32 is_after);
+			struct decon_reg_data *regs, enum dpu_bw_stage stage);
 	void (*bts_acquire_bw)(struct decon_device *decon);
 	void (*bts_release_bw)(struct decon_device *decon);
 	void (*bts_deinit)(struct decon_device *decon);

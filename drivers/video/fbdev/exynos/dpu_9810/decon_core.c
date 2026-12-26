@@ -643,6 +643,7 @@ static int _decon_enable(struct decon_device *decon,
 	if (ret < 0) {
 		decon_err("%s decon-%d failed to set subdev %s state\n",
 				__func__, decon->id, decon_state_names[state]);
+		decon->bts.ops->bts_release_bw(decon);
 		goto err;
 	}
 
@@ -2134,6 +2135,7 @@ static void decon_update_regs(struct decon_device *decon,
 	struct decon_dma_buf_data old_dma_bufs[decon->dt.max_win][MAX_PLANE_CNT];
 	int old_plane_cnt[MAX_DECON_WIN];
 	struct decon_mode_info psr;
+	enum dpu_bw_stage stage = DPU_BW_COMPLETE;
 
 	video_emul_en = 0;
 #if defined(CONFIG_SUPPORT_HMD) && defined(CONFIG_EXYNOS_COMMON_PANEL)
@@ -2173,7 +2175,7 @@ video_emul_check_done:
 
 	/* add calc and update bw : cur > prev */
 	decon->bts.ops->bts_calc_bw(decon, regs);
-	decon->bts.ops->bts_update_bw(decon, regs, 0);
+	decon->bts.ops->bts_update_bw(decon, regs, DPU_BW_PREPARE);
 
 	DPU_EVENT_LOG_WINCON(&decon->sd, regs);
 
@@ -2183,7 +2185,8 @@ video_emul_check_done:
 #else
 	if (regs->num_of_window) {
 #endif
-		__decon_update_regs(decon, regs);
+		if (__decon_update_regs(decon, regs) < 0)
+			stage = DPU_BW_CANCEL;
 		if (!regs->num_of_window) {
 			__decon_update_clear(decon, regs);
 			decon_wait_for_vsync(decon, VSYNC_TIMEOUT_MSEC);
@@ -2206,6 +2209,7 @@ video_emul_check_done:
 
 	decon_wait_for_vstatus(decon, 50);
 	if (decon_reg_wait_for_update_timeout(decon->id, SHADOW_UPDATE_TIMEOUT) < 0) {
+		stage = DPU_BW_HOLD;
 		decon_err("%s shadow update timeout\n", __func__);
 #if defined(CONFIG_EXYNOS_COMMON_PANEL)
 		if (decon_is_bypass(decon))
@@ -2239,7 +2243,7 @@ end:
 	decon_update_vgf_info(decon, regs, false);
 
 	/* add update bw : cur < prev */
-	decon->bts.ops->bts_update_bw(decon, regs, 1);
+	decon->bts.ops->bts_update_bw(decon, regs, stage);
 
 	decon_dpp_stop(decon, false);
 }
@@ -2254,6 +2258,7 @@ int decon_update_last_regs(struct decon_device *decon,
 {
 	int ret = 0;
 	struct decon_mode_info psr;
+	enum dpu_bw_stage stage = DPU_BW_COMPLETE;
 
 	decon_exit_hiber(decon);
 
@@ -2265,13 +2270,15 @@ int decon_update_last_regs(struct decon_device *decon,
 
 	/* add calc and update bw : cur > prev */
 	decon->bts.ops->bts_calc_bw(decon, regs);
-	decon->bts.ops->bts_update_bw(decon, regs, 0);
+	decon->bts.ops->bts_update_bw(decon, regs, DPU_BW_PREPARE);
 
 	DPU_EVENT_LOG_WINCON(&decon->sd, regs);
 
 	decon_to_psr_info(decon, &psr);
 	if (regs->num_of_window) {
-		__decon_update_regs(decon, regs);
+		ret = __decon_update_regs(decon, regs);
+		if (ret < 0)
+			stage = DPU_BW_CANCEL;
 		if (!regs->num_of_window) {
 			__decon_update_clear(decon, regs);
 			decon_wait_for_vsync(decon, VSYNC_TIMEOUT_MSEC);
@@ -2290,6 +2297,7 @@ int decon_update_last_regs(struct decon_device *decon,
 
 	decon_wait_for_vstatus(decon, 50);
 	if (decon_reg_wait_for_update_timeout(decon->id, SHADOW_UPDATE_TIMEOUT) < 0) {
+		stage = DPU_BW_HOLD;
 		decon_err("%s shadow update timeout\n", __func__);
 		ret = -ETIMEDOUT;
 		goto end;
@@ -2304,7 +2312,7 @@ end:
 	decon_update_vgf_info(decon, regs, false);
 
 	/* add update bw : cur < prev */
-	decon->bts.ops->bts_update_bw(decon, regs, 1);
+	decon->bts.ops->bts_update_bw(decon, regs, stage);
 
 	decon_dpp_stop(decon, false);
 
@@ -4274,6 +4282,7 @@ static int decon_probe(struct platform_device *pdev)
 
 err_display:
 	decon_destroy_update_thread(decon);
+	decon->bts.ops->bts_deinit(decon);
 err_win:
 	decon_unregister_subdevs(decon);
 err_subdev:
@@ -4300,14 +4309,12 @@ static int decon_remove(struct platform_device *pdev)
 	struct decon_device *decon = platform_get_drvdata(pdev);
 	int i;
 
+	decon_destroy_update_thread(decon);
 	decon->bts.ops->bts_deinit(decon);
 
 	pm_runtime_disable(&pdev->dev);
 	decon_put_clocks(decon);
 	unregister_framebuffer(decon->win[0]->fbinfo);
-
-	if (decon->up.thread)
-		kthread_stop(decon->up.thread);
 
 	for (i = 0; i < decon->dt.max_win; i++)
 		decon_release_windows(decon->win[i]);

@@ -1623,7 +1623,8 @@ static unsigned int bts_bw_calc(struct bts_decon_info *decon, int idx)
 		return UINT_MAX;
 
 	divisor = (u64)dst_h * decon->lcd_w;
-	return min_t(u64, div64_u64(bw / (10 * BIT_PER_BYTE), divisor), UINT_MAX);
+	bw = div64_u64(bw / (10 * BIT_PER_BYTE), divisor);
+	return min_t(u64, bw, UINT_MAX);
 }
 
 static unsigned int bts_find_max_bw(struct bts_decon_info *decon,

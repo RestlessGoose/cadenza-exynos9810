@@ -25,7 +25,7 @@
 /* A controller owns one input stream on each of the three native ports. */
 struct dpu_load {
 	u32 port[BTS_DPU_MAX];
-	u32 read, op;
+	u32 read, op, dp;
 };
 
 struct dpu_frame_bw {
@@ -37,7 +37,6 @@ struct dpu_frame_bw {
 
 static DEFINE_MUTEX(dpu_bw_lock);
 static unsigned int dpu_workload;
-static struct dpu_frame_bw frames[MAX_DECON_CNT];
 
 static u32 dpu_bw_sum(u32 a, u32 b)
 {
@@ -56,7 +55,8 @@ static u32 dpu_bw_ceil(u64 n, u64 d)
  * Command mode has no documented blanking duration on this controller.
  */
 static void dpu_frame_timing(struct decon_device *decon,
-			     struct decon_reg_data *regs, struct dpu_frame_bw *f)
+			     struct decon_reg_data *regs,
+			     struct dpu_frame_bw *f)
 {
 	struct decon_lcd *lcd = decon->lcd_info;
 	bool dp = decon->dt.out_type == DECON_OUT_DP;
@@ -101,7 +101,8 @@ static void dpu_frame_timing(struct decon_device *decon,
 
 		/* Meet the full raster deadline when it exceeds the guard. */
 		if (x <= U16_MAX && y <= U16_MAX)
-			f->clock = max(f->clock, dpu_bw_ceil(x * y * f->fps, 1000));
+			f->clock = max(f->clock,
+					       dpu_bw_ceil(x * y * f->fps, 1000));
 	}
 	f->op_clock = max(f->clock, dpu_bw_ceil(rate +
 				480ULL * f->height * f->fps, 10000));
@@ -168,7 +169,8 @@ static u32 dpu_active_windows(struct decon_reg_data *regs)
 	return mask;
 }
 
-static void dpu_estimate(struct decon_device *decon, struct decon_reg_data *regs,
+static void dpu_estimate(struct decon_device *decon,
+			 struct decon_reg_data *regs,
 			 struct dpu_frame_bw *f, bool modern)
 {
 	static const u8 port[] = { BTS_DPU1, BTS_DPU2, BTS_DPU1,
@@ -198,7 +200,8 @@ static void dpu_estimate(struct decon_device *decon, struct decon_reg_data *regs
 		    !f->width || !c->src.w || !c->src.h ||
 		    !c->dst.w || !c->dst.h ||
 		    c->src.w > IMG_WIDTH_MAX || c->src.h > IMG_HEIGHT_MAX ||
-		    c->dst.w > DST_IMG_WIDTH_MAX || c->dst.h > DST_IMG_HEIGHT_MAX)
+		    c->dst.w > DST_IMG_WIDTH_MAX ||
+		    c->dst.h > DST_IMG_HEIGHT_MAX)
 			continue;
 		d = &info->dpp[idx];
 		if (d->used)
@@ -229,7 +232,8 @@ static void dpu_estimate(struct decon_device *decon, struct decon_reg_data *regs
 		demand = dpu_plane_demand(f, d, ppc);
 		sum = dpu_bw_sum(sum, demand);
 		b->bw[i] = max(d->bw, demand);
-		f->load.port[port[i]] = dpu_bw_sum(f->load.port[port[i]], b->bw[i]);
+		f->load.port[port[i]] = dpu_bw_sum(f->load.port[port[i]],
+						    b->bw[i]);
 		if (i == IDMA_VGF1 && d->rotation && d->src_w * d->src_h > FHD)
 			f->load.op = max_t(u32, f->load.op, 400 * KHZ);
 	}
@@ -241,180 +245,206 @@ static void dpu_estimate(struct decon_device *decon, struct decon_reg_data *regs
 	b->total_bw = f->load.read;
 }
 
-static u32 dpu_ch_bw[MAX_DECON_CNT][BTS_DPU_MAX];
+/*
+ * Each DECON worker serializes its own frames. The mutex protects the
+ * published load, including other outputs' contributions to shared ports.
+ * No IRQ or DEVFREQ callback takes this mutex.
+ */
+struct dpu_output {
+	struct decon_bts *owner;
+	struct dpu_load held, before;
+	struct dpu_frame_bw committed, next;
+	u32 sent_dp, before_clock;
+	bool pending, uncertain;
+};
 
-void dpu_bts_calc_bw(struct decon_device *decon, struct decon_reg_data *regs)
+static struct dpu_output outputs[MAX_DECON_CNT];
+
+static u32 dpu_dp_floor(struct decon_device *decon)
 {
-	struct decon_bts *b = &decon->bts;
-	struct dpu_frame_bw *f = &frames[decon->id];
+#if defined(CONFIG_DECON_BTS_LEGACY)
+	struct displayport_device *dp;
+	u64 clock;
+	unsigned int index;
+
+	if (decon->dt.out_type != DECON_OUT_DP)
+		return 0;
+	dp = get_displayport_drvdata();
+	if (!dp)
+		return 0;
+	index = READ_ONCE(dp->cur_video);
+	if (index >= supported_videos_pre_cnt)
+		return outputs[decon->id].held.dp;
+	clock = supported_videos[index].dv_timings.bt.pixelclock;
+	if (clock >= UHD_60HZ_PIXEL_CLOCK)
+		return 1794 * KHZ;
+	if (clock > 148500000)
+		return 1352 * KHZ;
+#endif
+	return 0;
+}
+
+static void dpu_set_dp_floor(struct dpu_output *out)
+{
+	struct decon_bts *b = out->owner;
+	bool uhd = out->held.dp == 1794 * KHZ;
+
+	if (out->sent_dp == out->held.dp)
+		return;
+	pm_qos_update_request(&b->mif_qos, out->held.dp);
+	pm_qos_update_request(&b->int_qos, uhd ? 534 * KHZ : 0);
+	if (b->scen_updated != uhd) {
+		bts_update_scen(BS_DP_DEFAULT, uhd);
+		b->scen_updated = uhd;
+	}
+	out->sent_dp = out->held.dp;
+}
+
+/* A departing controller must also retire its peak from static peers. */
+static void dpu_publish(void)
+{
+	u32 peak = 0, bus;
 	int i, ch;
 
-	if (!b->enabled)
-		return;
-	mutex_lock(&dpu_bw_lock);
-	dpu_estimate(decon, regs, f, dpu_workload);
-	memcpy(dpu_ch_bw[decon->id], f->load.port, sizeof(f->load.port));
-	b->peak = 0;
+	lockdep_assert_held(&dpu_bw_lock);
 	for (ch = 0; ch < BTS_DPU_MAX; ch++) {
 		u32 total = 0;
 
 		for (i = 0; i < MAX_DECON_CNT; i++)
-			total = dpu_bw_sum(total, dpu_ch_bw[i][ch]);
-		b->peak = max(b->peak, total);
+			total = dpu_bw_sum(total, outputs[i].held.port[ch]);
+		peak = max(peak, total);
 	}
-	b->max_disp_freq = max_t(u32, f->load.op,
-			(u64)b->peak * 100 / (BUS_WIDTH * BUS_UTIL) + 1);
+	bus = (u64)peak * 100 / (BUS_WIDTH * BUS_UTIL) + 1;
+
+	for (i = 0; i < MAX_DECON_CNT; i++) {
+		struct dpu_output *out = &outputs[i];
+		struct decon_bts *b = out->owner;
+		struct bts_bw bw = { .read = out->held.read };
+		u32 disp;
+
+		if (!b)
+			continue;
+		bw.peak = bw.read ? peak : 0;
+		disp = max(out->held.op, bw.read ? bus : 0U);
+		if (out->held.dp == 1794 * KHZ)
+			disp = max_t(u32, disp, 400 * KHZ);
+		disp = min_t(u32, disp, INT_MAX);
+
+		/* Keep DP's dedicated floors separate from DSI composition. */
+		if (out->held.dp > out->sent_dp)
+			dpu_set_dp_floor(out);
+		if (bw.read != b->prev_total_bw || bw.peak != b->prev_peak)
+			bts_update_bw(b->type, bw);
+		if (disp != b->prev_max_disp_freq)
+			pm_qos_update_request(&b->disp_qos, disp);
+		if (out->held.dp < out->sent_dp)
+			dpu_set_dp_floor(out);
+
+		b->peak = b->prev_peak = bw.peak;
+		b->prev_total_bw = bw.read;
+		b->max_disp_freq = b->prev_max_disp_freq = disp;
+	}
+}
+
+void dpu_bts_calc_bw(struct decon_device *decon, struct decon_reg_data *regs)
+{
+	struct dpu_output *out = &outputs[decon->id];
+	struct dpu_frame_bw *f = &out->next;
+
+	mutex_lock(&dpu_bw_lock);
+	if (out->owner == &decon->bts) {
+		out->before_clock = decon->bts.resol_clk;
+		dpu_estimate(decon, regs, f, dpu_workload);
+		f->load.dp = dpu_dp_floor(decon);
+		out->pending = true;
+	}
 	mutex_unlock(&dpu_bw_lock);
 }
 
 void dpu_bts_update_bw(struct decon_device *decon, struct decon_reg_data *regs,
-		u32 is_after)
+		       enum dpu_bw_stage stage)
 {
-	struct bts_bw bw = { 0, };
-	struct displayport_device *displayport;
-	bool fixed_disp_qos = false;
+	struct dpu_output *out = &outputs[decon->id];
+	struct dpu_frame_bw *f = &out->next;
+	struct dpu_load *held = &out->held;
+	int i;
 
-	DPU_DEBUG_BTS("%s +\n", __func__);
+	mutex_lock(&dpu_bw_lock);
+	if (out->owner != &decon->bts || !out->pending)
+		goto done;
 
-	if (!decon->bts.enabled)
-		return;
+	switch (stage) {
+	case DPU_BW_PREPARE:
+		out->before = *held;
+		held->read = max(held->read, f->load.read);
+		held->op = max(held->op, f->load.op);
+		held->dp = max(held->dp, f->load.dp);
+		for (i = 0; i < BTS_DPU_MAX; i++)
+			held->port[i] = max(held->port[i], f->load.port[i]);
+		break;
+	case DPU_BW_CANCEL:
+		/* Programming never started. Keep the old frame. */
+		*held = out->before;
+		decon->bts.resol_clk = out->before_clock;
+		decon->bts.total_bw = held->read;
+		out->pending = false;
+		break;
+	case DPU_BW_HOLD:
+		/* Unknown latch state. Keep both until a good frame or stop. */
+		out->uncertain = true;
+		out->pending = false;
+		break;
+	case DPU_BW_COMPLETE:
+		/* A failed DPP or duplicate channel can disable a window. */
+		if (f->windows != dpu_active_windows(regs)) {
+			u32 dp = f->load.dp;
 
-	displayport = get_displayport_drvdata();
-	if (displayport && READ_ONCE(displayport->state) == DISPLAYPORT_STATE_ON) {
-		videoformat cur = READ_ONCE(displayport->cur_video);
-
-		fixed_disp_qos = supported_videos[cur].dv_timings.bt.pixelclock
-			>= UHD_60HZ_PIXEL_CLOCK;
-	}
-
-	/* update peak & read bandwidth per DPU port */
-	bw.peak = decon->bts.peak;
-	bw.read = decon->bts.total_bw;
-	DPU_DEBUG_BTS("\tpeak = %d, read = %d\n", bw.peak, bw.read);
-
-	if (bw.read == 0)
-		bw.peak = 0;
-
-	if (is_after) { /* after DECON h/w configuration */
-		if (bw.read < decon->bts.prev_total_bw ||
-		    bw.peak < decon->bts.prev_peak)
-			bts_update_bw(decon->bts.type, bw);
-
-		decon->bts.prev_total_bw = bw.read;
-		decon->bts.prev_peak = bw.peak;
-		if (!fixed_disp_qos) {
-			if (decon->bts.max_disp_freq <= decon->bts.prev_max_disp_freq)
-				pm_qos_update_request(&decon->bts.disp_qos,
-					decon->bts.max_disp_freq);
-			decon->bts.prev_max_disp_freq = decon->bts.max_disp_freq;
+			dpu_estimate(decon, regs, f, f->modern);
+			f->load.dp = dp;
 		}
-	} else {
-		if (bw.read > decon->bts.prev_total_bw ||
-		    bw.peak > decon->bts.prev_peak) {
-			/* Keep each component sufficient for both frames. */
-			bw.read = max(bw.read, decon->bts.prev_total_bw);
-			bw.peak = max(bw.peak, decon->bts.prev_peak);
-			bts_update_bw(decon->bts.type, bw);
-		}
-
-		if (!fixed_disp_qos &&
-		    decon->bts.max_disp_freq > decon->bts.prev_max_disp_freq)
-			pm_qos_update_request(&decon->bts.disp_qos,
-					decon->bts.max_disp_freq);
+		*held = f->load;
+		out->committed = *f;
+		out->uncertain = false;
+		out->pending = false;
+		break;
 	}
-
-	DPU_DEBUG_BTS("%s -\n", __func__);
+	dpu_publish();
+done:
+	mutex_unlock(&dpu_bw_lock);
 }
 
 void dpu_bts_acquire_bw(struct decon_device *decon)
 {
-#if defined(CONFIG_DECON_BTS_LEGACY)
-	struct displayport_device *displayport;
-	u64 pixelclock;
-
-	DPU_DEBUG_BTS("%s +\n", __func__);
-
-	if (!decon->bts.enabled)
-		return;
+	struct dpu_output *out = &outputs[decon->id];
 
 	if (decon->dt.out_type != DECON_OUT_DP)
 		return;
+	mutex_lock(&dpu_bw_lock);
+	if (out->owner == &decon->bts) {
+		out->held.dp = dpu_dp_floor(decon);
+		dpu_publish();
+	}
+	mutex_unlock(&dpu_bw_lock);
+}
 
-	displayport = get_displayport_drvdata();
-	if (!displayport)
-		return;
-	pixelclock = supported_videos[READ_ONCE(displayport->cur_video)].dv_timings.bt.pixelclock;
+static void dpu_drop_locked(struct decon_device *decon)
+{
+	struct dpu_output *out = &outputs[decon->id];
 
-	if (pixelclock >= UHD_60HZ_PIXEL_CLOCK) {
-		if (pm_qos_request_active(&decon->bts.mif_qos))
-			pm_qos_update_request(&decon->bts.mif_qos, 1794 * 1000);
-		else
-			DPU_ERR_BTS("%s mif qos setting error\n", __func__);
-
-		if (pm_qos_request_active(&decon->bts.int_qos))
-			pm_qos_update_request(&decon->bts.int_qos, 534 * 1000);
-		else
-			DPU_ERR_BTS("%s int qos setting error\n", __func__);
-
-		if (pm_qos_request_active(&decon->bts.disp_qos))
-			pm_qos_update_request(&decon->bts.disp_qos, 400 * 1000);
-		else
-			DPU_ERR_BTS("%s int qos setting error\n", __func__);
-
-		if (!decon->bts.scen_updated) {
-			decon->bts.scen_updated = 1;
-			bts_update_scen(BS_DP_DEFAULT, 1);
-		}
-	} else if (pixelclock > 148500000) { /* pixelclock < 533000000 ? */
-		if (pm_qos_request_active(&decon->bts.mif_qos))
-			pm_qos_update_request(&decon->bts.mif_qos, 1352 * 1000);
-		else
-			DPU_ERR_BTS("%s mif qos setting error\n", __func__);
-	} /* pixelclock <= 148500000 ? */
-
-	DPU_DEBUG_BTS("%s: decon%d, pixelclock(%u)\n", __func__, decon->id,
-			pixelclock);
-#endif
+	memset(&out->held, 0, sizeof(out->held));
+	memset(&out->committed, 0, sizeof(out->committed));
+	out->pending = false;
+	out->uncertain = false;
+	decon->bts.total_bw = 0;
+	dpu_publish();
 }
 
 void dpu_bts_release_bw(struct decon_device *decon)
 {
-	struct bts_bw bw = { 0, };
-	DPU_DEBUG_BTS("%s +\n", __func__);
-
-	if (!decon->bts.enabled)
-		return;
-
 	mutex_lock(&dpu_bw_lock);
-	memset(dpu_ch_bw[decon->id], 0, sizeof(dpu_ch_bw[decon->id]));
+	if (outputs[decon->id].owner == &decon->bts)
+		dpu_drop_locked(decon);
 	mutex_unlock(&dpu_bw_lock);
-
-	bts_update_bw(decon->bts.type, bw);
-	decon->bts.prev_total_bw = 0;
-	decon->bts.prev_peak = 0;
-	decon->bts.prev_max_disp_freq = 0;
-	pm_qos_update_request(&decon->bts.disp_qos, 0);
-
-	if (decon->dt.out_type == DECON_OUT_DP) {
-#if defined(CONFIG_DECON_BTS_LEGACY)
-		if (pm_qos_request_active(&decon->bts.mif_qos))
-			pm_qos_update_request(&decon->bts.mif_qos, 0);
-		else
-			DPU_ERR_BTS("%s mif qos setting error\n", __func__);
-
-		if (pm_qos_request_active(&decon->bts.int_qos))
-			pm_qos_update_request(&decon->bts.int_qos, 0);
-		else
-			DPU_ERR_BTS("%s int qos setting error\n", __func__);
-
-		if (decon->bts.scen_updated) {
-			decon->bts.scen_updated = 0;
-			bts_update_scen(BS_DP_DEFAULT, 0);
-		}
-#endif
-	}
-
-	DPU_DEBUG_BTS("%s -\n", __func__);
 }
 
 void dpu_bts_init(struct decon_device *decon)
@@ -462,17 +492,28 @@ void dpu_bts_init(struct decon_device *decon)
 	pm_qos_add_request(&decon->bts.disp_qos, PM_QOS_DISPLAY_THROUGHPUT, 0);
 	decon->bts.scen_updated = 0;
 
+	mutex_lock(&dpu_bw_lock);
+	outputs[decon->id].owner = &decon->bts;
 	decon->bts.enabled = true;
+	mutex_unlock(&dpu_bw_lock);
 
 	DPU_INFO_BTS("decon%d bts feature is enabled\n", decon->id);
 }
 
 void dpu_bts_deinit(struct decon_device *decon)
 {
-	if (!decon->bts.enabled)
-		return;
+	struct dpu_output *out = &outputs[decon->id];
 
-	DPU_DEBUG_BTS("%s +\n", __func__);
+	mutex_lock(&dpu_bw_lock);
+	if (out->owner != &decon->bts) {
+		mutex_unlock(&dpu_bw_lock);
+		return;
+	}
+	dpu_drop_locked(decon);
+	out->owner = NULL;
+	decon->bts.enabled = false;
+	mutex_unlock(&dpu_bw_lock);
+
 	pm_qos_remove_request(&decon->bts.disp_qos);
 	pm_qos_remove_request(&decon->bts.int_qos);
 	pm_qos_remove_request(&decon->bts.mif_qos);
