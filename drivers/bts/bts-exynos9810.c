@@ -14,6 +14,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/pm_qos.h>
 #include <linux/math64.h>
+#include <linux/overflow.h>
 #include <linux/suspend.h>
 #include <linux/syscore_ops.h>
 #include <linux/debugfs.h>
@@ -1599,18 +1600,30 @@ static struct syscore_ops exynos_bts_syscore_ops = {
 static unsigned int bts_bw_calc(struct bts_decon_info *decon, int idx)
 {
 	struct bts_dpp_info *dpp = &decon->dpp[idx];
-	unsigned int bw;
-	unsigned int dst_w, dst_h;
+	u64 pixels = (u64)dpp->src_h * dpp->src_w;
+	u64 line = (u64)decon->lcd_w * 11 + 480;
+	u64 bw, divisor;
+	u32 dst_h, rem;
 
-	dst_w = dpp->dst.x2 - dpp->dst.x1;
-	dst_h = dpp->dst.y2 - dpp->dst.y1;
-	if (!(dst_w && dst_h))
+	if (!decon->lcd_w || dpp->dst.x2 <= dpp->dst.x1 ||
+	    dpp->dst.y2 <= dpp->dst.y1)
 		return 0;
-	/* use multifactor for KB/s */
-	bw = ((u64)dpp->src_h * dpp->src_w * dpp->bpp * decon->vclk) *
-	       (decon->lcd_w*11 + 480) / decon->lcd_w / 10 /
-		(BIT_PER_BYTE * dst_h * decon->lcd_w);
-	return bw;
+	dst_h = dpp->dst.y2 - dpp->dst.y1;
+	if (check_mul_overflow(pixels, (u64)dpp->bpp, &bw) ||
+	    check_mul_overflow(bw, (u64)decon->vclk, &bw))
+		return UINT_MAX;
+
+	/* Preserve the native 1.1 + 48/width margin without multiplying
+	 * the entire frame product by the line length before division.
+	 */
+	bw = div_u64_rem(bw, decon->lcd_w, &rem);
+	if (check_mul_overflow(bw, line, &bw) ||
+	    check_add_overflow(bw, div_u64((u64)rem * 480, decon->lcd_w) +
+			       (u64)rem * 11, &bw))
+		return UINT_MAX;
+
+	divisor = (u64)dst_h * decon->lcd_w;
+	return min_t(u64, div64_u64(bw / (10 * BIT_PER_BYTE), divisor), UINT_MAX);
 }
 
 static unsigned int bts_find_max_bw(struct bts_decon_info *decon,
@@ -1632,7 +1645,8 @@ static unsigned int bts_find_max_bw(struct bts_decon_info *decon,
 		if (output.y1 < output.y2) {
 			unsigned int bw;
 
-			bw = dpp->bw + bts_find_max_bw(decon, &output, i + 1);
+			bw = bts_find_max_bw(decon, &output, i + 1);
+			bw = min_t(u64, (u64)bw + dpp->bw, UINT_MAX);
 			if (bw > max)
 				max = bw;
 		}
@@ -1659,7 +1673,8 @@ static unsigned int bts_update_decon_bw(struct bts_decon_info *decon)
 		dpp = &decon->dpp[i];
 		if (!dpp->used)
 			continue;
-		bw = dpp->bw + bts_find_max_bw(decon, &dpp->dst, i + 1);
+		bw = bts_find_max_bw(decon, &dpp->dst, i + 1);
+		bw = min_t(u64, (u64)bw + dpp->bw, UINT_MAX);
 		if (bw > max)
 			max = bw;
 	}
