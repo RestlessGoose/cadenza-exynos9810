@@ -78,19 +78,6 @@ exynos_cpufreq_domain *find_domain_cpumask(const struct cpumask *mask)
 	return NULL;
 }
 
-static
-struct exynos_cpufreq_domain *find_domain_dm_type(enum exynos_dm_type dm_type)
-{
-	struct exynos_cpufreq_domain *domain;
-
-	list_for_each_entry(domain, &domains, list)
-		if (domain->dm_type == dm_type)
-			return domain;
-
-	pr_err("cannot find cpufreq domain by DVFS Manager type\n");
-	return NULL;
-}
-
 #ifdef CONFIG_SCHED_EMS
 /* Called at model construction, after the built-in driver's device initcall. */
 int exynos_cpufreq_qos_classes(const struct cpumask *cpus, unsigned int *min,
@@ -416,9 +403,10 @@ static unsigned int exynos_cpufreq_ap_max(struct exynos_cpufreq_domain *domain,
 
 static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 				  unsigned int target_freq,
-				  unsigned int relation)
+				  unsigned int relation, bool exact)
 {
 	struct exynos_cpufreq_domain *domain = find_domain(policy->cpu);
+	unsigned int planned = target_freq;
 	int index;
 	int ret = 0;
 
@@ -427,27 +415,24 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 
 	mutex_lock(&domain->lock);
 
-	if (!domain->enabled)
+	if (!domain->enabled) {
+		ret = exact ? -EAGAIN : 0;
 		goto out;
+	}
 
 	if (domain->old != get_freq(domain)) {
-		pr_err("oops, inconsistency between domain->old:%d, real clk:%d\n",
-			domain->old, get_freq(domain));
-		BUG_ON(1);
-	}
-
-	/*
-	 * Resolve the governor or DM request against the OPP table, then
-	 * enforce the live maxima before programming the selected row.
-	 */
-	index = cpufreq_frequency_table_target(policy, target_freq, relation);
-	if (index < 0) {
-		pr_err("target frequency(%d) out of range\n", target_freq);
-		ret = index;
+		ret = -EIO;
 		goto out;
 	}
 
-	target_freq = index_to_freq(domain->freq_table, index);
+	if (!exact) {
+		index = cpufreq_frequency_table_target(policy, target_freq, relation);
+		if (index < 0) {
+			ret = index;
+			goto out;
+		}
+		target_freq = index_to_freq(domain->freq_table, index);
+	}
 
 	/* The selected row must also obey limits published during resolution. */
 	target_freq = exynos_cpufreq_limit_target(domain->freq_table, target_freq,
@@ -456,6 +441,12 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 			pm_qos_request(domain->pm_qos_max_class));
 	if (!target_freq) {
 		ret = -ERANGE;
+		goto out;
+	}
+
+	/* A changed ceiling invalidates the dependency plan. */
+	if (exact && target_freq != planned) {
+		ret = -EAGAIN;
 		goto out;
 	}
 
@@ -499,7 +490,7 @@ static int exynos_cpufreq_target(struct cpufreq_policy *policy,
 
 	target_freq = apply_pm_qos(domain, policy, target_freq);
 	if (list_empty(&domain->dm_list))
-		return __exynos_cpufreq_target(policy, target_freq, relation);
+		return __exynos_cpufreq_target(policy, target_freq, relation, false);
 
 	policy_min = READ_ONCE(policy->min);
 	pm_qos_min = pm_qos_request(domain->pm_qos_min_class);
@@ -646,39 +637,71 @@ static struct cpufreq_driver exynos_driver = {
 /*********************************************************************
  *                      SUPPORT for DVFS MANAGER                     *
  *********************************************************************/
-static int dm_scaler(enum exynos_dm_type dm_type, unsigned int target_freq,
-						unsigned int relation)
+static int dm_cpu_select(void *ctx, u32 request, u32 ceiling, u32 *rate)
 {
-	struct exynos_cpufreq_domain *domain = find_domain_dm_type(dm_type);
-	struct cpufreq_policy *policy;
-	struct cpumask mask;
-	int ret;
+	struct exynos_cpufreq_domain *domain = ctx;
+	struct cpufreq_frequency_table *entry;
+	u32 best = UINT_MAX, floor = 0;
 
-	/* Skip scaling if all cpus of domain are hotplugged out */
-	cpumask_and(&mask, &domain->cpus, cpu_online_mask);
-	if (cpumask_weight(&mask) == 0)
-		return 0;
-
-	if (relation == EXYNOS_DM_RELATION_L)
-		relation = CPUFREQ_RELATION_L;
-	else
-		relation = CPUFREQ_RELATION_H;
-
-	cpumask_and(&mask, &domain->cpus, cpu_online_mask);
-	if (cpumask_empty(&mask))
-		return -ENODEV;
-	policy = cpufreq_cpu_get(cpumask_first(&mask));
-	if (!policy) {
-		pr_err("%s: failed get cpufreq policy\n", __func__);
-		return -ENODEV;
+	/* Frozen domains retain their last committed skew vote. */
+	if (!READ_ONCE(domain->enabled) ||
+	    !cpumask_intersects(&domain->cpus, cpu_online_mask)) {
+		*rate = READ_ONCE(domain->old);
+		return *rate && *rate <= ceiling ? 0 : -EAGAIN;
 	}
 
-	ret = __exynos_cpufreq_target(policy, target_freq, relation);
+	ceiling = min(ceiling, exynos_cpufreq_effective_max(domain));
+	ceiling = min(ceiling, READ_ONCE(domain->transition_max_freq));
+	cpufreq_for_each_valid_entry(entry, domain->freq_table) {
+		if (entry->frequency > ceiling)
+			continue;
+		floor = max(floor, entry->frequency);
+		if (entry->frequency >= request)
+			best = min(best, entry->frequency);
+	}
+	*rate = best == UINT_MAX ? floor : best;
+	return *rate ? 0 : -ERANGE;
+}
 
+static int dm_cpu_apply(void *ctx, u32 constrained, u32 selected)
+{
+	struct exynos_cpufreq_domain *domain = ctx;
+	unsigned int cpu = cpumask_first_and(&domain->cpus, cpu_online_mask);
+	struct cpufreq_policy *policy;
+	int ret;
+
+	if (cpu >= nr_cpu_ids)
+		return -EAGAIN;
+	policy = cpufreq_cpu_get(cpu);
+	if (!policy)
+		return -ENODEV;
+	ret = __exynos_cpufreq_target(policy, selected, CPUFREQ_RELATION_L, true);
 	cpufreq_cpu_put(policy);
-
 	return ret;
 }
+
+static int dm_cpu_read(void *ctx, u32 *rate)
+{
+	struct exynos_cpufreq_domain *domain = ctx;
+	u32 observed;
+	int ret = -EAGAIN;
+
+	mutex_lock(&domain->lock);
+	observed = cal_dfs_get_rate(domain->cal_id);
+	if (observed && exynos_cpufreq_opp_floor(domain->freq_table, observed) == observed) {
+		domain->old = observed;
+		*rate = observed;
+		ret = 0;
+	}
+	mutex_unlock(&domain->lock);
+	return ret;
+}
+
+static const struct exynos_dm_ops dm_cpu_ops = {
+	.select = dm_cpu_select,
+	.apply = dm_cpu_apply,
+	.read = dm_cpu_read,
+};
 
 /*********************************************************************
  *                       CPUFREQ PM QOS HANDLER                      *
@@ -1408,7 +1431,7 @@ static int init_dm(struct exynos_cpufreq_domain *domain,
 			goto fail;
 		dm = list_next_entry(dm, list);
 	}
-	ret = register_exynos_dm_freq_scaler(domain->dm_type, dm_scaler);
+	ret = register_exynos_dm_freq_scaler(domain->dm_type, &dm_cpu_ops, domain);
 	domain->dm_registered = !ret;
 fail:
 	of_node_put(child);

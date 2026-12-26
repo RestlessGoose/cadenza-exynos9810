@@ -238,16 +238,12 @@ static int devfreq_notify_transition(struct devfreq *devfreq,
 /* DM holds its mutex. A dependency need not own its governor's lock.
  * Never acquire a policy lock here or call back into DM from a listener.
  */
-static int devfreq_frequency_scaler(struct devfreq *df, u32 *target, u32 ceiling)
+static int devfreq_dm_select(void *ctx, u32 request, u32 ceiling, u32 *rate)
 {
-	struct devfreq_freqs change = {
-		.old = READ_ONCE(df->previous_freq),
-		.constrained = *target,
-	};
+	struct devfreq *df = ctx;
 	unsigned long cap = READ_ONCE(df->max_freq);
-	unsigned long freq = max_t(unsigned long, *target, READ_ONCE(df->min_freq));
+	unsigned long freq = max_t(unsigned long, request, READ_ONCE(df->min_freq));
 	struct dev_pm_opp *opp;
-	int ret;
 
 	cap = cap ? min_t(unsigned long, cap, ceiling) : ceiling;
 	/* An upward rounding step must never cross this domain's ceiling. */
@@ -260,24 +256,50 @@ static int devfreq_frequency_scaler(struct devfreq *df, u32 *target, u32 ceiling
 	rcu_read_unlock();
 	if (IS_ERR(opp))
 		return PTR_ERR(opp);
-	if (freq == change.old) {
-		*target = freq;
-		return 0;
-	}
+	*rate = freq;
+	return 0;
+}
 
+static int devfreq_dm_apply(void *ctx, u32 constrained, u32 selected)
+{
+	struct devfreq *df = ctx;
+	struct devfreq_freqs change = {
+		.old = READ_ONCE(df->previous_freq),
+		.constrained = constrained,
+	};
+	unsigned long freq = selected;
+	int ret;
+
+	if (selected > READ_ONCE(df->max_freq))
+		return -EAGAIN;
 	change.new = freq;
 	devfreq_notify_transition(df, &change, DEVFREQ_PRECHANGE);
 	ret = df->profile->target(df->dev.parent, &freq, DEVFREQ_FLAG_LEAST_UPPER_BOUND);
-	if (!ret) {
-		if (devfreq_update_status(df, freq))
-			dev_err(&df->dev, "frequency accounting failed\n");
-		*target = freq;
-	}
+	if (!ret && freq != selected)
+		ret = -EIO;
+	if (!ret && devfreq_update_status(df, freq))
+		dev_err(&df->dev, "frequency accounting failed\n");
 	change.status = ret;
 	change.new = ret ? change.old : freq;
 	devfreq_notify_transition(df, &change, DEVFREQ_POSTCHANGE);
 	return ret;
 }
+
+static int devfreq_dm_read(void *ctx, u32 *rate)
+{
+	struct devfreq *df = ctx;
+	int ret = exynos_devfreq_recover(df->dev.parent, rate);
+
+	if (!ret && *rate != READ_ONCE(df->previous_freq))
+		devfreq_update_status(df, *rate);
+	return ret;
+}
+
+static const struct exynos_dm_ops devfreq_dm_ops = {
+	.select = devfreq_dm_select,
+	.apply = devfreq_dm_apply,
+	.read = devfreq_dm_read,
+};
 #endif
 
 /**
@@ -694,8 +716,7 @@ struct devfreq *devfreq_add_device(struct device *dev,
 	if (err)
 		goto err_dm_type;
 
-	err = register_exynos_dm_devfreq_scaler(dm_type, devfreq,
-					       devfreq_frequency_scaler);
+	err = register_exynos_dm_freq_scaler(dm_type, &devfreq_dm_ops, devfreq);
 	if (err)
 		goto err_dm_scaler;
 #endif

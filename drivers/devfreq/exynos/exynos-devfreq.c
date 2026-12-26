@@ -788,6 +788,41 @@ enum exynos_devfreq_type exynos_devfreq_get_devfreq_type(enum exynos_dm_type dm_
 	return devfreq_type;
 }
 
+/* Recover only a qualified row. No speculative voltage or clock writes. */
+int exynos_devfreq_recover(struct device *dev, u32 *rate)
+{
+	struct exynos_devfreq_data *data = dev_get_drvdata(dev);
+	struct dev_pm_opp *opp;
+	u32 observed = 0;
+	int idx, ret;
+
+	if (!data->ops.get_freq)
+		return -EOPNOTSUPP;
+	mutex_lock(&data->lock);
+	ret = data->ops.get_freq(dev, &observed, data->clk, data);
+	if (ret)
+		goto out;
+	idx = exynos_devfreq_get_opp_idx(data->opp_list, data->max_state, observed);
+	if (!observed || idx < 0) {
+		ret = -EAGAIN;
+		goto out;
+	}
+	rcu_read_lock();
+	opp = dev_pm_opp_find_freq_exact(dev, observed, true);
+	if (IS_ERR(opp)) {
+		ret = PTR_ERR(opp);
+	} else {
+		data->old_idx = idx;
+		data->old_volt = dev_pm_opp_get_voltage(opp);
+		data->old_freq = observed;
+		*rate = observed;
+	}
+	rcu_read_unlock();
+out:
+	mutex_unlock(&data->lock);
+	return ret;
+}
+
 int find_exynos_devfreq_dm_type(struct device *dev, enum exynos_dm_type *dm_type)
 {
 	struct platform_device *pdev = container_of(dev, struct platform_device, dev);

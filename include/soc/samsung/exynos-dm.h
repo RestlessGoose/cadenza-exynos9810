@@ -103,15 +103,23 @@ enum exynos_dm_acpm_policy_state {
 };
 #endif
 
-struct devfreq;
-typedef int (*exynos_devfreq_scaler_t)(struct devfreq *df, u32 *freq,
-				       u32 ceiling);
+/* All callbacks run under the DM mutex. apply must program the exact
+ * selected row or fail. read must return a qualified observation.
+ */
+struct exynos_dm_ops {
+	int (*select)(void *ctx, u32 request, u32 ceiling, u32 *rate);
+	int (*apply)(void *ctx, u32 constrained, u32 selected);
+	int (*read)(void *ctx, u32 *rate);
+};
 
 struct exynos_dm_data {
 	struct list_head incoming;
 	unsigned long component;
-	struct devfreq *df;
-	exynos_devfreq_scaler_t df_scaler;
+	const struct exynos_dm_ops *ops;
+	void *ctx;
+	u32 selected;
+	bool active;
+	bool uncertain;
 	bool				available;		/* use for DVFS domain available */
 #ifdef CONFIG_EXYNOS_ACPM
 	bool				policy_use;
@@ -130,11 +138,8 @@ struct exynos_dm_data {
 	u32				policy_min_freq;
 	u32				policy_max_freq;
 
-	int (*freq_scaler)		(enum exynos_dm_type dm_type, u32 target_freq, unsigned int relation);
-
 	struct list_head		min_clist;
 	struct list_head		max_clist;
-	u32				constraint_checked;
 #ifdef CONFIG_EXYNOS_ACPM
 	u32				cal_id;
 	u32				acpm_max_freq;
@@ -145,6 +150,7 @@ struct exynos_dm_data {
 struct exynos_dm_device {
 	enum exynos_dm_type order[DM_TYPE_END];
 	int count;
+	bool dynamic_disable;
 	struct device			*dev;
 	struct mutex			lock;
 	struct exynos_dm_data		dm_data[DM_TYPE_END];
@@ -161,11 +167,9 @@ int register_exynos_dm_constraint_table(enum exynos_dm_type dm_type,
 				struct exynos_dm_constraint *constraint);
 int unregister_exynos_dm_constraint_table(enum exynos_dm_type dm_type,
 				struct exynos_dm_constraint *constraint);
-int register_exynos_dm_freq_scaler(enum exynos_dm_type dm_type,
-			int (*scaler_func)(enum exynos_dm_type dm_type, u32 target_freq, unsigned int relation));
+int register_exynos_dm_freq_scaler(enum exynos_dm_type type,
+				  const struct exynos_dm_ops *ops, void *ctx);
 bool exynos_dm_in_devfreq_scaler(void);
-int register_exynos_dm_devfreq_scaler(enum exynos_dm_type type,
-		struct devfreq *df, exynos_devfreq_scaler_t scaler);
 int unregister_exynos_dm_freq_scaler(enum exynos_dm_type dm_type);
 int policy_update_call_to_DM(enum exynos_dm_type dm_type, u32 min_freq, u32 max_freq);
 int DM_CALL(enum exynos_dm_type dm_type, unsigned long *target_freq);
@@ -190,8 +194,8 @@ int unregister_exynos_dm_constraint_table(enum exynos_dm_type dm_type,
 	return 0;
 }
 static inline
-int register_exynos_dm_freq_scaler(enum exynos_dm_type dm_type,
-			int (*scaler_func)(enum exynos_dm_type dm_type, u32 target_freq, unsigned int relation))
+int register_exynos_dm_freq_scaler(enum exynos_dm_type type,
+				  const struct exynos_dm_ops *ops, void *ctx)
 {
 	return 0;
 }
