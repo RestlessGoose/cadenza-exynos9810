@@ -1687,6 +1687,55 @@ unsigned int bts_calc_bw(enum bts_bw_type type, void *data)
 	return bw;
 }
 
+/* BTS inputs are KB/s. BUS_WIDTH is bytes per cycle, votes are kHz. */
+static unsigned int bts_bw_to_khz(u64 bw, unsigned int util)
+{
+	/* Even two UINT_MAX streams per client fit before division. */
+	return min_t(u64, div_u64(bw * 100 / BUS_WIDTH, util), INT_MAX);
+}
+
+struct bts_mif_point {
+	u32 bw;
+	u32 khz;
+};
+
+#define MIF_POINT(khz, util) { (khz) * BUS_WIDTH / 100 * (util), (khz) }
+
+/*
+ * Adapt Samsung SM-G998B Android 15 drivers/bts/exynos-bts.c:bts_calc_bw.
+ * Use the upper OPP of each pair in the eight-level 9810 MIF ladder.
+ * Interpolate requests, not divisors: a step up in utilization would
+ * otherwise reduce the vote as traffic rises. These are curve coordinates,
+ * not a replacement OPP table. DEVFREQ and DM still qualify the request.
+ */
+static const struct bts_mif_point mif_curve[] = {
+	MIF_POINT(546000, 40),
+	MIF_POINT(845000, 45),
+	MIF_POINT(1352000, 55),
+	MIF_POINT(1794000, MIF_UTIL),
+};
+
+static unsigned int bts_mif_khz(u64 bw, bool adaptive, unsigned int fixed)
+{
+	const struct bts_mif_point *lo, *hi;
+	unsigned int i;
+
+	if (!adaptive)
+		return bts_bw_to_khz(bw, fixed);
+	if (bw <= mif_curve[0].bw)
+		return bts_bw_to_khz(bw, 40);
+
+	for (i = 1; i < ARRAY_SIZE(mif_curve); i++) {
+		lo = &mif_curve[i - 1];
+		hi = &mif_curve[i];
+		if (bw <= hi->bw)
+			return lo->khz + div_u64((bw - lo->bw) *
+					(hi->khz - lo->khz), hi->bw - lo->bw);
+	}
+
+	return bts_bw_to_khz(bw, MIF_UTIL);
+}
+
 void bts_update_bw(enum bts_bw_type type, struct bts_bw bw)
 {
 	static struct bts_bw ip_bw[BTS_BW_MAX];
@@ -1723,10 +1772,8 @@ void bts_update_bw(enum bts_bw_type type, struct bts_bw bw)
 	/* Read each writable utilization factor once and handle zero. */
 	mif_util = READ_ONCE(exynos_mif_util) ?: MIF_UTIL;
 	int_util = READ_ONCE(exynos_int_util) ?: INT_UTIL;
-	mif_freq = min_t(u64, div_u64(total_bw * 100 / BUS_WIDTH, mif_util),
-			 INT_MAX);
-	int_freq = min_t(u64, div_u64(int_bw * 100 / BUS_WIDTH, int_util),
-			 INT_MAX);
+	mif_freq = bts_mif_khz(total_bw, false, mif_util);
+	int_freq = bts_bw_to_khz(int_bw, int_util);
 
 	pm_qos_update_request(&exynos_mif_bts_qos, mif_freq);
 	pm_qos_update_request(&exynos_int_bts_qos, int_freq);
