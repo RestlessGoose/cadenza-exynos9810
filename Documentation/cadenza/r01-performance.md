@@ -38,3 +38,58 @@ With the R00 qualification copy of gpu-i-c.sh, use the following commands.
 
 The profiles check the governor, timer and delay. They do not reset
 external frequency locks, thermal conditions, hints or counter history.
+
+## Memory and display
+
+Both selectors start at 1 before any vote. BTS uses the existing adaptive
+MIF curve with 40/45/55/65% anchors. INT keeps 70%, four channels and the
+16-byte divisor. Display uses the workload estimate on the first frame.
+No monitor or ALT-DVFS path is enabled.
+
+| display-h.sh argument | Adaptive BTS | Workload display |
+|---|---|---|
+| r01 or FH | on | on |
+| legacy | off | off |
+| F | on | off |
+| H | off | on |
+
+BTS reconciles existing votes immediately. Display latches the selected
+policy at the next frame calculation. After a switch, submit a new frame
+and check the active controller's committed value during motion. The
+standalone bts-f.sh accepts r01 or adaptive for on and legacy for off.
+It leaves the display selector unchanged.
+
+### Device checks and restoration
+
+Run from the directory containing the R00 qualification scripts, as root.
+Before making changes, check the untouched boot with the screen active.
+
+~~~sh
+sh gpu-i-c.sh snapshot
+sh display-h.sh status
+~~~
+
+Check for coarse_demand, fixed shader timing, IFPO off, 16 ms polling,
+455000/85/0 highspeed settings and interactive DVFS. In debugfs check
+bts/bandwidth for policy=adaptive and decon/bandwidth for selected=1
+and committed=1 on an active composition. Current frequency may vary.
+Check that runtime suspended time advances across an idle interval.
+
+To reproduce the original legacy controls, run both commands.
+
+~~~sh
+sh gpu-i-c.sh legacy
+sh display-h.sh legacy
+~~~
+
+To restore the frozen production controls, run both commands.
+
+~~~sh
+sh gpu-i-c.sh r01
+sh display-h.sh r01
+~~~
+
+These commands assume unmodified fixed divisors of 65 and 70. If altered
+manually, first select legacy, write 65 to bts/mif_util and 70 to
+bts/int_util under the debugfs mount, then select the desired profile.
+The selectors preserve all correctness fixes. No tracing is started.

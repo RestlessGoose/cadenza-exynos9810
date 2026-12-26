@@ -1771,7 +1771,7 @@ struct bts_bw_vote {
 };
 
 static struct bts_bw_vote bts_vote;
-static unsigned int bts_adaptive;
+static unsigned int bts_adaptive = 1;
 static bool bts_qos_ready;
 static DEFINE_MUTEX(bts_publish_mutex);
 static struct task_struct *bts_publisher;

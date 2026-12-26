@@ -37,7 +37,7 @@ struct dpu_frame_bw {
 };
 
 static DEFINE_MUTEX(dpu_bw_lock);
-static unsigned int dpu_workload;
+static unsigned int dpu_workload = 1;
 
 static u32 dpu_bw_sum(u32 a, u32 b)
 {
