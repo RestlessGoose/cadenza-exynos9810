@@ -160,6 +160,7 @@ struct exynos_devfreq_data {
 	struct clk				*sw_clk;
 
 	bool					devfreq_disabled;
+	bool					pm_suspended; /* owned by PM core callbacks */
 
 	enum exynos_devfreq_type		devfreq_type;
 

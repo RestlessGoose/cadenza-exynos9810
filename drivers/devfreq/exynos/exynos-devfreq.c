@@ -1986,6 +1986,7 @@ static int exynos_devfreq_resume(struct device *dev)
 		pm_qos_update_request(&data->default_pm_qos_min, data->default_qos);
 	}
 
+	data->pm_suspended = false;
 	/* Consume votes that arrived while timers and notifiers were gated. */
 	return devfreq_resume_device(df);
 }
@@ -1999,6 +2000,14 @@ static int exynos_devfreq_suspend(struct device *dev)
 	if (data->use_regulator && !data->vdd)
 		return data->use_pd_off ? 0 : -ENODEV;
 
+	/* A previous early resume can fail before handing control back.
+	 * Recover that handoff first, without accumulating suspend depth.
+	 */
+	if (data->pm_suspended) {
+		ret = exynos_devfreq_resume(dev);
+		if (ret)
+			return ret;
+	}
 	ret = devfreq_suspend_device(df);
 	if (ret)
 		return ret;
@@ -2016,6 +2025,7 @@ static int exynos_devfreq_suspend(struct device *dev)
 			goto check_restore;
 		}
 	}
+	data->pm_suspended = true;
 	/* Only the explicit suspend transaction may run while quiesced. */
 	data->simple_interactive_data.pm_update = true;
 	ret = update_devfreq(df);
