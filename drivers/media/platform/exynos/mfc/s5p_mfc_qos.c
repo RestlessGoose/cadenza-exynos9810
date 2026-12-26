@@ -147,19 +147,20 @@ static void mfc_qos_set(struct s5p_mfc_ctx *ctx, struct bts_bw *mfc_bw, int i)
 			pdata->max_mb : qos_table[i + 1].threshold_mb,
 			qos_table[i].freq_int, qos_table[i].freq_mif);
 
-	if (mfc_bw->peak != dev->mfc_bw.peak) {
+	lockdep_assert_held(&dev->qos_mutex);
+	if (mfc_bw->peak != dev->mfc_bw.peak ||
+	    mfc_bw->read != dev->mfc_bw.read ||
+	    mfc_bw->write != dev->mfc_bw.write) {
 		dev->mfc_bw.peak = mfc_bw->peak;
 		dev->mfc_bw.read = mfc_bw->read;
 		dev->mfc_bw.write = mfc_bw->write;
 		mfc_qos_operate(ctx, MFC_QOS_BW, i);
 	}
 
-	mutex_lock(&dev->qos_mutex);
 	if (atomic_read(&dev->qos_req_cur) == 0)
 		mfc_qos_operate(ctx, MFC_QOS_ADD, i);
 	else if (atomic_read(&dev->qos_req_cur) != (i + 1))
 		mfc_qos_operate(ctx, MFC_QOS_UPDATE, i);
-	mutex_unlock(&dev->qos_mutex);
 }
 
 static inline unsigned long mfc_qos_get_weighted_mb(struct s5p_mfc_ctx *ctx,
@@ -380,9 +381,16 @@ static void mfc_qos_get_bw_per_second(struct s5p_mfc_ctx *ctx, struct bts_bw *mf
 		write_bw_per_sec = MIN_BW_PER_SEC;
 	}
 
-	mfc_bw->peak = (unsigned int)peak_bw_per_sec;
-	mfc_bw->read = (unsigned int)read_bw_per_sec;
-	mfc_bw->write = (unsigned int)write_bw_per_sec;
+	mfc_bw->peak = min_t(unsigned long, peak_bw_per_sec, UINT_MAX);
+	mfc_bw->read = min_t(unsigned long, read_bw_per_sec, UINT_MAX);
+	mfc_bw->write = min_t(unsigned long, write_bw_per_sec, UINT_MAX);
+}
+
+static void mfc_bw_add(struct bts_bw *sum, const struct bts_bw *bw)
+{
+	sum->peak = min_t(u64, (u64)sum->peak + bw->peak, UINT_MAX);
+	sum->read = min_t(u64, (u64)sum->read + bw->read, UINT_MAX);
+	sum->write = min_t(u64, (u64)sum->write + bw->write, UINT_MAX);
 }
 
 void s5p_mfc_qos_on(struct s5p_mfc_ctx *ctx)
@@ -397,6 +405,7 @@ void s5p_mfc_qos_on(struct s5p_mfc_ctx *ctx)
 	int i, found = 0, enc_found = 0;
 	int start_qos_step;
 
+	mutex_lock(&dev->qos_mutex);
 	list_for_each_entry(qos_ctx, &dev->qos_queue, qos_list)
 		if (qos_ctx == ctx)
 			found = 1;
@@ -413,9 +422,7 @@ void s5p_mfc_qos_on(struct s5p_mfc_ctx *ctx)
 			enc_found = 1;
 		hw_mb += mfc_qos_get_mb_per_second(qos_ctx);
 		mfc_qos_get_bw_per_second(qos_ctx, &mfc_bw_ctx);
-		mfc_bw.peak += mfc_bw_ctx.peak;
-		mfc_bw.read += mfc_bw_ctx.read;
-		mfc_bw.write += mfc_bw_ctx.write;
+		mfc_bw_add(&mfc_bw, &mfc_bw_ctx);
 		total_fps += (qos_ctx->framerate / 1000);
 	}
 
@@ -445,6 +452,7 @@ void s5p_mfc_qos_on(struct s5p_mfc_ctx *ctx)
 		mfc_debug(4, "QoS overspec mb %ld > %d\n", total_mb, pdata->max_mb);
 
 	mfc_qos_set(ctx, &mfc_bw, i);
+	mutex_unlock(&dev->qos_mutex);
 }
 
 void s5p_mfc_qos_off(struct s5p_mfc_ctx *ctx)
@@ -459,8 +467,8 @@ void s5p_mfc_qos_off(struct s5p_mfc_ctx *ctx)
 	int i, found = 0, enc_found = 0;
 	int start_qos_step;
 
+	mutex_lock(&dev->qos_mutex);
 	if (list_empty(&dev->qos_queue)) {
-		mutex_lock(&dev->qos_mutex);
 		if (atomic_read(&dev->qos_req_cur) != 0) {
 			mfc_err_ctx("MFC request count is wrong!\n");
 			mfc_qos_operate(ctx, MFC_QOS_REMOVE, 0);
@@ -483,9 +491,7 @@ void s5p_mfc_qos_off(struct s5p_mfc_ctx *ctx)
 			enc_found = 1;
 		hw_mb += mfc_qos_get_mb_per_second(qos_ctx);
 		mfc_qos_get_bw_per_second(qos_ctx, &mfc_bw_ctx);
-		mfc_bw.peak += mfc_bw_ctx.peak;
-		mfc_bw.read += mfc_bw_ctx.read;
-		mfc_bw.write += mfc_bw_ctx.write;
+		mfc_bw_add(&mfc_bw, &mfc_bw_ctx);
 		total_fps += (qos_ctx->framerate / 1000);
 	}
 
@@ -518,12 +524,11 @@ void s5p_mfc_qos_off(struct s5p_mfc_ctx *ctx)
 		list_del(&ctx->qos_list);
 
 	if (list_empty(&dev->qos_queue) || total_mb == 0) {
-		mutex_lock(&dev->qos_mutex);
 		mfc_qos_operate(ctx, MFC_QOS_REMOVE, 0);
-		mutex_unlock(&dev->qos_mutex);
 	} else {
 		mfc_qos_set(ctx, &mfc_bw, i);
 	}
+	mutex_unlock(&dev->qos_mutex);
 }
 #endif
 
