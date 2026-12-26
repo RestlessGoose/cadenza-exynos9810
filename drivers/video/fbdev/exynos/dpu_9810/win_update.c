@@ -255,9 +255,7 @@ void dpu_prepare_win_update_config(struct decon_device *decon,
 
 		DPU_FULL_RECT(&regs->up_region, &dsu_info);
 
-		memcpy(&decon->win_up.prev_up_region, &regs->up_region,
-			sizeof(struct decon_rect));
-
+		/* decon_set_win_config commits the region after preparation. */
 		decon_info("DECON:INFO:%s: DSU Config fullupdate : %d %d\n",
 			__func__, regs->up_region.left, regs->up_region.bottom);
 		return;

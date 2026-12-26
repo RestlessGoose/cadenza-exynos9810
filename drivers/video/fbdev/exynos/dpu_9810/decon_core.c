@@ -2604,8 +2604,10 @@ static int decon_set_win_config(struct decon_device *decon,
 #ifdef CONFIG_SUPPORT_DSU
 	if (decon->dt.out_type == DECON_OUT_DSI) {
 		ret = set_dsu_win_config(decon, win_data->config, regs);
-		if (ret)
-			decon_err("DECON:ERR:%s:failed to set dsu info\n", __func__);
+		if (ret) {
+			kfree(regs);
+			goto err;
+		}
 	}
 #endif
 	num_of_window = decon_get_active_win_count(decon, win_data);

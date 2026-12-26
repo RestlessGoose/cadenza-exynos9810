@@ -48,11 +48,25 @@ static void dump_dsu_info(struct decon_device *decon, struct decon_win_config *w
 }
 
 
-static int check_dsu_param(struct decon_device *decon, struct decon_win_config *windata)
+static int check_dsu_param(struct decon_device *decon,
+			   const struct decon_win_config *dsu)
 {
-	int ret = 0;
+	const struct lcd_mres_info *mres = &decon->lcd_info->dt_lcd_mres;
+	unsigned int index;
 
-	return ret;
+	if (!mres->mres_en || dsu->mode < DSU_MODE_1 ||
+	    dsu->mode >= DSU_MODE_MAX)
+		return -EINVAL;
+
+	/* The panel selects DSC parameters by mode, not by dimensions. */
+	index = dsu->mode - DSU_MODE_1;
+	if (index >= mres->mres_number || index >= ARRAY_SIZE(mres->res_info) ||
+	    dsu->left || dsu->top || dsu->right <= 0 || dsu->bottom <= 0 ||
+	    dsu->right != mres->res_info[index].width ||
+	    dsu->bottom != mres->res_info[index].height)
+		return -EINVAL;
+
+	return 0;
 }
 
 static int update_dsu_reg_data(struct decon_win_config *src, struct dsu_info *dst)
@@ -179,7 +193,7 @@ int set_dsu_win_config(struct decon_device *decon,
 
 	dump_dsu_info(decon, windata);
 
-	ret = check_dsu_param(decon, windata);
+	ret = check_dsu_param(decon, new_dsu);
 	if (ret) {
 		decon_err("DECON:ERR:%s:wrong dsu param\n", __func__);
 		goto set_err;
