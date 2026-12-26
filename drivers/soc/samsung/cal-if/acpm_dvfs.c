@@ -44,7 +44,7 @@ int exynos_acpm_set_rate(unsigned int id, unsigned long rate)
 	config.cmd[3] = 0;
 
 	before = sched_clock();
-	ret = acpm_ipc_send_data(acpm_dvfs.ch_num, &config);
+	ret = acpm_ipc_send_dvfs(acpm_dvfs.ch_num, &config, NULL);
 	after = sched_clock();
 	latency = after - before;
 	if (ret)
@@ -70,14 +70,14 @@ unsigned long exynos_acpm_get_rate(unsigned int id)
 	config.cmd[3] = 0;
 
 	before = sched_clock();
-	ret = acpm_ipc_send_data(acpm_dvfs.ch_num, &config);
+	ret = acpm_ipc_send_dvfs(acpm_dvfs.ch_num, &config, NULL);
 	after = sched_clock();
 	latency = after - before;
 	if (ret)
 		pr_err("%s:[%d] latency = %llu ret = %d", __func__,
 			id, latency, ret);
 
-	return config.cmd[1];
+	return ret ? 0 : config.cmd[1];
 }
 
 char margin_list[MAX_MARGIN_ID][10] = {"MIF", "INT", "BIG", "LIT", "G3D",
@@ -101,7 +101,7 @@ int exynos_acpm_set_volt_margin(unsigned int id, int volt)
 	config.cmd[3] = 0;
 
 	before = sched_clock();
-	ret = acpm_ipc_send_data(acpm_dvfs.ch_num, &config);
+	ret = acpm_ipc_send_dvfs(acpm_dvfs.ch_num, &config, NULL);
 	after = sched_clock();
 	latency = after - before;
 	if (ret)
@@ -131,7 +131,7 @@ int exynos_acpm_set_cold_temp(unsigned int id, bool is_cold_temp)
 	config.cmd[3] = 0;
 
 	before = sched_clock();
-	ret = acpm_ipc_send_data(acpm_dvfs.ch_num, &config);
+	ret = acpm_ipc_send_dvfs(acpm_dvfs.ch_num, &config, NULL);
 	after = sched_clock();
 	latency = after - before;
 	if (ret)
@@ -403,13 +403,21 @@ static int __init exynos_acpm_dvfs_init(void)
 {
 	int ret;
 
-	ret = acpm_ipc_request_channel(acpm_dvfs.dev,
-				 NULL,
-				 &acpm_dvfs.ch_num,
-				 &acpm_dvfs.size);
-
-	if (ret < 0)
-		pr_err("acpm_dvfs_init fail ret = %d\n", ret);
+	/* The 9810 clock node omits the property. Early FVMap users and
+	 * the original CAL transport both use channel zero in that case.
+	 */
+	if (acpm_dvfs.dev && of_device_is_compatible(acpm_dvfs.dev, "samsung,exynos9810-clock") &&
+	    !of_find_property(acpm_dvfs.dev, "acpm-ipc-channel", NULL)) {
+		acpm_dvfs.ch_num = 0;
+	} else {
+		ret = acpm_ipc_request_channel(acpm_dvfs.dev, NULL,
+					       &acpm_dvfs.ch_num, &acpm_dvfs.size);
+		if (ret || acpm_dvfs.size != 4 * sizeof(u32)) {
+			acpm_dvfs.ch_num = UINT_MAX;
+			pr_err("ACPM DVFS channel setup failed: %d\n", ret ?: -EINVAL);
+			return ret ?: -EINVAL;
+		}
+	}
 
 	return platform_driver_register(&samsung_acpm_dvfs_driver);
 }

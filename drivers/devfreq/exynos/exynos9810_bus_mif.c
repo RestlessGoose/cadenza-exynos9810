@@ -83,7 +83,7 @@ static int exynos9810_mif_upload_table(struct exynos_devfreq_data *data,
 		cmd[1] = table[i].master_freq;
 		cmd[2] = DATA_INIT;
 		cmd[3] = table[i].constraint_freq;
-		ret = acpm_ipc_send_data(channel, &config);
+		ret = acpm_ipc_send_dvfs(channel, &config, NULL);
 		if (ret) {
 			dev_err(data->dev, "MIF ACPM row %u (%u kHz) failed: %d\n",
 				i, table[i].master_freq, ret);
@@ -96,7 +96,7 @@ static int exynos9810_mif_upload_table(struct exynos_devfreq_data *data,
 		cmd[1] = data->devfreq_profile.initial_freq;
 		cmd[2] = DATA_INIT;
 		cmd[3] = SET_CONST;
-		ret = acpm_ipc_send_data(channel, &config);
+		ret = acpm_ipc_send_dvfs(channel, &config, NULL);
 		if (ret)
 			dev_err(data->dev, "Failed to finalize MIF ACPM table: %d\n", ret);
 	}

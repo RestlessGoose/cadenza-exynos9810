@@ -26,6 +26,7 @@
 #include "fw_header/framework.h"
 
 static struct acpm_ipc_info *acpm_ipc;
+static bool acpm_ipc_ready;
 static struct workqueue_struct *debug_logging_wq;
 static struct workqueue_struct *update_log_wq;
 static struct acpm_debug_info *acpm_debug;
@@ -268,7 +269,9 @@ unsigned int acpm_ipc_request_channel(struct device_node *np, ipc_callback handl
 	int i, len, req_ch_id;
 	const __be32 *prop;
 
-	if (!np)
+	if (!smp_load_acquire(&acpm_ipc_ready))
+		return -ENODEV;
+	if (!np || !id || !size)
 		return -ENODEV;
 
 	prop = of_get_property(np, "acpm-ipc-channel", &len);
@@ -551,7 +554,8 @@ int acpm_ipc_send_data_sync(unsigned int channel_id, struct ipc_config *cfg)
 	return ret;
 }
 
-int acpm_ipc_send_data(unsigned int channel_id, struct ipc_config *cfg)
+static int acpm_send(unsigned int channel_id, struct ipc_config *cfg, bool dvfs,
+		     bool *acked)
 {
 	unsigned int front;
 	unsigned int tmp_index;
@@ -561,10 +565,17 @@ int acpm_ipc_send_data(unsigned int channel_id, struct ipc_config *cfg)
 	u64 timeout, now;
 	u32 retry_cnt = 0;
 
-	if (channel_id >= acpm_ipc->num_channels && !cfg)
+	if (!smp_load_acquire(&acpm_ipc_ready) ||
+	    channel_id >= acpm_ipc->num_channels || !cfg)
 		return -EIO;
 
 	channel = &acpm_ipc->channel[channel_id];
+	if (dvfs && (channel->id != channel_id ||
+		     channel->tx_ch.size != 4 * sizeof(u32) ||
+		     channel->rx_ch.size != 4 * sizeof(u32)))
+		return -EINVAL;
+	if (acked)
+		*acked = false;
 
 	spin_lock(&channel->tx_lock);
 
@@ -643,7 +654,7 @@ retry:
 
 		if (timeout_flag) {
 			if (!check_response(channel, cfg))
-				return 0;
+				goto matched;
 			pr_err("%s Timeout error! now = %llu, timeout = %llu\n",
 					__func__, now, timeout);
 			pr_err("[ACPM] int_status:0x%x, ch_id: 0x%x\n",
@@ -661,14 +672,30 @@ retry:
 			acpm_debug->debug_log_level = 0;
 			acpm_ramdump();
 
-			BUG_ON(timeout_flag);
+			BUG_ON(!dvfs && timeout_flag);
 			return -ETIMEDOUT;
 		}
 
+matched:
+		if (acked)
+			*acked = true;
 		queue_work(update_log_wq, &acpm_debug->update_log_work);
 	}
 
 	return 0;
+}
+
+int acpm_ipc_send_data(unsigned int channel_id, struct ipc_config *cfg)
+{
+	return acpm_send(channel_id, cfg, false, NULL);
+}
+
+/* Same wire format. DVFS callers can recover from a transport timeout.
+ * Only a matching polling response constitutes an acknowledgement.
+ */
+int acpm_ipc_send_dvfs(unsigned int channel_id, struct ipc_config *cfg, bool *acked)
+{
+	return acpm_send(channel_id, cfg, true, acked);
 }
 
 static void log_buffer_init(struct device *dev, struct device_node *node)
@@ -684,8 +711,8 @@ static void log_buffer_init(struct device *dev, struct device_node *node)
 		num_timestamps = be32_to_cpup(prop);
 
 	acpm_debug = devm_kzalloc(dev, sizeof(struct acpm_debug_info), GFP_KERNEL);
-	if (IS_ERR(acpm_debug))
-		return ;
+	if (!acpm_debug)
+		return;
 
 	acpm_debug->time_index = acpm_ipc->sram_base + acpm_ipc->initdata->ktime_index;
 	acpm_debug->num_timestamps = num_timestamps;
@@ -739,6 +766,8 @@ static int channel_init(void)
 
 	acpm_ipc->channel = devm_kzalloc(acpm_ipc->dev,
 			sizeof(struct acpm_ipc_ch) * acpm_ipc->num_channels, GFP_KERNEL);
+	if (!acpm_ipc->channel)
+		return -ENOMEM;
 
 	for (i = 0; i < acpm_ipc->num_channels; i++) {
 		ipc_ch = (struct ipc_channel *)(acpm_ipc->sram_base + acpm_ipc->initdata->ipc_channels);
@@ -764,6 +793,9 @@ static int channel_init(void)
 
 		acpm_ipc->channel[i].cmd = devm_kzalloc(acpm_ipc->dev,
 				acpm_ipc->channel[i].tx_ch.size, GFP_KERNEL);
+
+		if (!acpm_ipc->channel[i].cmd)
+			return -ENOMEM;
 
 		init_completion(&acpm_ipc->channel[i].wait);
 		spin_lock_init(&acpm_ipc->channel[i].rx_lock);
@@ -796,20 +828,10 @@ static int acpm_ipc_probe(struct platform_device *pdev)
 	acpm_ipc = devm_kzalloc(&pdev->dev,
 			sizeof(struct acpm_ipc_info), GFP_KERNEL);
 
-	if (IS_ERR(acpm_ipc))
-		return PTR_ERR(acpm_ipc);
+	if (!acpm_ipc)
+		return -ENOMEM;
 
 	acpm_ipc->irq = irq_of_parse_and_map(node, 0);
-
-	ret = devm_request_threaded_irq(&pdev->dev, acpm_ipc->irq, acpm_ipc_irq_handler,
-			acpm_ipc_irq_handler_thread,
-			IRQF_ONESHOT,
-			dev_name(&pdev->dev), acpm_ipc);
-
-	if (ret) {
-		dev_err(&pdev->dev, "failed to register acpm_ipc interrupt:%d\n", ret);
-		return ret;
-	}
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	acpm_ipc->intr = devm_ioremap_resource(&pdev->dev, res);
@@ -839,10 +861,26 @@ static int acpm_ipc_probe(struct platform_device *pdev)
 	acpm_ipc->dev = &pdev->dev;
 
 	log_buffer_init(&pdev->dev, node);
+	if (!acpm_debug || !acpm_debug->timestamps)
+		return -ENOMEM;
 
-	channel_init();
+	ret = channel_init();
+	if (ret)
+		return ret;
+
+	ret = devm_request_threaded_irq(&pdev->dev, acpm_ipc->irq, acpm_ipc_irq_handler,
+			acpm_ipc_irq_handler_thread,
+			IRQF_ONESHOT,
+			dev_name(&pdev->dev), acpm_ipc);
+
+	if (ret) {
+		dev_err(&pdev->dev, "failed to register acpm_ipc interrupt:%d\n", ret);
+		return ret;
+	}
 
 	update_log_wq = create_freezable_workqueue("acpm_update_log");
+	if (!update_log_wq)
+		return -ENOMEM;
 	INIT_WORK(&acpm_debug->update_log_work, acpm_update_log);
 
 	if (acpm_debug->period) {
@@ -853,6 +891,7 @@ static int acpm_ipc_probe(struct platform_device *pdev)
 				msecs_to_jiffies(10000));
 	}
 
+	smp_store_release(&acpm_ipc_ready, true);
 	return ret;
 }
 
@@ -871,6 +910,7 @@ static struct platform_driver samsung_acpm_ipc_driver = {
 	.remove	= acpm_ipc_remove,
 	.driver	= {
 		.name = "exynos-acpm-ipc",
+		.suppress_bind_attrs = true,
 		.owner	= THIS_MODULE,
 		.of_match_table	= acpm_ipc_match,
 	},

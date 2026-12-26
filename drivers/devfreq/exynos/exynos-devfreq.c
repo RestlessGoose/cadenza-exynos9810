@@ -1987,7 +1987,7 @@ static int exynos_devfreq_release(struct exynos_devfreq_data *data, bool running
 		return ret;
 	if (size != sizeof(cmd))
 		return -EINVAL;
-	ret = acpm_ipc_send_data(channel, &config);
+	ret = acpm_ipc_send_dvfs(channel, &config, NULL);
 	if (ret)
 		return ret;
 	exynos_dm_invalidate_acpm_policy(data->dm_type);
