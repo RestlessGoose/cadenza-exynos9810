@@ -14,6 +14,7 @@
 #include <soc/samsung/bts.h>
 #include <media/v4l2-subdev.h>
 
+#include <linux/debugfs.h>
 #include <linux/overflow.h>
 #include "dpp.h"
 
@@ -31,7 +32,7 @@ struct dpu_load {
 struct dpu_frame_bw {
 	struct dpu_load load;
 	u32 width, height, fps, clock, op_clock, overlap;
-	u32 windows, rotated, compressed;
+	u32 windows, rotated, compressed, ppc, plane_sum;
 	bool modern, video;
 };
 
@@ -100,9 +101,11 @@ static void dpu_frame_timing(struct decon_device *decon,
 		u64 y = (u64)f->height + lcd->vfp + lcd->vbp + lcd->vsa;
 
 		/* Meet the full raster deadline when it exceeds the guard. */
-		if (x <= U16_MAX && y <= U16_MAX)
-			f->clock = max(f->clock,
-					       dpu_bw_ceil(x * y * f->fps, 1000));
+		if (x <= U16_MAX && y <= U16_MAX) {
+			u32 raster = dpu_bw_ceil(x * y * f->fps, 1000);
+
+			f->clock = max(f->clock, raster);
+		}
 	}
 	f->op_clock = max(f->clock, dpu_bw_ceil(rate +
 				480ULL * f->height * f->fps, 10000));
@@ -184,6 +187,7 @@ static void dpu_estimate(struct decon_device *decon,
 	memset(f, 0, sizeof(*f));
 	memset(info, 0, sizeof(*info));
 	f->modern = modern;
+	f->ppc = ppc;
 	dpu_frame_timing(decon, regs, f);
 	f->windows = dpu_active_windows(regs);
 	info->lcd_w = f->width;
@@ -241,6 +245,7 @@ static void dpu_estimate(struct decon_device *decon,
 	/* Sum simultaneous fetch envelopes as in DPU30. Retain the 9810
 	 * overlap guard without adding either estimate a second time.
 	 */
+	f->plane_sum = sum;
 	f->load.read = max(sum, f->overlap);
 	b->total_bw = f->load.read;
 }
@@ -447,6 +452,72 @@ void dpu_bts_release_bw(struct decon_device *decon)
 	mutex_unlock(&dpu_bw_lock);
 }
 
+/* Latch the policy once at calculation. Never rewrite a live frame. */
+static int dpu_policy_get(void *unused, u64 *value)
+{
+	mutex_lock(&dpu_bw_lock);
+	*value = dpu_workload;
+	mutex_unlock(&dpu_bw_lock);
+	return 0;
+}
+
+static int dpu_policy_set(void *unused, u64 value)
+{
+	if (value > 1)
+		return -EINVAL;
+	mutex_lock(&dpu_bw_lock);
+	dpu_workload = value;
+	mutex_unlock(&dpu_bw_lock);
+	return 0;
+}
+
+DEFINE_SIMPLE_ATTRIBUTE(dpu_policy_fops, dpu_policy_get, dpu_policy_set,
+			"%llu\n");
+
+static int dpu_bandwidth_show(struct seq_file *s, void *unused)
+{
+	int i;
+
+	mutex_lock(&dpu_bw_lock);
+	seq_printf(s, "selected=%u bus_util_pct=%u clock_margin_pct=10 line_pixels=48\n",
+		   dpu_workload, BUS_UTIL);
+	for (i = 0; i < MAX_DECON_CNT; i++) {
+		struct dpu_output *out = &outputs[i];
+		const struct dpu_frame_bw *f = &out->committed;
+		struct decon_bts *b = out->owner;
+
+		if (!b)
+			continue;
+		seq_printf(s, "decon=%d committed=%u pending=%u uncertain=%u video=%u res=%ux%u budget_fps=%u layers=%u rotated=%u compressed=%u\n",
+			   i, f->modern, out->pending, out->uncertain, f->video,
+			   f->width, f->height, f->fps, hweight32(f->windows),
+			   f->rotated, f->compressed);
+		seq_printf(s, "clock_khz=%u op_clock_khz=%u op_khz=%u ppc=%u envelope_KBps=%u overlap_KBps=%u read_KBps=%u ports_KBps=%u,%u,%u\n",
+			   f->clock, f->op_clock, f->load.op, f->ppc,
+			   f->plane_sum, f->overlap,
+			   f->load.read, f->load.port[0], f->load.port[1],
+			   f->load.port[2]);
+		seq_printf(s, "sent_read_KBps=%u sent_peak_KBps=%u disp_khz=%u dp_mif_khz=%u dp_int_khz=%u\n",
+			   b->prev_total_bw, b->prev_peak,
+			   b->prev_max_disp_freq, out->sent_dp,
+			   b->scen_updated ? 534 * KHZ : 0);
+	}
+	mutex_unlock(&dpu_bw_lock);
+	return 0;
+}
+
+static int dpu_bandwidth_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, dpu_bandwidth_show, NULL);
+}
+
+static const struct file_operations dpu_bandwidth_fops = {
+	.open = dpu_bandwidth_open,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
+
 void dpu_bts_init(struct decon_device *decon)
 {
 	DPU_DEBUG_BTS("%s +\n", __func__);
@@ -496,6 +567,13 @@ void dpu_bts_init(struct decon_device *decon)
 	outputs[decon->id].owner = &decon->bts;
 	decon->bts.enabled = true;
 	mutex_unlock(&dpu_bw_lock);
+
+	if (!decon->id && !IS_ERR_OR_NULL(decon->d.debug_root)) {
+		debugfs_create_file("workload", 0600, decon->d.debug_root,
+				    NULL, &dpu_policy_fops);
+		debugfs_create_file("bandwidth", 0440, decon->d.debug_root,
+				    NULL, &dpu_bandwidth_fops);
+	}
 
 	DPU_INFO_BTS("decon%d bts feature is enabled\n", decon->id);
 }
