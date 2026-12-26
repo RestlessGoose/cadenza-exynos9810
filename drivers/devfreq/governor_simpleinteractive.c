@@ -29,7 +29,7 @@ static int devfreq_simple_interactive_notifier(struct notifier_block *nb, unsign
 
 	/* Keep new floors and thermal ceilings synchronous. */
 	mutex_lock(&df->lock);
-	if (data->running && !data->suspended)
+	if (data->running && !data->suspend_depth)
 		update_devfreq(df);
 	mutex_unlock(&df->lock);
 
@@ -163,7 +163,7 @@ static int devfreq_simple_interactive_func(struct devfreq *df,
 		return -ENODATA;
 	}
 
-	if (!data->running)
+	if (!data->running || (data->suspend_depth && !data->pm_update))
 		return -EAGAIN;
 
 	if (!df->disabled_pm_qos) {
@@ -186,7 +186,7 @@ static int devfreq_simple_interactive_func(struct devfreq *df,
 #ifdef CONFIG_EXYNOS_WD_DVFS
 	stat = &df->last_status;
 
-	if (df->profile->get_dev_status) {
+	if (!data->suspend_depth && df->profile->get_dev_status) {
 		err = devfreq_update_stats(df);
 		if (err)
 			return err;
@@ -199,7 +199,7 @@ static int devfreq_simple_interactive_func(struct devfreq *df,
 	mutex_unlock(&df->stats_lock);
 	data->prev_freq = previous;
 
-	if (data->use_delay_time && data->ndelay_time > 0 &&
+	if (!data->suspend_depth && data->use_delay_time && data->ndelay_time > 0 &&
 	    pm_qos_max > previous && *freq < previous) {
 		for (i = 0; i < data->ndelay_time - 1 &&
 		     *freq >= data->delay_time[i + 1]; i += 2)
@@ -217,7 +217,7 @@ static int devfreq_simple_interactive_func(struct devfreq *df,
 out:
 	*freq = min(pm_qos_max, *freq);
 #ifdef CONFIG_EXYNOS_WD_DVFS
-	if (df->profile->get_dev_status) {
+	if (!data->suspend_depth && df->profile->get_dev_status) {
 		unsigned long expires = jiffies;
 		mod_timer_pinned(&data->sample_timer, expires +
 			msecs_to_jiffies(data->min_sample_time * 2));
@@ -251,7 +251,7 @@ static int devfreq_change_freq_task(void *arg)
 		 * every pass reads the current aggregate and deadline.
 		 */
 		if (atomic_xchg(&data->pending, 0) && data->running &&
-		    !data->suspended)
+		    !data->suspend_depth)
 			update_devfreq(df);
 		mutex_unlock(&df->lock);
 	}
@@ -331,7 +331,7 @@ static int devfreq_simple_interactive_register_notifier(struct devfreq *df)
 
 	mutex_lock(&df->lock);
 	data->prev_freq = READ_ONCE(df->previous_freq);
-	data->suspended = false;
+	data->suspend_depth = 0;
 	data->running = true;
 	mutex_unlock(&df->lock);
 	return 0;
@@ -366,26 +366,34 @@ static int devfreq_simple_interactive_unregister_notifier(struct devfreq *df)
 static int devfreq_simple_interactive_handler(struct devfreq *devfreq,
 				unsigned int event, void *data)
 {
-	int ret;
+	struct devfreq_simple_interactive_data *gov = devfreq->data;
+	int ret = 0;
 
 	switch (event) {
 	case DEVFREQ_GOV_START:
-		ret = devfreq_simple_interactive_register_notifier(devfreq);
-		if (ret)
-			return ret;
-		break;
-
+		return devfreq_simple_interactive_register_notifier(devfreq);
 	case DEVFREQ_GOV_STOP:
-		ret = devfreq_simple_interactive_unregister_notifier(devfreq);
-		if (ret)
-			return ret;
+		return devfreq_simple_interactive_unregister_notifier(devfreq);
+	case DEVFREQ_GOV_SUSPEND:
+	case DEVFREQ_GOV_RESUME:
+		mutex_lock(&devfreq->lock);
+		if (!gov || !gov->running) {
+			ret = -ENODEV;
+		} else if (event == DEVFREQ_GOV_SUSPEND) {
+			gov->suspend_depth++;
+			/* Timer callbacks never acquire the policy lock. */
+			interactive_drain(gov);
+		} else {
+			if (gov->suspend_depth && !--gov->suspend_depth)
+				ret = update_devfreq(devfreq);
+		}
+		mutex_unlock(&devfreq->lock);
 		break;
-
-	default:
-		break;
+	case DEVFREQ_GOV_INTERVAL:
+		/* This governor has no periodic polling worker. */
+		return -EOPNOTSUPP;
 	}
-
-	return 0;
+	return ret;
 }
 
 static struct devfreq_governor devfreq_simple_interactive = {

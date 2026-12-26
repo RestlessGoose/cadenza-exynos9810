@@ -304,7 +304,7 @@ static ssize_t show_exynos_devfreq_disable_pm_qos(struct device *dev,
 	ssize_t count = 0;
 
 	count += snprintf(buf, PAGE_SIZE, "%s\n",
-			  data->devfreq->disabled_pm_qos ? "disabled" : "enabled");
+			  READ_ONCE(data->devfreq->disabled_pm_qos) ? "disabled" : "enabled");
 
 	return count;
 }
@@ -323,12 +323,11 @@ static ssize_t store_exynos_devfreq_disable_pm_qos(struct device *dev,
 	if (ret != 1)
 		return -EINVAL;
 
-	if (disable)
-		data->devfreq->disabled_pm_qos = true;
-	else
-		data->devfreq->disabled_pm_qos = false;
-
-	return count;
+	mutex_lock(&data->devfreq->lock);
+	data->devfreq->disabled_pm_qos = !!disable;
+	ret = data->simple_interactive_data.suspend_depth ? 0 : update_devfreq(data->devfreq);
+	mutex_unlock(&data->devfreq->lock);
+	return ret ? ret : count;
 }
 
 static ssize_t show_last_monitor_period(struct device *dev,
@@ -473,47 +472,49 @@ static DEVICE_ATTR(scaling_devfreq_min, 0640, show_scaling_devfreq_min, store_sc
 /* get frequency and delay time data from string */
 static unsigned int *get_tokenized_data(const char *buf, int *num_tokens)
 {
-	const char *cp;
-	int i;
-	int ntokens = 1;
-	unsigned int *tokenized_data;
-	int err = -EINVAL;
+	char *copy, *cursor, *token;
+	unsigned int *values;
+	int i, n = 1;
 
-	cp = buf;
-	while ((cp = strpbrk(cp + 1, " :")))
-		ntokens++;
-
-	if (!(ntokens & 0x1))
-		goto err;
-
-	tokenized_data = kmalloc(ntokens * sizeof(unsigned int), GFP_KERNEL);
-	if (!tokenized_data) {
-		err = -ENOMEM;
-		goto err;
+	for (i = 0; buf[i]; i++)
+		if (buf[i] == ' ' || buf[i] == ':')
+			n++;
+	/* Bound formatted output and leave room for delay rounding. */
+	if (!(n & 1) || n > PAGE_SIZE / 12)
+		return ERR_PTR(-EINVAL);
+	copy = kstrdup(buf, GFP_KERNEL);
+	if (!copy)
+		return ERR_PTR(-ENOMEM);
+	values = kmalloc_array(n, sizeof(*values), GFP_KERNEL);
+	if (!values) {
+		kfree(copy);
+		return ERR_PTR(-ENOMEM);
 	}
-
-	cp = buf;
-	i = 0;
-	while (i < ntokens) {
-		if (sscanf(cp, "%u", &tokenized_data[i++]) != 1)
-			goto err_kfree;
-
-		cp = strpbrk(cp, " :");
-		if (!cp)
-			break;
-		cp++;
+	cursor = copy;
+	for (i = 0; i < n; i++) {
+		token = strsep(&cursor, " :");
+		if (!token || kstrtouint(token, 10, &values[i]) ||
+		    values[i] > INT_MAX - 10 ||
+		    ((i & 1) && (!values[i] || (i > 1 && values[i] <= values[i - 2])))) {
+			kfree(values);
+			kfree(copy);
+			return ERR_PTR(-EINVAL);
+		}
 	}
+	kfree(copy);
+	*num_tokens = n;
+	return values;
+}
 
-	if (i != ntokens)
-		goto err_kfree;
+static int reconcile_delay(struct exynos_devfreq_data *data)
+{
+	lockdep_assert_held(&data->devfreq->lock);
+	if (data->simple_interactive_data.suspend_depth)
+		return 0;
 
-	*num_tokens = ntokens;
-	return tokenized_data;
-
-err_kfree:
-	kfree(tokenized_data);
-err:
-	return ERR_PTR(err);
+	/* Invalidate the old policy even if a new OPP lookup fails. */
+	del_timer(&data->simple_interactive_data.freq_timer);
+	return update_devfreq(data->devfreq);
 }
 
 static ssize_t show_use_delay_time(struct device *dev, struct device_attribute *attr, char *buf)
@@ -536,22 +537,22 @@ static ssize_t store_use_delay_time(struct device *dev,
 	struct device *parent = dev->parent;
 	struct platform_device *pdev = container_of(parent, struct platform_device, dev);
 	struct exynos_devfreq_data *data = platform_get_drvdata(pdev);
-	int ret, use_delay_time;
+	struct devfreq_simple_interactive_data *gov = &data->simple_interactive_data;
+	unsigned int enable;
+	int ret;
 
-	ret = sscanf(buf, "%d", &use_delay_time);
-
-	if (ret != 1)
+	if (kstrtouint(buf, 10, &enable) || enable > 1)
 		return -EINVAL;
 
-	if (use_delay_time == 0 || use_delay_time == 1) {
-		mutex_lock(&data->devfreq->lock);
-		data->simple_interactive_data.use_delay_time = use_delay_time ? true : false;
-		mutex_unlock(&data->devfreq->lock);
+	mutex_lock(&data->devfreq->lock);
+	if (enable && !gov->ndelay_time) {
+		ret = -EINVAL;
 	} else {
-		dev_info(data->dev, "This is invalid value: %d\n", use_delay_time);
+		gov->use_delay_time = enable;
+		ret = reconcile_delay(data);
 	}
-
-	return count;
+	mutex_unlock(&data->devfreq->lock);
+	return ret ? ret : count;
 }
 
 static ssize_t show_delay_time(struct device *dev, struct device_attribute *attr, char *buf)
@@ -580,7 +581,7 @@ static ssize_t store_delay_time(struct device *dev,
 	struct device *parent = dev->parent;
 	struct platform_device *pdev = container_of(parent, struct platform_device, dev);
 	struct exynos_devfreq_data *data = platform_get_drvdata(pdev);
-	int ntokens;
+	int ntokens, ret;
 	int *new_delay_time = NULL;
 
 	new_delay_time = get_tokenized_data(buf , &ntokens);
@@ -591,9 +592,10 @@ static ssize_t store_delay_time(struct device *dev,
 	kfree(data->simple_interactive_data.delay_time);
 	data->simple_interactive_data.delay_time = new_delay_time;
 	data->simple_interactive_data.ndelay_time = ntokens;
+	ret = reconcile_delay(data);
 	mutex_unlock(&data->devfreq->lock);
 
-	return count;
+	return ret ? ret : count;
 }
 
 #ifdef CONFIG_EXYNOS_WD_DVFS
@@ -1043,6 +1045,8 @@ static int exynos_devfreq_parse_dt(struct device_node *np, struct exynos_devfreq
 			} else {
 				data->simple_interactive_data.delay_time =
 					get_tokenized_data(buf, &ntokens);
+				if (IS_ERR(data->simple_interactive_data.delay_time))
+					return PTR_ERR(data->simple_interactive_data.delay_time);
 				data->simple_interactive_data.ndelay_time = ntokens;
 			}
 		}
@@ -1922,159 +1926,100 @@ static int exynos_devfreq_get_dev_status(struct device *dev, struct devfreq_dev_
 	return 0;
 }
 
-static int exynos_devfreq_suspend(struct device *dev)
+/* Preserve the native RELEASE protocol. Serialize ownership with policy. */
+static int exynos_devfreq_release(struct exynos_devfreq_data *data, bool running)
 {
-	struct platform_device *pdev = container_of(dev, struct platform_device, dev);
-	struct exynos_devfreq_data *data = platform_get_drvdata(pdev);
-	int ret = 0;
-#ifdef CONFIG_EXYNOS_ACPM
-	int size, ch_num;
-	unsigned int cmd[4];
-	struct ipc_config config;
+#if defined(CONFIG_EXYNOS_DVFS_MANAGER) && defined(CONFIG_EXYNOS_ACPM)
+	unsigned int cmd[] = { data->devfreq_type, running, DATA_INIT, RELEASE };
+	struct ipc_config config = { .cmd = cmd, .response = true };
+	unsigned int channel, size;
+	int ret;
+
+	lockdep_assert_held(&data->devfreq->lock);
+	ret = acpm_ipc_request_channel(data->dev->of_node, NULL, &channel, &size);
+	if (ret)
+		return ret;
+	if (size != sizeof(cmd))
+		return -EINVAL;
+	ret = acpm_ipc_send_data(channel, &config);
+	if (ret)
+		return ret;
+	exynos_dm_invalidate_acpm_policy(data->dm_type);
 #endif
-	u32 get_freq = 0;
-
-	if (data->use_regulator && !data->vdd) {
-		if (data->use_pd_off)
-			return ret;
-		else {
-			dev_err(dev, "failed suspend. regulator hasn't been registered\n");
-			return -ENODEV;
-		}
-	}
-#ifdef CONFIG_EXYNOS_DVFS_MANAGER
-	if (data->use_acpm) {
-		mutex_lock(&data->devfreq->lock);
-		//send flag
-#ifdef CONFIG_EXYNOS_ACPM
-		ret = acpm_ipc_request_channel(dev->of_node, NULL, &ch_num, &size);
-		if (ret) {
-			dev_err(dev, "acpm request channel is failed, id:%u, size:%u\n", ch_num, size);
-			mutex_unlock(&data->devfreq->lock);
-			return -EINVAL;
-		}
-		/* Initial value of release flag is true.
-		 * "true" means state of AP is running
-		 * "false means state of AP is sleep.
-		 */
-		config.cmd = cmd;
-		config.response = true;
-		config.indirection = false;
-		config.cmd[0] = data->devfreq_type;
-		config.cmd[1] = false;
-		config.cmd[2] = DATA_INIT;
-		config.cmd[3] = RELEASE;
-
-		ret = acpm_ipc_send_data(ch_num, &config);
-		if (ret) {
-			dev_err(dev, "failed to send release infomation to FVP");
-			mutex_unlock(&data->devfreq->lock);
-			return -EINVAL;
-		}
-		exynos_dm_invalidate_acpm_policy(data->dm_type);
-#endif
-		data->devfreq->str_freq = data->devfreq_profile.suspend_freq;
-		ret = update_devfreq(data->devfreq);
-		if (ret && ret != -EAGAIN) {
-			dev_err(&data->devfreq->dev, "devfreq failed with (%d) error\n", ret);
-			mutex_unlock(&data->devfreq->lock);
-			return NOTIFY_BAD;
-		}
-		mutex_unlock(&data->devfreq->lock);
-	}
-#endif
-	if (!data->use_acpm && pm_qos_request_active(&data->default_pm_qos_min))
-		pm_qos_update_request(&data->default_pm_qos_min,
-				data->devfreq_profile.suspend_freq);
-
-	if (data->ops.suspend) {
-		ret = data->ops.suspend(data);
-		if (ret) {
-			dev_err(dev, "failed suspend\n");
-			if (pm_qos_request_active(&data->default_pm_qos_min))
-				pm_qos_update_request(&data->default_pm_qos_min,
-							data->default_qos);
-			return ret;
-		}
-	}
-
-	if (data->ops.get_freq) {
-		if (data->ops.get_freq(data->dev, &get_freq, data->clk, data))
-			dev_err(data->dev, "failed get freq\n");
-
-		dev_info(data->dev, "Suspend_frequency is %u\n", get_freq);
-	}
-
-	return ret;
+	data->devfreq->str_freq = running ? 0 : data->devfreq_profile.suspend_freq;
+	return 0;
 }
 
 static int exynos_devfreq_resume(struct device *dev)
 {
-	struct platform_device *pdev = container_of(dev, struct platform_device, dev);
-	struct exynos_devfreq_data *data = platform_get_drvdata(pdev);
-#ifdef CONFIG_EXYNOS_ACPM
-	int size, ch_num;
-	unsigned int cmd[4];
-	struct ipc_config config;
-#endif
-	int ret = 0;
+	struct exynos_devfreq_data *data = dev_get_drvdata(dev);
+	struct devfreq *df = data->devfreq;
+	int ret;
 
-	if (data->use_regulator && !data->vdd) {
-		if (data->use_pd_off)
-			return ret;
-		else {
-			dev_err(dev, "failed resume. regulator hasn't been registered\n");
-			return -ENODEV;
-		}
-	}
+	if (data->use_regulator && !data->vdd)
+		return data->use_pd_off ? 0 : -ENODEV;
 
 	if (data->ops.resume) {
 		ret = data->ops.resume(data);
 		if (ret)
-			dev_err(dev, "failed resume\n");
+			return ret;
 	}
 
-#ifdef CONFIG_EXYNOS_DVFS_MANAGER
 	if (data->use_acpm) {
-		mutex_lock(&data->devfreq->lock);
-		//send flag
-#ifdef CONFIG_EXYNOS_ACPM
-		ret = acpm_ipc_request_channel(dev->of_node, NULL, &ch_num, &size);
-		if (ret) {
-			dev_err(dev, "acpm request channel is failed, id:%u, size:%u\n", ch_num, size);
-			mutex_unlock(&data->devfreq->lock);
-			return -EINVAL;
-		}
-
-		config.cmd = cmd;
-		config.response = true;
-		config.indirection = false;
-		config.cmd[0] = data->devfreq_type;
-		config.cmd[1] = true;
-		config.cmd[2] = DATA_INIT;
-		config.cmd[3] = RELEASE;
-
-		ret = acpm_ipc_send_data(ch_num, &config);
-		if (ret) {
-			dev_err(dev, "failed to send release infomation to FVP");
-			mutex_unlock(&data->devfreq->lock);
-			return -EINVAL;
-		}
-		exynos_dm_invalidate_acpm_policy(data->dm_type);
-#endif
-		data->devfreq->str_freq = 0;
-		ret = update_devfreq(data->devfreq);
-		if (ret && ret != -EAGAIN) {
-			dev_err(&data->devfreq->dev, "devfreq failed with (%d) error\n", ret);
-			mutex_unlock(&data->devfreq->lock);
-			return NOTIFY_BAD;
-		}
-		mutex_unlock(&data->devfreq->lock);
-	}
-#endif
-	if (!data->use_acpm && pm_qos_request_active(&data->default_pm_qos_min))
+		mutex_lock(&df->lock);
+		ret = exynos_devfreq_release(data, true);
+		mutex_unlock(&df->lock);
+		if (ret)
+			return ret;
+	} else if (pm_qos_request_active(&data->default_pm_qos_min)) {
 		pm_qos_update_request(&data->default_pm_qos_min, data->default_qos);
+	}
 
+	/* Consume votes that arrived while timers and notifiers were gated. */
+	return devfreq_resume_device(df);
+}
+
+static int exynos_devfreq_suspend(struct device *dev)
+{
+	struct exynos_devfreq_data *data = dev_get_drvdata(dev);
+	struct devfreq *df = data->devfreq;
+	int ret, restore;
+
+	if (data->use_regulator && !data->vdd)
+		return data->use_pd_off ? 0 : -ENODEV;
+
+	ret = devfreq_suspend_device(df);
+	if (ret)
+		return ret;
+
+	if (!data->use_acpm && pm_qos_request_active(&data->default_pm_qos_min))
+		pm_qos_update_request(&data->default_pm_qos_min,
+				      data->devfreq_profile.suspend_freq);
+
+	mutex_lock(&df->lock);
+	if (data->use_acpm) {
+		ret = exynos_devfreq_release(data, false);
+		if (ret) {
+			mutex_unlock(&df->lock);
+			restore = devfreq_resume_device(df);
+			goto check_restore;
+		}
+	}
+	/* Only the explicit suspend transaction may run while quiesced. */
+	data->simple_interactive_data.pm_update = true;
+	ret = update_devfreq(df);
+	data->simple_interactive_data.pm_update = false;
+	mutex_unlock(&df->lock);
+	if (!ret && data->ops.suspend)
+		ret = data->ops.suspend(data);
+	if (!ret)
+		return 0;
+
+	/* PM core does not resume the device that failed to suspend. */
+	restore = exynos_devfreq_resume(dev);
+check_restore:
+	if (restore)
+		dev_err(dev, "suspend rollback failed: %d\n", restore);
 	return ret;
 }
 

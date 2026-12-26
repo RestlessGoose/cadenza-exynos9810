@@ -372,7 +372,8 @@ struct devfreq_simple_interactive_data {
 	unsigned long prev_freq;
 	/* df->lock owns policy and admission. IRQ only posts pending. */
 	bool running;
-	bool suspended;
+	unsigned int suspend_depth;
+	bool pm_update;
 	wait_queue_head_t wait;
 	atomic_t pending;
 	struct timer_list freq_timer;
