@@ -94,26 +94,37 @@ void ems_pressure_scan(struct sched_domain *sd, u64 token, bool busy, bool compl
 	}
 }
 
+static void ems_pressure_values_for(int cpu, const struct ems_group *group,
+				    const struct ems_state_range *range,
+				    unsigned long *util, unsigned long *orig,
+				    unsigned long *fair)
+{
+	if (!group || !range) {
+		*util = *orig = *fair = 0;
+		return;
+	}
+
+	*orig = range->ceiling;
+	*fair = ems_cpu_budget(group, cpu_rq(cpu), range, 0).fair;
+	*util = ems_cfs_util(group, cpu, NULL, 0, false, range);
+}
+
 void ems_pressure_values(int cpu, unsigned long *util, unsigned long *orig,
 			  unsigned long *fair)
 {
 	const struct ems_model *model = ems_model_get();
 	const struct ems_group *group = model ? ems_group_for_cpu(model, cpu) : NULL;
 	struct ems_state_range range;
+	const struct ems_state_range *sampled =
+		group && ems_sample_range(group, cpu, &range) ? &range : NULL;
 
-	*util = *orig = *fair = 0;
-	if (!group || !ems_sample_range(group, cpu, &range))
-		return;
-
-	*orig = range.ceiling;
-	*fair = ems_cpu_budget(group, cpu_rq(cpu), &range, 0).fair;
-	*util = ems_cfs_util(group, cpu, NULL, 0, false, &range);
+	ems_pressure_values_for(cpu, group, sampled, util, orig, fair);
 }
 
-static bool ems_domain_pressure(int cpu, struct sched_domain *sd, unsigned int ratios,
+static bool ems_domain_pressure(const struct ems_model *model, int cpu,
+				struct sched_domain *sd, unsigned int ratios,
 				unsigned long util, unsigned long orig, unsigned long fair)
 {
-	const struct ems_model *model = ems_model_get();
 	bool local = cpumask_subset(sched_domain_span(sd), cpu_coregroup_mask(cpu));
 	unsigned int override = local ? ratios & 0xff : ratios >> 8;
 
@@ -127,13 +138,20 @@ static bool ems_domain_pressure(int cpu, struct sched_domain *sd, unsigned int r
 
 bool ems_cpu_pressure(int cpu, struct sched_domain *sd, unsigned int ratios)
 {
+	const struct ems_model *model = ems_model_get();
+	const struct ems_group *group = model ? ems_group_for_cpu(model, cpu) : NULL;
+	struct ems_state_range range;
+	const struct ems_state_range *sampled =
+		group && ems_sample_range(group, cpu, &range) ? &range : NULL;
 	unsigned long util, orig, fair;
 
-	ems_pressure_values(cpu, &util, &orig, &fair);
-	return ems_domain_pressure(cpu, sd, ratios, util, orig, fair);
+	ems_pressure_values_for(cpu, group, sampled, &util, &orig, &fair);
+	return ems_domain_pressure(model, cpu, sd, ratios, util, orig, fair);
 }
 
-void ems_pressure_update_cpu(struct rq *rq)
+void ems_pressure_update_cpu_range(struct rq *rq, const struct ems_model *model,
+				   const struct ems_group *group,
+				   const struct ems_state_range *range)
 {
 	unsigned int cpu = cpu_of(rq), ratios = ems_pressure_ratios();
 	unsigned long util, orig, fair;
@@ -141,13 +159,29 @@ void ems_pressure_update_cpu(struct rq *rq)
 
 	if (!cpu_active(cpu))
 		return;
-	ems_pressure_values(cpu, &util, &orig, &fair);
+	ems_pressure_values_for(cpu, group, range, &util, &orig, &fair);
 	rcu_read_lock();
 	for_each_domain(cpu, sd) {
-		if (ems_domain_pressure(cpu, sd, ratios, util, orig, fair))
+		if (ems_domain_pressure(model, cpu, sd, ratios, util, orig, fair))
 			ems_pressure_scan(sd, 0, true, false);
 	}
 	rcu_read_unlock();
+}
+
+void ems_pressure_update_cpu(struct rq *rq)
+{
+	unsigned int cpu = cpu_of(rq);
+	const struct ems_model *model;
+	const struct ems_group *group;
+	struct ems_state_range range;
+	const struct ems_state_range *sampled;
+
+	if (!cpu_active(cpu))
+		return;
+	model = ems_model_get();
+	group = model ? ems_group_for_cpu(model, cpu) : NULL;
+	sampled = group && ems_sample_range(group, cpu, &range) ? &range : NULL;
+	ems_pressure_update_cpu_range(rq, model, group, sampled);
 }
 
 /* Donor load_balance.c:parse_lbt_overutil(), with a validated partition per level. */

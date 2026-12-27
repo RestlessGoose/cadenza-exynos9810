@@ -10936,12 +10936,11 @@ unlock:
 	raw_spin_unlock_irq(&rq->lock);
 }
 
-static void ems_ontime_tick(struct rq *rq, struct task_struct *p)
+static void ems_ontime_tick(struct rq *rq, struct task_struct *p,
+			    const struct ems_model *model,
+			    const struct ems_group *group,
+			    const struct ems_state_range *range)
 {
-	const struct ems_model *model = ems_model_get();
-	const struct ems_group *group;
-	int cpu = cpu_of(rq);
-	struct ems_state_range range;
 	unsigned int epoch = ems_native_epoch();
 
 	if (p->se.ems_ontime_epoch != epoch) {
@@ -10953,17 +10952,29 @@ static void ems_ontime_tick(struct rq *rq, struct task_struct *p)
 		return;
 	}
 
-	group = ems_group_for_cpu(model, cpu);
 	if (!model->ontime_residency_us || p->policy == SCHED_IDLE || !group ||
-	    !ems_sample_range(group, cpu, &range) ||
-	    ems_ontime_action(model, group, &range, p, true) != EMS_ONTIME_PROMOTE)
+	    !range ||
+	    ems_ontime_action(model, group, range, p, true) != EMS_ONTIME_PROMOTE)
 		p->se.ems_ontime_started = 0;
 	else if (!p->se.ems_ontime_started)
 		p->se.ems_ontime_started = p->se.sum_exec_runtime + 1;
 }
+
+static void ems_tick_fair(struct rq *rq, struct task_struct *curr)
+{
+	const struct ems_model *model = ems_model_get();
+	int cpu = cpu_of(rq);
+	const struct ems_group *group = model ? ems_group_for_cpu(model, cpu) : NULL;
+	struct ems_state_range range;
+	const struct ems_state_range *sampled =
+		group && ems_sample_range(group, cpu, &range) ? &range : NULL;
+
+	ems_pressure_update_cpu_range(rq, model, group, sampled);
+	ems_ontime_tick(rq, curr, model, group, sampled);
+}
 #else
 static inline void ems_ontime_balance(struct rq *rq) { }
-static inline void ems_ontime_tick(struct rq *rq, struct task_struct *p) { }
+static inline void ems_tick_fair(struct rq *rq, struct task_struct *curr) { }
 #endif
 
 /*
@@ -11049,10 +11060,8 @@ static void task_tick_fair(struct rq *rq, struct task_struct *curr, int queued)
 	}
 
 	rq->misfit_task = !task_fits_max(curr, rq->cpu);
-	if (ems_native_enabled()) {
-		ems_pressure_update_cpu(rq);
-		ems_ontime_tick(rq, curr);
-	}
+	if (ems_native_enabled())
+		ems_tick_fair(rq, curr);
 #endif
 }
 

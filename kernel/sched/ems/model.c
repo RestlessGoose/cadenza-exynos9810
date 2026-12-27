@@ -20,7 +20,7 @@
 #include "model.h"
 #include "native-policy.h"
 
-static const struct ems_model *model;
+const struct ems_model *ems_model_ptr __read_mostly;
 static int model_error = -EAGAIN;
 static DEFINE_PER_CPU(u64, policy_ranges);
 
@@ -31,11 +31,6 @@ static bool ems_cpu_notifier_registered;
 
 static void ems_model_retry(struct work_struct *work);
 static DECLARE_DELAYED_WORK(ems_model_work, ems_model_retry);
-
-const struct ems_model *ems_model_get(void)
-{
-	return smp_load_acquire(&model);
-}
 
 const struct ems_group *ems_group_for_cpu(const struct ems_model *model, int cpu)
 {
@@ -505,7 +500,7 @@ static int ems_model_prepare(void)
 	ems_read_lbt(candidate);
 	ems_read_services(candidate);
 	ems_read_band_stages(candidate);
-	smp_store_release(&model, candidate);
+	smp_store_release(&ems_model_ptr, candidate);
 	ems_cl1_budget_start(candidate);
 	return 0;
 }

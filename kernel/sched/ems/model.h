@@ -2,6 +2,7 @@
 #ifndef _SCHED_EMS_MODEL_H
 #define _SCHED_EMS_MODEL_H
 
+#include <linux/compiler.h>
 #include <linux/cpumask.h>
 #include <linux/sched.h>
 #include "class.h"
@@ -167,7 +168,12 @@ static inline unsigned int ems_opp_capacity(const struct ems_group *group,
 }
 
 /* The complete model and its boot-time tables live for the kernel lifetime. */
-const struct ems_model *ems_model_get(void);
+extern const struct ems_model *ems_model_ptr;
+
+static inline const struct ems_model *ems_model_get(void)
+{
+	return lockless_dereference(ems_model_ptr);
+}
 const struct ems_group *ems_group_for_cpu(const struct ems_model *model, int cpu);
 #ifdef CONFIG_SCHED_EMS_CL1_BUDGET
 void ems_cl1_budget_start(const struct ems_model *model);
