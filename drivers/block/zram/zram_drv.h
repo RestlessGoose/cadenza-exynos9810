@@ -82,8 +82,10 @@ struct zram_meta {
 #ifdef CONFIG_ZRAM_LRU_WRITEBACK
 	struct list_head *lru_slots;
 	struct list_head lru;
+	struct list_head huge_lru;
 	spinlock_t lru_lock;
 	unsigned long lru_count;
+	unsigned long huge_lru_count;
 #endif
 };
 

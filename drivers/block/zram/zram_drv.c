@@ -1053,6 +1053,7 @@ static struct zram_meta *zram_meta_alloc(struct zram *zram, u64 disksize)
 		if (!meta->lru_slots)
 			goto out_error;
 		INIT_LIST_HEAD(&meta->lru);
+		INIT_LIST_HEAD(&meta->huge_lru);
 		spin_lock_init(&meta->lru_lock);
 	}
 #endif
@@ -1076,16 +1077,28 @@ out_error:
 
 #ifdef CONFIG_ZRAM_LRU_WRITEBACK
 /* List membership and order are protected by lru_lock, below the slot lock. */
+static inline bool zram_slot_is_huge(struct zram_meta *meta, u32 index)
+{
+	return zram_get_obj_size(meta, index) == PAGE_SIZE;
+}
+
 static void zram_lru_add(struct zram_meta *meta, u32 index)
 {
 	unsigned long flags;
+	bool huge;
 
 	if (!meta->lru_slots)
 		return;
 
+	huge = zram_slot_is_huge(meta, index);
 	spin_lock_irqsave(&meta->lru_lock, flags);
-	list_add_tail(&meta->lru_slots[index], &meta->lru);
-	meta->lru_count++;
+	if (huge) {
+		list_add_tail(&meta->lru_slots[index], &meta->huge_lru);
+		meta->huge_lru_count++;
+	} else {
+		list_add_tail(&meta->lru_slots[index], &meta->lru);
+		meta->lru_count++;
+	}
 	spin_unlock_irqrestore(&meta->lru_lock, flags);
 }
 
@@ -1093,6 +1106,7 @@ static void zram_lru_remove(struct zram_meta *meta, u32 index)
 {
 	struct list_head *entry;
 	unsigned long flags;
+	bool huge;
 
 	if (!meta->lru_slots)
 		return;
@@ -1100,18 +1114,22 @@ static void zram_lru_remove(struct zram_meta *meta, u32 index)
 	entry = &meta->lru_slots[index];
 	if (!READ_ONCE(entry->next))
 		return;
+	huge = zram_slot_is_huge(meta, index);
 	spin_lock_irqsave(&meta->lru_lock, flags);
 	if (entry->next) {
 		list_del(entry);
 		WRITE_ONCE(entry->next, NULL);
-		meta->lru_count--;
+		if (huge)
+			meta->huge_lru_count--;
+		else
+			meta->lru_count--;
 	}
 	spin_unlock_irqrestore(&meta->lru_lock, flags);
 }
 
 static void zram_lru_touch(struct zram_meta *meta, u32 index)
 {
-	struct list_head *entry;
+	struct list_head *entry, *head;
 	unsigned long flags;
 
 	if (!meta->lru_slots)
@@ -1120,9 +1138,10 @@ static void zram_lru_touch(struct zram_meta *meta, u32 index)
 	entry = &meta->lru_slots[index];
 	if (!READ_ONCE(entry->next))
 		return;
+	head = zram_slot_is_huge(meta, index) ? &meta->huge_lru : &meta->lru;
 	spin_lock_irqsave(&meta->lru_lock, flags);
 	if (entry->next)
-		list_move_tail(entry, &meta->lru);
+		list_move_tail(entry, head);
 	spin_unlock_irqrestore(&meta->lru_lock, flags);
 }
 #else
@@ -2080,22 +2099,33 @@ static bool zram_lru_allowed(struct zram_backing *backing, bool start)
  * A successful pick returns with the oldest slot locked. The reverse
  * acquisition is a trylock: a busy slot is rotated without waiting.
  */
-static int zram_lru_pick(struct zram_meta *meta, u32 *index)
+static int zram_lru_pick_list(struct zram_meta *meta,
+			      struct list_head *head, u32 *index)
 {
 	struct list_head *entry;
+
+	if (list_empty(head))
+		return -ENOENT;
+	entry = head->next;
+	*index = entry - meta->lru_slots;
+	if (bit_spin_trylock(ZRAM_ACCESS, &meta->table[*index].flags))
+		return 0;
+	list_move_tail(entry, head);
+	return -EAGAIN;
+}
+
+static int zram_lru_pick(struct zram_meta *meta, u32 *index,
+			 bool *from_huge)
+{
 	unsigned long flags;
 	int ret = -ENOENT;
 
 	spin_lock_irqsave(&meta->lru_lock, flags);
-	if (!list_empty(&meta->lru)) {
-		entry = meta->lru.next;
-		*index = entry - meta->lru_slots;
-		if (bit_spin_trylock(ZRAM_ACCESS, &meta->table[*index].flags)) {
-			ret = 0;
-		} else {
-			list_move_tail(entry, &meta->lru);
-			ret = -EAGAIN;
-		}
+	if (*from_huge)
+		ret = zram_lru_pick_list(meta, &meta->huge_lru, index);
+	if (ret == -ENOENT) {
+		*from_huge = false;
+		ret = zram_lru_pick_list(meta, &meta->lru, index);
 	}
 	spin_unlock_irqrestore(&meta->lru_lock, flags);
 	return ret;
@@ -2135,7 +2165,7 @@ static void zram_lru_run(struct zram_backing *backing)
 	struct zram *zram = backing->zram;
 	struct zram_wb_batch *batch, *raw_batch;
 	struct zram_meta *meta;
-	unsigned long scans;
+	unsigned long huge_scans, scans;
 	bool flushed = false;
 	int ret = 0;
 
@@ -2149,8 +2179,10 @@ static void zram_lru_run(struct zram_backing *backing)
 		goto unlock;
 
 	meta = zram->meta;
-	scans = min_t(unsigned long, READ_ONCE(meta->lru_count),
+	huge_scans = READ_ONCE(meta->huge_lru_count);
+	scans = min_t(unsigned long, huge_scans + READ_ONCE(meta->lru_count),
 		      CONFIG_ZRAM_LRU_WRITEBACK_LIMIT);
+	huge_scans = min(huge_scans, scans);
 	if (!scans || !zram_lru_allowed(backing, true) ||
 	    !zram_wb_storage_ok(backing))
 		goto unlock;
@@ -2162,8 +2194,11 @@ static void zram_lru_run(struct zram_backing *backing)
 
 	while (scans-- && zram_lru_allowed(backing, false)) {
 		u32 index;
-		int pick = zram_lru_pick(meta, &index);
+		bool from_huge = huge_scans > 0;
+		int pick = zram_lru_pick(meta, &index, &from_huge);
 
+		if (from_huge)
+			huge_scans--;
 		if (pick == -ENOENT)
 			break;
 		if (pick) {
