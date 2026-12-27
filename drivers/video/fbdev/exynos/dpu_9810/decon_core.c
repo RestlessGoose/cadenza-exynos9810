@@ -83,29 +83,6 @@ void __iomem *regs_dphy_clk_2;
 
 void tracing_mark_write(struct decon_device *decon, char id, char *str1, int value)
 {
-	char buf[DECON_TRACE_BUF_SIZE] = {0,};
-
-	if (!decon->systrace.pid)
-		return;
-
-	switch (id) {
-	case 'B': /* B : Begin */
-		snprintf(buf, DECON_TRACE_BUF_SIZE, "B|%d|%s",
-				decon->systrace.pid, str1);
-		break;
-	case 'E': /* E : End */
-		strcpy(buf, "E");
-		break;
-	case 'C': /* C : Category */
-		snprintf(buf, DECON_TRACE_BUF_SIZE,
-				"C|%d|%s|%d", decon->systrace.pid, str1, value);
-		break;
-	default:
-		decon_err("%s:argument fail\n", __func__);
-		return;
-	}
-	trace_puts(buf);
-
 }
 
 static void decon_dump_using_dpp(struct decon_device *decon)
