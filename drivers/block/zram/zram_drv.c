@@ -2966,6 +2966,33 @@ static void zram_slot_free_notify(struct block_device *bdev,
 	zram_meta_put(zram);
 }
 
+#ifdef CONFIG_ZRAM_WRITEBACK
+static int zram_rw_page_read_resident(struct zram *zram, struct page *page,
+				      u32 index)
+{
+	struct zram_meta *meta = zram->meta;
+	unsigned long start_time;
+	char *mem;
+	int ret;
+
+	zram_slot_lock(meta, index);
+	if (zram_test_flag(meta, index, ZRAM_WB)) {
+		zram_slot_unlock(meta, index);
+		return -EOPNOTSUPP;
+	}
+	start_time = zram_start_io_acct(zram, REQ_OP_READ, SECTORS_PER_PAGE);
+	zram_slot_accessed(meta, index);
+	mem = kmap_atomic(page);
+	ret = zram_decompress_page_locked(zram, mem, index);
+	kunmap_atomic(mem);
+	zram_slot_unlock(meta, index);
+	if (!ret)
+		flush_dcache_page(page);
+	zram_end_io_acct(zram, REQ_OP_READ, start_time, ret);
+	return ret;
+}
+#endif
+
 static int zram_rw_page(struct block_device *bdev, sector_t sector,
 		       struct page *page, bool is_write)
 {
@@ -2978,13 +3005,6 @@ static int zram_rw_page(struct block_device *bdev, sector_t sector,
 	if (unlikely(!zram_meta_get(zram)))
 		goto out;
 
-#ifdef CONFIG_ZRAM_WRITEBACK
-	/* The bio path can retain the destination through backing endio. */
-	if (!is_write && zram->backing) {
-		err = -EOPNOTSUPP;
-		goto put_zram;
-	}
-#endif
 	if (!valid_io_request(zram, sector, PAGE_SIZE)) {
 		atomic64_inc(&zram->stats.invalid_io);
 		err = -EINVAL;
@@ -2993,6 +3013,18 @@ static int zram_rw_page(struct block_device *bdev, sector_t sector,
 
 	index = sector >> SECTORS_PER_PAGE_SHIFT;
 	offset = (sector & (SECTORS_PER_PAGE - 1)) << SECTOR_SHIFT;
+
+#ifdef CONFIG_ZRAM_WRITEBACK
+	/*
+	 * Keep RAM-resident and inline reads synchronous; only slots already
+	 * moved to backing storage need the bio path for async endio.
+	 */
+	if (!is_write && zram->backing) {
+		err = offset ? -EOPNOTSUPP :
+		      zram_rw_page_read_resident(zram, page, index);
+		goto put_zram;
+	}
+#endif
 
 	bv.bv_page = page;
 	bv.bv_len = PAGE_SIZE;
