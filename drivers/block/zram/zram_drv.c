@@ -612,6 +612,7 @@ struct zram_backing {
 	struct notifier_block launch_nb;
 	wait_queue_head_t lru_wait;
 	atomic_t lru_pending;
+	unsigned long last_compact;
 #endif
 };
 
@@ -2010,8 +2011,10 @@ static bool zram_swap_slot_backed(struct block_device *bdev,
 #endif
 
 #ifdef CONFIG_ZRAM_LRU_WRITEBACK
-#define ZRAM_LRU_INTERVAL	(10 * HZ)
-#define ZRAM_LRU_MIN_FREE	16
+#define ZRAM_LRU_INTERVAL		(10 * HZ)
+#define ZRAM_LRU_COMPACT_INTERVAL	(60 * HZ)
+#define ZRAM_LRU_COMPACT_MIN_WASTE	4096UL /* 16 MiB */
+#define ZRAM_LRU_MIN_FREE		16
 
 static unsigned int zram_balance_ratio = 25;
 module_param(zram_balance_ratio, uint, 0644);
@@ -2098,12 +2101,42 @@ static int zram_lru_pick(struct zram_meta *meta, u32 *index)
 	return ret;
 }
 
+static void zram_lru_maybe_compact(struct zram *zram,
+				   struct zram_backing *backing)
+{
+	struct zram_meta *meta = zram->meta;
+	u64 compr_bytes;
+	unsigned long total_pages, compr_pages, waste_pages;
+
+	if (zram_lru_paused())
+		return;
+	if (time_before(jiffies,
+			backing->last_compact + ZRAM_LRU_COMPACT_INTERVAL))
+		return;
+
+	total_pages = zs_get_total_pages(meta->mem_pool);
+	compr_bytes = max_t(s64, 0, atomic64_read(&zram->stats.compr_data_size));
+	compr_pages = DIV_ROUND_UP_ULL(compr_bytes, PAGE_SIZE);
+	if (total_pages <= compr_pages)
+		return;
+
+	waste_pages = total_pages - compr_pages;
+	/* Require >= 16 MiB and >= 25% of total pool pages as overhead. */
+	if (waste_pages < ZRAM_LRU_COMPACT_MIN_WASTE ||
+	    waste_pages * 4 < total_pages)
+		return;
+
+	backing->last_compact = jiffies;
+	zs_compact(meta->mem_pool);
+}
+
 static void zram_lru_run(struct zram_backing *backing)
 {
 	struct zram *zram = backing->zram;
 	struct zram_wb_batch *batch, *raw_batch;
 	struct zram_meta *meta;
 	unsigned long scans;
+	bool flushed = false;
 	int ret = 0;
 
 	/*
@@ -2148,25 +2181,33 @@ static void zram_lru_run(struct zram_backing *backing)
 			if (!zram_lru_allowed(backing, false))
 				break;
 			ret = zram_wb_flush(zram, raw_batch);
+			if (!ret)
+				flushed = true;
 		} else if (ret == -EAGAIN || batch->count == ZRAM_WB_MAX_OBJECTS ||
 			   batch->used == PAGE_SIZE) {
 			if (!zram_lru_allowed(backing, false))
 				break;
 			ret = zram_wb_flush(zram, batch);
+			if (!ret)
+				flushed = true;
 		}
 		if (ret)
 			break;
 		cond_resched();
 	}
 
-	if (!ret && batch->count && zram_lru_allowed(backing, false))
-		zram_wb_flush(zram, batch);
+	if (!ret && batch->count && zram_lru_allowed(backing, false)) {
+		if (!zram_wb_flush(zram, batch))
+			flushed = true;
+	}
 	if (raw_batch) {
 		zram_wb_finish(zram, raw_batch, 0, false);
 		zram_wb_free_batch(raw_batch);
 	}
 	zram_wb_finish(zram, batch, 0, false);
 	zram_wb_free_batch(batch);
+	if (flushed)
+		zram_lru_maybe_compact(zram, backing);
 unlock:
 	up_read(&zram->init_lock);
 }
@@ -2228,6 +2269,7 @@ static int zram_lru_start(struct zram *zram, struct zram_backing *backing)
 	backing->zram = zram;
 	init_waitqueue_head(&backing->lru_wait);
 	atomic_set(&backing->lru_pending, 0);
+	backing->last_compact = jiffies - ZRAM_LRU_COMPACT_INTERVAL;
 	task = kthread_create(zram_lru_thread, backing, "%s_wbd",
 			      zram->disk->disk_name);
 	if (IS_ERR(task))
