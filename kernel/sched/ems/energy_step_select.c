@@ -92,7 +92,7 @@ bool esg_io_update(struct esg_io *io, u64 now, bool event, unsigned int floor)
 {
 	bool changed = false;
 
-	if (now - io->stamp > TICK_NSEC) {
+	if (now - io->stamp > ESG_IO_EXPIRE_NS) {
 		changed = io->vote || io->pending;
 		/* Expire the published vote before a new callback refreshes stamp. */
 		*io = (struct esg_io) {};
@@ -108,7 +108,7 @@ bool esg_io_update(struct esg_io *io, u64 now, bool event, unsigned int floor)
 
 unsigned int esg_io_util(struct esg_io *io, u64 now, unsigned int floor, bool advance)
 {
-	if (now - io->stamp > TICK_NSEC) {
+	if (now - io->stamp > ESG_IO_EXPIRE_NS) {
 		*io = (struct esg_io) {};
 		return 0;
 	}
@@ -131,7 +131,6 @@ unsigned int esg_target_util(unsigned int measured, unsigned int part,
 	if (!running)
 		measured = measured * ESG_NO_WORK / 100;
 	io = (io * capacity) >> SCHED_CAPACITY_SHIFT;
-	io += io >> 2;
 	util = min(capacity, max(max(measured, part), max(step, io)));
 	return clamp(util + (boost >= 0 ? (int)capacity - util : util) * boost / 100,
 		     0, (int)capacity);

@@ -43,6 +43,7 @@ unsigned int esg_measured_demand(struct rq *rq, const struct ems_group *group,
 				 unsigned int reference);
 
 #define ESG_INTERVAL_NS	(4ULL * NSEC_PER_MSEC)
+#define ESG_IO_EXPIRE_NS	(2ULL * ESG_INTERVAL_NS)
 #define ESG_DEFAULT_STEP_DIVISOR	4
 #define ESG_DEFAULT_PATIENT_WINDOWS	0
 #define ESG_DEFAULT_MEASURED_MARGIN	25
