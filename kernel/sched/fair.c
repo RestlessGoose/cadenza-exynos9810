@@ -740,7 +740,7 @@ static unsigned long task_h_load(struct task_struct *p);
 
 static inline void ems_reset_demand_history(struct sched_entity *se)
 {
-#if defined(CONFIG_SCHED_EMS_USS_SSE) && defined(CONFIG_TRACEPOINTS)
+#ifdef EMS_DEMAND_SHADOW_ENABLED
 	se->ems_demand_history = (struct ems_demand_history) {};
 #endif
 }
@@ -3601,14 +3601,17 @@ void sched_util_est_exec(void)
 	task_rq_unlock(rq, current, &rf);
 }
 
-static inline void ems_observe_demand(struct task_struct *p, bool sleep)
+static inline void ems_observe_demand(struct rq *rq, struct task_struct *p, bool sleep)
 {
-#if defined(CONFIG_SCHED_EMS_USS_SSE) && defined(CONFIG_TRACEPOINTS)
+#ifdef EMS_DEMAND_SHADOW_ENABLED
 	struct sched_entity *se = &p->se;
 	struct ems_class_util running, runnable;
 	unsigned int class, measured, estimate, prediction;
 	bool sampled;
-	u64 now;
+	u32 now_us;
+
+	BUILD_BUG_ON(sizeof(struct ems_demand_history) > 24);
+	BUILD_BUG_ON(sizeof(struct sched_entity) - offsetof(struct sched_entity, avg) > 128);
 
 	if (!trace_ems_demand_shadow_enabled())
 		return;
@@ -3618,12 +3621,17 @@ static inline void ems_observe_demand(struct task_struct *p, bool sleep)
 	runnable = ems_read_class_util(&se->avg.ems_runnable);
 	measured = min(running.value[class], (unsigned int)SCHED_CAPACITY_SCALE);
 	estimate = sched_feat(UTIL_EST) ? task_util_est_value(se->class_util_est) : 0;
-	now = ktime_get_ns();
-	prediction = ems_demand_predict(&se->ems_demand_history, now);
+	now_us = (u32)(rq_clock(rq) >> 10);
 
 	sampled = sleep && se->util_est_updated;
-	if (sleep)
-		ems_demand_complete(&se->ems_demand_history, now, sampled ? measured : 0);
+	if (sleep) {
+		prediction = se->ems_demand_history.pred_util;
+		ems_demand_sleep(&se->ems_demand_history, now_us,
+				 se->sum_exec_runtime, sampled, measured, NULL);
+	} else {
+		prediction = ems_demand_wake(&se->ems_demand_history, now_us,
+					     se->sum_exec_runtime);
+	}
 
 	trace_ems_demand_shadow(task_pid_nr(p), task_cpu(p), class, sleep, sampled, measured,
 				runnable.value[class], estimate, prediction);
@@ -5152,7 +5160,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	 */
 	schedtune_enqueue_task(p, cpu_of(rq));
 	if (task_wakeup)
-		ems_observe_demand(p, false);
+		ems_observe_demand(rq, p, false);
 
 	if (!se) {
 		walt_inc_cumulative_runnable_avg(rq, p);
@@ -5267,7 +5275,7 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	 */
 	schedtune_dequeue_task(p, cpu_of(rq));
 	if (task_sleep) {
-		ems_observe_demand(p, true);
+		ems_observe_demand(rq, p, true);
 		util_est_update(p);
 	}
 

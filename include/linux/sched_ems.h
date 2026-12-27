@@ -10,10 +10,18 @@ enum ems_exec_class {
 	EMS_CLASS_COUNT,
 };
 
-#if defined(CONFIG_SCHED_EMS_USS_SSE) && defined(CONFIG_TRACEPOINTS)
+#if defined(CONFIG_SCHED_EMS_USS_SSE) && \
+    (defined(CONFIG_TRACEPOINTS) || defined(CONFIG_DEBUG_FS))
+#define EMS_DEMAND_SHADOW_ENABLED 1
 struct ems_demand_history {
-	u64 stamp;
+	u64 wake_exec_ns;
+	u32 wake_stamp_us;
 	u16 recent, repeat;
+	u16 pred_util;
+	u16 exec_ewma_us;
+	u16 period_ewma_us;
+	u8 regime_flags;
+	u8 pad;
 };
 #endif
 
