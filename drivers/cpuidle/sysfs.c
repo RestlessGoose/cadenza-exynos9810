@@ -18,10 +18,8 @@
 
 #include "cpuidle.h"
 
-static unsigned int sysfs_switch;
 static int __init cpuidle_sysfs_setup(char *unused)
 {
-	sysfs_switch = 1;
 	return 1;
 }
 __setup("cpuidle_sysfs_switch", cpuidle_sysfs_setup);
@@ -35,14 +33,13 @@ static ssize_t show_available_governors(struct device *dev,
 
 	mutex_lock(&cpuidle_lock);
 	list_for_each_entry(tmp, &cpuidle_governors, governor_list) {
-		if (i >= (ssize_t) ((PAGE_SIZE/sizeof(char)) -
-				    CPUIDLE_NAME_LEN - 2))
+		if (i >= (ssize_t)(PAGE_SIZE - CPUIDLE_NAME_LEN - 2))
 			goto out;
-		i += scnprintf(&buf[i], CPUIDLE_NAME_LEN, "%s ", tmp->name);
+		i += scnprintf(&buf[i], PAGE_SIZE - i, "%s ", tmp->name);
 	}
 
 out:
-	i+= sprintf(&buf[i], "\n");
+	i += scnprintf(&buf[i], PAGE_SIZE - i, "\n");
 	mutex_unlock(&cpuidle_lock);
 	return i;
 }
@@ -134,29 +131,23 @@ static ssize_t store_kick_all_cpus(struct device *dev,
 }
 #endif /* CONFIG_SEC_PM */
 
+static DEVICE_ATTR(available_governors, 0444, show_available_governors, NULL);
 static DEVICE_ATTR(current_driver, 0444, show_current_driver, NULL);
+static DEVICE_ATTR(current_governor, 0644, show_current_governor,
+		   store_current_governor);
 static DEVICE_ATTR(current_governor_ro, 0444, show_current_governor, NULL);
 #ifdef CONFIG_SEC_PM
 static DEVICE_ATTR(kick_all_cpus, 0220, NULL, store_kick_all_cpus);
 #endif
 
 static struct attribute *cpuidle_default_attrs[] = {
+	&dev_attr_available_governors.attr,
 	&dev_attr_current_driver.attr,
+	&dev_attr_current_governor.attr,
 	&dev_attr_current_governor_ro.attr,
 #ifdef CONFIG_SEC_PM
 	&dev_attr_kick_all_cpus.attr,
 #endif
-	NULL
-};
-
-static DEVICE_ATTR(available_governors, 0444, show_available_governors, NULL);
-static DEVICE_ATTR(current_governor, 0644, show_current_governor,
-		   store_current_governor);
-
-static struct attribute *cpuidle_switch_attrs[] = {
-	&dev_attr_available_governors.attr,
-	&dev_attr_current_driver.attr,
-	&dev_attr_current_governor.attr,
 	NULL
 };
 
@@ -170,9 +161,6 @@ static struct attribute_group cpuidle_attr_group = {
  */
 int cpuidle_add_interface(struct device *dev)
 {
-	if (sysfs_switch)
-		cpuidle_attr_group.attrs = cpuidle_switch_attrs;
-
 	return sysfs_create_group(&dev->kobj, &cpuidle_attr_group);
 }
 
