@@ -69,12 +69,13 @@ r614150 (Clang 23). Set CADENZA_COMPILER_ROOT to relocate the compiler
 directory. --download-toolchain provisions a revision and exits without
 building.
 
-Single targets use out/. Universal builds use separate target directories
-under out-universal/. Command-line builds with --no-ksu
+Single targets and Universal builds share out/, reusing unchanged objects
+across variants while staging each validated boot image separately.
+Command-line builds with --no-ksu
 keep the template's original permissive boot arguments unless --selinux is
 specified. The wizard defaults to enforcing. Existing build objects are
 preserved unless -c or --clean is explicitly selected. These options run
-Kbuild mrproper in the selected output directories first.
+Kbuild mrproper in out/ once before building.
 Set JOBS to override the number of parallel build jobs.
 EOF
 }
@@ -386,6 +387,7 @@ configure() {
 
     if [[ $clean == true ]]; then
         clean_output "clean build requested"
+        clean=false
         generate_config
     elif [[ -f $state && -n $previous_config ]] &&
          [[ $(<"$state") == "$inputs ${previous_config%% *}" ]]; then
@@ -396,9 +398,6 @@ configure() {
         fi
     else
         if [[ -n $(find "$out" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
-            if [[ $universal == true ]]; then
-                die "unrecognized or incompatible cache in $out. Rebuild with --clean"
-            fi
             log "Build inputs changed or state unrecognized; refreshing configuration without cleaning"
         fi
         generate_config
@@ -471,7 +470,7 @@ configure() {
 compile() {
     stage=compilation
     if [[ $universal == true ]]; then
-        # Kbuild can reuse this variant's objects. Require fresh final outputs.
+        # Kbuild can reuse unchanged objects across variants. Require fresh final outputs.
         rm -f -- "$image" "$out/arch/arm64/boot/dts/$DTB_TARGET"
     fi
     log "Building Image and $DTB_TARGET with $jobs jobs"
@@ -528,6 +527,7 @@ package_image() {
 
     if [[ $universal == true ]]; then
         cp -- "$candidate" "$batch_dir/$artifact.img"
+        [[ -s $batch_dir/$artifact.img ]] || die "failed to stage $artifact.img"
         return
     fi
 
@@ -728,7 +728,6 @@ wizard() {
 
     select_profile
     local output=$BUILD_OUTPUT
-    [[ $universal == false ]] || output=out-universal
     heading "8 / 8  Build summary"
     printf '%-16s %s\n' \
         'Target' "$device ($region)" \
@@ -784,9 +783,11 @@ build_target() {
     jobs=${JOBS:-$(nproc)}
     check_inputs
     mkdir -p -- "$out" "$product"
-    local lock_fd
-    exec {lock_fd}<"$out"
-    flock -n "$lock_fd" || die "another Cadenza build holds the out directory lock"
+    local lock_fd=
+    if [[ $universal == false ]]; then
+        exec {lock_fd}<"$out"
+        flock -n "$lock_fd" || die "another Cadenza build holds the out directory lock"
+    fi
 
     # Keep implicit make flags and a caller's Kbuild paths out of this build.
     unset MAKEFLAGS MFLAGS GNUMAKEFLAGS KBUILD_SRC KBUILD_EXTMOD KERNELRELEASE KCONFIG_ALLCONFIG
@@ -820,7 +821,9 @@ build_target() {
     stage_image
     package_image
     exec {package_lock_fd}<&-
-    exec {lock_fd}<&-
+    if [[ -n $lock_fd ]]; then
+        exec {lock_fd}<&-
+    fi
     rm -rf -- "$scratch"
     scratch=
 }
@@ -840,26 +843,26 @@ build() {
     fi
 
     stage="universal preflight"
-    local base=$root/out-universal tool lock_fd
+    local tool lock_fd
     local destination=$product/$version-universal.zip
     for tool in go bsdiff bspatch; do
         command -v "$tool" >/dev/null || die "missing universal build tool: $tool"
     done
-    [[ ! -L $base && ! -L $root/Cadenza && ! -L $product ]] || die "unsafe output directory"
-    mkdir -p -- "$base" "$product"
-    exec {lock_fd}<"$base"
-    flock -n "$lock_fd" || die "another Universal build is running"
+    [[ ! -L $out && ! -L $root/Cadenza && ! -L $product ]] || die "unsafe output directory"
+    mkdir -p -- "$out" "$product"
+    exec {lock_fd}<"$out"
+    flock -n "$lock_fd" || die "another Cadenza build holds the out directory lock"
     batch_dir=$(mktemp -d "$product/.cadenza-universal.XXXXXXXX")
     for device in crownlte starlte star2lte; do
         for region in INTL KOR; do
             select_target
-            out=$base/$artifact
             build_target
         done
     done
     stage="universal ZIP"
     python3 "$root/scripts/cadenza-installer/package.py" "$batch_dir" "$batch_dir/installer.zip"
     mv -fT -- "$batch_dir/installer.zip" "$destination"
+    exec {lock_fd}<&-
     log "Universal ZIP: $destination"
     sha256sum -- "$destination"
 }
