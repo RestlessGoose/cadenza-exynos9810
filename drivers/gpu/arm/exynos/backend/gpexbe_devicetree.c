@@ -198,11 +198,16 @@ static int build_cl_pmqos_table(void)
 		if (!clqos_table)
 			return -ENOMEM;
 
-		for (row = 0; row < num_rows; row++)
+		for (row = 0; row < num_rows; row++) {
 			clqos_table[row].clock = clock_table[row].clock;
+			clqos_table[row].mif_min = clock_table[row].mem_freq;
+			clqos_table[row].little_min = clock_table[row].cpu_little_min_freq;
+			clqos_table[row].middle_min = clock_table[row].cpu_middle_min_freq;
+			clqos_table[row].big_max = clock_table[row].cpu_big_max_freq;
+		}
 
 		dt_info.gpu_cl_pmqos_table_size.row = num_rows;
-		dt_info.gpu_cl_pmqos_table_size.col = 1;
+		dt_info.gpu_cl_pmqos_table_size.col = 5;
 
 		return 0;
 	}
