@@ -122,7 +122,7 @@ u32 acpm_get_mif_request(void)
 }
 EXPORT_SYMBOL_GPL(acpm_get_mif_request);
 
-static ssize_t print_dataline_2(int did, struct flexpmu_dbg_print_arg *print_arg,
+static ssize_t print_dataline_2(int did, const struct flexpmu_dbg_print_arg *print_arg,
 		ssize_t len, char *buf, int *data_count)
 {
 	int data[2];
@@ -153,7 +153,7 @@ static ssize_t print_dataline_2(int did, struct flexpmu_dbg_print_arg *print_arg
 	return len;
 }
 
-static ssize_t print_dataline_8(int did, struct flexpmu_dbg_print_arg *print_arg,
+static ssize_t print_dataline_8(int did, const struct flexpmu_dbg_print_arg *print_arg,
 		ssize_t len, char *buf, int *data_count)
 {
 	int data[8];
@@ -189,7 +189,7 @@ static ssize_t exynos_flexpmu_dbg_cpu_status_read(int fid, char *buf)
 	ssize_t ret = 0;
 	int data_count = 0;
 
-	struct flexpmu_dbg_print_arg print_arg[BUF_MAX_LINE] = {
+	static const struct flexpmu_dbg_print_arg print_arg[8] = {
 		{"CL0_CPU0", DEC_PRINT},
 		{"CL0_CPU1", DEC_PRINT},
 		{"CL0_CPU2", DEC_PRINT},
@@ -210,7 +210,7 @@ static ssize_t exynos_flexpmu_dbg_seq_status_read(int fid, char *buf)
 	ssize_t ret = 0;
 	int data_count = 0;
 
-	struct flexpmu_dbg_print_arg print_arg[BUF_MAX_LINE] = {
+	static const struct flexpmu_dbg_print_arg print_arg[8] = {
 		{"SOC seq", DEC_PRINT},
 		{"MIF seq", DEC_PRINT},
 		{},
@@ -230,7 +230,7 @@ static ssize_t exynos_flexpmu_dbg_cur_sequence_read(int fid, char *buf)
 	ssize_t ret = 0;
 	int data_count = 0;
 
-	struct flexpmu_dbg_print_arg print_arg[BUF_MAX_LINE] = {
+	static const struct flexpmu_dbg_print_arg print_arg[8] = {
 		{"UP Sequence", DEC_PRINT},
 		{"DOWN Sequence", DEC_PRINT},
 		{"Access Type", DEC_PRINT},
@@ -248,7 +248,7 @@ static ssize_t exynos_flexpmu_dbg_sw_flag_read(int fid, char *buf)
 	ssize_t ret = 0;
 	int data_count = 0;
 
-	struct flexpmu_dbg_print_arg print_arg[BUF_MAX_LINE] = {
+	static const struct flexpmu_dbg_print_arg print_arg[8] = {
 		{"Hotplug out flag", HEX_PRINT},
 		{"Reset-Release flag", HEX_PRINT},
 		{},
@@ -269,7 +269,7 @@ static ssize_t exynos_flexpmu_dbg_seq_count_read(int fid, char *buf)
 	ssize_t ret = 0;
 	int data_count = 0;
 
-	struct flexpmu_dbg_print_arg print_arg[BUF_MAX_LINE] = {
+	static const struct flexpmu_dbg_print_arg print_arg[8] = {
 		{"Early Wakeup", DEC_PRINT},
 		{"SOC sequence", DEC_PRINT},
 		{},
@@ -287,7 +287,7 @@ static ssize_t exynos_flexpmu_dbg_mif_always_on_read(int fid, char *buf)
 	ssize_t ret = 0;
 	int data_count = 0;
 
-	struct flexpmu_dbg_print_arg print_arg[BUF_MAX_LINE] = {
+	static const struct flexpmu_dbg_print_arg print_arg[8] = {
 		{},
 		{"MIF always on", DEC_PRINT},
 	};
@@ -302,7 +302,7 @@ static ssize_t exynos_flexpmu_dbg_lpm_count_read(int fid, char *buf)
 	ssize_t ret = 0;
 	int data_count = 0;
 
-	struct flexpmu_dbg_print_arg print_arg[BUF_MAX_LINE] = {
+	static const struct flexpmu_dbg_print_arg print_arg[8] = {
 		{"[SLEEP] Early wakeup", DEC_PRINT},
 		{"[SLEEP] SOC seq down", DEC_PRINT},
 		{},
@@ -336,11 +336,18 @@ static ssize_t exynos_flexpmu_dbg_read(struct file *file, char __user *user_buf,
 {
 	struct dbgfs_info *d2f = file->private_data;
 	ssize_t ret;
-	char buf[BUF_SIZE] = {0,};
+	char *buf;
+
+	buf = kzalloc(BUF_SIZE, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
 
 	ret = flexpmu_debugfs_read_fptr[d2f->fid](d2f->fid, buf);
+	if (ret >= 0)
+		ret = simple_read_from_buffer(user_buf, count, ppos, buf, ret);
 
-	return simple_read_from_buffer(user_buf, count, ppos, buf, ret);
+	kfree(buf);
+	return ret;
 }
 
 static ssize_t exynos_flexpmu_dbg_write(struct file *file, const char __user *user_buf,
