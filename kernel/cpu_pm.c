@@ -15,6 +15,8 @@
  *
  */
 
+#include <linux/atomic.h>
+#include <linux/cache.h>
 #include <linux/kernel.h>
 #include <linux/cpu_pm.h>
 #include <linux/module.h>
@@ -24,6 +26,19 @@
 
 static DEFINE_RWLOCK(cpu_pm_notifier_lock);
 static RAW_NOTIFIER_HEAD(cpu_pm_notifier_chain);
+static atomic_t cpu_pm_pre_post_users __read_mostly = ATOMIC_INIT(0);
+
+void cpu_pm_pre_post_get(void)
+{
+	atomic_inc(&cpu_pm_pre_post_users);
+}
+EXPORT_SYMBOL_GPL(cpu_pm_pre_post_get);
+
+void cpu_pm_pre_post_put(void)
+{
+	atomic_dec(&cpu_pm_pre_post_users);
+}
+EXPORT_SYMBOL_GPL(cpu_pm_pre_post_put);
 
 static int cpu_pm_notify(enum cpu_pm_event event, int nr_to_call, int *nr_calls)
 {
@@ -118,6 +133,9 @@ int cpu_pm_enter_pre(void)
 {
 	int ret = 0;
 
+	if (likely(!atomic_read(&cpu_pm_pre_post_users)))
+		return 0;
+
 	read_lock(&cpu_pm_notifier_lock);
 	ret = cpu_pm_notify(CPU_PM_ENTER_PREPARE, -1, NULL);
 	read_unlock(&cpu_pm_notifier_lock);
@@ -153,6 +171,9 @@ EXPORT_SYMBOL_GPL(cpu_pm_exit);
 int cpu_pm_exit_post(void)
 {
 	int ret;
+
+	if (likely(!atomic_read(&cpu_pm_pre_post_users)))
+		return 0;
 
 	read_lock(&cpu_pm_notifier_lock);
 	ret = cpu_pm_notify(CPU_PM_EXIT_POST, -1, NULL);

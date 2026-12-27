@@ -81,6 +81,8 @@ int cpu_cluster_pm_enter(void);
 int cpu_cluster_pm_exit(void);
 int cpu_pm_enter_pre(void);
 int cpu_pm_exit_post(void);
+void cpu_pm_pre_post_get(void);
+void cpu_pm_pre_post_put(void);
 
 #else
 
@@ -123,6 +125,9 @@ static inline int cpu_pm_exit_post(void)
 {
 	return 0;
 }
+
+static inline void cpu_pm_pre_post_get(void) {}
+static inline void cpu_pm_pre_post_put(void) {}
 
 #endif
 #endif

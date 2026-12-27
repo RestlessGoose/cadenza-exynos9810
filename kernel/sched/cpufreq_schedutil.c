@@ -922,18 +922,23 @@ static void sugov_start_slack(int cpu)
 {
 	struct sugov_exynos *sg_exynos = &per_cpu(sugov_exynos, cpu);
 
-	if (!sg_exynos->enabled)
+	if (!sg_exynos->enabled || sg_exynos->started)
 		return;
 
 	sg_exynos->min = ULONG_MAX;
 	sg_exynos->started = true;
+	cpu_pm_pre_post_get();
 }
 
 static void sugov_stop_slack(int cpu)
 {
 	struct sugov_exynos *sg_exynos = &per_cpu(sugov_exynos, cpu);
 
+	if (!sg_exynos->started)
+		return;
+
 	sg_exynos->started = false;
+	cpu_pm_pre_post_put();
 	if (timer_pending(&sg_exynos->timer))
 		del_timer_sync(&sg_exynos->timer);
 }
