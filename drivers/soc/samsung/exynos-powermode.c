@@ -10,6 +10,7 @@
  */
 
 #include <linux/kernel.h>
+#include <linux/ktime.h>
 #include <linux/of.h>
 #include <linux/tick.h>
 #include <linux/kobject.h>
@@ -43,6 +44,7 @@ struct exynos_powermode_info {
 	unsigned int	sicd_residency;		/* target residency of sicd */
 
 	struct cpumask	c2_mask;		/* per cpu c2 status */
+	ktime_t		c2_expiry[NR_CPUS];	/* per cpu c2 next timer expiry */
 
 	int		cpd_enabled;		/* CPD activation */
 	int		cpd_block_cpufreq;	/* blocking CPD by cpufreq */
@@ -395,29 +397,31 @@ static void update_c2_state(bool down, unsigned int cpu)
 		cpumask_clear_cpu(cpu, &pm_info->c2_mask);
 }
 
-static s64 get_next_event_time_us(unsigned int cpu)
-{
-	return ktime_to_us(tick_nohz_get_sleep_length());
-}
-
 static int is_cpus_busy(unsigned int target_residency,
-				const struct cpumask *mask)
+			const struct cpumask *mask, unsigned int self_cpu,
+			ktime_t now, s64 self_sleep_us)
 {
 	int cpu;
 
+	if (self_sleep_us < (s64)target_residency)
+		return -EBUSY;
+
 	/*
-	 * If there is even one cpu in "mask" which has the smaller idle time
-	 * than "target_residency", it returns -EBUSY.
+	 * If there is even one cpu in "mask" which is not in C2 or has
+	 * remaining idle time smaller than "target_residency", return -EBUSY.
 	 */
 	for_each_cpu_and(cpu, cpu_online_mask, mask) {
+		ktime_t expiry;
+
+		if (cpu == self_cpu)
+			continue;
+
 		if (!cpumask_test_cpu(cpu, &pm_info->c2_mask))
 			return -EBUSY;
 
-		/*
-		 * Compare cpu's next event time and target_residency.
-		 * Next event time means idle time.
-		 */
-		if (get_next_event_time_us(cpu) < target_residency)
+		expiry = pm_info->c2_expiry[cpu];
+		if (ktime_to_ns(expiry) <= 0 ||
+		    ktime_to_us(ktime_sub(expiry, now)) < (s64)target_residency)
 			return -EBUSY;
 	}
 
@@ -437,14 +441,14 @@ static bool is_cpu_boot_cluster(unsigned int cpu)
 	return (get_cluster_id(0) == get_cluster_id(cpu));
 }
 
-static int is_cpd_available(unsigned int cpu)
+static int is_cpd_available(unsigned int cpu, ktime_t now, s64 self_sleep_us)
 {
 	struct cpumask mask;
 
 	if (!pm_info->cpd_enabled)
 		return false;
 
-	if (pm_info->cpd_block_cpufreq)
+	if (READ_ONCE(pm_info->cpd_block_cpufreq))
 		return false;
 
 	/*
@@ -455,13 +459,13 @@ static int is_cpd_available(unsigned int cpu)
 		return false;
 
 	cpumask_and(&mask, cpu_coregroup_mask(cpu), cpu_online_mask);
-	if (is_cpus_busy(pm_info->cpd_residency, &mask))
+	if (is_cpus_busy(pm_info->cpd_residency, &mask, cpu, now, self_sleep_us))
 		return false;
 
 	return true;
 }
 
-static int is_sicd_available(unsigned int cpu)
+static int is_sicd_available(unsigned int cpu, ktime_t now, s64 self_sleep_us)
 {
 	if (!pm_info->sicd_enabled)
 		return false;
@@ -477,7 +481,8 @@ static int is_sicd_available(unsigned int cpu)
 	if (!is_cpu_boot_cluster(cpu))
 		return false;
 
-	if (is_cpus_busy(pm_info->sicd_residency, cpu_online_mask))
+	if (is_cpus_busy(pm_info->sicd_residency, cpu_online_mask,
+			 cpu, now, self_sleep_us))
 		return false;
 
 	if (syspwr_mode_available(SYS_SICD))
@@ -511,20 +516,25 @@ static void update_cluster_idle_state(int idle, unsigned int cpu)
  */
 int exynos_cpu_pm_enter(unsigned int cpu, int index)
 {
+	ktime_t sleep_len = tick_nohz_get_sleep_length();
+	s64 sleep_us = ktime_to_us(sleep_len);
+	ktime_t now = ktime_get();
+
 	spin_lock(&c2_lock);
 	cpu_disable(cpu);
 
+	pm_info->c2_expiry[cpu] = ktime_to_ns(sleep_len) > 0 ?
+		ktime_add_safe(now, sleep_len) : ktime_set(0, 0);
 	update_c2_state(true, cpu);
 
 	/*
 	 * Below sequence determines whether to power down the cluster/enter SICD
 	 * or not. If idle time of cpu is not enough, go out of this function.
 	 */
-	if (get_next_event_time_us(cpu) <
-			min(pm_info->cpd_residency, pm_info->sicd_residency))
+	if (sleep_us < (s64)min(pm_info->cpd_residency, pm_info->sicd_residency))
 		goto out;
 
-	if (is_cpd_available(cpu)) {
+	if (is_cpd_available(cpu, now, sleep_us)) {
 		cluster_disable(cpu);
 		update_cluster_idle_state(true, cpu);
 
@@ -533,7 +543,7 @@ int exynos_cpu_pm_enter(unsigned int cpu, int index)
 		index = PSCI_CLUSTER_SLEEP;
 	}
 
-	if (is_sicd_available(cpu)) {
+	if (is_sicd_available(cpu, now, sleep_us)) {
 		if (exynos_prepare_sys_powerdown(SYS_SICD))
 			goto out;
 
@@ -568,6 +578,7 @@ void exynos_cpu_pm_exit(unsigned int cpu, int enter_failed)
 		pm_info->sicd_entered = false;
 	}
 
+	pm_info->c2_expiry[cpu] = ktime_set(0, 0);
 	update_c2_state(false, cpu);
 
 	spin_unlock(&c2_lock);
@@ -762,12 +773,12 @@ static int exynos_powermode_cpufreq_transition(struct notifier_block *nb,
 
 	switch (val) {
 	case CPUFREQ_PRECHANGE:
-		pm_info->cpd_block_cpufreq = true;
+		WRITE_ONCE(pm_info->cpd_block_cpufreq, true);
 		if (check_cluster_idle_state(cpu))
 			smp_call_function_single(cpu, nop_func, NULL, 0);
 		break;
 	case CPUFREQ_POSTCHANGE:
-		pm_info->cpd_block_cpufreq = false;
+		WRITE_ONCE(pm_info->cpd_block_cpufreq, false);
 		break;
 	}
 #endif
