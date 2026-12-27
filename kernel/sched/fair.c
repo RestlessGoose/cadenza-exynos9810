@@ -3607,34 +3607,56 @@ static inline void ems_observe_demand(struct rq *rq, struct task_struct *p, bool
 	struct sched_entity *se = &p->se;
 	struct ems_class_util running, runnable;
 	unsigned int class, measured, estimate, prediction;
-	bool sampled;
-	u32 now_us;
+	bool shadow_on = READ_ONCE(ems_shadow_enabled);
+	bool trace_on = false;
+	bool sampled, cold, periodic;
+	u32 now_us, delta_exec_us = 0;
 
 	BUILD_BUG_ON(sizeof(struct ems_demand_history) > 24);
 	BUILD_BUG_ON(sizeof(struct sched_entity) - offsetof(struct sched_entity, avg) > 128);
 
-	if (!trace_ems_demand_shadow_enabled())
+#ifdef CONFIG_TRACEPOINTS
+	trace_on = trace_ems_demand_shadow_enabled();
+#endif
+	if (likely(!shadow_on && !trace_on))
 		return;
 
 	class = se->ems_class;
 	running = ems_read_class_util(&se->avg.ems_running);
 	runnable = ems_read_class_util(&se->avg.ems_runnable);
 	measured = min(running.value[class], (unsigned int)SCHED_CAPACITY_SCALE);
+	/* Runs before util_est_update() on sleep, so this is wake-time class_util_est. */
 	estimate = sched_feat(UTIL_EST) ? task_util_est_value(se->class_util_est) : 0;
 	now_us = (u32)(rq_clock(rq) >> 10);
+	cold = !(se->ems_demand_history.regime_flags & EMS_DEMAND_F_HAS_EXEC);
 
 	sampled = sleep && se->util_est_updated;
 	if (sleep) {
+		bool valid;
+
 		prediction = se->ems_demand_history.pred_util;
-		ems_demand_sleep(&se->ems_demand_history, now_us,
-				 se->sum_exec_runtime, sampled, measured, NULL);
+		periodic = !!(se->ems_demand_history.regime_flags & EMS_DEMAND_F_PERIODIC);
+		valid = ems_demand_sleep(&se->ems_demand_history, now_us,
+					 se->sum_exec_runtime, sampled, measured,
+					 &delta_exec_us);
+		if (shadow_on && valid)
+			ems_shadow_record_sleep(cold, sampled, periodic,
+						delta_exec_us, measured,
+						estimate, prediction);
 	} else {
 		prediction = ems_demand_wake(&se->ems_demand_history, now_us,
 					     se->sum_exec_runtime);
+		periodic = !!(se->ems_demand_history.regime_flags & EMS_DEMAND_F_PERIODIC);
+		if (shadow_on)
+			ems_shadow_record_wake(cold, periodic);
 	}
 
-	trace_ems_demand_shadow(task_pid_nr(p), task_cpu(p), class, sleep, sampled, measured,
-				runnable.value[class], estimate, prediction);
+#ifdef CONFIG_TRACEPOINTS
+	if (trace_on)
+		trace_ems_demand_shadow(task_pid_nr(p), task_cpu(p), class, sleep,
+					sampled, measured, runnable.value[class],
+					estimate, prediction);
+#endif
 #endif
 }
 

@@ -19,6 +19,22 @@ enum ems_task_regime {
 
 #ifdef EMS_DEMAND_SHADOW_ENABLED
 
+#ifdef CONFIG_DEBUG_FS
+extern bool ems_shadow_enabled;
+void ems_shadow_record_wake(bool cold, bool periodic);
+void ems_shadow_record_sleep(bool cold, bool sampled, bool periodic,
+			     u32 delta_exec_us, unsigned int realized,
+			     unsigned int util_est, unsigned int pred_util);
+#else
+#define ems_shadow_enabled false
+static inline void ems_shadow_record_wake(bool cold, bool periodic) {}
+static inline void ems_shadow_record_sleep(bool cold, bool sampled,
+					   bool periodic, u32 delta_exec_us,
+					   unsigned int realized,
+					   unsigned int util_est,
+					   unsigned int pred_util) {}
+#endif
+
 #define EMS_DEMAND_F_WAKE_VALID	BIT(0)
 #define EMS_DEMAND_F_HAS_EXEC	BIT(1)
 #define EMS_DEMAND_F_HAS_PERIOD	BIT(2)

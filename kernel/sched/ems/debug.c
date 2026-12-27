@@ -3,9 +3,15 @@
 #include <linux/cpufreq.h>
 #include <linux/debugfs.h>
 #include <linux/init.h>
+#include <linux/math64.h>
+#include <linux/mutex.h>
+#include <linux/percpu.h>
 #include <linux/seq_file.h>
+#include <linux/slab.h>
+#include <linux/uaccess.h>
 
 #include "../sched.h"
+#include "demand.h"
 #include "native.h"
 #include "util.h"
 
@@ -202,6 +208,252 @@ static const struct file_operations ems_model_fops = {
 	.release = single_release,
 };
 
+#ifdef EMS_DEMAND_SHADOW_ENABLED
+#define EMS_SHADOW_ERR_TOL	16U
+#define EMS_SHADOW_HIST_BUCKETS	5
+
+struct ems_shadow_err {
+	u64 count;
+	u64 sum_abs_err;
+	u64 under_count;
+	u64 under_sum;
+	u64 over_count;
+	u64 over_sum;
+};
+
+struct ems_shadow_stats {
+	u64 wakes;
+	u64 sleeps;
+	u64 cold_wakes;
+	u64 periodic_wakes;
+	u64 sub_ms_sleeps;
+	u64 periodic_sleeps;
+	u64 heavy_sleeps;
+	u64 exec_hist[EMS_SHADOW_HIST_BUCKETS];
+	struct ems_shadow_err util_est_sampled;
+	struct ems_shadow_err shadow_sampled;
+	struct ems_shadow_err util_est_sub_ms;
+	struct ems_shadow_err shadow_sub_ms;
+};
+
+bool ems_shadow_enabled __read_mostly;
+static DEFINE_MUTEX(ems_shadow_lock);
+static DEFINE_PER_CPU(struct ems_shadow_stats, ems_shadow_cpu_stats);
+
+static void ems_shadow_acc_err(struct ems_shadow_err *acc,
+			       unsigned int pred, unsigned int realized)
+{
+	int err = (int)pred - (int)realized;
+	unsigned int abs_err = err < 0 ? (unsigned int)(-err) : (unsigned int)err;
+
+	acc->count++;
+	acc->sum_abs_err += abs_err;
+	if (err < -(int)EMS_SHADOW_ERR_TOL) {
+		acc->under_count++;
+		acc->under_sum += (unsigned int)(-err);
+	} else if (err > (int)EMS_SHADOW_ERR_TOL) {
+		acc->over_count++;
+		acc->over_sum += (unsigned int)err;
+	}
+}
+
+void ems_shadow_record_wake(bool cold, bool periodic)
+{
+	struct ems_shadow_stats *s = this_cpu_ptr(&ems_shadow_cpu_stats);
+
+	s->wakes++;
+	if (cold)
+		s->cold_wakes++;
+	if (periodic)
+		s->periodic_wakes++;
+}
+
+void ems_shadow_record_sleep(bool cold, bool sampled, bool periodic,
+			     u32 delta_exec_us, unsigned int realized,
+			     unsigned int util_est, unsigned int pred_util)
+{
+	struct ems_shadow_stats *s = this_cpu_ptr(&ems_shadow_cpu_stats);
+	int bucket;
+
+	(void)cold;
+	s->sleeps++;
+	if (!sampled)
+		s->sub_ms_sleeps++;
+	if (periodic)
+		s->periodic_sleeps++;
+	if (delta_exec_us > EMS_DEMAND_HEAVY_US)
+		s->heavy_sleeps++;
+
+	if (delta_exec_us < 250U)
+		bucket = 0;
+	else if (delta_exec_us < 1000U)
+		bucket = 1;
+	else if (delta_exec_us < 4000U)
+		bucket = 2;
+	else if (delta_exec_us < 16000U)
+		bucket = 3;
+	else
+		bucket = 4;
+	s->exec_hist[bucket]++;
+
+	if (sampled) {
+		ems_shadow_acc_err(&s->util_est_sampled, util_est, realized);
+		ems_shadow_acc_err(&s->shadow_sampled, pred_util, realized);
+	} else {
+		ems_shadow_acc_err(&s->util_est_sub_ms, util_est, realized);
+		ems_shadow_acc_err(&s->shadow_sub_ms, pred_util, realized);
+	}
+}
+
+static void ems_shadow_reset_stats(void)
+{
+	int cpu;
+
+	for_each_possible_cpu(cpu)
+		memset(per_cpu_ptr(&ems_shadow_cpu_stats, cpu), 0,
+		       sizeof(struct ems_shadow_stats));
+}
+
+static void ems_shadow_add_err(struct ems_shadow_err *dst,
+			       const struct ems_shadow_err *src)
+{
+	dst->count += READ_ONCE(src->count);
+	dst->sum_abs_err += READ_ONCE(src->sum_abs_err);
+	dst->under_count += READ_ONCE(src->under_count);
+	dst->under_sum += READ_ONCE(src->under_sum);
+	dst->over_count += READ_ONCE(src->over_count);
+	dst->over_sum += READ_ONCE(src->over_sum);
+}
+
+static void ems_shadow_show_err(struct seq_file *m, const char *label,
+				const struct ems_shadow_err *e)
+{
+	u64 mae = e->count ? div64_u64(e->sum_abs_err, e->count) : 0;
+
+	seq_printf(m, "  %s: count=%llu mae=%llu under=%llu(sum=%llu) over=%llu(sum=%llu)\n",
+		   label, e->count, mae,
+		   e->under_count, e->under_sum,
+		   e->over_count, e->over_sum);
+}
+
+static int ems_shadow_stats_show(struct seq_file *m, void *unused)
+{
+	struct ems_shadow_stats *total;
+	int cpu, i;
+
+	total = kzalloc(sizeof(*total), GFP_KERNEL);
+	if (!total)
+		return -ENOMEM;
+
+	for_each_possible_cpu(cpu) {
+		const struct ems_shadow_stats *s = per_cpu_ptr(&ems_shadow_cpu_stats, cpu);
+
+		total->wakes += READ_ONCE(s->wakes);
+		total->sleeps += READ_ONCE(s->sleeps);
+		total->cold_wakes += READ_ONCE(s->cold_wakes);
+		total->periodic_wakes += READ_ONCE(s->periodic_wakes);
+		total->sub_ms_sleeps += READ_ONCE(s->sub_ms_sleeps);
+		total->periodic_sleeps += READ_ONCE(s->periodic_sleeps);
+		total->heavy_sleeps += READ_ONCE(s->heavy_sleeps);
+		for (i = 0; i < EMS_SHADOW_HIST_BUCKETS; i++)
+			total->exec_hist[i] += READ_ONCE(s->exec_hist[i]);
+		ems_shadow_add_err(&total->util_est_sampled, &s->util_est_sampled);
+		ems_shadow_add_err(&total->shadow_sampled, &s->shadow_sampled);
+		ems_shadow_add_err(&total->util_est_sub_ms, &s->util_est_sub_ms);
+		ems_shadow_add_err(&total->shadow_sub_ms, &s->shadow_sub_ms);
+	}
+
+	seq_printf(m, "enabled=%d tol=%u\n", READ_ONCE(ems_shadow_enabled),
+		   EMS_SHADOW_ERR_TOL);
+	seq_printf(m, "wakes=%llu cold=%llu periodic=%llu\n",
+		   total->wakes, total->cold_wakes, total->periodic_wakes);
+	seq_printf(m, "sleeps=%llu sub_ms=%llu periodic=%llu heavy=%llu\n",
+		   total->sleeps, total->sub_ms_sleeps,
+		   total->periodic_sleeps, total->heavy_sleeps);
+	seq_printf(m, "exec_us_hist: <250=%llu 250-999=%llu 1000-3999=%llu 4000-15999=%llu >=16000=%llu\n",
+		   total->exec_hist[0], total->exec_hist[1],
+		   total->exec_hist[2], total->exec_hist[3],
+		   total->exec_hist[4]);
+	seq_puts(m, "accuracy_sampled (PELT period completed; wake-time class_util_est):\n");
+	ems_shadow_show_err(m, "util_est", &total->util_est_sampled);
+	ems_shadow_show_err(m, "shadow  ", &total->shadow_sampled);
+	seq_puts(m, "accuracy_sub_ms (no new PELT period; separate from sampled):\n");
+	ems_shadow_show_err(m, "util_est", &total->util_est_sub_ms);
+	ems_shadow_show_err(m, "shadow  ", &total->shadow_sub_ms);
+
+	kfree(total);
+	return 0;
+}
+
+static int ems_shadow_stats_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, ems_shadow_stats_show, NULL);
+}
+
+static const struct file_operations ems_shadow_stats_fops = {
+	.open = ems_shadow_stats_open,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
+
+static ssize_t ems_shadow_enable_read(struct file *file, char __user *user,
+				      size_t count, loff_t *pos)
+{
+	char buf[3];
+	int len;
+
+	len = scnprintf(buf, sizeof(buf), "%d\n", READ_ONCE(ems_shadow_enabled));
+	return simple_read_from_buffer(user, count, pos, buf, len);
+}
+
+static ssize_t ems_shadow_enable_write(struct file *file, const char __user *user,
+				       size_t count, loff_t *pos)
+{
+	char buf[4];
+	unsigned int val;
+
+	if (!count || count >= sizeof(buf))
+		return -EINVAL;
+	if (copy_from_user(buf, user, count))
+		return -EFAULT;
+	buf[count] = '\0';
+	if (kstrtouint(buf, 10, &val) || val > 2)
+		return -EINVAL;
+
+	mutex_lock(&ems_shadow_lock);
+	if (val == 0) {
+		WRITE_ONCE(ems_shadow_enabled, false);
+	} else if (val == 1) {
+		if (!ems_shadow_enabled)
+			ems_shadow_reset_stats();
+		WRITE_ONCE(ems_shadow_enabled, true);
+	} else {
+		ems_shadow_reset_stats();
+	}
+	mutex_unlock(&ems_shadow_lock);
+
+	return count;
+}
+
+static const struct file_operations ems_shadow_enable_fops = {
+	.owner = THIS_MODULE,
+	.read = ems_shadow_enable_read,
+	.write = ems_shadow_enable_write,
+	.llseek = default_llseek,
+};
+
+static void __init ems_shadow_debugfs_init(struct dentry *dir)
+{
+	debugfs_create_file("shadow_enable", 0600, dir, NULL,
+			    &ems_shadow_enable_fops);
+	debugfs_create_file("shadow_stats", 0444, dir, NULL,
+			    &ems_shadow_stats_fops);
+}
+#else
+static inline void ems_shadow_debugfs_init(struct dentry *dir) {}
+#endif
+
 static int __init ems_debug_init(void)
 {
 	struct dentry *dir, *file;
@@ -210,8 +462,11 @@ static int __init ems_debug_init(void)
 	if (IS_ERR_OR_NULL(dir))
 		return 0;
 	file = debugfs_create_file("model", 0444, dir, NULL, &ems_model_fops);
-	if (IS_ERR_OR_NULL(file))
+	if (IS_ERR_OR_NULL(file)) {
 		debugfs_remove(dir);
+		return 0;
+	}
+	ems_shadow_debugfs_init(dir);
 	return 0;
 }
 late_initcall(ems_debug_init);
