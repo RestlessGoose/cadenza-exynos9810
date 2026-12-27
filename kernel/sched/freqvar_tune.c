@@ -347,6 +347,7 @@ attr_freqvar(rate_limit, down_rate_limit, down_table);
 static struct governor_attr freqvar_up_rate_limit = __ATTR_RW(freqvar_up_rate_limit);
 static struct governor_attr freqvar_down_rate_limit = __ATTR_RW(freqvar_down_rate_limit);
 
+bool sugov_policy_active(int cpu);
 void sugov_update_rate_limit_us(struct cpufreq_policy *policy,
 			int up_rate_limit_ms, int down_rate_limit_ms);
 static void freqvar_rate_limit_update(int cpu, int new_freq)
@@ -354,6 +355,9 @@ static void freqvar_rate_limit_update(int cpu, int new_freq)
 	struct freqvar_rate_limit *rate_limit;
 	int up_rate_limit, down_rate_limit;
 	struct cpufreq_policy *policy;
+
+	if (!sugov_policy_active(cpu))
+		return;
 
 	rate_limit = per_cpu(freqvar_rate_limit, cpu);
 	if (!rate_limit)

@@ -499,6 +499,11 @@ void freqvar_tune_start(struct cpufreq_policy *policy);
 
 /************************ Governor externals ***********************/
 static void update_min_rate_limit_us(struct sugov_policy *sg_policy);
+bool sugov_policy_active(int cpu)
+{
+	return rcu_access_pointer(per_cpu(sugov_exynos, cpu).qos_policy) != NULL;
+}
+
 void sugov_update_rate_limit_us(struct cpufreq_policy *policy,
 			int up_rate_limit_ms, int down_rate_limit_ms)
 {
