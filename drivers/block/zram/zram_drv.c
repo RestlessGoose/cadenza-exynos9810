@@ -1431,9 +1431,11 @@ struct zram_wb_batch {
 /* The caller holds the slot lock, including during the snapshot copy. */
 static int zram_wb_stage_locked(struct zram *zram, u32 index,
 				enum zram_writeback_mode mode,
-				struct zram_wb_batch *batch)
+				struct zram_wb_batch *batch,
+				struct zram_wb_batch *raw_batch)
 {
 	struct zram_meta *meta = zram->meta;
+	struct zram_wb_batch *target = batch;
 	struct zram_wb_header header;
 	unsigned long handle;
 	unsigned int size, record_size;
@@ -1451,15 +1453,17 @@ static int zram_wb_stage_locked(struct zram *zram, u32 index,
 
 	raw = size > PAGE_SIZE - sizeof(header);
 	record_size = raw ? PAGE_SIZE : sizeof(header) + size;
-	if (batch->count == ARRAY_SIZE(batch->entries) ||
-	    record_size > PAGE_SIZE - batch->used)
+	if (raw && batch->used && raw_batch)
+		target = raw_batch;
+	if (target->count == ARRAY_SIZE(target->entries) ||
+	    record_size > PAGE_SIZE - target->used)
 		return -EAGAIN;
 
-	dst = kmap_atomic(batch->page);
+	dst = kmap_atomic(target->page);
 	if (raw) {
 		ret = zram_decompress_page_locked(zram, dst, index);
 	} else {
-		void *record = dst + batch->used;
+		void *record = dst + target->used;
 
 		header.index = cpu_to_le32(index);
 		header.size = cpu_to_le32(size);
@@ -1472,24 +1476,25 @@ static int zram_wb_stage_locked(struct zram *zram, u32 index,
 	if (ret)
 		return ret;
 
-	batch->entries[batch->count++] = (struct zram_wb_entry) {
+	target->entries[target->count++] = (struct zram_wb_entry) {
 		.index = index,
-		.offset = batch->used,
+		.offset = target->used,
 		.size = raw ? 0 : size,
 	};
-	batch->used += record_size;
+	target->used += record_size;
 	zram_set_flag(meta, index, ZRAM_WB_PENDING);
 	return 0;
 }
 
 static int zram_wb_stage(struct zram *zram, u32 index,
 			enum zram_writeback_mode mode,
-			struct zram_wb_batch *batch)
+			struct zram_wb_batch *batch,
+			struct zram_wb_batch *raw_batch)
 {
 	int ret;
 
 	zram_slot_lock(zram->meta, index);
-	ret = zram_wb_stage_locked(zram, index, mode, batch);
+	ret = zram_wb_stage_locked(zram, index, mode, batch, raw_batch);
 	zram_slot_unlock(zram->meta, index);
 	return ret;
 }
@@ -1717,7 +1722,8 @@ static bool zram_wb_storage_ok(struct zram_backing *backing)
 #ifdef CONFIG_PROCESS_RECLAIM
 static int zram_ppr_stage(struct zram *zram,
 			  const struct swap_reclaim_entry *entry,
-			  struct zram_wb_batch *batch)
+			  struct zram_wb_batch *batch,
+			  struct zram_wb_batch *raw_batch)
 {
 	unsigned long index = swp_offset(entry->entry);
 	unsigned int pos = batch->count;
@@ -1726,9 +1732,13 @@ static int zram_ppr_stage(struct zram *zram,
 	if (index >= zram->disksize >> PAGE_SHIFT || !swap_reclaim_valid(entry))
 		return 0;
 
-	ret = zram_wb_stage(zram, index, ZRAM_WB_SELECT_ANY, batch);
-	if (!ret && batch->count != pos)
-		batch->entries[pos].reclaim = entry;
+	ret = zram_wb_stage(zram, index, ZRAM_WB_SELECT_ANY, batch, raw_batch);
+	if (!ret) {
+		if (raw_batch && raw_batch->count)
+			raw_batch->entries[0].reclaim = entry;
+		else if (batch->count != pos)
+			batch->entries[pos].reclaim = entry;
+	}
 	return ret;
 }
 
@@ -1738,7 +1748,7 @@ static int zram_swap_writeback(struct block_device *bdev,
 				unsigned int nr)
 {
 	struct zram *zram = bdev->bd_disk->private_data;
-	struct zram_wb_batch *batch;
+	struct zram_wb_batch *batch, *raw_batch;
 	unsigned int i;
 	int ret = 0;
 
@@ -1756,19 +1766,32 @@ static int zram_swap_writeback(struct block_device *bdev,
 		goto unlock;
 	}
 	batch->ppr = true;
+	raw_batch = zram_wb_alloc_batch();
+	if (raw_batch)
+		raw_batch->ppr = true;
 
 	for (i = 0; i < nr; i++) {
-		ret = zram_ppr_stage(zram, &entries[i], batch);
-		if (ret == -EAGAIN) {
+		ret = zram_ppr_stage(zram, &entries[i], batch, raw_batch);
+		if (!ret && raw_batch && raw_batch->count) {
+			ret = zram_wb_flush(zram, raw_batch);
+		} else if (ret == -EAGAIN) {
 			ret = zram_wb_flush(zram, batch);
 			if (!ret)
-				ret = zram_ppr_stage(zram, &entries[i], batch);
+				ret = zram_ppr_stage(zram, &entries[i], batch,
+						     raw_batch);
 		}
+		if (!ret && (batch->count == ZRAM_WB_MAX_OBJECTS ||
+			     batch->used == PAGE_SIZE))
+			ret = zram_wb_flush(zram, batch);
 		if (ret)
 			break;
 	}
 	if (!ret)
 		ret = zram_wb_flush(zram, batch);
+	if (raw_batch) {
+		zram_wb_finish(zram, raw_batch, 0, false);
+		zram_wb_free_batch(raw_batch);
+	}
 	zram_wb_finish(zram, batch, 0, false);
 	zram_wb_free_batch(batch);
 unlock:
@@ -2078,7 +2101,7 @@ static int zram_lru_pick(struct zram_meta *meta, u32 *index)
 static void zram_lru_run(struct zram_backing *backing)
 {
 	struct zram *zram = backing->zram;
-	struct zram_wb_batch *batch;
+	struct zram_wb_batch *batch, *raw_batch;
 	struct zram_meta *meta;
 	unsigned long scans;
 	int ret = 0;
@@ -2102,6 +2125,7 @@ static void zram_lru_run(struct zram_backing *backing)
 	batch = zram_wb_alloc_batch();
 	if (!batch)
 		goto unlock;
+	raw_batch = zram_wb_alloc_batch();
 
 	while (scans-- && zram_lru_allowed(backing, false)) {
 		u32 index;
@@ -2115,13 +2139,17 @@ static void zram_lru_run(struct zram_backing *backing)
 		}
 
 		ret = zram_wb_stage_locked(zram, index, ZRAM_WB_SELECT_ANY,
-					   batch);
+					   batch, raw_batch);
 		if (ret != -EAGAIN)
 			zram_lru_touch(meta, index);
 		zram_slot_unlock(meta, index);
 
-		if (ret == -EAGAIN || batch->count == ZRAM_WB_MAX_OBJECTS ||
-		    batch->used == PAGE_SIZE) {
+		if (!ret && raw_batch && raw_batch->count) {
+			if (!zram_lru_allowed(backing, false))
+				break;
+			ret = zram_wb_flush(zram, raw_batch);
+		} else if (ret == -EAGAIN || batch->count == ZRAM_WB_MAX_OBJECTS ||
+			   batch->used == PAGE_SIZE) {
 			if (!zram_lru_allowed(backing, false))
 				break;
 			ret = zram_wb_flush(zram, batch);
@@ -2133,6 +2161,10 @@ static void zram_lru_run(struct zram_backing *backing)
 
 	if (!ret && batch->count && zram_lru_allowed(backing, false))
 		zram_wb_flush(zram, batch);
+	if (raw_batch) {
+		zram_wb_finish(zram, raw_batch, 0, false);
+		zram_wb_free_batch(raw_batch);
+	}
 	zram_wb_finish(zram, batch, 0, false);
 	zram_wb_free_batch(batch);
 unlock:
@@ -2233,7 +2265,7 @@ static ssize_t writeback_store(struct device *dev,
 {
 	struct zram *zram = dev_to_zram(dev);
 	enum zram_writeback_mode mode;
-	struct zram_wb_batch *batch;
+	struct zram_wb_batch *batch, *raw_batch;
 	unsigned long index, nr_pages;
 	ssize_t ret;
 
@@ -2255,14 +2287,18 @@ static ssize_t writeback_store(struct device *dev,
 	batch = zram_wb_alloc_batch();
 	if (!batch)
 		goto out;
+	raw_batch = (mode & ZRAM_WB_SELECT_HUGE) ? NULL : zram_wb_alloc_batch();
 	nr_pages = zram->disksize >> PAGE_SHIFT;
 	ret = 0;
 	for (index = 0; index < nr_pages; index++) {
-		ret = zram_wb_stage(zram, index, mode, batch);
-		if (ret == -EAGAIN) {
+		ret = zram_wb_stage(zram, index, mode, batch, raw_batch);
+		if (!ret && raw_batch && raw_batch->count) {
+			ret = zram_wb_flush(zram, raw_batch);
+		} else if (ret == -EAGAIN) {
 			ret = zram_wb_flush(zram, batch);
 			if (!ret)
-				ret = zram_wb_stage(zram, index, mode, batch);
+				ret = zram_wb_stage(zram, index, mode, batch,
+						    raw_batch);
 		}
 		if (ret)
 			break;
@@ -2273,6 +2309,10 @@ static ssize_t writeback_store(struct device *dev,
 				break;
 		}
 		cond_resched();
+	}
+	if (raw_batch) {
+		zram_wb_finish(zram, raw_batch, 0, false);
+		zram_wb_free_batch(raw_batch);
 	}
 	if (ret)
 		zram_wb_finish(zram, batch, 0, false);
