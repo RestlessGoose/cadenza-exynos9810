@@ -307,6 +307,28 @@ static int menu_select(struct cpuidle_driver *drv, struct cpuidle_device *dev)
 	get_iowait_load(&nr_iowaiters, &cpu_load);
 	data->bucket = which_bucket(data->next_timer_us, nr_iowaiters);
 
+	if (CPUIDLE_DRIVER_STATE_START == 0) {
+		bool deeper_eligible = false;
+
+		for (i = 1; i < drv->state_count; i++) {
+			struct cpuidle_state *s = &drv->states[i];
+
+			if (s->disabled || dev->states_usage[i].disable)
+				continue;
+			if (s->target_residency > data->next_timer_us)
+				continue;
+			if (s->exit_latency > latency_req)
+				continue;
+
+			deeper_eligible = true;
+			break;
+		}
+		if (!deeper_eligible) {
+			data->last_state_idx = 0;
+			return 0;
+		}
+	}
+
 	/*
 	 * Force the result of multiplication to be 64 bits even if both
 	 * operands are 32 bits.
