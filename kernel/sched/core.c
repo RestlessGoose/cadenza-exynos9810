@@ -3688,12 +3688,12 @@ static void __sched notrace __schedule(bool preempt)
 		psi_sched_switch(rq, prev, next);
 		trace_sched_switch(preempt, prev, next);
 		rq = context_switch(rq, prev, next, cookie); /* unlocks the rq */
+		exynos_ss_task(smp_processor_id(), rq->curr);
 	} else {
 		lockdep_unpin_lock(&rq->lock, cookie);
 		raw_spin_unlock_irq(&rq->lock);
 	}
 
-	exynos_ss_task(smp_processor_id(), rq->curr);
 	balance_callback(rq);
 }
 

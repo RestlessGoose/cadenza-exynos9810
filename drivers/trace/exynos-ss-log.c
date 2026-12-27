@@ -891,15 +891,16 @@ void exynos_ss_task(int cpu, void *v_task)
 	if (unlikely(!ess_base.enabled || !item->entry.enabled))
 		return;
 	{
-		unsigned long i = atomic_inc_return(&ess_idx.task_log_idx[cpu]) &
-				    (ARRAY_SIZE(ess_log->task[0]) - 1);
+		int next_idx = atomic_read(&ess_idx.task_log_idx[cpu]) + 1;
+		unsigned long i = next_idx & (ARRAY_SIZE(ess_log->task[0]) - 1);
+		struct task_struct *task = (struct task_struct *)v_task;
 
 		ess_log->task[cpu][i].time = cpu_clock(cpu);
-		ess_log->task[cpu][i].sp = (unsigned long) current_stack_pointer;
-		ess_log->task[cpu][i].task = (struct task_struct *)v_task;
-		strncpy(ess_log->task[cpu][i].task_comm,
-			ess_log->task[cpu][i].task->comm,
-			TASK_COMM_LEN - 1);
+		ess_log->task[cpu][i].sp = (unsigned long)current_stack_pointer;
+		ess_log->task[cpu][i].task = task;
+		memcpy(ess_log->task[cpu][i].task_comm, task->comm, TASK_COMM_LEN);
+		ess_log->task[cpu][i].task_comm[TASK_COMM_LEN - 1] = '\0';
+		atomic_set(&ess_idx.task_log_idx[cpu], next_idx);
 #ifdef CONFIG_SEC_DUMP_SUMMARY
 		sec_debug_task_sched_log(cpu, v_task);
 #endif
