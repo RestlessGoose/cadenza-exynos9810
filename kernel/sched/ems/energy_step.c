@@ -267,7 +267,7 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 	const struct esg_demand *old = &sample->demand;
 	unsigned long irqflags, forecast, basis;
 	u64 now, next;
-	bool fork, limits_changed, local_event, changed, urgent;
+	bool fork, limits_changed, local_event, changed, rising, urgent;
 
 	lockdep_assert_held(&rq->lock);
 	raw_spin_lock_irqsave(&esg->lock, irqflags);
@@ -309,6 +309,10 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 		   demand.measured != old->measured || demand.forecast != old->forecast ||
 		   demand.fork_floor != old->fork_floor || demand.boost != old->boost ||
 		   demand.deadline != old->deadline;
+	rising = demand.measured > old->measured ||
+		 demand.forecast > old->forecast ||
+		 demand.fork_floor > old->fork_floor ||
+		 demand.boost > old->boost;
 	sample->part = part;
 	sample->demand = demand;
 
@@ -319,10 +323,11 @@ static void esg_update_sample(struct esg_cpu *sample, unsigned int flags, bool i
 		if (limits_changed)
 			cpufreq_deferred_invalidate(&esg->deferred);
 	} else if (esg->have_range && !esg->sample_recheck_at &&
-		   (local_event || (changed && esg->deferred.armed))) {
+		   (local_event || rising || (changed && esg->deferred.armed))) {
 		/*
-		 * Busy ticks cover steady demand. Follow up on idle and I/O
-		 * events, or after a publication races pending driver service.
+		 * Busy ticks cover steady demand. Follow up on idle, I/O, and
+		 * rising demand spikes, or after a publication races pending
+		 * driver service.
 		 */
 		esg->sample_recheck_at = next;
 		esg_recheck(esg);
