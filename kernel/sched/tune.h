@@ -2,6 +2,12 @@
 #ifndef _KERNEL_SCHED_TUNE_H
 #define _KERNEL_SCHED_TUNE_H
 
+struct schedtune_wake_hints {
+	int boost;
+	int prefer_perf;
+	bool prefer_idle;
+};
+
 #ifdef CONFIG_SCHED_TUNE
 
 #include <linux/reciprocal_div.h>
@@ -32,6 +38,9 @@ bool schedtune_ontime_enabled(struct task_struct *p);
 #endif
 int schedtune_prefer_perf(struct task_struct *tsk);
 int schedtune_prefer_perf_sources(struct task_struct *p, unsigned int *sources);
+void schedtune_task_wake_hints(struct task_struct *p,
+			       struct schedtune_wake_hints *hints,
+			       unsigned int *perf_sources);
 
 void schedtune_exit_task(struct task_struct *tsk);
 
@@ -77,6 +86,16 @@ int schedtune_accept_deltas(int nrg_delta, int cap_delta,
 #ifndef CONFIG_CGROUP_SCHEDTUNE
 static inline bool schedtune_ontime_enabled(struct task_struct *p) { return true; }
 static inline int schedtune_prefer_perf(struct task_struct *p) { return 0; }
+static inline void schedtune_task_wake_hints(struct task_struct *p,
+					     struct schedtune_wake_hints *hints,
+					     unsigned int *perf_sources)
+{
+	hints->boost = schedtune_task_boost(p);
+	hints->prefer_perf = 0;
+	hints->prefer_idle = false;
+	if (perf_sources)
+		*perf_sources = 0;
+}
 #endif
 
 #endif /* _KERNEL_SCHED_TUNE_H */

@@ -342,10 +342,11 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 	const struct ems_group *group = ems_group_for_cpu(model, source);
 	unsigned int known_task = task;
 	bool accounted = READ_ONCE(p->se.avg.last_update_time) && cpu_active(source);
-	long boost = schedtune_task_boost(p);
-	int pref = 0;
-	bool idle = false;
-	bool efficiency = boost < 0 || sched_feat(EMS_NATIVE_EFF);
+	struct schedtune_wake_hints hints;
+	long boost;
+	int pref;
+	bool idle;
+	bool efficiency;
 
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 	if (ems_group_calibrated(group))
@@ -355,10 +356,11 @@ static int ems_native_select(struct task_struct *p, int prev, bool sync,
 	if (accounted && ems_cpu_throttled(p, source))
 		return -1;
 
-#ifdef CONFIG_CGROUP_SCHEDTUNE
-	pref = schedtune_prefer_perf_sources(p, reasons);
-	idle = schedtune_prefer_idle(p) > 0;
-#endif
+	schedtune_task_wake_hints(p, &hints, reasons);
+	boost = hints.boost;
+	pref = hints.prefer_perf;
+	idle = hints.prefer_idle;
+	efficiency = boost < 0 || sched_feat(EMS_NATIVE_EFF);
 	if (pref > 0 && model->nr_services) {
 		target = ems_native_service(model, sd, p, prev, task, accounted, pref);
 		if (target >= 0) {

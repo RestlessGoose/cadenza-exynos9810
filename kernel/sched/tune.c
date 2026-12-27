@@ -398,11 +398,10 @@ schedtune_tasks_update(struct task_struct *p, int cpu, int idx, int task_count)
 void schedtune_enqueue_task(struct task_struct *p, int cpu)
 {
 	struct boost_groups *bg = &per_cpu(cpu_boost_groups, cpu);
-	unsigned long irq_flags;
 	struct schedtune *st;
 	int idx;
 
-	if (!unlikely(schedtune_initialized))
+	if (unlikely(!schedtune_initialized))
 		return;
 
 	/*
@@ -419,7 +418,7 @@ void schedtune_enqueue_task(struct task_struct *p, int cpu)
 	 * interrupt to be disabled to avoid race conditions for example on
 	 * do_exit()::cgroup_exit() and task migration.
 	 */
-	raw_spin_lock_irqsave(&bg->lock, irq_flags);
+	raw_spin_lock(&bg->lock);
 	rcu_read_lock();
 
 	st = task_schedtune(p);
@@ -428,7 +427,7 @@ void schedtune_enqueue_task(struct task_struct *p, int cpu)
 	schedtune_tasks_update(p, cpu, idx, ENQUEUE_TASK);
 
 	rcu_read_unlock();
-	raw_spin_unlock_irqrestore(&bg->lock, irq_flags);
+	raw_spin_unlock(&bg->lock);
 }
 
 int schedtune_can_attach(struct cgroup_taskset *tset)
@@ -443,7 +442,7 @@ int schedtune_can_attach(struct cgroup_taskset *tset)
 	int dst_bg; /* Destination boost group index */
 	int tasks;
 
-	if (!unlikely(schedtune_initialized))
+	if (unlikely(!schedtune_initialized))
 		return 0;
 
 
@@ -519,11 +518,10 @@ void schedtune_cancel_attach(struct cgroup_taskset *tset)
 void schedtune_dequeue_task(struct task_struct *p, int cpu)
 {
 	struct boost_groups *bg = &per_cpu(cpu_boost_groups, cpu);
-	unsigned long irq_flags;
 	struct schedtune *st;
 	int idx;
 
-	if (!unlikely(schedtune_initialized))
+	if (unlikely(!schedtune_initialized))
 		return;
 
 	/*
@@ -541,7 +539,7 @@ void schedtune_dequeue_task(struct task_struct *p, int cpu)
 	 * Boost group accouting is protected by a per-cpu lock and requires
 	 * interrupt to be disabled to avoid race conditions on...
 	 */
-	raw_spin_lock_irqsave(&bg->lock, irq_flags);
+	raw_spin_lock(&bg->lock);
 	rcu_read_lock();
 
 	st = task_schedtune(p);
@@ -550,7 +548,7 @@ void schedtune_dequeue_task(struct task_struct *p, int cpu)
 	schedtune_tasks_update(p, cpu, idx, DEQUEUE_TASK);
 
 	rcu_read_unlock();
-	raw_spin_unlock_irqrestore(&bg->lock, irq_flags);
+	raw_spin_unlock(&bg->lock);
 }
 
 void schedtune_exit_task(struct task_struct *tsk)
@@ -561,7 +559,7 @@ void schedtune_exit_task(struct task_struct *tsk)
 	struct rq *rq;
 	int idx;
 
-	if (!unlikely(schedtune_initialized))
+	if (unlikely(!schedtune_initialized))
 		return;
 
 	rq = lock_rq_of(tsk, &irq_flags);
@@ -589,7 +587,7 @@ int schedtune_task_boost(struct task_struct *p)
 	struct schedtune *st;
 	int task_boost;
 
-	if (!unlikely(schedtune_initialized))
+	if (unlikely(!schedtune_initialized))
 		return 0;
 
 	/* Get task boost value */
@@ -662,7 +660,7 @@ int schedtune_prefer_idle(struct task_struct *p)
 	struct schedtune *st;
 	int prefer_idle;
 
-	if (!unlikely(schedtune_initialized))
+	if (unlikely(!schedtune_initialized))
 		return 0;
 
 	/* Get prefer_idle value */
@@ -716,7 +714,7 @@ int schedtune_prefer_perf_sources(struct task_struct *p, unsigned int *sources)
 	unsigned int kernel_sources;
 	int prefer_perf;
 
-	if (!unlikely(schedtune_initialized))
+	if (unlikely(!schedtune_initialized))
 		return 0;
 
 	rcu_read_lock();
@@ -735,11 +733,43 @@ int schedtune_prefer_perf(struct task_struct *p)
 	return schedtune_prefer_perf_sources(p, NULL);
 }
 
+void schedtune_task_wake_hints(struct task_struct *p,
+			       struct schedtune_wake_hints *hints,
+			       unsigned int *perf_sources)
+{
+	struct schedtune *st;
+	unsigned int kernel_sources;
+	int prefer_perf;
+
+	if (unlikely(!schedtune_initialized)) {
+		hints->boost = 0;
+		hints->prefer_perf = 0;
+		hints->prefer_idle = false;
+		if (perf_sources)
+			*perf_sources = 0;
+		return;
+	}
+
+	rcu_read_lock();
+	st = task_schedtune(p);
+	hints->boost = st->boost;
+	hints->prefer_idle = st->prefer_idle > 0;
+	prefer_perf = READ_ONCE(st->prefer_perf);
+	kernel_sources = kernel_prefer_perf_sources(st->idx);
+	rcu_read_unlock();
+
+	if (perf_sources)
+		*perf_sources = kernel_sources |
+				(prefer_perf > 0 ? SCHEDTUNE_PERF_USER : 0);
+	hints->prefer_perf = max(prefer_perf,
+				 kernel_prefer_perf_count(kernel_sources));
+}
+
 int schedtune_need_group_balance(struct task_struct *p)
 {
 	bool balance;
 
-	if (!unlikely(schedtune_initialized))
+	if (unlikely(!schedtune_initialized))
 		return 0;
 
 	rcu_read_lock();
@@ -851,7 +881,7 @@ void schedtune_group_util_update(void)
 {
 	int idx;
 
-	if (!unlikely(schedtune_initialized))
+	if (unlikely(!schedtune_initialized))
 		return;
 
 	rcu_read_lock();
