@@ -1097,10 +1097,12 @@ static void zram_lru_remove(struct zram_meta *meta, u32 index)
 		return;
 
 	entry = &meta->lru_slots[index];
+	if (!READ_ONCE(entry->next))
+		return;
 	spin_lock_irqsave(&meta->lru_lock, flags);
 	if (entry->next) {
 		list_del(entry);
-		entry->next = NULL;
+		WRITE_ONCE(entry->next, NULL);
 		meta->lru_count--;
 	}
 	spin_unlock_irqrestore(&meta->lru_lock, flags);
@@ -1115,6 +1117,8 @@ static void zram_lru_touch(struct zram_meta *meta, u32 index)
 		return;
 
 	entry = &meta->lru_slots[index];
+	if (!READ_ONCE(entry->next))
+		return;
 	spin_lock_irqsave(&meta->lru_lock, flags);
 	if (entry->next)
 		list_move_tail(entry, &meta->lru);
@@ -2293,6 +2297,15 @@ static int zram_bvec_read(struct zram *zram, struct bio_vec *bvec,
 	struct zram_meta *meta = zram->meta;
 	page = bvec->bv_page;
 
+	if (!is_partial_io(bvec)) {
+		user_mem = kmap_atomic(page);
+		ret = zram_decompress_page(zram, user_mem, index);
+		kunmap_atomic(user_mem);
+		if (!ret)
+			flush_dcache_page(page);
+		return ret;
+	}
+
 	zram_slot_lock(meta, index);
 	if (!zram_get_handle(meta, index)) {
 		unsigned long element = zram_get_element(meta, index);
@@ -2304,13 +2317,9 @@ static int zram_bvec_read(struct zram *zram, struct bio_vec *bvec,
 	}
 	zram_slot_unlock(meta, index);
 
-	if (is_partial_io(bvec))
-		/* Use  a temporary buffer to decompress the page */
-		uncmem = kmalloc(PAGE_SIZE, GFP_NOIO);
-
+	/* Use  a temporary buffer to decompress the page */
+	uncmem = kmalloc(PAGE_SIZE, GFP_NOIO);
 	user_mem = kmap_atomic(page);
-	if (!is_partial_io(bvec))
-		uncmem = user_mem;
 
 	if (!uncmem) {
 		pr_err("Unable to allocate temp memory\n");
@@ -2323,16 +2332,13 @@ static int zram_bvec_read(struct zram *zram, struct bio_vec *bvec,
 	if (unlikely(ret))
 		goto out_cleanup;
 
-	if (is_partial_io(bvec))
-		memcpy(user_mem + bvec->bv_offset, uncmem + offset,
-				bvec->bv_len);
+	memcpy(user_mem + bvec->bv_offset, uncmem + offset, bvec->bv_len);
 
 	flush_dcache_page(page);
 	ret = 0;
 out_cleanup:
 	kunmap_atomic(user_mem);
-	if (is_partial_io(bvec))
-		kfree(uncmem);
+	kfree(uncmem);
 	return ret;
 }
 
