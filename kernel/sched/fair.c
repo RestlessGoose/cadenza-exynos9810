@@ -5086,6 +5086,8 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	util_est_account(p, true);
 #endif
 
+	energy_step_defer_begin(rq);
+
 	/*
 	 * If in_iowait is set, the code below may not trigger any cpufreq
 	 * utilization updates, so do it here explicitly with the IOWAIT flag
@@ -5172,12 +5174,15 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 		estimate_changed = task_wakeup && p->se.util_est_enqueued && sched_feat(UTIL_EST);
 		if (estimate_changed)
 			sugov_refresh_demand(rq);
-		if (task_wakeup || task_new)
-			energy_step_refresh(rq);
+		energy_step_defer_end(rq, task_wakeup || task_new);
 		if (ems_native_enabled())
 			ems_pressure_update_cpu(rq);
+	} else {
+		energy_step_defer_end(rq, false);
 	}
 
+#else
+	energy_step_defer_end(rq, false);
 #endif /* CONFIG_SMP */
 	hrtick_update(rq);
 }
@@ -5200,6 +5205,8 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 
 	util_est_account(p, false);
 #endif
+
+	energy_step_defer_begin(rq);
 
 #if defined(CONFIG_SCHED_EMS)
 	p->se.ems_ontime_started = 0;
@@ -5282,10 +5289,14 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 				set_cfs_cpu_capacity(cpu_of(rq), false, 0);
 			if (estimate_changed)
 				sugov_refresh_demand(rq);
-			energy_step_refresh(rq);
 		}
+		energy_step_defer_end(rq, task_sleep);
+	} else {
+		energy_step_defer_end(rq, false);
 	}
 
+#else
+	energy_step_defer_end(rq, false);
 #endif /* CONFIG_SMP */
 
 	hrtick_update(rq);

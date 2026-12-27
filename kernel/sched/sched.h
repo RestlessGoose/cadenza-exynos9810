@@ -1636,10 +1636,26 @@ static inline void sched_update_tick_dependency(struct rq *rq) { }
 void energy_step_refresh(struct rq *rq);
 void energy_step_tick(struct rq *rq);
 void energy_step_idle(struct rq *rq);
+void __energy_step_defer_begin(struct rq *rq);
+void __energy_step_defer_end(struct rq *rq, bool force);
+
+static inline void energy_step_defer_begin(struct rq *rq)
+{
+	if (cpu_of(rq) == smp_processor_id())
+		__energy_step_defer_begin(rq);
+}
+
+static inline void energy_step_defer_end(struct rq *rq, bool force)
+{
+	if (cpu_of(rq) == smp_processor_id())
+		__energy_step_defer_end(rq, force);
+}
 #else
 static inline void energy_step_refresh(struct rq *rq) {}
 static inline void energy_step_tick(struct rq *rq) {}
 static inline void energy_step_idle(struct rq *rq) {}
+static inline void energy_step_defer_begin(struct rq *rq) {}
+static inline void energy_step_defer_end(struct rq *rq, bool force) {}
 #endif
 
 static inline void __add_nr_running(struct rq *rq, unsigned count)

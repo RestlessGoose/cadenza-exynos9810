@@ -35,6 +35,9 @@ struct esg_cpu {
 	struct esg_io io;
 	struct esg_demand demand;
 	unsigned int cpu;
+	bool defer_active;
+	bool defer_pending;
+	unsigned int defer_flags;
 };
 
 struct esg_policy {
@@ -226,7 +229,7 @@ static void esg_prepare_model(struct work_struct *work)
 		esg->step_power = esg_step_power(esg->calibrated, esg->count,
 						divisor);
 		for_each_cpu(cpu, esg->policy->cpus) {
-			esg->samples[cpu].part.valid = false;
+			WRITE_ONCE(esg->samples[cpu].part.valid, false);
 			esg->samples[cpu].step.valid = false;
 			esg->samples[cpu].io = (struct esg_io) {};
 		}
@@ -332,6 +335,11 @@ static void esg_update(struct update_util_data *hook, u64 time, unsigned int fla
 {
 	struct esg_cpu *sample = container_of(hook, struct esg_cpu, hook);
 
+	if (sample->defer_active) {
+		sample->defer_pending = true;
+		sample->defer_flags |= flags;
+		return;
+	}
 	esg_update_sample(sample, flags, false);
 }
 
@@ -352,8 +360,43 @@ void energy_step_refresh(struct rq *rq)
 {
 	struct esg_cpu *sample = esg_local_sample(rq);
 
-	if (sample)
-		esg_update_sample(sample, 0, false);
+	if (!sample)
+		return;
+	if (sample->defer_active) {
+		sample->defer_pending = true;
+		return;
+	}
+	esg_update_sample(sample, 0, false);
+}
+
+void __energy_step_defer_begin(struct rq *rq)
+{
+	struct esg_cpu *sample = esg_local_sample(rq);
+
+	if (!sample)
+		return;
+	lockdep_assert_held(&rq->lock);
+	sample->defer_active = true;
+	sample->defer_pending = false;
+	sample->defer_flags = 0;
+}
+
+void __energy_step_defer_end(struct rq *rq, bool force)
+{
+	struct esg_cpu *sample = esg_local_sample(rq);
+	unsigned int flags;
+	bool run;
+
+	if (!sample)
+		return;
+	lockdep_assert_held(&rq->lock);
+	run = force || sample->defer_pending;
+	flags = sample->defer_flags;
+	sample->defer_active = false;
+	sample->defer_pending = false;
+	sample->defer_flags = 0;
+	if (run)
+		esg_update_sample(sample, flags, false);
 }
 
 void energy_step_tick(struct rq *rq)
@@ -375,8 +418,12 @@ void energy_step_idle(struct rq *rq)
 {
 	struct esg_cpu *sample = esg_local_sample(rq);
 
-	if (sample)
-		esg_update_sample(sample, 0, true);
+	if (!sample)
+		return;
+	if (READ_ONCE(sample->part.valid) && !READ_ONCE(sample->part.running) &&
+	    !rq->nr_running)
+		return;
+	esg_update_sample(sample, 0, true);
 }
 
 static int esg_rate_cmp(const void *a, const void *b)
