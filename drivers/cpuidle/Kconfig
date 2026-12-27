@@ -23,6 +23,13 @@ config CPU_IDLE_GOV_LADDER
 config CPU_IDLE_GOV_MENU
 	bool "Menu governor (for tickless system)"
 
+config CPU_IDLE_GOV_TEO
+	bool "Timer events oriented (TEO) governor (for tickless systems)"
+	help
+	  This governor implements the idea of Enqueue-Time / Timer-Event
+	  Oriented idle state selection, classifying wakeups into timer hits
+	  and non-timer intercepts without interval variance calculations.
+
 config DT_IDLE_STATES
 	bool
 
