@@ -166,7 +166,7 @@ int gpex_pm_power_on(struct device *dev)
 			dev_err_ratelimited(dev, "GPU inter-frame wake failed\n");
 		} else {
 			/* Keep the runtime-PM return value for the Kbase state-loss ABI. */
-			if (gpex_clock_resume())
+			if (gpex_clock_resume(!pm.skip_auto_suspend && ret == 0))
 				dev_warn_ratelimited(dev, "GPU wake clock reconciliation failed\n");
 			gpex_dvfs_start();
 		}

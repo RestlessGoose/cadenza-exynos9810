@@ -37,6 +37,7 @@
 #include "gpex_clock_internal.h"
 
 #define CPU_MAX INT_MAX
+#define GPEX_COLD_WAKE_CLOCK 385000
 
 static struct _clock_info clk_info;
 
@@ -374,11 +375,21 @@ static int gpex_clock_apply_locked(int requested)
 	return 0;
 }
 
-static int gpex_clock_reconcile_locked(void)
+static int gpex_clock_reconcile_locked(bool cold_wake)
 {
 	int requested = clk_info.manual_clock ?: clk_info.cur_clock;
 
-	return gpex_clock_apply_locked(requested ?: clk_info.boot_clock);
+	if (!requested)
+		requested = clk_info.boot_clock;
+
+	if (cold_wake && !clk_info.manual_clock && gpex_dvfs_get_status()) {
+		int wake_clk = gpex_get_valid_gpu_clock(GPEX_COLD_WAKE_CLOCK, true);
+
+		if (wake_clk > requested)
+			requested = wake_clk;
+	}
+
+	return gpex_clock_apply_locked(requested);
 }
 
 int gpex_clock_set(int clk)
@@ -399,12 +410,12 @@ int gpex_clock_set(int clk)
 	return ret;
 }
 
-int gpex_clock_resume(void)
+int gpex_clock_resume(bool cold_wake)
 {
 	int ret;
 
 	mutex_lock(&clk_info.clock_lock);
-	ret = gpex_clock_reconcile_locked();
+	ret = gpex_clock_reconcile_locked(cold_wake);
 	mutex_unlock(&clk_info.clock_lock);
 	return ret;
 }
@@ -483,7 +494,7 @@ int gpex_clock_lock_clock(gpex_clock_lock_cmd_t lock_command, gpex_clock_lock_ty
 	if ((!floor && !release) || !clk_info.resident_clock ||
 	    gpu_check_target_clock(clk_info.manual_clock ?: clk_info.cur_clock) !=
 		    clk_info.cur_clock)
-		gpex_clock_reconcile_locked();
+		gpex_clock_reconcile_locked(false);
 	mutex_unlock(&clk_info.clock_lock);
 	return 0;
 }

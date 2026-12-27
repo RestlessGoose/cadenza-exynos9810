@@ -33,7 +33,7 @@ void gpex_clock_term(void)
 	return;
 }
 
-int gpex_clock_resume(void)
+int gpex_clock_resume(bool cold_wake)
 {
 	return 0;
 }
