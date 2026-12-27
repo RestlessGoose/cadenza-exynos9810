@@ -160,10 +160,10 @@ static unsigned int esg_request(struct esg_policy *esg, u64 now)
 		esg->sample_recheck_at = 0;
 	}
 	target = esg_select(esg, now, evaluate_io, &urgent, &recheck);
-	/* The Samsung nonzero-margin distance rule is fixed for calibration. */
+	/* Use fast single-interval upward ramps; keep distance hysteresis downward. */
 	if (!urgent && target && cur <= esg->rates[esg->range.last].freq)
 		at = esg_eligible_at(esg->rates, &esg->range, cur, target,
-				     esg->last_decision, true);
+				     esg->last_decision, false);
 	if (target && target == esg->rates[esg->range.first].freq)
 		recheck = 0;
 
