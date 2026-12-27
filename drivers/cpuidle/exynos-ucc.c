@@ -30,17 +30,7 @@ bool ucc_index_valid(int value)
 }
 
 /* NULL allows all states. An active empty mask permits only WFI. */
-static const struct cpumask *cur_cstate;
-
-int filter_cstate(int cpu, int index)
-{
-	const struct cpumask *mask = smp_load_acquire(&cur_cstate);
-
-	if (mask && index > 0 && !cpumask_test_cpu(cpu, mask))
-		return 0;
-
-	return index;
-}
+const struct cpumask *exynos_ucc_cstate __read_mostly;
 
 static struct plist_head ucc_req_list = PLIST_HEAD_INIT(ucc_req_list);
 
@@ -59,7 +49,7 @@ static void update_cur_cstate(void)
 	int value = ucc_get_value();
 	const struct cpumask *mask = value < 0 ? NULL : &ucc_configs[value].cstate;
 
-	smp_store_release(&cur_cstate, mask);
+	smp_store_release(&exynos_ucc_cstate, mask);
 }
 
 enum {

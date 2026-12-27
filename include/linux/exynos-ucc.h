@@ -14,6 +14,8 @@
 #ifndef _LINUX_EXYNOS_UCC_H
 #define _LINUX_EXYNOS_UCC_H
 
+#include <linux/compiler.h>
+#include <linux/cpumask.h>
 #include <linux/init.h>
 #include <linux/plist.h>
 
@@ -27,7 +29,21 @@ struct ucc_req {
 #ifdef CONFIG_ARM64_EXYNOS_CPUIDLE
 extern void __init init_exynos_ucc(void);
 extern bool ucc_index_valid(int value);
-extern int filter_cstate(int cpu, int index);
+extern const struct cpumask *exynos_ucc_cstate;
+
+static inline int filter_cstate(int cpu, int index)
+{
+	const struct cpumask *mask;
+
+	if (index <= 0)
+		return index;
+
+	mask = lockless_dereference(exynos_ucc_cstate);
+	if (mask && !cpumask_test_cpu(cpu, mask))
+		return 0;
+
+	return index;
+}
 extern void ucc_add_request(struct ucc_req *req, int value);
 extern void ucc_update_request(struct ucc_req *req, int value);
 extern void ucc_remove_request(struct ucc_req *req);

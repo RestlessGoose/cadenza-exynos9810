@@ -936,8 +936,8 @@ void exynos_ss_cpuidle(char *modes, unsigned state, int diff, int en)
 		return;
 	{
 		int cpu = get_current_cpunum();
-		unsigned long i = atomic_inc_return(&ess_idx.cpuidle_log_idx[cpu]) &
-				(ARRAY_SIZE(ess_log->cpuidle[0]) - 1);
+		int next_idx = atomic_read(&ess_idx.cpuidle_log_idx[cpu]) + 1;
+		unsigned long i = next_idx & (ARRAY_SIZE(ess_log->cpuidle[0]) - 1);
 
 		ess_log->cpuidle[cpu][i].time = cpu_clock(cpu);
 		ess_log->cpuidle[cpu][i].modes = modes;
@@ -946,6 +946,7 @@ void exynos_ss_cpuidle(char *modes, unsigned state, int diff, int en)
 		ess_log->cpuidle[cpu][i].num_online_cpus = num_online_cpus();
 		ess_log->cpuidle[cpu][i].delta = diff;
 		ess_log->cpuidle[cpu][i].en = en;
+		atomic_set(&ess_idx.cpuidle_log_idx[cpu], next_idx);
 	}
 }
 
