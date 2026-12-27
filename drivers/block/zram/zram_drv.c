@@ -597,6 +597,7 @@ struct zram_backing {
 	unsigned long nr_pages;
 	unsigned long *bitmap;
 	unsigned int *refs;
+	unsigned long alloc_cursor;
 	/* Serializes the allocation map, references and statistics. */
 	spinlock_t lock;
 	struct zram_bd_stats stats;
@@ -783,6 +784,7 @@ static ssize_t backing_dev_store(struct device *dev,
 	}
 	/* Block zero is reserved as the allocation failure sentinel. */
 	__set_bit(0, backing->bitmap);
+	backing->alloc_cursor = 1;
 	ret = zram_lru_start(zram, backing);
 	if (ret) {
 		zram_backing_free(backing);
@@ -812,18 +814,26 @@ static DEVICE_ATTR_RW(backing_dev);
 
 static unsigned long zram_backing_alloc(struct zram_backing *backing, bool ppr)
 {
-	unsigned long flags, block;
+	unsigned long flags, block, start;
 
 	spin_lock_irqsave(&backing->lock, flags);
-	block = find_next_zero_bit(backing->bitmap, backing->nr_pages, 1);
+	start = backing->alloc_cursor;
+	if (start < 1 || start >= backing->nr_pages)
+		start = 1;
+	block = find_next_zero_bit(backing->bitmap, backing->nr_pages, start);
 	if (block == backing->nr_pages) {
-		block = 0;
-	} else {
+		block = find_next_zero_bit(backing->bitmap, start, 1);
+		if (block == start)
+			block = 0;
+	}
+	if (block) {
 		__set_bit(block, backing->bitmap);
 		backing->refs[block] = 1;
 		backing->stats.count++;
 		if (ppr)
 			backing->stats.ppr_count++;
+		backing->alloc_cursor = (block + 1 < backing->nr_pages) ?
+					block + 1 : 1;
 	}
 	spin_unlock_irqrestore(&backing->lock, flags);
 	return block;
@@ -1619,7 +1629,8 @@ static unsigned int zram_ppr_prune(struct zram *zram,
 }
 #endif
 
-static int zram_wb_flush(struct zram *zram, struct zram_wb_batch *batch)
+static int zram_wb_flush(struct zram *zram, struct zram_wb_batch *batch,
+			 bool sync)
 {
 	struct zram_backing *backing = zram->backing;
 	struct zram_wb_reservation reservation;
@@ -1674,7 +1685,7 @@ static int zram_wb_flush(struct zram *zram, struct zram_wb_batch *batch)
 	bio.bi_max_vecs = 1;
 	bio.bi_bdev = backing->bdev;
 	bio.bi_iter.bi_sector = (sector_t)block << SECTORS_PER_PAGE_SHIFT;
-	bio_set_op_attrs(&bio, REQ_OP_WRITE, REQ_SYNC);
+	bio_set_op_attrs(&bio, REQ_OP_WRITE, sync ? REQ_SYNC : 0);
 	if (bio_add_page(&bio, batch->page, PAGE_SIZE, 0) != PAGE_SIZE)
 		ret = -EIO;
 #ifdef CONFIG_PROCESS_RECLAIM
@@ -1712,6 +1723,223 @@ static void zram_wb_free_batch(struct zram_wb_batch *batch)
 {
 	__free_page(batch->page);
 	kfree(batch);
+}
+
+#define ZRAM_WB_INFLIGHT_MAX 8
+
+struct zram_wb_io {
+	struct zram_wb_batch *batch;
+	struct zram_wb_reservation reservation;
+	unsigned long block;
+	unsigned int records;
+	struct bio_vec bvec;
+	struct bio bio;
+	struct zram_wb_queue *queue;
+};
+
+struct zram_wb_queue {
+	struct zram_wb_io ios[ZRAM_WB_INFLIGHT_MAX];
+	struct zram_wb_batch *free_batches[ZRAM_WB_INFLIGHT_MAX];
+	unsigned int count;
+	unsigned int free_count;
+	bool sync;
+	bool flushed;
+	bool plugged;
+	atomic_t pending;
+	struct completion done;
+	struct blk_plug plug;
+};
+
+static void zram_wb_async_endio(struct bio *bio)
+{
+	struct zram_wb_io *io = container_of(bio, struct zram_wb_io, bio);
+	struct zram_wb_queue *q = io->queue;
+
+	if (atomic_dec_and_test(&q->pending))
+		complete(&q->done);
+}
+
+static struct zram_wb_queue *zram_wb_queue_alloc(bool sync)
+{
+	struct zram_wb_queue *q;
+
+	q = kzalloc(sizeof(*q), GFP_NOIO);
+	if (q)
+		q->sync = sync;
+	return q;
+}
+
+static int zram_wb_queue_drain(struct zram *zram, struct zram_wb_queue *q)
+{
+	unsigned int i;
+	int ret = 0;
+
+	if (!q || !q->count)
+		return 0;
+
+	if (q->plugged) {
+		blk_finish_plug(&q->plug);
+		q->plugged = false;
+	}
+	if (!atomic_dec_and_test(&q->pending))
+		wait_for_completion_io(&q->done);
+
+	for (i = 0; i < q->count; i++) {
+		struct zram_wb_io *io = &q->ios[i];
+		int err = io->bio.bi_error;
+
+		zram_wb_complete(zram, &io->reservation, !err);
+		if (!err) {
+			zram_backing_written(zram->backing, io->records,
+					     io->batch->ppr);
+			q->flushed = true;
+		}
+		zram_wb_finish(zram, io->batch, io->block, !err);
+		zram_backing_put(zram->backing, io->block, io->batch->ppr);
+		q->free_batches[q->free_count++] = io->batch;
+		io->batch = NULL;
+		if (err && !ret)
+			ret = err;
+	}
+	q->count = 0;
+	return ret;
+}
+
+static void zram_wb_queue_free(struct zram_wb_queue *q)
+{
+	unsigned int i;
+
+	if (!q)
+		return;
+
+	WARN_ON_ONCE(q->count || q->plugged);
+	for (i = 0; i < q->free_count; i++)
+		zram_wb_free_batch(q->free_batches[i]);
+	kfree(q);
+}
+
+static int zram_wb_queue_submit(struct zram *zram, struct zram_wb_queue *q,
+				struct zram_wb_batch **batchp, bool sync)
+{
+	struct zram_backing *backing = zram->backing;
+	struct zram_wb_batch *batch = *batchp, *next;
+	struct zram_wb_io *io;
+	unsigned int tail, records = batch->count;
+	unsigned long block;
+	void *dst;
+	int ret;
+
+	if (!batch->count)
+		return 0;
+	if (!q)
+		return zram_wb_flush(zram, batch, sync);
+
+	if (q->free_count) {
+		next = q->free_batches[--q->free_count];
+	} else {
+		next = zram_wb_alloc_batch();
+		if (!next) {
+			ret = zram_wb_queue_drain(zram, q);
+			if (ret) {
+				zram_wb_finish(zram, batch, 0, false);
+				return ret;
+			}
+			if (q->free_count) {
+				next = q->free_batches[--q->free_count];
+			} else {
+				ret = zram_wb_flush(zram, batch, sync);
+				if (!ret)
+					q->flushed = true;
+				return ret;
+			}
+		}
+	}
+	next->ppr = batch->ppr;
+
+#ifdef CONFIG_PROCESS_RECLAIM
+	if (batch->ppr) {
+		if (zram_ppr_paused()) {
+			q->free_batches[q->free_count++] = next;
+			zram_wb_finish(zram, batch, 0, false);
+			return -EBUSY;
+		}
+		records = zram_ppr_prune(zram, batch);
+		if (!records) {
+			q->free_batches[q->free_count++] = next;
+			zram_wb_finish(zram, batch, 0, false);
+			return 0;
+		}
+	}
+#endif
+
+	io = &q->ios[q->count];
+	ret = zram_wb_reserve(zram, PAGE_SIZE / ZRAM_LOGICAL_BLOCK_SIZE,
+			      &io->reservation);
+	if (ret) {
+		q->free_batches[q->free_count++] = next;
+		zram_wb_finish(zram, batch, 0, false);
+		return ret;
+	}
+
+	block = zram_backing_alloc(backing, batch->ppr);
+	if (!block) {
+		zram_wb_complete(zram, &io->reservation, false);
+		q->free_batches[q->free_count++] = next;
+		zram_wb_finish(zram, batch, 0, false);
+		return -ENOSPC;
+	}
+
+	tail = PAGE_SIZE - batch->used;
+	if (tail) {
+		dst = kmap_atomic(batch->page);
+		memset(dst + batch->used, 0, tail);
+		if (tail >= sizeof(struct zram_wb_header))
+			put_unaligned_le32(U32_MAX, dst + batch->used);
+		kunmap_atomic(dst);
+	}
+
+	io->batch = batch;
+	io->block = block;
+	io->records = records;
+	io->queue = q;
+	bio_init(&io->bio);
+	io->bio.bi_io_vec = &io->bvec;
+	io->bio.bi_max_vecs = 1;
+	io->bio.bi_bdev = backing->bdev;
+	io->bio.bi_iter.bi_sector = (sector_t)block << SECTORS_PER_PAGE_SHIFT;
+	io->bio.bi_end_io = zram_wb_async_endio;
+	bio_set_op_attrs(&io->bio, REQ_OP_WRITE, q->sync ? REQ_SYNC : 0);
+	if (bio_add_page(&io->bio, batch->page, PAGE_SIZE, 0) != PAGE_SIZE) {
+		ret = -EIO;
+		goto err_put;
+	}
+#ifdef CONFIG_PROCESS_RECLAIM
+	if (batch->ppr && zram_ppr_paused()) {
+		ret = -EBUSY;
+		goto err_put;
+	}
+#endif
+
+	if (!q->count) {
+		atomic_set(&q->pending, 1);
+		init_completion(&q->done);
+		blk_start_plug(&q->plug);
+		q->plugged = true;
+	}
+	*batchp = next;
+	q->count++;
+	atomic_inc(&q->pending);
+	submit_bio(&io->bio);
+	if (q->count == ZRAM_WB_INFLIGHT_MAX)
+		return zram_wb_queue_drain(zram, q);
+	return 0;
+
+err_put:
+	zram_wb_complete(zram, &io->reservation, false);
+	zram_wb_finish(zram, batch, block, false);
+	zram_backing_put(backing, block, batch->ppr);
+	q->free_batches[q->free_count++] = next;
+	return ret;
 }
 
 #if defined(CONFIG_ZRAM_LRU_WRITEBACK) || defined(CONFIG_PROCESS_RECLAIM)
@@ -1769,8 +1997,9 @@ static int zram_swap_writeback(struct block_device *bdev,
 {
 	struct zram *zram = bdev->bd_disk->private_data;
 	struct zram_wb_batch *batch, *raw_batch;
+	struct zram_wb_queue *q;
 	unsigned int i;
-	int ret = 0;
+	int ret = 0, drain_ret;
 
 	if (zram_ppr_paused())
 		return -EBUSY;
@@ -1789,25 +2018,30 @@ static int zram_swap_writeback(struct block_device *bdev,
 	raw_batch = zram_wb_alloc_batch();
 	if (raw_batch)
 		raw_batch->ppr = true;
+	q = zram_wb_queue_alloc(true);
 
 	for (i = 0; i < nr; i++) {
 		ret = zram_ppr_stage(zram, &entries[i], batch, raw_batch);
 		if (!ret && raw_batch && raw_batch->count) {
-			ret = zram_wb_flush(zram, raw_batch);
+			ret = zram_wb_queue_submit(zram, q, &raw_batch, true);
 		} else if (ret == -EAGAIN) {
-			ret = zram_wb_flush(zram, batch);
+			ret = zram_wb_queue_submit(zram, q, &batch, true);
 			if (!ret)
 				ret = zram_ppr_stage(zram, &entries[i], batch,
 						     raw_batch);
 		}
 		if (!ret && (batch->count == ZRAM_WB_MAX_OBJECTS ||
 			     batch->used == PAGE_SIZE))
-			ret = zram_wb_flush(zram, batch);
+			ret = zram_wb_queue_submit(zram, q, &batch, true);
 		if (ret)
 			break;
 	}
 	if (!ret)
-		ret = zram_wb_flush(zram, batch);
+		ret = zram_wb_queue_submit(zram, q, &batch, true);
+	drain_ret = zram_wb_queue_drain(zram, q);
+	if (!ret)
+		ret = drain_ret;
+	zram_wb_queue_free(q);
 	if (raw_batch) {
 		zram_wb_finish(zram, raw_batch, 0, false);
 		zram_wb_free_batch(raw_batch);
@@ -2164,6 +2398,7 @@ static void zram_lru_run(struct zram_backing *backing)
 {
 	struct zram *zram = backing->zram;
 	struct zram_wb_batch *batch, *raw_batch;
+	struct zram_wb_queue *q;
 	struct zram_meta *meta;
 	unsigned long huge_scans, scans;
 	bool flushed = false;
@@ -2191,6 +2426,7 @@ static void zram_lru_run(struct zram_backing *backing)
 	if (!batch)
 		goto unlock;
 	raw_batch = zram_wb_alloc_batch();
+	q = zram_wb_queue_alloc(false);
 
 	while (scans-- && zram_lru_allowed(backing, false)) {
 		u32 index;
@@ -2215,15 +2451,15 @@ static void zram_lru_run(struct zram_backing *backing)
 		if (!ret && raw_batch && raw_batch->count) {
 			if (!zram_lru_allowed(backing, false))
 				break;
-			ret = zram_wb_flush(zram, raw_batch);
-			if (!ret)
+			ret = zram_wb_queue_submit(zram, q, &raw_batch, false);
+			if (!ret && !q)
 				flushed = true;
 		} else if (ret == -EAGAIN || batch->count == ZRAM_WB_MAX_OBJECTS ||
 			   batch->used == PAGE_SIZE) {
 			if (!zram_lru_allowed(backing, false))
 				break;
-			ret = zram_wb_flush(zram, batch);
-			if (!ret)
+			ret = zram_wb_queue_submit(zram, q, &batch, false);
+			if (!ret && !q)
 				flushed = true;
 		}
 		if (ret)
@@ -2232,9 +2468,13 @@ static void zram_lru_run(struct zram_backing *backing)
 	}
 
 	if (!ret && batch->count && zram_lru_allowed(backing, false)) {
-		if (!zram_wb_flush(zram, batch))
+		if (!zram_wb_queue_submit(zram, q, &batch, false) && !q)
 			flushed = true;
 	}
+	zram_wb_queue_drain(zram, q);
+	if (q && q->flushed)
+		flushed = true;
+	zram_wb_queue_free(q);
 	if (raw_batch) {
 		zram_wb_finish(zram, raw_batch, 0, false);
 		zram_wb_free_batch(raw_batch);
@@ -2343,8 +2583,9 @@ static ssize_t writeback_store(struct device *dev,
 	struct zram *zram = dev_to_zram(dev);
 	enum zram_writeback_mode mode;
 	struct zram_wb_batch *batch, *raw_batch;
+	struct zram_wb_queue *q;
 	unsigned long index, nr_pages;
-	ssize_t ret;
+	ssize_t ret, drain_ret;
 
 	if (sysfs_streq(buf, "idle"))
 		mode = ZRAM_WB_SELECT_IDLE;
@@ -2365,14 +2606,15 @@ static ssize_t writeback_store(struct device *dev,
 	if (!batch)
 		goto out;
 	raw_batch = (mode & ZRAM_WB_SELECT_HUGE) ? NULL : zram_wb_alloc_batch();
+	q = zram_wb_queue_alloc(true);
 	nr_pages = zram->disksize >> PAGE_SHIFT;
 	ret = 0;
 	for (index = 0; index < nr_pages; index++) {
 		ret = zram_wb_stage(zram, index, mode, batch, raw_batch);
 		if (!ret && raw_batch && raw_batch->count) {
-			ret = zram_wb_flush(zram, raw_batch);
+			ret = zram_wb_queue_submit(zram, q, &raw_batch, true);
 		} else if (ret == -EAGAIN) {
-			ret = zram_wb_flush(zram, batch);
+			ret = zram_wb_queue_submit(zram, q, &batch, true);
 			if (!ret)
 				ret = zram_wb_stage(zram, index, mode, batch,
 						    raw_batch);
@@ -2381,20 +2623,23 @@ static ssize_t writeback_store(struct device *dev,
 			break;
 		if (batch->count == ZRAM_WB_MAX_OBJECTS ||
 		    batch->used == PAGE_SIZE) {
-			ret = zram_wb_flush(zram, batch);
+			ret = zram_wb_queue_submit(zram, q, &batch, true);
 			if (ret)
 				break;
 		}
 		cond_resched();
 	}
+	if (!ret && batch->count)
+		ret = zram_wb_queue_submit(zram, q, &batch, true);
+	drain_ret = zram_wb_queue_drain(zram, q);
+	if (!ret)
+		ret = drain_ret;
+	zram_wb_queue_free(q);
 	if (raw_batch) {
 		zram_wb_finish(zram, raw_batch, 0, false);
 		zram_wb_free_batch(raw_batch);
 	}
-	if (ret)
-		zram_wb_finish(zram, batch, 0, false);
-	else
-		ret = zram_wb_flush(zram, batch);
+	zram_wb_finish(zram, batch, 0, false);
 	if (!ret)
 		ret = len;
 	zram_wb_free_batch(batch);
