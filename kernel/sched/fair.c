@@ -2802,23 +2802,27 @@ extern unsigned long freqvar_boost_vector(int cpu, unsigned long util,
 
 #ifdef CONFIG_SCHED_EMS
 static inline void ems_accumulate_runnable(struct sched_avg *sa, bool runnable,
-					   u64 periods, u64 contrib)
+					   u64 periods, u64 contrib, u32 divider)
 {
-	u64 sum = decay_load(sa->ems_runnable_sum, periods);
+	u64 sum = sa->ems_runnable_sum;
 
+	if (periods && sum)
+		sum = decay_load(sum, periods);
 	if (runnable)
 		sum += contrib;
 	sa->ems_runnable_sum = sum;
 	if (periods)
-		WRITE_ONCE(sa->ems_runnable_avg, sa->ems_runnable_sum / pelt_divider(sa));
+		WRITE_ONCE(sa->ems_runnable_avg, sum ? sum / divider : 0);
 }
 #endif
 
 #ifdef CONFIG_SCHED_EMS_USS_SSE
 static inline void ems_pelt_publish(struct ems_pelt_avg *avg, u32 divider)
 {
-	WRITE_ONCE(avg->avg, ems_pelt_pair(avg->sum[EMS_USS] / divider,
-					 avg->sum[EMS_SSE] / divider));
+	u32 uss = avg->sum[EMS_USS] ? avg->sum[EMS_USS] / divider : 0;
+	u32 sse = avg->sum[EMS_SSE] ? avg->sum[EMS_SSE] / divider : 0;
+
+	WRITE_ONCE(avg->avg, ems_pelt_pair(uss, sse));
 }
 
 static inline void ems_pelt_update(struct ems_pelt_avg *avg, int class,
@@ -2827,8 +2831,12 @@ static inline void ems_pelt_update(struct ems_pelt_avg *avg, int class,
 	int i;
 
 	for (i = 0; i < EMS_CLASS_COUNT; i++) {
-		u64 sum = decay_load(avg->sum[i], periods);
+		u64 sum = avg->sum[i];
 
+		if (!sum && i != class)
+			continue;
+		if (periods && sum)
+			sum = decay_load(sum, periods);
 		if (i == class)
 			sum += contrib;
 		avg->sum[i] = min_t(u64, sum, U32_MAX);
@@ -2839,14 +2847,14 @@ static inline void ems_pelt_update(struct ems_pelt_avg *avg, int class,
 
 static inline void ems_pelt_account(int cpu, struct sched_avg *sa,
 				   struct cfs_rq *cfs_rq, bool running,
-				   bool runnable, u64 periods, u32 contrib)
+				   bool runnable, u64 periods, u32 contrib,
+				   u32 divider)
 {
 	struct sched_entity *se = container_of(sa, struct sched_entity, avg);
+	bool is_task = !cfs_rq && entity_is_task(se);
 	int class = -1;
-	unsigned int scale = 0;
-	u64 frequency;
 
-	if (!cfs_rq && entity_is_task(se)) {
+	if (is_task) {
 		class = se->ems_class;
 	} else if (running) {
 		/*
@@ -2860,16 +2868,20 @@ static inline void ems_pelt_account(int cpu, struct sched_avg *sa,
 			class = curr->se.ems_class;
 	}
 
-	if (class >= 0)
-		scale = READ_ONCE(per_cpu(ems_cpu_class_capacity, cpu)[class]);
-	frequency = READ_ONCE(per_cpu(ems_freq_scale, cpu));
-	contrib = cap_scale(contrib, frequency) * scale;
+	if (class >= 0 && (running || (is_task && runnable))) {
+		unsigned int scale = READ_ONCE(per_cpu(ems_cpu_class_capacity, cpu)[class]);
+		u64 frequency = READ_ONCE(per_cpu(ems_freq_scale, cpu));
+
+		contrib = cap_scale(contrib, frequency) * scale;
+	} else {
+		contrib = 0;
+	}
 
 	ems_pelt_update(&sa->ems_running, running ? class : -1,
-			 periods, contrib, pelt_divider(sa));
-	if (!cfs_rq && entity_is_task(se))
+			periods, contrib, divider);
+	if (is_task)
 		ems_pelt_update(&sa->ems_runnable, runnable ? class : -1,
-				periods, contrib, pelt_divider(sa));
+				periods, contrib, divider);
 }
 
 static inline void ems_pelt_rebase(struct ems_pelt_avg *avg, u32 from, u32 to)
@@ -2916,6 +2928,7 @@ __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 		return 0;
 
 	periods = pelt_accumulate(delta, sa, &contrib, weight || running);
+	divider = periods ? pelt_divider(sa) : 0;
 	scale_freq = arch_scale_freq_capacity(NULL, cpu);
 #ifdef CONFIG_FREQVAR_TUNE
 	scale_cpu = freqvar_boost_vector(cpu, sa->util_avg, cfs_rq);
@@ -2935,15 +2948,14 @@ __update_load_avg(u64 now, int cpu, struct sched_avg *sa,
 
 #ifdef CONFIG_SCHED_EMS
 	if (!cfs_rq && entity_is_task(container_of(sa, struct sched_entity, avg)))
-		ems_accumulate_runnable(sa, weight != 0, periods, (u64)scaled * scale_cpu);
+		ems_accumulate_runnable(sa, weight != 0, periods, (u64)scaled * scale_cpu, divider);
 #endif
 #ifdef CONFIG_SCHED_EMS_USS_SSE
-	ems_pelt_account(cpu, sa, cfs_rq, running, weight != 0, periods, contrib);
+	ems_pelt_account(cpu, sa, cfs_rq, running, weight != 0, periods, contrib, divider);
 #endif
 	if (!periods)
 		return 0;
 
-	divider = pelt_divider(sa);
 	pelt_publish(sa, divider);
 	if (cfs_rq)
 		cfs_rq->runnable_load_avg = div_u64(cfs_rq->runnable_load_sum, divider);
