@@ -225,10 +225,14 @@ unsigned long freqvar_boost_vector(int cpu, unsigned long util, struct cfs_rq *c
 {
 	struct freqvar_boost *boost = per_cpu(freqvar_boost, cpu);
 	unsigned long cap = arch_scale_cpu_capacity(NULL, cpu);
-	unsigned long vector;
+	unsigned int ratio;
 	int margin;
 
 	if (!boost)
+		return cap;
+
+	ratio = READ_ONCE(boost->ratio);
+	if (!ratio)
 		return cap;
 
 	/*
@@ -245,9 +249,7 @@ unsigned long freqvar_boost_vector(int cpu, unsigned long util, struct cfs_rq *c
 	if (margin <= 0)
 		return cap;
 
-	vector = cap + (margin * boost->ratio / 100);
-
-	return vector;
+	return cap + (margin * ratio / 100);
 }
 
 static void freqvar_boost_update(int cpu, int new_freq)
