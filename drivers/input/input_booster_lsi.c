@@ -8,6 +8,7 @@
 #include <linux/pm_qos.h>
 #include <linux/exynos-ucc.h>
 #include <linux/exynos_sched_boost.h>
+#include <linux/mali_exynos_if.h>
 
 static struct pm_qos_request cluster1_qos;
 static struct pm_qos_request cluster0_qos;
@@ -39,6 +40,8 @@ void ib_set_booster(const int *values)
 	if (values[IB_HMPBOOST] != applied[IB_HMPBOOST]) {
 		set_kernel_prefer_perf(KERNEL_PERF_TOUCH,
 				       !!values[IB_HMPBOOST]);
+		if (values[IB_HMPBOOST])
+			gpex_pm_mark_busy();
 		applied[IB_HMPBOOST] = values[IB_HMPBOOST];
 	}
 

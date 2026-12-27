@@ -21,6 +21,7 @@
 #include <trace/events/gpex.h>
 #include <linux/suspend.h>
 #include <linux/pm_runtime.h>
+#include <linux/mali_exynos_if.h>
 
 #if IS_ENABLED(CONFIG_EXYNOS_PMU)
 #include <soc/samsung/exynos-pmu.h>
@@ -228,6 +229,14 @@ int gpex_pm_set_mm_clock(int clock)
 		pm.recover_mm = false;
 	mutex_unlock(&hint_lock);
 	return ret;
+}
+
+void gpex_pm_mark_busy(void)
+{
+	mutex_lock(&hint_lock);
+	if (pm.recovery_ready && pm.dev && pm_runtime_active(pm.dev))
+		pm_runtime_mark_last_busy(pm.dev);
+	mutex_unlock(&hint_lock);
 }
 
 static void gpu_poweroff_delay_recovery_callback(struct work_struct *data)

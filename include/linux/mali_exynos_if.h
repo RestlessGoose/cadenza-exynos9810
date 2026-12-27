@@ -70,4 +70,10 @@ static inline bool gpu_dvfs_get_need_cpu_qos(void)
 }
 #endif
 
+#if IS_BUILTIN(CONFIG_MALI_MIDGARD) && IS_ENABLED(CONFIG_MALI_EXYNOS_PM)
+void gpex_pm_mark_busy(void);
+#else
+static inline void gpex_pm_mark_busy(void) {}
+#endif
+
 #endif /* _MALI_EXYNOS_DVFS_H_ */
