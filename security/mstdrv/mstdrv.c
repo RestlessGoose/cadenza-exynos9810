@@ -422,7 +422,6 @@ static ssize_t store_mst_drv(struct device *dev,
 #if !defined(CONFIG_MFC_CHARGER)
 			of_mst_hw_onoff(1);
 #endif
-			trace_printk("tracing mark write: MST transmission Start\n");
 #if defined(CONFIG_MST_TEEGRIS)
 			printk("MST_LDO_DRV]]] Call to Blowfish ta_mst for TRACK1\n");
 			result = transmit_mst_teegris(CMD_TRACK1);
@@ -436,7 +435,6 @@ static ssize_t store_mst_drv(struct device *dev,
 			result = exynos_smc(r0, r1, r2, r3);
 			printk(KERN_INFO "MST_LDO_DRV]]] Track1 data sent : %d\n", result);
 #endif
-			trace_printk("tracing mark write: MST transmission End\n");
 #if !defined(CONFIG_MFC_CHARGER)
 			of_mst_hw_onoff(0);
 #endif
@@ -446,7 +444,6 @@ static ssize_t store_mst_drv(struct device *dev,
 #if !defined(CONFIG_MFC_CHARGER)
 			of_mst_hw_onoff(1);
 #endif
-			trace_printk("tracing mark write: MST transmission Start\n");
 #if defined(CONFIG_MST_TEEGRIS)
 			printk("MST_LDO_DRV]]] Call to Blowfish ta_mst for TRACK2\n");
 			result = transmit_mst_teegris(CMD_TRACK2);
@@ -460,7 +457,6 @@ static ssize_t store_mst_drv(struct device *dev,
 			result = exynos_smc(r0, r1, r2, r3);
 			printk(KERN_INFO "MST_LDO_DRV]]] Track2 data sent : %d\n", result);
 #endif
-			trace_printk("tracing mark write: MST transmission End\n");
 #if !defined(CONFIG_MFC_CHARGER)
 			of_mst_hw_onoff(0);
 #endif
