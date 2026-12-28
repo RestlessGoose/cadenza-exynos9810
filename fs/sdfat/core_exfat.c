@@ -749,7 +749,7 @@ static s32 exfat_find_dir_entry(struct super_block *sb, FILE_ID_T *fid,
 	s32 i, rewind = 0, dentry = 0, end_eidx = 0, num_ext = 0, len;
 	s32 order, step, name_len;
 	s32 dentries_per_clu, num_empty = 0;
-	u32 entry_type;
+	u32 entry_type, clu_count;
 	u16 entry_uniname[16], *uniname = NULL, unichar;
 	CHAIN_T clu;
 	DENTRY_T *ep;
@@ -784,7 +784,13 @@ static s32 exfat_find_dir_entry(struct super_block *sb, FILE_ID_T *fid,
 rewind:
 	order = 0;
 	step = DIRENT_STEP_FILE;
+	clu_count = 0;
 	while (!IS_CLUS_EOF(clu.dir)) {
+		if (++clu_count > fsi->num_clusters - CLUS_BASE) {
+			sdfat_fs_error(sb, "cyclic FAT chain in %s (dir:%u)",
+				       __func__, p_dir->dir);
+			return -EIO;
+		}
 		i = dentry & (dentries_per_clu - 1);
 		for (; i < dentries_per_clu; i++, dentry++) {
 			if (rewind && (dentry == end_eidx))
@@ -1043,7 +1049,7 @@ static s32 exfat_check_max_dentries(FILE_ID_T *fid)
 s32 load_alloc_bmp(struct super_block *sb)
 {
 	s32 ret;
-	u32 i, j, type;
+	u32 i, j, type, clu_count = 0;
 	u64 map_size, need_map_size, map_sectors;
 	u64 sector;
 	CHAIN_T clu;
@@ -1054,6 +1060,11 @@ s32 load_alloc_bmp(struct super_block *sb)
 	clu.flags = 0x01;
 
 	while (!IS_CLUS_EOF(clu.dir)) {
+		if (++clu_count > fsi->num_clusters - CLUS_BASE) {
+			sdfat_fs_error(sb, "cyclic root FAT chain in %s",
+				       __func__);
+			return -EIO;
+		}
 		for (i = 0; i < fsi->dentries_per_clu; i++) {
 			ep = (BMAP_DENTRY_T *) get_dentry_in_dir(sb, &clu, i, NULL);
 			if (!ep)
@@ -1387,6 +1398,12 @@ static s32 exfat_free_cluster(struct super_block *sb, CHAIN_T *p_chain, s32 do_r
 				goto out;
 
 			num_clusters++;
+			if (!IS_CLUS_EOF(clu) &&
+			    num_clusters >= fsi->num_clusters - CLUS_BASE) {
+				sdfat_fs_error(sb, "cyclic FAT chain in %s (start:%u)",
+					       __func__, p_chain->dir);
+				goto out;
+			}
 		} while (!IS_CLUS_EOF(clu));
 	}
 
