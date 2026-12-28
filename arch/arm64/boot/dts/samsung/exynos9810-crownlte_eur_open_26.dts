@@ -276,7 +276,7 @@
 
 				resource-3 {
 					resource,label = "mif";
-					resource,value = <0 0>;
+					resource,value = <1352000 0>;
 				};
 
 				resource-4 {
@@ -317,7 +317,7 @@
 
 				resource-3 {
 					resource,label = "mif";
-					resource,value = <0 0>;
+					resource,value = <1352000 0>;
 				};
 
 				resource-4 {
