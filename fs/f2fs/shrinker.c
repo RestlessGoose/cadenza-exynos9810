@@ -84,6 +84,9 @@ unsigned long f2fs_shrink_scan(struct shrinker *shrink,
 	unsigned int run_no;
 	unsigned long freed = 0;
 
+	if (!(sc->gfp_mask & __GFP_FS))
+		return SHRINK_STOP;
+
 	spin_lock(&f2fs_list_lock);
 	do {
 		run_no = ++shrinker_run_no;
