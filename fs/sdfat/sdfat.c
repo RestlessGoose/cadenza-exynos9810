@@ -4998,6 +4998,13 @@ static int sdfat_fill_super(struct super_block *sb, void *data, int silent)
 
 	err = -ENOMEM;
 	sb->s_root = __d_make_root(root_inode);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 4, 0)
+	/* d_make_root() consumes root_inode on both success and failure */
+	root_inode = NULL;
+#else
+	if (sb->s_root)
+		root_inode = NULL;
+#endif
 	if (!sb->s_root) {
 		sdfat_msg(sb, KERN_ERR, "failed to get the root dentry");
 		goto failed_mount3;
@@ -5024,15 +5031,19 @@ static int sdfat_fill_super(struct super_block *sb, void *data, int silent)
 	return 0;
 
 failed_mount3:
+	if (sb->s_root) {
+		dput(sb->s_root);
+		sb->s_root = NULL;
+	}
+	if (root_inode) {
+		iput(root_inode);
+		root_inode = NULL;
+	}
 	__free_dfr_mem_if_required(sb);
 failed_mount2:
 	fsapi_umount(sb);
 failed_mount:
 	sdfat_log_msg(sb, KERN_INFO, "failed to mount! (%d)", err);
-
-	if (root_inode)
-		iput(root_inode);
-	sb->s_root = NULL;
 
 	if (sbi->nls_io)
 		unload_nls(sbi->nls_io);
