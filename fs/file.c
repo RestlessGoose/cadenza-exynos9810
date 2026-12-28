@@ -22,6 +22,7 @@
 #include <linux/spinlock.h>
 #include <linux/rcupdate.h>
 #include <linux/workqueue.h>
+#include <uapi/linux/close_range.h>
 
 unsigned int sysctl_nr_open __read_mostly = 1024*1024;
 unsigned int sysctl_nr_open_min = BITS_PER_LONG;
@@ -285,12 +286,23 @@ static unsigned int count_open_files(struct fdtable *fdt)
 	return i;
 }
 
+static unsigned int sane_fdtable_size(struct fdtable *fdt, unsigned int max_fds)
+{
+	unsigned int count;
+
+	count = count_open_files(fdt);
+	if (max_fds < NR_OPEN_DEFAULT)
+		max_fds = NR_OPEN_DEFAULT;
+	return min(count, max_fds);
+}
+
 /*
  * Allocate a new files structure and copy contents from the
  * passed in files structure.
  * errorp will be valid only when the returned files_struct is NULL.
  */
-struct files_struct *dup_fd(struct files_struct *oldf, int *errorp)
+static struct files_struct *__dup_fd(struct files_struct *oldf,
+				     unsigned int max_fds, int *errorp)
 {
 	struct files_struct *newf;
 	struct file **old_fds, **new_fds;
@@ -317,7 +329,7 @@ struct files_struct *dup_fd(struct files_struct *oldf, int *errorp)
 
 	spin_lock(&oldf->file_lock);
 	old_fdt = files_fdtable(oldf);
-	open_files = count_open_files(old_fdt);
+	open_files = sane_fdtable_size(old_fdt, max_fds);
 
 	/*
 	 * Check whether we need to allocate a larger fd array and fd set.
@@ -348,7 +360,7 @@ struct files_struct *dup_fd(struct files_struct *oldf, int *errorp)
 		 */
 		spin_lock(&oldf->file_lock);
 		old_fdt = files_fdtable(oldf);
-		open_files = count_open_files(old_fdt);
+		open_files = sane_fdtable_size(old_fdt, max_fds);
 	}
 
 	copy_fd_bitmaps(new_fdt, old_fdt, open_files);
@@ -384,6 +396,11 @@ out_release:
 	kmem_cache_free(files_cachep, newf);
 out:
 	return NULL;
+}
+
+struct files_struct *dup_fd(struct files_struct *oldf, int *errorp)
+{
+	return __dup_fd(oldf, UINT_MAX, errorp);
 }
 
 static struct fdtable *close_files(struct files_struct * files)
@@ -657,6 +674,133 @@ int __close_fd(struct files_struct *files, unsigned fd)
 out_unlock:
 	spin_unlock(&files->file_lock);
 	return -EBADF;
+}
+
+static inline void __range_cloexec(struct files_struct *cur_fds,
+				   unsigned int fd, unsigned int max_fd)
+{
+	struct fdtable *fdt;
+	unsigned int cur_max;
+
+	spin_lock(&cur_fds->file_lock);
+	fdt = files_fdtable(cur_fds);
+	if (fdt->max_fds == 0 || fd >= fdt->max_fds)
+		goto out_unlock;
+	cur_max = min(max_fd, fdt->max_fds - 1);
+	for (; fd <= cur_max; fd++) {
+		fd = find_next_bit(fdt->open_fds, cur_max + 1, fd);
+		if (fd > cur_max)
+			break;
+		__set_close_on_exec(fd, fdt);
+	}
+out_unlock:
+	spin_unlock(&cur_fds->file_lock);
+}
+
+static struct file *pick_close_range_file(struct files_struct *files,
+					  unsigned int *fdp,
+					  unsigned int max_fd)
+{
+	struct file *file = NULL;
+	struct fdtable *fdt;
+	unsigned int fd = *fdp;
+	unsigned int cur_max;
+
+	spin_lock(&files->file_lock);
+	fdt = files_fdtable(files);
+	if (fdt->max_fds == 0 || fd >= fdt->max_fds) {
+		*fdp = max_fd;
+		goto out_unlock;
+	}
+	cur_max = min(max_fd, fdt->max_fds - 1);
+	fd = find_next_bit(fdt->open_fds, cur_max + 1, fd);
+	if (fd > cur_max) {
+		*fdp = max_fd;
+		goto out_unlock;
+	}
+	file = fdt->fd[fd];
+	if (file) {
+		rcu_assign_pointer(fdt->fd[fd], NULL);
+		__clear_close_on_exec(fd, fdt);
+		__put_unused_fd(files, fd);
+	}
+	*fdp = fd;
+out_unlock:
+	spin_unlock(&files->file_lock);
+	return file;
+}
+
+static int __close_range(unsigned int fd, unsigned int max_fd,
+			 unsigned int flags)
+{
+	unsigned int cur_max;
+	struct files_struct *files;
+
+	if (flags & ~(CLOSE_RANGE_UNSHARE | CLOSE_RANGE_CLOEXEC))
+		return -EINVAL;
+
+	if (fd > max_fd)
+		return -EINVAL;
+
+	rcu_read_lock();
+	cur_max = files_fdtable(current->files)->max_fds;
+	rcu_read_unlock();
+
+	if (flags & CLOSE_RANGE_UNSHARE) {
+		if (atomic_read(&current->files->count) > 1) {
+			unsigned int max_unshare_fds = UINT_MAX;
+			struct files_struct *newf, *oldf;
+			int ret;
+
+			/*
+			 * If we are closing everything from fd onward and not
+			 * just setting CLOEXEC, avoid copying/allocating fds
+			 * above fd (rounded up to BITS_PER_LONG for
+			 * copy_fd_bitmaps() alignment).
+			 */
+			if (!(flags & CLOSE_RANGE_CLOEXEC) &&
+			    (cur_max == 0 || max_fd >= cur_max - 1)) {
+				if (fd <= UINT_MAX - BITS_PER_LONG)
+					max_unshare_fds = ALIGN(fd, BITS_PER_LONG);
+			}
+
+			newf = __dup_fd(current->files, max_unshare_fds, &ret);
+			if (!newf)
+				return ret;
+
+			task_lock(current);
+			oldf = current->files;
+			current->files = newf;
+			task_unlock(current);
+			put_files_struct(oldf);
+		}
+	}
+
+	files = current->files;
+
+	if (flags & CLOSE_RANGE_CLOEXEC) {
+		__range_cloexec(files, fd, max_fd);
+		return 0;
+	}
+
+	for (;;) {
+		struct file *file = pick_close_range_file(files, &fd, max_fd);
+
+		if (file)
+			filp_close(file, files);
+		cond_resched();
+		if (fd >= max_fd)
+			break;
+		fd++;
+	}
+
+	return 0;
+}
+
+SYSCALL_DEFINE3(close_range, unsigned int, fd, unsigned int, max_fd,
+		unsigned int, flags)
+{
+	return __close_range(fd, max_fd, flags);
 }
 
 void do_close_on_exec(struct files_struct *files)

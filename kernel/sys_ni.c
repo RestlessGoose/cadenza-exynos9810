@@ -260,3 +260,6 @@ cond_syscall(sys_pkey_free);
 /* pidfd */
 cond_syscall(sys_pidfd_send_signal);
 cond_syscall(compat_sys_pidfd_send_signal);
+
+/* close_range */
+cond_syscall(sys_close_range);
