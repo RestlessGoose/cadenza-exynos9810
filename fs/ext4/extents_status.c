@@ -1000,14 +1000,16 @@ retry:
 		 * Normally we try hard to avoid shrinking precached inodes,
 		 * but we will as a last resort.
 		 */
-		if (!retried && ext4_test_inode_state(&ei->vfs_inode,
-						EXT4_STATE_EXT_PRECACHED)) {
+		if ((!retried && ext4_test_inode_state(&ei->vfs_inode,
+						EXT4_STATE_EXT_PRECACHED)) ||
+		    ei == locked_ei || !write_trylock(&ei->i_es_lock)) {
 			nr_skipped++;
-			continue;
-		}
-
-		if (ei == locked_ei || !write_trylock(&ei->i_es_lock)) {
-			nr_skipped++;
+			if (!locked_ei && (need_resched() ||
+					   spin_needbreak(&sbi->s_es_lock))) {
+				spin_unlock(&sbi->s_es_lock);
+				cond_resched();
+				spin_lock(&sbi->s_es_lock);
+			}
 			continue;
 		}
 		/*
@@ -1021,6 +1023,8 @@ retry:
 
 		if (nr_to_scan <= 0)
 			goto out;
+		if (!locked_ei)
+			cond_resched();
 		spin_lock(&sbi->s_es_lock);
 	}
 	spin_unlock(&sbi->s_es_lock);
@@ -1074,7 +1078,7 @@ static unsigned long ext4_es_scan(struct shrinker *shrink,
 {
 	struct ext4_sb_info *sbi = container_of(shrink,
 					struct ext4_sb_info, s_es_shrinker);
-	int nr_to_scan = sc->nr_to_scan;
+	int nr_to_scan = min_t(unsigned long, sc->nr_to_scan, INT_MAX);
 	int ret, nr_shrunk;
 
 	ret = percpu_counter_read_positive(&sbi->s_es_stats.es_stats_shk_cnt);
