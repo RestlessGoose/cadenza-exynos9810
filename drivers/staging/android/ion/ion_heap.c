@@ -288,7 +288,7 @@ static unsigned long ion_heap_shrink_count(struct shrinker *shrinker,
 {
 	struct ion_heap *heap = container_of(shrinker, struct ion_heap,
 					     shrinker);
-	int total = 0;
+	unsigned long total = 0;
 
 	total = ion_heap_freelist_size(heap) / PAGE_SIZE;
 	if (heap->ops->shrink)
@@ -301,8 +301,8 @@ static unsigned long ion_heap_shrink_scan(struct shrinker *shrinker,
 {
 	struct ion_heap *heap = container_of(shrinker, struct ion_heap,
 					     shrinker);
-	int freed = 0;
-	int to_scan = sc->nr_to_scan;
+	unsigned long freed = 0;
+	unsigned long to_scan = sc->nr_to_scan;
 
 	if (to_scan == 0)
 		return 0;
@@ -310,17 +310,29 @@ static unsigned long ion_heap_shrink_scan(struct shrinker *shrinker,
 	/*
 	 * shrink the free list first, no point in zeroing the memory if we're
 	 * just going to reclaim it. Also, skip any possible page pooling.
+	 * Skip deferred buffer destruction when __GFP_FS is not set so
+	 * GFP_NOFS reclaim does not recurse into sleeping heap free paths.
 	 */
-	if (heap->flags & ION_HEAP_FLAG_DEFER_FREE)
-		freed = ion_heap_freelist_shrink(heap, to_scan * PAGE_SIZE) /
-				PAGE_SIZE;
+	if ((heap->flags & ION_HEAP_FLAG_DEFER_FREE) &&
+	    (sc->gfp_mask & __GFP_FS)) {
+		size_t max_bytes = min_t(unsigned long, to_scan,
+					 SIZE_MAX / PAGE_SIZE) * PAGE_SIZE;
 
-	to_scan -= freed;
-	if (to_scan <= 0)
+		freed = ion_heap_freelist_shrink(heap, max_bytes) / PAGE_SIZE;
+	}
+
+	if (freed >= to_scan)
 		return freed;
 
-	if (heap->ops->shrink)
-		freed += heap->ops->shrink(heap, sc->gfp_mask, to_scan);
+	to_scan -= freed;
+
+	if (heap->ops->shrink) {
+		int pool_scan = min_t(unsigned long, to_scan, INT_MAX);
+
+		freed += heap->ops->shrink(heap, sc->gfp_mask, pool_scan);
+	} else if (!(sc->gfp_mask & __GFP_FS)) {
+		return SHRINK_STOP;
+	}
 
 	trace_ion_shrink(sc->nr_to_scan, freed);
 	return freed;
