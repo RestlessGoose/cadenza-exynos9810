@@ -1114,8 +1114,10 @@ void free_alloc_bmp(struct super_block *sb)
 
 	brelse(fsi->pbr_bh);
 
-	for (i = 0; i < fsi->map_sectors; i++)
-		__brelse(fsi->vol_amap[i]);
+	if (fsi->vol_amap) {
+		for (i = 0; i < fsi->map_sectors; i++)
+			__brelse(fsi->vol_amap[i]);
+	}
 
 	/* kfree(NULL) is safe */
 	kfree(fsi->vol_amap);
@@ -1128,12 +1130,25 @@ void free_alloc_bmp(struct super_block *sb)
  */
 static s32 set_alloc_bitmap(struct super_block *sb, u32 clu)
 {
-	s32 i, b;
+	u32 i, b;
 	u64 sector;
 	FS_INFO_T *fsi = &(SDFAT_SB(sb)->fsi);
 
+	if (unlikely(fsi->num_clusters <= CLUS_BASE ||
+		     clu >= fsi->num_clusters - CLUS_BASE)) {
+		sdfat_fs_error(sb, "%s: invalid cluster (%u)", __func__, clu);
+		return -EIO;
+	}
+
 	i = clu >> (sb->s_blocksize_bits + 3);
 	b = clu & (u32)((sb->s_blocksize << 3) - 1);
+
+	if (unlikely(!fsi->vol_amap || i >= fsi->map_sectors ||
+		     !fsi->vol_amap[i])) {
+		sdfat_fs_error(sb, "%s: bitmap index out of range (%u/%u)",
+			       __func__, i, fsi->map_sectors);
+		return -EIO;
+	}
 
 	sector = CLUS_TO_SECT(fsi, fsi->map_clu) + i;
 	bitmap_set((unsigned long *)(fsi->vol_amap[i]->b_data), b, 1);
@@ -1148,14 +1163,27 @@ static s32 set_alloc_bitmap(struct super_block *sb, u32 clu)
 static s32 clr_alloc_bitmap(struct super_block *sb, u32 clu)
 {
 	s32 ret;
-	s32 i, b;
+	u32 i, b;
 	u64 sector;
 	struct sdfat_sb_info *sbi = SDFAT_SB(sb);
 	struct sdfat_mount_options *opts = &sbi->options;
 	FS_INFO_T *fsi = &(SDFAT_SB(sb)->fsi);
 
+	if (unlikely(fsi->num_clusters <= CLUS_BASE ||
+		     clu >= fsi->num_clusters - CLUS_BASE)) {
+		sdfat_fs_error(sb, "%s: invalid cluster (%u)", __func__, clu);
+		return -EIO;
+	}
+
 	i = clu >> (sb->s_blocksize_bits + 3);
 	b = clu & (u32)((sb->s_blocksize << 3) - 1);
+
+	if (unlikely(!fsi->vol_amap || i >= fsi->map_sectors ||
+		     !fsi->vol_amap[i])) {
+		sdfat_fs_error(sb, "%s: bitmap index out of range (%u/%u)",
+			       __func__, i, fsi->map_sectors);
+		return -EIO;
+	}
 
 	sector = CLUS_TO_SECT(fsi, fsi->map_clu) + i;
 
@@ -1191,13 +1219,23 @@ static u32 test_alloc_bitmap(struct super_block *sb, u32 clu)
 	u8 k, clu_mask;
 	FS_INFO_T *fsi = &(SDFAT_SB(sb)->fsi);
 
+	if (unlikely(!fsi->vol_amap || !fsi->map_sectors ||
+		     fsi->num_clusters <= CLUS_BASE ||
+		     clu >= fsi->num_clusters - CLUS_BASE))
+		return CLUS_EOF;
+
 	clu_base = (clu & ~(0x7)) + 2;
 	clu_mask = (1 << (clu - clu_base + 2)) - 1;
 
 	map_i = clu >> (sb->s_blocksize_bits + 3);
 	map_b = (clu >> 3) & (u32)(sb->s_blocksize - 1);
 
+	if (unlikely(map_i >= fsi->map_sectors))
+		return CLUS_EOF;
+
 	for (i = 2; i < fsi->num_clusters; i += 8) {
+		if (unlikely(!fsi->vol_amap[map_i]))
+			return CLUS_EOF;
 		k = *(((u8 *) fsi->vol_amap[map_i]->b_data) + map_b);
 		if (clu_mask > 0) {
 			k |= clu_mask;
@@ -1279,7 +1317,7 @@ static s32 exfat_free_cluster(struct super_block *sb, CHAIN_T *p_chain, s32 do_r
 	}
 
 	/* check cluster validation */
-	if ((p_chain->dir < 2) && (p_chain->dir >= fsi->num_clusters)) {
+	if ((p_chain->dir < CLUS_BASE) || (p_chain->dir >= fsi->num_clusters)) {
 		EMSG("%s: invalid start cluster (%u)\n", __func__, p_chain->dir);
 		sdfat_debug_bug_on(1);
 		return -EIO;
@@ -1367,7 +1405,7 @@ static s32 exfat_alloc_cluster(struct super_block *sb, u32 num_alloc, CHAIN_T *p
 	}
 
 	/* check cluster validation */
-	if ((hint_clu < CLUS_BASE) && (hint_clu >= fsi->num_clusters)) {
+	if ((hint_clu < CLUS_BASE) || (hint_clu >= fsi->num_clusters)) {
 		EMSG("%s: hint_cluster is invalid (%u)\n", __func__, hint_clu);
 		ASSERT(0);
 		hint_clu = CLUS_BASE;
