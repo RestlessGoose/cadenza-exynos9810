@@ -249,6 +249,20 @@ static unsigned long kallsyms_sym_address(int idx)
 	return kallsyms_relative_base - 1 - kallsyms_offsets[idx];
 }
 
+#ifdef CONFIG_LTO_CLANG
+static bool strip_llvm_suffix(char *s)
+{
+	char *res;
+
+	res = strstr(s, ".llvm.");
+	if (res && res != s) {
+		*res = '\0';
+		return true;
+	}
+	return false;
+}
+#endif
+
 /* Lookup the address for this symbol. Returns 0 if not found. */
 unsigned long kallsyms_lookup_name(const char *name)
 {
@@ -262,6 +276,18 @@ unsigned long kallsyms_lookup_name(const char *name)
 		if (strcmp(namebuf, name) == 0)
 			return kallsyms_sym_address(i);
 	}
+#ifdef CONFIG_LTO_CLANG
+	if (name[0]) {
+		for (i = 0, off = 0; i < kallsyms_num_syms; i++) {
+			off = kallsyms_expand_symbol(off, namebuf,
+						     ARRAY_SIZE(namebuf));
+
+			if (strip_llvm_suffix(namebuf) &&
+			    strcmp(namebuf, name) == 0)
+				return kallsyms_sym_address(i);
+		}
+	}
+#endif
 	return module_kallsyms_lookup_name(name);
 }
 EXPORT_SYMBOL_GPL(kallsyms_lookup_name);
