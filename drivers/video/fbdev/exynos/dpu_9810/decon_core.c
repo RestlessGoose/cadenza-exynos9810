@@ -2531,6 +2531,13 @@ static int decon_reserve_android13_release_fences(
 	return 0;
 }
 
+static bool decon_frame_fits(const struct decon_frame *frame, u32 w, u32 h)
+{
+	return frame->x >= 0 && frame->y >= 0 && frame->w && frame->h &&
+	       (u32)frame->x < w && (u32)frame->y < h &&
+	       frame->w <= w - frame->x && frame->h <= h - frame->y;
+}
+
 static int decon_set_win_config(struct decon_device *decon,
 		struct decon_win_config_data *win_data,
 		struct decon_android13_result *result)
@@ -2596,6 +2603,28 @@ static int decon_set_win_config(struct decon_device *decon,
 	} else if (!result) {
 		decon->timeline_max++;
 		win_data->retire_fence = -1;
+	}
+
+	if (result && decon->dt.out_type == DECON_OUT_DSI &&
+	    decon->lcd_info &&
+	    win_data->config[DECON_WIN_UPDATE_IDX].state == DECON_WIN_STATE_UPDATE) {
+		struct decon_frame *up_dst =
+			&win_data->config[DECON_WIN_UPDATE_IDX].dst;
+		u32 lim_w = decon->lcd_info->xres;
+		u32 lim_h = decon->lcd_info->yres;
+#ifdef CONFIG_SUPPORT_DSU
+		if (regs->dsu.needupdate) {
+			lim_w = regs->dsu.right;
+			lim_h = regs->dsu.bottom;
+		}
+#endif
+		if (!decon_frame_fits(up_dst, lim_w, lim_h)) {
+			pr_warn_ratelimited("decon-%d: downgrade win_update (%d,%d %ux%u) outside (%ux%u) to full\n",
+					    decon->id, up_dst->x, up_dst->y,
+					    up_dst->w, up_dst->h, lim_w, lim_h);
+			win_data->config[DECON_WIN_UPDATE_IDX].state =
+				DECON_WIN_STATE_DISABLED;
+		}
 	}
 
 	dpu_prepare_win_update_config(decon, win_data, regs);
@@ -2732,24 +2761,19 @@ static int decon_get_hdr_capa_info(struct decon_device *decon,
 
 }
 
-static bool decon_frame_fits(const struct decon_frame *frame, u32 w, u32 h)
-{
-	return frame->x >= 0 && frame->y >= 0 && frame->w && frame->h &&
-	       (u32)frame->x < w && (u32)frame->y < h &&
-	       frame->w <= w - frame->x && frame->h <= h - frame->y;
-}
-
 static int decon_translate_android13(struct decon_device *decon,
 		const struct decon_win_config_data *request,
 		struct decon_win_config_data *win_data)
 {
 	const struct decon_win_config *update =
 		&request->config[DECON_WIN_UPDATE_IDX];
-	u32 width = 0, height = 0;
 	int i;
 
-	if (decon->dt.max_win > MAX_DECON_WIN)
+	if (decon->dt.max_win > MAX_DECON_WIN) {
+		pr_warn_ratelimited("decon-%d: reject win_config max_win %u > %d\n",
+				    decon->id, decon->dt.max_win, MAX_DECON_WIN);
 		return -EINVAL;
+	}
 
 	memset(win_data, 0, sizeof(*win_data));
 	win_data->retire_fence = -1;
@@ -2767,31 +2791,45 @@ static int decon_translate_android13(struct decon_device *decon,
 		case DECON_WIN_STATE_CURSOR:
 			if (i >= decon->dt.max_win ||
 			    !decon_frame_fits(&config->dst, INT_MAX, INT_MAX) ||
-			    (u64)config->dst.w * config->dst.h > U32_MAX)
+			    (u64)config->dst.w * config->dst.h > U32_MAX) {
+				pr_warn_ratelimited("decon-%d: reject win[%d] bad dst (%d,%d %ux%u) max_win=%u\n",
+						    decon->id, i, config->dst.x,
+						    config->dst.y, config->dst.w,
+						    config->dst.h,
+						    decon->dt.max_win);
 				return -EINVAL;
+			}
 
 			if (config->state != DECON_WIN_STATE_COLOR &&
-			    (!decon_frame_fits(&config->src, config->src.f_w,
-					       config->src.f_h) ||
-			     !decon_frame_fits(&config->dst, config->dst.f_w,
-					       config->dst.f_h) ||
-			     (u64)config->src.f_w * config->src.f_h >
+			    ((u64)config->src.f_w * config->src.f_h >
 						U32_MAX / 4 ||
+			     config->src.x < 0 || config->src.y < 0 ||
 			     config->dpp_parm.rot > DPP_ROT_270 ||
 			     config->dpp_parm.hdr_std > DPP_HDR_HLG ||
-			     config->dpp_parm.comp_src > DPP_COMP_SRC_GPU ||
-			     *(const u8 *)&config->protection > 1 ||
-			     *(const u8 *)&config->compression > 1))
+			     config->dpp_parm.comp_src > DPP_COMP_SRC_GPU)) {
+				pr_warn_ratelimited("decon-%d: reject win[%d] bad src/parm (src %d,%d %ux%u f=%ux%u rot=%u hdr=%u comp_src=%u)\n",
+						    decon->id, i, config->src.x,
+						    config->src.y, config->src.w,
+						    config->src.h,
+						    config->src.f_w,
+						    config->src.f_h,
+						    config->dpp_parm.rot,
+						    config->dpp_parm.hdr_std,
+						    config->dpp_parm.comp_src);
 				return -EINVAL;
+			}
 
 			*target = *config;
-			if (config->state != DECON_WIN_STATE_COLOR &&
-			    decon_check_limitation(decon, i, target))
-				return -EINVAL;
+			if (config->state != DECON_WIN_STATE_COLOR) {
+				target->protection = !!*(const u8 *)&config->protection;
+				target->compression = !!*(const u8 *)&config->compression;
+			}
 			memset(target->dpp_parm.addr, 0,
 			       sizeof(target->dpp_parm.addr));
 			break;
 		default:
+			pr_warn_ratelimited("decon-%d: reject win[%d] invalid state %u\n",
+					    decon->id, i, config->state);
 			return -EINVAL;
 		}
 		target->rel_fence = -1;
@@ -2802,13 +2840,8 @@ static int decon_translate_android13(struct decon_device *decon,
 	if (decon->dt.out_type == DECON_OUT_DSI) {
 		const struct decon_win_config *dsu = update + 1;
 
-		if (dsu->mode != DSU_MODE_NONE) {
+		if (dsu->mode != DSU_MODE_NONE)
 			win_data->config[DECON_WIN_UPDATE_IDX + 1] = *dsu;
-			if (dsu->mode != decon->dsu.mode) {
-				width = dsu->right;
-				height = dsu->bottom;
-			}
-		}
 	}
 #endif
 
@@ -2816,17 +2849,20 @@ static int decon_translate_android13(struct decon_device *decon,
 	case DECON_WIN_STATE_DISABLED:
 		break;
 	case DECON_WIN_STATE_UPDATE:
-		if (!width && !height && decon->lcd_info) {
-			width = decon->lcd_info->xres;
-			height = decon->lcd_info->yres;
+		if (!decon_frame_fits(&update->dst, INT_MAX, INT_MAX)) {
+			pr_warn_ratelimited("decon-%d: downgrade invalid win_update dst (%d,%d %ux%u) to full\n",
+					    decon->id, update->dst.x,
+					    update->dst.y, update->dst.w,
+					    update->dst.h);
+			break;
 		}
-		if (!decon_frame_fits(&update->dst, width, height))
-			return -EINVAL;
 		win_data->config[DECON_WIN_UPDATE_IDX].state =
 			DECON_WIN_STATE_UPDATE;
 		win_data->config[DECON_WIN_UPDATE_IDX].dst = update->dst;
 		break;
 	default:
+		pr_warn_ratelimited("decon-%d: reject invalid win_update state %u\n",
+				    decon->id, update->state);
 		return -EINVAL;
 	}
 
@@ -2891,6 +2927,8 @@ static int decon_ioctl_win_config_ext(struct decon_device *decon,
 	if (copy_from_user(&request->frame, arg, prefix) ||
 	    copy_from_user(&request->extra, (u8 __user *)arg + prefix,
 			   sizeof(request->extra))) {
+		pr_warn_ratelimited("decon-%d: win_config_ext copy_from_user failed (cmd=0x%x prefix=%zu)\n",
+				    decon->id, cmd, prefix);
 		ret = -EFAULT;
 		goto out;
 	}
@@ -2914,8 +2952,11 @@ static int decon_ioctl_win_config_ext(struct decon_device *decon,
 		       sizeof(request->extra.reserved));
 		if (copy_to_user(arg, &request->frame, prefix) ||
 		    copy_to_user((u8 __user *)arg + prefix, &request->extra,
-				 sizeof(request->extra)))
+				 sizeof(request->extra))) {
+			pr_warn_ratelimited("decon-%d: win_config_ext copy_to_user failed (cmd=0x%x prefix=%zu)\n",
+					    decon->id, cmd, prefix);
 			ret = -EFAULT;
+		}
 	}
 
 	/* Queued work owns its buffers even when the response faults. */
