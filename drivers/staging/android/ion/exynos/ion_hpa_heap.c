@@ -46,28 +46,37 @@ static int ion_hpa_heap_allocate(struct ion_heap *heap,
 				 struct ion_buffer *buffer, unsigned long len,
 				 unsigned long align, unsigned long flags)
 {
-	unsigned int count = ION_HPA_PAGE_COUNT((unsigned int)len);
+	struct page **pages;
+	const size_t max_count = (PAGE_SIZE * 2) / sizeof(*pages);
+	const unsigned long max_len = max_count * ION_HPA_DEFAULT_SIZE;
+	unsigned int count;
 	bool protected = !!(flags & ION_FLAG_PROTECTED);
 	/* a protected buffer should be cache-flushed */
 	bool cacheflush = !(flags & ION_FLAG_CACHED) || protected;
 	bool memzero = !(flags & ION_FLAG_NOZEROED) || protected;
-	struct page **pages;
 	unsigned long *phys;
 	struct scatterlist *sg;
 	struct ion_buffer_info *info;
 	int ret, i;
 
-	if (count > ((PAGE_SIZE * 2) / sizeof(*pages))) {
-		pr_info("ION HPA heap does not allow buffers > %zu\n",
-			((PAGE_SIZE * 2) / sizeof(*pages)) * ION_HPA_DEFAULT_SIZE);
+	if (!len)
+		return -EINVAL;
+
+	if (len > max_len) {
+		pr_info("ION HPA heap does not allow buffers > %lu\n",
+			max_len);
 		return -ENOMEM;
 	}
+
+	count = ION_HPA_PAGE_COUNT(len);
+	if (!count || count > max_count)
+		return -EINVAL;
 
 	info = kzalloc(sizeof(*info), GFP_KERNEL);
 	if (!info)
 		return -ENOMEM;
 
-	pages = kmalloc(sizeof(*pages) * count, GFP_KERNEL);
+	pages = kmalloc_array(count, sizeof(*pages), GFP_KERNEL);
 	if (!pages) {
 		ret = -ENOMEM;
 		goto err_pages;
