@@ -276,6 +276,14 @@ static size_t kbase_mem_pool_shrink(struct kbase_mem_pool *pool,
 	return nr_freed;
 }
 
+static void kbase_mem_pool_dec_dont_reclaim_locked(struct kbase_mem_pool *pool)
+{
+	lockdep_assert_held(&pool->pool_lock);
+
+	if (!WARN_ON_ONCE(!pool->dont_reclaim))
+		pool->dont_reclaim--;
+}
+
 int kbase_mem_pool_grow(struct kbase_mem_pool *pool,
 		size_t nr_to_grow, struct task_struct *page_owner)
 {
@@ -284,10 +292,10 @@ int kbase_mem_pool_grow(struct kbase_mem_pool *pool,
         const bool alloc_from_kthread = !!(current->flags & PF_KTHREAD);
 	kbase_mem_pool_lock(pool);
 
-	pool->dont_reclaim = true;
+	pool->dont_reclaim++;
 	for (i = 0; i < nr_to_grow; i++) {
 		if (pool->dying) {
-			pool->dont_reclaim = false;
+			kbase_mem_pool_dec_dont_reclaim_locked(pool);
 			kbase_mem_pool_shrink_locked(pool, nr_to_grow);
 			kbase_mem_pool_unlock(pool);
 
@@ -296,7 +304,7 @@ int kbase_mem_pool_grow(struct kbase_mem_pool *pool,
 		kbase_mem_pool_unlock(pool);
 		if (unlikely(!can_alloc_page(pool, page_owner, alloc_from_kthread))) {
 			kbase_mem_pool_lock(pool);
-			pool->dont_reclaim = false;
+			kbase_mem_pool_dec_dont_reclaim_locked(pool);
 			kbase_mem_pool_unlock(pool);
 
 			return -ENOMEM;
@@ -305,7 +313,7 @@ int kbase_mem_pool_grow(struct kbase_mem_pool *pool,
 		p = kbase_mem_alloc_page(pool);
 		if (!p) {
 			kbase_mem_pool_lock(pool);
-			pool->dont_reclaim = false;
+			kbase_mem_pool_dec_dont_reclaim_locked(pool);
 			kbase_mem_pool_unlock(pool);
 
 			return -ENOMEM;
@@ -314,7 +322,7 @@ int kbase_mem_pool_grow(struct kbase_mem_pool *pool,
 		kbase_mem_pool_lock(pool);
 		kbase_mem_pool_add_locked(pool, p);
 	}
-	pool->dont_reclaim = false;
+	kbase_mem_pool_dec_dont_reclaim_locked(pool);
 	kbase_mem_pool_unlock(pool);
 
 	return 0;
@@ -429,6 +437,7 @@ int kbase_mem_pool_init(struct kbase_mem_pool *pool,
 	pool->kbdev = kbdev;
 	pool->next_pool = next_pool;
 	pool->dying = false;
+	pool->dont_reclaim = 0;
 
 	spin_lock_init(&pool->pool_lock);
 	INIT_LIST_HEAD(&pool->page_list);
