@@ -1036,7 +1036,8 @@ static s32 exfat_check_max_dentries(FILE_ID_T *fid)
 s32 load_alloc_bmp(struct super_block *sb)
 {
 	s32 ret;
-	u32 i, j, map_size, type, need_map_size;
+	u32 i, j, type;
+	u64 map_size, need_map_size, map_sectors;
 	u64 sector;
 	CHAIN_T clu;
 	BMAP_DENTRY_T *ep;
@@ -1059,25 +1060,45 @@ s32 load_alloc_bmp(struct super_block *sb)
 				continue;
 
 			if (ep->flags == 0x0) {
-				fsi->map_clu  = le32_to_cpu(ep->start_clu);
-				map_size = (u32) le64_to_cpu(ep->size);
+				fsi->map_clu = le32_to_cpu(ep->start_clu);
+				if (fsi->map_clu < CLUS_BASE ||
+				    fsi->map_clu >= fsi->num_clusters) {
+					sdfat_log_msg(sb, KERN_ERR,
+						"bogus allocation bitmap cluster (%u)",
+						fsi->map_clu);
+					return -EINVAL;
+				}
+				map_size = le64_to_cpu(ep->size);
 
-				need_map_size = (((fsi->num_clusters - CLUS_BASE) - 1) >> 3) + 1;
+				need_map_size = DIV_ROUND_UP(
+					(u64)(fsi->num_clusters - CLUS_BASE), 8);
 				if (need_map_size != map_size) {
 					sdfat_log_msg(sb, KERN_ERR,
-						"bogus allocation bitmap size(need : %u, cur : %u)",
+						"bogus allocation bitmap size(need : %llu, cur : %llu)",
 						need_map_size, map_size);
 					/* Only allowed when bogus allocation bitmap size is large */
 					if (need_map_size > map_size)
 						return -EIO;
 				}
-				fsi->map_sectors = ((need_map_size - 1) >> (sb->s_blocksize_bits)) + 1;
-				fsi->vol_amap =
-					kmalloc((sizeof(struct buffer_head *) * fsi->map_sectors), GFP_KERNEL);
+				sector = CLUS_TO_SECT(fsi, fsi->map_clu);
+				map_sectors = DIV_ROUND_UP(need_map_size,
+							   sb->s_blocksize);
+				if (!map_sectors ||
+				    map_sectors > (KMALLOC_MAX_SIZE /
+						   sizeof(struct buffer_head *)) ||
+				    sector >= fsi->num_sectors ||
+				    map_sectors > fsi->num_sectors - sector) {
+					sdfat_log_msg(sb, KERN_ERR,
+						"bogus allocation bitmap sectors (%llu)",
+						map_sectors);
+					return -EINVAL;
+				}
+				fsi->map_sectors = (u32)map_sectors;
+				fsi->vol_amap = kcalloc(fsi->map_sectors,
+					sizeof(struct buffer_head *),
+					GFP_KERNEL);
 				if (!fsi->vol_amap)
 					return -ENOMEM;
-
-				sector = CLUS_TO_SECT(fsi, fsi->map_clu);
 
 				for (j = 0; j < fsi->map_sectors; j++) {
 					fsi->vol_amap[j] = NULL;
@@ -1545,18 +1566,31 @@ s32 mount_exfat(struct super_block *sb, pbr_t *p_pbr)
 {
 	pbr64_t *p_bpb = (pbr64_t *)p_pbr;
 	FS_INFO_T *fsi = &(SDFAT_SB(sb)->fsi);
+	u32 clu_count;
 
-	if (!p_bpb->bsx.num_fats) {
-		sdfat_msg(sb, KERN_ERR, "bogus number of FAT structure");
+	if (!p_bpb->bsx.num_fats || p_bpb->bsx.num_fats > 2) {
+		sdfat_msg(sb, KERN_ERR, "bogus number of FAT structure (%u)",
+			  p_bpb->bsx.num_fats);
 		return -EINVAL;
 	}
 
-	fsi->sect_per_clus = 1 << p_bpb->bsx.sect_per_clus_bits;
+	if ((u32)p_bpb->bsx.sect_per_clus_bits + sb->s_blocksize_bits > 25) {
+		sdfat_msg(sb, KERN_ERR,
+			  "bogus sectors per cluster bits (%u, blksize_bits %u)",
+			  p_bpb->bsx.sect_per_clus_bits, sb->s_blocksize_bits);
+		return -EINVAL;
+	}
+
+	fsi->sect_per_clus = 1U << p_bpb->bsx.sect_per_clus_bits;
 	fsi->sect_per_clus_bits = p_bpb->bsx.sect_per_clus_bits;
 	fsi->cluster_size_bits = fsi->sect_per_clus_bits + sb->s_blocksize_bits;
-	fsi->cluster_size = 1 << fsi->cluster_size_bits;
+	fsi->cluster_size = 1U << fsi->cluster_size_bits;
 
 	fsi->num_FAT_sectors = le32_to_cpu(p_bpb->bsx.fat_length);
+	if (!fsi->num_FAT_sectors) {
+		sdfat_msg(sb, KERN_ERR, "bogus FAT length (0)");
+		return -EINVAL;
+	}
 
 	fsi->FAT1_start_sector = le32_to_cpu(p_bpb->bsx.fat_offset);
 	if (p_bpb->bsx.num_fats == 1)
@@ -1568,15 +1602,39 @@ s32 mount_exfat(struct super_block *sb, pbr_t *p_pbr)
 	fsi->data_start_sector = fsi->root_start_sector;
 
 	fsi->num_sectors = le64_to_cpu(p_bpb->bsx.vol_length);
-	fsi->num_clusters = le32_to_cpu(p_bpb->bsx.clu_count) + 2;
+	if (fsi->num_sectors <= fsi->data_start_sector) {
+		sdfat_msg(sb, KERN_ERR,
+			  "bogus volume length (%llu <= data start %llu)",
+			  fsi->num_sectors, fsi->data_start_sector);
+		return -EINVAL;
+	}
+
+	clu_count = le32_to_cpu(p_bpb->bsx.clu_count);
+	if (clu_count == 0 || clu_count > CLUS_BAD - CLUS_BASE) {
+		sdfat_msg(sb, KERN_ERR, "bogus cluster count (%u)", clu_count);
+		return -EINVAL;
+	}
+	if (((fsi->num_sectors - fsi->data_start_sector) >>
+	     fsi->sect_per_clus_bits) < clu_count) {
+		sdfat_msg(sb, KERN_ERR,
+			  "bogus cluster count (%u) exceeds volume sectors (%llu)",
+			  clu_count, fsi->num_sectors);
+		return -EINVAL;
+	}
+	fsi->num_clusters = clu_count + CLUS_BASE;
 	/* because the cluster index starts with 2 */
 
 	fsi->vol_type = EXFAT;
 	fsi->vol_id = le32_to_cpu(p_bpb->bsx.vol_serial);
 
 	fsi->root_dir = le32_to_cpu(p_bpb->bsx.root_cluster);
+	if (fsi->root_dir < CLUS_BASE || fsi->root_dir >= fsi->num_clusters) {
+		sdfat_msg(sb, KERN_ERR, "bogus root cluster (%u, max %u)",
+			  fsi->root_dir, fsi->num_clusters);
+		return -EINVAL;
+	}
 	fsi->dentries_in_root = 0;
-	fsi->dentries_per_clu = 1 << (fsi->cluster_size_bits - DENTRY_SIZE_BITS);
+	fsi->dentries_per_clu = 1U << (fsi->cluster_size_bits - DENTRY_SIZE_BITS);
 
 	fsi->vol_flag = (u32) le16_to_cpu(p_bpb->bsx.vol_flags);
 	fsi->clu_srch_ptr = CLUS_BASE;

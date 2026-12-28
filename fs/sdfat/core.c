@@ -1665,10 +1665,18 @@ inline pbr_t *read_pbr_with_logical_sector(struct super_block *sb, struct buffer
 	pbr_t *p_pbr = (pbr_t *) (*prev_bh)->b_data;
 	u16 logical_sect = 0;
 
-	if (is_exfat(p_pbr))
-		logical_sect = 1 << p_pbr->bsx.f64.sect_size_bits;
-	else
+	if (is_exfat(p_pbr)) {
+		if (p_pbr->bsx.f64.sect_size_bits < 9 ||
+		    p_pbr->bsx.f64.sect_size_bits > 12) {
+			sdfat_log_msg(sb, KERN_ERR,
+				"bogus exfat sector size bits %u",
+				p_pbr->bsx.f64.sect_size_bits);
+			return NULL;
+		}
+		logical_sect = 1U << p_pbr->bsx.f64.sect_size_bits;
+	} else {
 		logical_sect = get_unaligned_le16(&p_pbr->bpb.f16.sect_size);
+	}
 
 	/* is x a power of 2?
 	 * (x) != 0 && (((x) & ((x) - 1)) == 0)
