@@ -338,7 +338,7 @@ out_unlock:
 static loff_t ashmem_llseek(struct file *file, loff_t offset, int origin)
 {
 	struct ashmem_area *asma = file->private_data;
-	int ret;
+	loff_t ret;
 
 	mutex_lock(&ashmem_mutex);
 
@@ -399,7 +399,8 @@ static int ashmem_mmap(struct file *file, struct vm_area_struct *vma)
 	}
 
 	/* requested mapping size larger than object size */
-	if (vma->vm_end - vma->vm_start > PAGE_ALIGN(asma->size)) {
+	if (unlikely(!PAGE_ALIGN(asma->size) ||
+		     vma->vm_end - vma->vm_start > PAGE_ALIGN(asma->size))) {
 		ret = -EINVAL;
 		goto out;
 	}
@@ -480,8 +481,11 @@ ashmem_shrink_scan(struct shrinker *shrink, struct shrink_control *sc)
 	if (!(sc->gfp_mask & __GFP_FS))
 		return SHRINK_STOP;
 
+	if (!sc->nr_to_scan)
+		return 0;
+
 	if (!mutex_trylock(&ashmem_mutex))
-		return -1;
+		return SHRINK_STOP;
 
 	list_for_each_entry_safe(range, next, &ashmem_lru_list, lru) {
 		loff_t start = range->pgstart * PAGE_SIZE;
@@ -494,7 +498,7 @@ ashmem_shrink_scan(struct shrinker *shrink, struct shrink_control *sc)
 		lru_del(range);
 
 		freed += range_size(range);
-		if (--sc->nr_to_scan <= 0)
+		if (--sc->nr_to_scan == 0)
 			break;
 	}
 	mutex_unlock(&ashmem_mutex);
@@ -801,7 +805,7 @@ static long ashmem_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	case ASHMEM_SET_SIZE:
 		ret = -EINVAL;
 		mutex_lock(&ashmem_mutex);
-		if (!asma->file) {
+		if (!asma->file && PAGE_ALIGN((size_t)arg) >= (size_t)arg) {
 			ret = 0;
 			asma->size = (size_t)arg;
 		}
