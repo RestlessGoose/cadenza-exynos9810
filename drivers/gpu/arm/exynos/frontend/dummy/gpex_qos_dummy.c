@@ -49,3 +49,16 @@ int gpex_qos_set_bts_mo(int gpu_clock)
 {
 	return 0;
 }
+
+bool gpex_qos_is_mif_relaxed(void)
+{
+	return false;
+}
+
+void gpex_qos_restore_active_mif(void)
+{
+}
+
+void gpex_qos_note_dvfs_sample(int util, int clock)
+{
+}

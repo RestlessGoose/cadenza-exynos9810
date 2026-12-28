@@ -1275,6 +1275,9 @@ int kbase_jd_submit(struct kbase_context *kctx,
 	/* All atoms submitted in this call have the same flush ID */
 	latest_flush = kbase_backend_get_current_flush_id(kbdev);
 
+	if (unlikely(mali_exynos_qos_is_mif_relaxed()))
+		mali_exynos_qos_restore_active_mif();
+
 	for (i = 0; i < nr_atoms; i++) {
 		struct base_jd_atom user_atom;
 		struct base_jd_fragment user_jc_incr;

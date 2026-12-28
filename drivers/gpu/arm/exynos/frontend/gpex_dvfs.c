@@ -25,6 +25,7 @@
 #include <gpex_utils.h>
 #include <gpex_clock.h>
 #include <gpex_pm.h>
+#include <gpex_qos.h>
 
 #include <gpexbe_pm.h>
 #include <gpexbe_devicetree.h>
@@ -113,8 +114,11 @@ static int kbase_platform_dvfs_event(u32 utilisation)
 			gpexbe_utilization_calculate_compute_ratio();
 			WRITE_ONCE(dvfs.env_data.utilization, util);
 			requested = gpu_dvfs_decide_next_freq(util);
+			if (util > 0 && unlikely(gpex_qos_is_mif_relaxed()))
+				gpex_qos_restore_active_mif();
 			trace_gpex_sample(util, requested);
 			gpex_clock_set(requested);
+			gpex_qos_note_dvfs_sample(util, requested);
 		}
 	}
 	mutex_unlock(&dvfs.handler_lock);

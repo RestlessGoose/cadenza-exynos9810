@@ -37,6 +37,7 @@
 #endif /* CONFIG_MALI_ARBITER_SUPPORT */
 
 #include <backend/gpu/mali_kbase_clk_rate_trace_mgr.h>
+#include <mali_exynos_kbase_entrypoint.h>
 
 int kbase_pm_powerup(struct kbase_device *kbdev, unsigned int flags)
 {
@@ -104,6 +105,10 @@ int kbase_pm_context_active_handle_suspend(struct kbase_device *kbdev,
 	}
 
 	kbase_pm_unlock(kbdev);
+
+	if (c == 1 && unlikely(mali_exynos_qos_is_mif_relaxed()))
+		mali_exynos_qos_restore_active_mif();
+
 	dev_dbg(kbdev->dev, "%s %d\n", __func__, kbdev->pm.active_count);
 
 	return 0;

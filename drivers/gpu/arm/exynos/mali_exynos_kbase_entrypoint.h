@@ -54,6 +54,10 @@ void mali_exynos_amigo_interframe_hw_update(void);
 /* G3D state reader */
 int mali_exynos_get_gpu_power_state(void);
 
+/* QoS warm-wake MIF restore */
+bool mali_exynos_qos_is_mif_relaxed(void);
+void mali_exynos_qos_restore_active_mif(void);
+
 /* cmar boost */
 void mali_exynos_set_thread_priority(struct kbase_context *kctx);
 

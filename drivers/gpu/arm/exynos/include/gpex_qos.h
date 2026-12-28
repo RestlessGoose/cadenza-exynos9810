@@ -108,4 +108,8 @@ int gpex_qos_set_from_clock(int clk);
  */
 int gpex_qos_set_bts_mo(int gpu_clock);
 
+bool gpex_qos_is_mif_relaxed(void);
+void gpex_qos_restore_active_mif(void);
+void gpex_qos_note_dvfs_sample(int util, int clock);
+
 #endif /* _MALI_EXYNOS_QOS_H_ */

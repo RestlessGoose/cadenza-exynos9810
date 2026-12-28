@@ -23,6 +23,8 @@
 #include <linux/device.h>
 #include <linux/spinlock.h>
 #include <linux/mutex.h>
+#include <linux/atomic.h>
+#include <linux/debugfs.h>
 #include <linux/slab.h>
 
 #include <gpexbe_devicetree.h>
@@ -30,6 +32,7 @@
 #include <gpex_debug.h>
 #include <gpex_qos.h>
 #include <gpex_clock.h>
+#include <gpex_pm.h>
 #include <gpex_tsg.h>
 #include <gpexbe_qos.h>
 #include <gpexbe_bts.h>
@@ -42,6 +45,7 @@
 #define HCM_MODE_A (1 << 0)
 #define HCM_MODE_B (1 << 1)
 #define HCM_MODE_C (1 << 2)
+#define GPEX_QOS_IDLE_RELAX_POLLS 3
 
 struct _qos_info {
 	bool is_pm_qos_init;
@@ -54,6 +58,12 @@ struct _qos_info {
 	int mif_min_val;
 	bool little_min_valid;
 	int little_min_val;
+	atomic_t mif_relaxed;
+	bool idle_mif_relax_enable;
+	u32 idle_zero_polls;
+	int saved_mif_min_val;
+	u64 idle_mif_relax_count;
+	struct dentry *debugfs_dir;
 
 	int cpu_cluster_count; // is this worth keeping after init?
 
@@ -125,6 +135,10 @@ int gpex_qos_set(gpex_qos_flag flags, int val)
 	if ((flags & (QOS_MIF | QOS_MIN)) == (QOS_MIF | QOS_MIN)) {
 		qos_info.mif_min_val = val;
 		qos_info.mif_min_valid = true;
+		if (val > 0) {
+			atomic_set(&qos_info.mif_relaxed, 0);
+			qos_info.idle_zero_polls = 0;
+		}
 	}
 	if ((flags & (QOS_LITTLE | QOS_MIN)) == (QOS_LITTLE | QOS_MIN)) {
 		qos_info.little_min_val = val;
@@ -149,9 +163,13 @@ int gpex_qos_unset(gpex_qos_flag flags)
 		return -ENOENT;
 	}
 
-	if ((flags & (QOS_MIF | QOS_MIN)) == (QOS_MIF | QOS_MIN) &&
-	    qos_info.mif_min_valid && qos_info.mif_min_val == 0)
-		pass &= ~QOS_MIF;
+	if ((flags & (QOS_MIF | QOS_MIN)) == (QOS_MIF | QOS_MIN)) {
+		atomic_set(&qos_info.mif_relaxed, 0);
+		qos_info.idle_zero_polls = 0;
+		qos_info.saved_mif_min_val = 0;
+		if (qos_info.mif_min_valid && qos_info.mif_min_val == 0)
+			pass &= ~QOS_MIF;
+	}
 
 	if ((flags & (QOS_LITTLE | QOS_MIN)) == (QOS_LITTLE | QOS_MIN) &&
 	    qos_info.little_min_valid && qos_info.little_min_val == 0)
@@ -178,6 +196,138 @@ int gpex_qos_unset(gpex_qos_flag flags)
 	return 0;
 }
 
+static int idle_mif_relax_get(void *unused, u64 *value)
+{
+	mutex_lock(&qos_info.qos_lock);
+	*value = qos_info.idle_mif_relax_enable ? 1 : 0;
+	mutex_unlock(&qos_info.qos_lock);
+	return 0;
+}
+
+static int idle_mif_relax_set(void *unused, u64 value)
+{
+	if (value > 1)
+		return -EINVAL;
+
+	mutex_lock(&qos_info.qos_lock);
+	qos_info.idle_mif_relax_enable = !!value;
+	if (!value)
+		qos_info.idle_zero_polls = 0;
+	mutex_unlock(&qos_info.qos_lock);
+
+	if (!value)
+		gpex_qos_restore_active_mif();
+
+	return 0;
+}
+
+DEFINE_SIMPLE_ATTRIBUTE(idle_mif_relax_fops, idle_mif_relax_get,
+			idle_mif_relax_set, "%llu\n");
+
+static int idle_mif_relax_count_get(void *unused, u64 *value)
+{
+	mutex_lock(&qos_info.qos_lock);
+	*value = qos_info.idle_mif_relax_count;
+	mutex_unlock(&qos_info.qos_lock);
+	return 0;
+}
+
+DEFINE_SIMPLE_ATTRIBUTE(idle_mif_relax_count_fops, idle_mif_relax_count_get,
+			NULL, "%llu\n");
+
+bool gpex_qos_is_mif_relaxed(void)
+{
+	return atomic_read(&qos_info.mif_relaxed) != 0;
+}
+
+void gpex_qos_restore_active_mif(void)
+{
+	int restore_mif;
+
+	mutex_lock(&qos_info.qos_lock);
+	if (!qos_info.is_pm_qos_init || !atomic_read(&qos_info.mif_relaxed)) {
+		mutex_unlock(&qos_info.qos_lock);
+		return;
+	}
+
+	qos_info.idle_zero_polls = 0;
+	atomic_set(&qos_info.mif_relaxed, 0);
+
+	if (!gpex_pm_get_power_status()) {
+		qos_info.saved_mif_min_val = 0;
+		mutex_unlock(&qos_info.qos_lock);
+		return;
+	}
+
+	restore_mif = qos_info.saved_mif_min_val;
+	if (restore_mif <= 0) {
+		int idx = gpex_qos_get_table_idx(gpex_clock_get_cur_clock());
+
+		if (idx >= 0)
+			restore_mif = qos_table[idx].mem_freq;
+	}
+
+	if (restore_mif > 0 &&
+	    (!qos_info.mif_min_valid || qos_info.mif_min_val != restore_mif)) {
+		trace_gpex_qos(QOS_MIF | QOS_MIN, restore_mif, 0);
+		gpexbe_qos_request_update(PMQOS_MIF | PMQOS_MIN, restore_mif);
+		qos_info.mif_min_val = restore_mif;
+		qos_info.mif_min_valid = true;
+	}
+	mutex_unlock(&qos_info.qos_lock);
+}
+
+void gpex_qos_note_dvfs_sample(int util, int clock)
+{
+	if (!READ_ONCE(qos_info.idle_mif_relax_enable)) {
+		if (unlikely(atomic_read(&qos_info.mif_relaxed)))
+			gpex_qos_restore_active_mif();
+		return;
+	}
+
+	if (util > 0 || clock != gpex_clock_get_min_clock()) {
+		if (unlikely(atomic_read(&qos_info.mif_relaxed))) {
+			gpex_qos_restore_active_mif();
+		} else if (READ_ONCE(qos_info.idle_zero_polls)) {
+			mutex_lock(&qos_info.qos_lock);
+			qos_info.idle_zero_polls = 0;
+			mutex_unlock(&qos_info.qos_lock);
+		}
+		return;
+	}
+
+	mutex_lock(&qos_info.qos_lock);
+	if (!qos_info.is_pm_qos_init || !qos_info.idle_mif_relax_enable ||
+	    !gpex_pm_get_power_status() || gpex_clboost_check_activation_condition() ||
+	    gpex_tsg_get_pmqos()) {
+		qos_info.idle_zero_polls = 0;
+		mutex_unlock(&qos_info.qos_lock);
+		return;
+	}
+
+	if (atomic_read(&qos_info.mif_relaxed)) {
+		qos_info.idle_mif_relax_count++;
+		mutex_unlock(&qos_info.qos_lock);
+		return;
+	}
+
+	if (++qos_info.idle_zero_polls < GPEX_QOS_IDLE_RELAX_POLLS) {
+		mutex_unlock(&qos_info.qos_lock);
+		return;
+	}
+
+	if (qos_info.mif_min_valid && qos_info.mif_min_val > 0) {
+		qos_info.saved_mif_min_val = qos_info.mif_min_val;
+		trace_gpex_qos(QOS_MIF | QOS_MIN, 0, 0);
+		gpexbe_qos_request_update(PMQOS_MIF | PMQOS_MIN, 0);
+		qos_info.mif_min_val = 0;
+		qos_info.mif_min_valid = true;
+		qos_info.idle_mif_relax_count++;
+		atomic_set(&qos_info.mif_relaxed, 1);
+	}
+	mutex_unlock(&qos_info.qos_lock);
+}
+
 int gpex_qos_init(void)
 {
 	int i = 0;
@@ -189,6 +339,11 @@ int gpex_qos_init(void)
 	mutex_init(&qos_info.qos_lock);
 	qos_info.mif_min_valid = false;
 	qos_info.little_min_valid = false;
+	atomic_set(&qos_info.mif_relaxed, 0);
+	qos_info.idle_mif_relax_enable = false;
+	qos_info.idle_zero_polls = 0;
+	qos_info.saved_mif_min_val = 0;
+	qos_info.idle_mif_relax_count = 0;
 
 	qos_info.gpu_bts_support = (bool)gpexbe_devicetree_get_int(gpu_bts_support);
 	qos_info.mo_min_clock = gpexbe_devicetree_get_int(gpu_mo_min_clock);
@@ -242,6 +397,18 @@ int gpex_qos_init(void)
 
 	qos_info.is_pm_qos_init = true;
 
+	qos_info.debugfs_dir = debugfs_create_dir("gpex_qos", NULL);
+	if (!IS_ERR_OR_NULL(qos_info.debugfs_dir)) {
+		debugfs_create_file("idle_mif_relax", 0644,
+				    qos_info.debugfs_dir, NULL,
+				    &idle_mif_relax_fops);
+		debugfs_create_file("idle_mif_relax_count", 0444,
+				    qos_info.debugfs_dir, NULL,
+				    &idle_mif_relax_count_fops);
+	} else {
+		qos_info.debugfs_dir = NULL;
+	}
+
 	gpex_utils_get_exynos_context()->qos_info = &qos_info;
 	gpex_utils_get_exynos_context()->qos_table = qos_table;
 	gpex_utils_get_exynos_context()->clqos_table = clqos_table;
@@ -251,10 +418,18 @@ int gpex_qos_init(void)
 
 void gpex_qos_term(void)
 {
+	struct dentry *dir;
+
 	mutex_lock(&qos_info.qos_lock);
+	dir = qos_info.debugfs_dir;
+	qos_info.debugfs_dir = NULL;
 	qos_info.is_pm_qos_init = false;
 	qos_info.mif_min_valid = false;
 	qos_info.little_min_valid = false;
+	atomic_set(&qos_info.mif_relaxed, 0);
+	qos_info.idle_mif_relax_enable = false;
+	qos_info.idle_zero_polls = 0;
+	qos_info.saved_mif_min_val = 0;
 	gpexbe_qos_request_remove(PMQOS_MIF | PMQOS_LITTLE | PMQOS_MIDDLE | PMQOS_BIG | PMQOS_MIN |
 				  PMQOS_MAX);
 	kfree(qos_table);
@@ -262,6 +437,8 @@ void gpex_qos_term(void)
 	qos_table = NULL;
 	clqos_table = NULL;
 	mutex_unlock(&qos_info.qos_lock);
+
+	debugfs_remove_recursive(dir);
 }
 
 int gpex_qos_set_bts_mo(int clock)
@@ -342,7 +519,13 @@ int gpex_qos_set_from_clock(int gpu_clock)
 			gpex_qos_set(QOS_MIDDLE | QOS_MIN, 0);
 			gpex_qos_set(QOS_BIG | QOS_MAX, INT_MAX);
 		} else {
-			gpex_qos_set(QOS_MIF | QOS_MIN, qos_table[idx].mem_freq);
+			if (atomic_read(&qos_info.mif_relaxed) &&
+			    gpu_clock == gpex_clock_get_min_clock()) {
+				/* Stay relaxed across repeated idle min-OPP polls. */
+				gpex_qos_set(QOS_MIF | QOS_MIN, 0);
+			} else {
+				gpex_qos_set(QOS_MIF | QOS_MIN, qos_table[idx].mem_freq);
+			}
 
 			if (!(gpex_gts_get_hcm_mode() & (HCM_MODE_A | HCM_MODE_C))) {
 				gpex_qos_set(QOS_LITTLE | QOS_MIN,

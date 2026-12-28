@@ -342,6 +342,16 @@ int mali_exynos_get_gpu_power_state(void)
 	return gpexbe_pm_get_status();
 }
 
+bool mali_exynos_qos_is_mif_relaxed(void)
+{
+	return gpex_qos_is_mif_relaxed();
+}
+
+void mali_exynos_qos_restore_active_mif(void)
+{
+	gpex_qos_restore_active_mif();
+}
+
 static int gpu_power_on(struct kbase_device *kbdev)
 {
 	int ret = 0;
