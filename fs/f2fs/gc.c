@@ -28,7 +28,7 @@ static int gc_thread_func(void *data)
 	struct f2fs_sb_info *sbi = data;
 	struct f2fs_gc_kthread *gc_th = &sbi->gc_thread;
 	wait_queue_head_t *wq = &gc_th->gc_wait_queue_head;
-	unsigned int wait_ms;
+	unsigned int wait_ms, gc_urgent;
 
 	wait_ms = gc_th->min_sleep_time;
 
@@ -73,7 +73,8 @@ static int gc_thread_func(void *data)
 		 * invalidated soon after by user update or deletion.
 		 * So, I'd like to wait some time to collect dirty segments.
 		 */
-		if (READ_ONCE(gc_th->gc_urgent)) {
+		gc_urgent = READ_ONCE(gc_th->gc_urgent);
+		if (gc_urgent == GC_URGENT_HIGH) {
 			wait_ms = gc_th->urgent_sleep_time;
 			mutex_lock(&sbi->gc_mutex);
 			goto do_gc;
@@ -88,10 +89,13 @@ static int gc_thread_func(void *data)
 			goto next;
 		}
 
-		if (has_enough_invalid_blocks(sbi))
+		if (gc_urgent == GC_URGENT_LOW) {
+			wait_ms = gc_th->urgent_sleep_time;
+		} else if (has_enough_invalid_blocks(sbi)) {
 			decrease_sleep_time(gc_th, &wait_ms);
-		else
+		} else {
 			increase_sleep_time(gc_th, &wait_ms);
+		}
 do_gc:
 		stat_inc_bggc_count(sbi);
 
@@ -162,17 +166,21 @@ void stop_gc_thread(struct f2fs_sb_info *sbi)
 static int select_gc_type(struct f2fs_sb_info *sbi, int gc_type)
 {
 	int gc_mode = gc_type == BG_GC ? GC_CB : GC_GREEDY;
-	unsigned int idle;
+	unsigned int urgent, idle;
 
 	if (!gc_thread_running(sbi))
 		return gc_mode;
-	if (gc_thread_urgent(sbi))
+
+	urgent = gc_thread_urgent_mode(sbi);
+	if (urgent == GC_URGENT_HIGH)
 		return GC_GREEDY;
+	if (urgent == GC_URGENT_LOW)
+		return GC_CB;
 
 	idle = READ_ONCE(sbi->gc_thread.gc_idle);
-	if (idle == 1)
+	if (idle == GC_IDLE_CB)
 		return GC_CB;
-	if (idle == 2)
+	if (idle == GC_IDLE_GREEDY)
 		return GC_GREEDY;
 	return gc_mode;
 }
@@ -196,7 +204,7 @@ static void select_policy(struct f2fs_sb_info *sbi, int gc_type,
 
 	/* we need to check every dirty segments in the FG_GC case */
 	if (gc_type != FG_GC &&
-			(gc_thread_running(sbi) && !gc_thread_urgent(sbi)) &&
+			!gc_thread_urgent_high(sbi) &&
 			p->max_search > sbi->max_victim_search)
 		p->max_search = sbi->max_victim_search;
 

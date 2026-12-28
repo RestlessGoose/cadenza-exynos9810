@@ -1117,6 +1117,19 @@ enum fsync_mode {
 #define DUMMY_ENCRYPTION_ENABLED(sbi) (0)
 #endif
 
+enum {
+	GC_IDLE_DISABLE = 0,
+	GC_IDLE_CB,
+	GC_IDLE_GREEDY,
+	GC_IDLE_MAX = GC_IDLE_GREEDY,
+};
+
+enum {
+	GC_URGENT_DISABLE = 0,
+	GC_URGENT_HIGH,
+	GC_URGENT_LOW,
+};
+
 struct f2fs_gc_kthread {
 	struct task_struct *f2fs_gc_task;
 	struct mutex task_lock;
@@ -3049,9 +3062,15 @@ static inline bool gc_thread_running(struct f2fs_sb_info *sbi)
 	return READ_ONCE(sbi->gc_thread.f2fs_gc_task) != NULL;
 }
 
-static inline bool gc_thread_urgent(struct f2fs_sb_info *sbi)
+static inline unsigned int gc_thread_urgent_mode(struct f2fs_sb_info *sbi)
 {
-	return gc_thread_running(sbi) && READ_ONCE(sbi->gc_thread.gc_urgent);
+	return gc_thread_running(sbi) ?
+		READ_ONCE(sbi->gc_thread.gc_urgent) : GC_URGENT_DISABLE;
+}
+
+static inline bool gc_thread_urgent_high(struct f2fs_sb_info *sbi)
+{
+	return gc_thread_urgent_mode(sbi) == GC_URGENT_HIGH;
 }
 
 void init_gc_thread(struct f2fs_sb_info *sbi);

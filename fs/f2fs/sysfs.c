@@ -260,14 +260,22 @@ out:
 	if (!strcmp(a->attr.name, "trim_sections"))
 		return -EINVAL;
 
-	*ui = t;
+	if (!strcmp(a->attr.name, "gc_idle") && t > GC_IDLE_MAX)
+		return -EINVAL;
 
-	if (!strcmp(a->attr.name, "iostat_enable") && *ui == 0)
+	if (!strcmp(a->attr.name, "gc_urgent") && t > GC_URGENT_LOW)
+		return -EINVAL;
+
+	WRITE_ONCE(*ui, t);
+
+	if (!strcmp(a->attr.name, "iostat_enable") && t == 0)
 		f2fs_reset_iostat(sbi);
-	if (!strcmp(a->attr.name, "gc_urgent") && t == 1 && gc_thread_running(sbi)) {
+	if (!strcmp(a->attr.name, "gc_urgent") &&
+	    t != GC_URGENT_DISABLE && gc_thread_running(sbi)) {
 		WRITE_ONCE(sbi->gc_thread.gc_wake, 1);
 		wake_up_interruptible_all(&sbi->gc_thread.gc_wait_queue_head);
-		wake_up_discard_thread(sbi, true);
+		if (t == GC_URGENT_HIGH)
+			wake_up_discard_thread(sbi, true);
 	}
 
 	return count;
