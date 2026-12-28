@@ -151,7 +151,7 @@ struct dma_buf *dmabuf_container_get_buffer(struct dma_buf *dmabuf, int index)
 	if (IS_ERR(bufcon))
 		return ERR_CAST(bufcon);
 
-	if (index >= bufcon->bufcount) {
+	if (index < 0 || index >= bufcon->bufcount) {
 		pr_err("%s: invalid index %d given but has %d buffers\n",
 		       __func__, index, bufcon->bufcount);
 		return ERR_PTR(-EINVAL);
