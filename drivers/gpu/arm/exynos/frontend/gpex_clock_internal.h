@@ -55,9 +55,16 @@ struct _clock_info {
 	u64 prev_time_in_state_time;
 };
 
+/* G3D rail limits from Exynos 9810 board BUCK6 ("vdd_g3d") regulator DT. */
+#define GPU_VOLT_MIN_UV	450000U
+#define GPU_VOLT_MAX_UV	950000U
+#define GPU_VOLT_MAX_OPPS	48
+
 int gpex_clock_sysfs_init(struct _clock_info *_clk_info);
 
 void gpex_clock_account_locked(int next);
 int gpex_clock_init_time_in_state(void);
+int gpex_clock_set_voltage(unsigned int rate, unsigned int volt);
+int gpex_clock_set_voltage_table(const unsigned int *volts, int count);
 
 #endif /* _MALI_EXYNOS_CLOCK_INTERNAL_H_ */

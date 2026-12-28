@@ -416,6 +416,88 @@ GPEX_STATIC ssize_t show_gpu_freq_table(char *buf)
 }
 CREATE_SYSFS_KOBJECT_READ_FUNCTION(show_gpu_freq_table)
 
+GPEX_STATIC ssize_t show_volt(char *buf)
+{
+	ssize_t len = 0;
+	int volt = 0;
+
+	gpex_clock_mutex_lock();
+	gpex_pm_lock();
+	if (gpex_pm_get_status(false)) {
+		int clk = gpex_clock_get_clock_slow();
+		int v = gpex_clock_get_voltage(clk);
+
+		if (v > 0)
+			volt = v;
+	}
+	gpex_pm_unlock();
+	gpex_clock_mutex_unlock();
+
+	len += scnprintf(buf + len, PAGE_SIZE - len, "%d", volt);
+
+	return gpex_utils_sysfs_endbuf(buf, len);
+}
+CREATE_SYSFS_DEVICE_READ_FUNCTION(show_volt)
+CREATE_SYSFS_KOBJECT_READ_FUNCTION(show_volt)
+
+GPEX_STATIC ssize_t show_volt_table(char *buf)
+{
+	ssize_t len = 0;
+	int i, max_idx, min_idx;
+
+	gpex_clock_mutex_lock();
+	max_idx = gpex_clock_get_table_idx(clk_info->gpu_max_clock);
+	min_idx = gpex_clock_get_table_idx(clk_info->gpu_min_clock);
+
+	if (max_idx >= 0 && min_idx >= max_idx && min_idx < clk_info->table_size) {
+		for (i = max_idx; i <= min_idx; i++) {
+			len += scnprintf(buf + len, PAGE_SIZE - len, "%u %u\n",
+					 clk_info->table[i].clock,
+					 clk_info->table[i].voltage);
+		}
+	}
+	gpex_clock_mutex_unlock();
+
+	return len;
+}
+CREATE_SYSFS_DEVICE_READ_FUNCTION(show_volt_table)
+
+GPEX_STATIC ssize_t set_volt_table(const char *buf, size_t count)
+{
+	char input[512];
+	char *p, *tok;
+	unsigned int vals[GPU_VOLT_MAX_OPPS];
+	int tokens = 0;
+	int ret;
+
+	if (!count || count >= sizeof(input) || memchr(buf, '\0', count))
+		return -EINVAL;
+
+	memcpy(input, buf, count);
+	input[count] = '\0';
+	p = strim(input);
+	if (!*p)
+		return -EINVAL;
+
+	while ((tok = strsep(&p, " \t\n\r")) != NULL) {
+		if (!*tok)
+			continue;
+		if (tokens >= GPU_VOLT_MAX_OPPS)
+			return -EINVAL;
+		if (kstrtouint(tok, 10, &vals[tokens]))
+			return -EINVAL;
+		tokens++;
+	}
+
+	if (tokens == 2)
+		ret = gpex_clock_set_voltage(vals[0], vals[1]);
+	else
+		ret = gpex_clock_set_voltage_table(vals, tokens);
+
+	return ret ? ret : count;
+}
+CREATE_SYSFS_DEVICE_WRITE_FUNCTION(set_volt_table)
+
 int gpex_clock_sysfs_init(struct _clock_info *_clk_info)
 {
 	clk_info = _clk_info;
@@ -427,6 +509,8 @@ int gpex_clock_sysfs_init(struct _clock_info *_clk_info)
 	GPEX_UTILS_SYSFS_DEVICE_FILE_ADD(dvfs_min_lock, show_min_lock_dvfs, set_min_lock_dvfs);
 	GPEX_UTILS_SYSFS_DEVICE_FILE_ADD_RO(dvfs_max_lock_status, show_max_lock_status);
 	GPEX_UTILS_SYSFS_DEVICE_FILE_ADD_RO(dvfs_min_lock_status, show_min_lock_status);
+	GPEX_UTILS_SYSFS_DEVICE_FILE_ADD_RO(volt, show_volt);
+	GPEX_UTILS_SYSFS_DEVICE_FILE_ADD(volt_table, show_volt_table, set_volt_table);
 
 	GPEX_UTILS_SYSFS_KOBJECT_FILE_ADD(gpu_max_clock, show_max_lock_dvfs_kobj,
 					  set_max_lock_dvfs);
@@ -436,6 +520,7 @@ int gpex_clock_sysfs_init(struct _clock_info *_clk_info)
 					  set_mm_min_lock_dvfs);
 	GPEX_UTILS_SYSFS_KOBJECT_FILE_ADD_RO(gpu_clock, show_clock);
 	GPEX_UTILS_SYSFS_KOBJECT_FILE_ADD_RO(gpu_freq_table, show_gpu_freq_table);
+	GPEX_UTILS_SYSFS_KOBJECT_FILE_ADD_RO(gpu_volt, show_volt);
 
 	return 0;
 }

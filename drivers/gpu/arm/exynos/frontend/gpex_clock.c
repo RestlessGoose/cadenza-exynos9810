@@ -509,12 +509,119 @@ void gpex_clock_mutex_unlock(void)
 	mutex_unlock(&clk_info.clock_lock);
 }
 
+static void gpex_clock_refresh_voltage_locked(int rate)
+{
+	int cur;
+
+	lockdep_assert_held(&clk_info.clock_lock);
+
+	if (!gpex_pm_get_power_status() ||
+	    gpex_ifpo_get_status() == IFPO_POWER_DOWN)
+		return;
+
+	gpex_pm_lock();
+	if (gpex_pm_get_status(false)) {
+		cur = gpexbe_clock_get_rate();
+		if (cur == rate)
+			gpexbe_clock_set_rate(rate);
+	}
+	gpex_pm_unlock();
+}
+
+static int gpex_clock_patch_opp_locked(int idx, unsigned int volt)
+{
+	int applied;
+
+	lockdep_assert_held(&clk_info.clock_lock);
+
+	applied = gpexbe_clock_set_opp_voltage(clk_info.table[idx].clock, volt);
+	if (applied < 0)
+		return applied;
+
+	WRITE_ONCE(clk_info.table[idx].voltage, (unsigned int)applied);
+	return 0;
+}
+
+int gpex_clock_set_voltage(unsigned int rate, unsigned int volt)
+{
+	int max_idx, min_idx, idx, ret;
+
+	if (volt < GPU_VOLT_MIN_UV || volt > GPU_VOLT_MAX_UV)
+		return -ERANGE;
+
+	mutex_lock(&clk_info.clock_lock);
+	max_idx = gpex_clock_get_table_idx(clk_info.gpu_max_clock);
+	min_idx = gpex_clock_get_table_idx(clk_info.gpu_min_clock);
+	idx = gpex_clock_get_table_idx((int)rate);
+
+	if (max_idx < 0 || min_idx < max_idx ||
+	    idx < max_idx || idx > min_idx) {
+		ret = -EINVAL;
+		goto out_unlock;
+	}
+
+	ret = gpex_clock_patch_opp_locked(idx, volt);
+	if (!ret)
+		gpex_clock_refresh_voltage_locked(clk_info.table[idx].clock);
+
+out_unlock:
+	mutex_unlock(&clk_info.clock_lock);
+	return ret;
+}
+
+int gpex_clock_set_voltage_table(const unsigned int *volts, int count)
+{
+	int max_idx, min_idx, opp_count, i, ret = 0;
+	bool cur_modified = false;
+	int cur_rate;
+
+	if (!volts || count <= 0 || count > GPU_VOLT_MAX_OPPS)
+		return -EINVAL;
+
+	for (i = 0; i < count; i++) {
+		if (volts[i] < GPU_VOLT_MIN_UV || volts[i] > GPU_VOLT_MAX_UV)
+			return -ERANGE;
+	}
+
+	mutex_lock(&clk_info.clock_lock);
+	max_idx = gpex_clock_get_table_idx(clk_info.gpu_max_clock);
+	min_idx = gpex_clock_get_table_idx(clk_info.gpu_min_clock);
+	if (max_idx < 0 || min_idx < max_idx) {
+		ret = -EINVAL;
+		goto out_unlock;
+	}
+
+	opp_count = min_idx - max_idx + 1;
+	if (count != opp_count) {
+		ret = -EINVAL;
+		goto out_unlock;
+	}
+
+	cur_rate = READ_ONCE(clk_info.cur_clock);
+	for (i = 0; i < opp_count; i++) {
+		int idx = max_idx + i;
+
+		ret = gpex_clock_patch_opp_locked(idx, volts[i]);
+		if (ret)
+			break;
+		if ((int)clk_info.table[idx].clock == cur_rate)
+			cur_modified = true;
+	}
+
+	if (!ret && cur_modified)
+		gpex_clock_refresh_voltage_locked(cur_rate);
+
+out_unlock:
+	mutex_unlock(&clk_info.clock_lock);
+	return ret;
+}
+
 int gpex_clock_get_voltage(int clk)
 {
 	int idx = gpex_clock_get_table_idx(clk);
 
 	if (idx >= 0 && idx < clk_info.table_size)
-		return clk_info.table[idx].voltage;
+		return READ_ONCE(clk_info.table[idx].voltage);
 	else {
 		/* TODO: print error msg */
 		return -EINVAL;
