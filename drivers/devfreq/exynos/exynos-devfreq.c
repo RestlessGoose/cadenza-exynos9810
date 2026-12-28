@@ -565,12 +565,15 @@ static ssize_t show_delay_time(struct device *dev, struct device_attribute *attr
 
 	mutex_lock(&data->devfreq->lock);
 	for (i = 0; i < data->simple_interactive_data.ndelay_time; i++) {
-		count += snprintf(buf + count, PAGE_SIZE, "%d%s",
+		if (count >= PAGE_SIZE - 1)
+			break;
+		count += scnprintf(buf + count, PAGE_SIZE - count, "%d%s",
 				data->simple_interactive_data.delay_time[i],
 				(i == data->simple_interactive_data.ndelay_time - 1) ?
 				"" : (i % 2) ? ":" : " ");
 	}
-	count += snprintf(buf + count, PAGE_SIZE, "\n");
+	if (count < PAGE_SIZE - 1)
+		count += scnprintf(buf + count, PAGE_SIZE - count, "\n");
 	mutex_unlock(&data->devfreq->lock);
 	return count;
 }
