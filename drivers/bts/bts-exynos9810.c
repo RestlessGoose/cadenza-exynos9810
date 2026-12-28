@@ -1722,11 +1722,14 @@ struct bts_mif_point {
  * otherwise reduce the vote as traffic rises. These are curve coordinates,
  * not a replacement OPP table. DEVFREQ and DM still qualify the request.
  */
+#define BTS_ADAPTIVE_LOW_UTIL	35
+#define BTS_ADAPTIVE_HIGH_UTIL	55
+
 static const struct bts_mif_point mif_curve[] = {
-	MIF_POINT(546000, 40),
-	MIF_POINT(845000, 45),
-	MIF_POINT(1352000, 55),
-	MIF_POINT(1794000, MIF_UTIL),
+	MIF_POINT(546000, BTS_ADAPTIVE_LOW_UTIL),
+	MIF_POINT(845000, 40),
+	MIF_POINT(1352000, 48),
+	MIF_POINT(1794000, BTS_ADAPTIVE_HIGH_UTIL),
 };
 
 static unsigned int bts_mif_khz(u64 bw, bool adaptive, unsigned int fixed,
@@ -1735,7 +1738,7 @@ static unsigned int bts_mif_khz(u64 bw, bool adaptive, unsigned int fixed,
 	unsigned int i;
 
 	if (adaptive && bw <= mif_curve[0].bw) {
-		fixed = 40;
+		fixed = BTS_ADAPTIVE_LOW_UTIL;
 	} else if (adaptive) {
 		for (i = 1; i < ARRAY_SIZE(mif_curve); i++) {
 			const struct bts_mif_point *lo = &mif_curve[i - 1];
@@ -1754,7 +1757,7 @@ static unsigned int bts_mif_khz(u64 bw, bool adaptive, unsigned int fixed,
 						     numerator * BUS_WIDTH);
 			return div_u64(numerator, span);
 		}
-		fixed = MIF_UTIL;
+		fixed = BTS_ADAPTIVE_HIGH_UTIL;
 	}
 
 	if (util_bp)
