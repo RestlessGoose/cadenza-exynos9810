@@ -106,7 +106,7 @@ static void kbase_mem_pool_add_locked(struct kbase_mem_pool *pool,
 	lockdep_assert_held(&pool->pool_lock);
 
 	list_add(&p->lru, &pool->page_list);
-	pool->cur_size++;
+	WRITE_ONCE(pool->cur_size, pool->cur_size + 1);
 
 	pool_dbg(pool, "added page\n");
 }
@@ -124,7 +124,7 @@ static void kbase_mem_pool_add_list_locked(struct kbase_mem_pool *pool,
 	lockdep_assert_held(&pool->pool_lock);
 
 	list_splice(page_list, &pool->page_list);
-	pool->cur_size += nr_pages;
+	WRITE_ONCE(pool->cur_size, pool->cur_size + nr_pages);
 
 	pool_dbg(pool, "added %zu pages\n", nr_pages);
 }
@@ -148,7 +148,7 @@ static struct page *kbase_mem_pool_remove_locked(struct kbase_mem_pool *pool)
 
 	p = list_first_entry(&pool->page_list, struct page, lru);
 	list_del_init(&p->lru);
-	pool->cur_size--;
+	WRITE_ONCE(pool->cur_size, pool->cur_size - 1);
 
 	pool_dbg(pool, "removed page\n");
 
@@ -294,8 +294,13 @@ int kbase_mem_pool_grow(struct kbase_mem_pool *pool,
 			return -ENOMEM;
 		}
 		kbase_mem_pool_unlock(pool);
-                if (unlikely(!can_alloc_page(pool, page_owner, alloc_from_kthread)))
-                        return -ENOMEM;
+		if (unlikely(!can_alloc_page(pool, page_owner, alloc_from_kthread))) {
+			kbase_mem_pool_lock(pool);
+			pool->dont_reclaim = false;
+			kbase_mem_pool_unlock(pool);
+
+			return -ENOMEM;
+		}
 
 		p = kbase_mem_alloc_page(pool);
 		if (!p) {
@@ -366,6 +371,9 @@ static unsigned long kbase_mem_pool_reclaim_count_objects(struct shrinker *s,
 
 	pool = container_of(s, struct kbase_mem_pool, reclaim);
 
+	if (!kbase_mem_pool_size(pool))
+		return 0;
+
 	kbase_mem_pool_lock(pool);
 	if (pool->dont_reclaim && !pool->dying) {
 		kbase_mem_pool_unlock(pool);
@@ -388,7 +396,7 @@ static unsigned long kbase_mem_pool_reclaim_scan_objects(struct shrinker *s,
 	kbase_mem_pool_lock(pool);
 	if (pool->dont_reclaim && !pool->dying) {
 		kbase_mem_pool_unlock(pool);
-		return 0;
+		return SHRINK_STOP;
 	}
 
 	pool_dbg(pool, "reclaim scan %ld:\n", sc->nr_to_scan);
@@ -414,7 +422,7 @@ int kbase_mem_pool_init(struct kbase_mem_pool *pool,
 		return -EINVAL;
 	}
 
-	pool->cur_size = 0;
+	WRITE_ONCE(pool->cur_size, 0);
 	pool->max_size = kbase_mem_pool_config_get_max_size(config);
 	pool->order = order;
 	pool->group_id = group_id;
