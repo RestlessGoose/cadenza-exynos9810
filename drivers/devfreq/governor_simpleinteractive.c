@@ -217,7 +217,7 @@ static int devfreq_simple_interactive_func(struct devfreq *df,
 	data->prev_freq = previous;
 
 	if (!data->suspend_depth && data->use_delay_time && data->ndelay_time > 0 &&
-	    pm_qos_max > previous && *freq < previous) {
+	    pm_qos_max >= previous && *freq < previous) {
 		for (i = 0; i < data->ndelay_time - 1 &&
 		     *freq >= data->delay_time[i + 1]; i += 2)
 			;
