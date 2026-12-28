@@ -728,7 +728,11 @@ unsigned long kbase_mem_evictable_reclaim_scan_objects(struct shrinker *s,
 
 	kctx = container_of(s, struct kbase_context, reclaim);
 
-	mutex_lock(&kctx->jit_evict_lock);
+	if (!(sc->gfp_mask & __GFP_FS))
+		return SHRINK_STOP;
+
+	if (!mutex_trylock(&kctx->jit_evict_lock))
+		return SHRINK_STOP;
 
 	list_for_each_entry_safe(alloc, tmp, &kctx->evict_list, evict_node) {
 		int err;
@@ -741,7 +745,7 @@ unsigned long kbase_mem_evictable_reclaim_scan_objects(struct shrinker *s,
 			 * to stop trying to shrink our slab even though we
 			 * have pages in it.
 			 */
-			freed = -1;
+			freed = SHRINK_STOP;
 			goto out_unlock;
 		}
 
