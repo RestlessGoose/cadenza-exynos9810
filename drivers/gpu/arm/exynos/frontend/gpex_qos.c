@@ -22,6 +22,7 @@
 #include <linux/version.h>
 #include <linux/device.h>
 #include <linux/spinlock.h>
+#include <linux/mutex.h>
 #include <linux/slab.h>
 
 #include <gpexbe_devicetree.h>
@@ -48,6 +49,11 @@ struct _qos_info {
 	unsigned int is_set_bts; // Check the pair of bts scenario.
 	bool gpu_bts_support;
 	spinlock_t bts_spinlock;
+	struct mutex qos_lock;
+	bool mif_min_valid;
+	int mif_min_val;
+	bool little_min_valid;
+	int little_min_val;
 
 	int cpu_cluster_count; // is this worth keeping after init?
 
@@ -94,13 +100,38 @@ static int gpex_qos_get_table_idx(int clock)
 
 int gpex_qos_set(gpex_qos_flag flags, int val)
 {
+	mutex_lock(&qos_info.qos_lock);
 	if (!qos_info.is_pm_qos_init) {
+		mutex_unlock(&qos_info.qos_lock);
 		GPU_LOG(MALI_EXYNOS_ERROR, "%s: PM QOS ERROR : pm_qos not initialized\n", __func__);
 		return -ENOENT;
 	}
 
+	if (flags == (QOS_MIF | QOS_MIN) &&
+	    qos_info.mif_min_valid && qos_info.mif_min_val == val) {
+		mutex_unlock(&qos_info.qos_lock);
+		return 0;
+	}
+
+	if (flags == (QOS_LITTLE | QOS_MIN) &&
+	    qos_info.little_min_valid && qos_info.little_min_val == val) {
+		mutex_unlock(&qos_info.qos_lock);
+		return 0;
+	}
+
 	trace_gpex_qos(flags, val, 0);
 	gpexbe_qos_request_update((mali_pmqos_flags)flags, val);
+
+	if ((flags & (QOS_MIF | QOS_MIN)) == (QOS_MIF | QOS_MIN)) {
+		qos_info.mif_min_val = val;
+		qos_info.mif_min_valid = true;
+	}
+	if ((flags & (QOS_LITTLE | QOS_MIN)) == (QOS_LITTLE | QOS_MIN)) {
+		qos_info.little_min_val = val;
+		qos_info.little_min_valid = true;
+	}
+
+	mutex_unlock(&qos_info.qos_lock);
 
 	/* TODO: record PMQOS state somewhere */
 
@@ -109,12 +140,38 @@ int gpex_qos_set(gpex_qos_flag flags, int val)
 
 int gpex_qos_unset(gpex_qos_flag flags)
 {
+	gpex_qos_flag pass = flags;
+
+	mutex_lock(&qos_info.qos_lock);
 	if (!qos_info.is_pm_qos_init) {
+		mutex_unlock(&qos_info.qos_lock);
 		GPU_LOG(MALI_EXYNOS_ERROR, "%s: PM QOS ERROR : pm_qos not initialized\n", __func__);
 		return -ENOENT;
 	}
-	trace_gpex_qos(flags, 0, 1);
-	gpexbe_qos_request_unset((mali_pmqos_flags)flags);
+
+	if ((flags & (QOS_MIF | QOS_MIN)) == (QOS_MIF | QOS_MIN) &&
+	    qos_info.mif_min_valid && qos_info.mif_min_val == 0)
+		pass &= ~QOS_MIF;
+
+	if ((flags & (QOS_LITTLE | QOS_MIN)) == (QOS_LITTLE | QOS_MIN) &&
+	    qos_info.little_min_valid && qos_info.little_min_val == 0)
+		pass &= ~QOS_LITTLE;
+
+	if (pass & (QOS_MIF | QOS_LITTLE | QOS_MIDDLE | QOS_BIG)) {
+		trace_gpex_qos(pass, 0, 1);
+		gpexbe_qos_request_unset((mali_pmqos_flags)pass);
+
+		if ((pass & (QOS_MIF | QOS_MIN)) == (QOS_MIF | QOS_MIN)) {
+			qos_info.mif_min_val = 0;
+			qos_info.mif_min_valid = true;
+		}
+		if ((pass & (QOS_LITTLE | QOS_MIN)) == (QOS_LITTLE | QOS_MIN)) {
+			qos_info.little_min_val = 0;
+			qos_info.little_min_valid = true;
+		}
+	}
+
+	mutex_unlock(&qos_info.qos_lock);
 
 	/* TODO: record PMQOS state somewhere */
 
@@ -129,6 +186,9 @@ int gpex_qos_init(void)
 	/* TODO: check dependent backends are initializaed */
 
 	spin_lock_init(&qos_info.bts_spinlock);
+	mutex_init(&qos_info.qos_lock);
+	qos_info.mif_min_valid = false;
+	qos_info.little_min_valid = false;
 
 	qos_info.gpu_bts_support = (bool)gpexbe_devicetree_get_int(gpu_bts_support);
 	qos_info.mo_min_clock = gpexbe_devicetree_get_int(gpu_mo_min_clock);
@@ -191,11 +251,17 @@ int gpex_qos_init(void)
 
 void gpex_qos_term(void)
 {
+	mutex_lock(&qos_info.qos_lock);
+	qos_info.is_pm_qos_init = false;
+	qos_info.mif_min_valid = false;
+	qos_info.little_min_valid = false;
 	gpexbe_qos_request_remove(PMQOS_MIF | PMQOS_LITTLE | PMQOS_MIDDLE | PMQOS_BIG | PMQOS_MIN |
 				  PMQOS_MAX);
 	kfree(qos_table);
 	kfree(clqos_table);
-	qos_info.is_pm_qos_init = false;
+	qos_table = NULL;
+	clqos_table = NULL;
+	mutex_unlock(&qos_info.qos_lock);
 }
 
 int gpex_qos_set_bts_mo(int clock)

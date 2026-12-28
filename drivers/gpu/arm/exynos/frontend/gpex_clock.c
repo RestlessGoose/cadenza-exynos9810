@@ -341,6 +341,8 @@ static int gpex_clock_apply_locked(int requested)
 		gpex_pm_lock();
 		if (!gpex_pm_get_status(false)) {
 			gpex_pm_unlock();
+			if (raised)
+				gpex_qos_set_from_clock(0);
 			gpex_clock_idle_locked();
 			return -EHOSTDOWN;
 		}
@@ -358,6 +360,8 @@ static int gpex_clock_apply_locked(int requested)
 
 	/* Report and account the observed row even on a failed IPC. */
 	if (gpex_clock_get_table_idx(actual) < 0) {
+		if (raised)
+			gpex_qos_set_from_clock(0);
 		gpex_clock_idle_locked();
 	} else {
 		if (!raised || actual != target)
