@@ -162,12 +162,12 @@ void cgroup_bpf_offline(struct cgroup *cgrp)
 		struct bpf_prog_list *pl, *tmp;
 
 		list_for_each_entry_safe(pl, tmp, progs, node) {
-			if (!pl->link)
+			struct bpf_cgroup_link *link = pl->link;
+
+			if (!link)
 				continue;
-			list_del(&pl->node);
-			bpf_cgroup_link_auto_detach(pl->link);
-			kfree(pl);
-			static_branch_dec(&cgroup_bpf_enabled_key);
+			WARN_ON(__cgroup_bpf_detach(cgrp, NULL, link, type));
+			bpf_cgroup_link_auto_detach(link);
 		}
 	}
 }
@@ -668,9 +668,6 @@ static void bpf_cgroup_link_release(struct bpf_link *link)
 {
 	struct bpf_cgroup_link *cg_link =
 		container_of(link, struct bpf_cgroup_link, link);
-
-	if (!cg_link->cgroup)
-		return;
 
 	WARN_ON(cgroup_bpf_link_detach(cg_link));
 }
