@@ -205,7 +205,7 @@ static int ion_rbin_heap_allocate(struct ion_heap *heap,
 	int i = 0;
 	unsigned long size, size_remaining;
 	unsigned int pagesize;
-	unsigned long nr_total;
+	unsigned long nr_total, nr_pages;
 	long nr_alloc;
 
 	/* actually does not support align like system heap or carveout heap */
@@ -219,14 +219,20 @@ static int ion_rbin_heap_allocate(struct ion_heap *heap,
 	}
 
 	size_remaining = size = PAGE_ALIGN(size_org);
-	nr_total = rbin_heap->count << PAGE_SHIFT;
-
-	nr_alloc = atomic_read(&rbin_allocated_pages) << PAGE_SHIFT;
-	if (size > (nr_total - nr_alloc))
+	if (!size)
 		return -ENOMEM;
-	nr_alloc = atomic_add_return(size >> PAGE_SHIFT, &rbin_allocated_pages);
-	if (nr_alloc > nr_total) {
-		atomic_sub(size >> PAGE_SHIFT, &rbin_allocated_pages);
+
+	nr_total = rbin_heap->count;
+	nr_pages = size >> PAGE_SHIFT;
+	if (nr_pages > nr_total || nr_pages > INT_MAX)
+		return -ENOMEM;
+
+	nr_alloc = atomic_read(&rbin_allocated_pages);
+	if (nr_alloc < 0 || (unsigned long)nr_alloc > nr_total - nr_pages)
+		return -ENOMEM;
+	nr_alloc = atomic_add_return(nr_pages, &rbin_allocated_pages);
+	if ((unsigned long)nr_alloc > nr_total) {
+		atomic_sub(nr_pages, &rbin_allocated_pages);
 		return -ENOMEM;
 	}
 
