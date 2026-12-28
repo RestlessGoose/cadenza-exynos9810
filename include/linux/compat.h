@@ -395,6 +395,9 @@ int get_compat_sigevent(struct sigevent *event,
 		const struct compat_sigevent __user *u_event);
 long compat_sys_rt_tgsigqueueinfo(compat_pid_t tgid, compat_pid_t pid, int sig,
 				  struct compat_siginfo __user *uinfo);
+asmlinkage long compat_sys_pidfd_send_signal(int pidfd, int sig,
+					     struct compat_siginfo __user *info,
+					     unsigned int flags);
 #ifdef CONFIG_COMPAT_OLD_SIGACTION
 asmlinkage long compat_sys_sigaction(int sig,
                                    const struct compat_old_sigaction __user *act,

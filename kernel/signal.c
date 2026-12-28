@@ -3200,6 +3200,77 @@ COMPAT_SYSCALL_DEFINE4(rt_tgsigqueueinfo,
 }
 #endif
 
+static int __pidfd_send_signal(int pidfd, int sig, siginfo_t *kinfo,
+			       bool has_info, unsigned int flags)
+{
+	unsigned int f_flags;
+	struct pid *pid;
+	int ret;
+
+	if (flags)
+		return -EINVAL;
+
+	if (!valid_signal(sig))
+		return -EINVAL;
+
+	pid = pidfd_get_pid(pidfd, &f_flags);
+	if (IS_ERR(pid))
+		return PTR_ERR(pid);
+
+	if (has_info) {
+		if ((kinfo->si_code >= 0 || kinfo->si_code == SI_TKILL) &&
+		    task_tgid(current) != pid) {
+			ret = -EPERM;
+			goto out_put;
+		}
+		kinfo->si_signo = sig;
+	} else {
+		memset(kinfo, 0, sizeof(*kinfo));
+		kinfo->si_signo = sig;
+		kinfo->si_errno = 0;
+		kinfo->si_code = SI_USER;
+		kinfo->si_pid = task_tgid_vnr(current);
+		kinfo->si_uid = from_kuid_munged(current_user_ns(),
+						 current_uid());
+	}
+
+	ret = kill_pid_info(sig, kinfo, pid);
+out_put:
+	put_pid(pid);
+	return ret;
+}
+
+SYSCALL_DEFINE4(pidfd_send_signal, int, pidfd, int, sig,
+		siginfo_t __user *, info, unsigned int, flags)
+{
+	siginfo_t kinfo;
+
+	if (flags)
+		return -EINVAL;
+
+	if (info && copy_from_user(&kinfo, info, sizeof(kinfo)))
+		return -EFAULT;
+
+	return __pidfd_send_signal(pidfd, sig, &kinfo, info != NULL, flags);
+}
+
+#ifdef CONFIG_COMPAT
+COMPAT_SYSCALL_DEFINE4(pidfd_send_signal, int, pidfd, int, sig,
+		       struct compat_siginfo __user *, info,
+		       unsigned int, flags)
+{
+	siginfo_t kinfo = {};
+
+	if (flags)
+		return -EINVAL;
+
+	if (info && copy_siginfo_from_user32(&kinfo, info))
+		return -EFAULT;
+
+	return __pidfd_send_signal(pidfd, sig, &kinfo, info != NULL, flags);
+}
+#endif
+
 /*
  * For kthreads only, must not be used if cloned with CLONE_SIGHAND
  */
