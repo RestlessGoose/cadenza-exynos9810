@@ -60,6 +60,14 @@ int gpexbe_clock_get_rate_asv_table(struct freq_volt *fv_array, int level_num)
 	return ret;
 }
 
+int gpexbe_clock_set_opp_voltage(unsigned int rate, unsigned int volt)
+{
+	if (!cal_id)
+		return -ENODEV;
+
+	return fvmap_patch(cal_id, rate, volt);
+}
+
 int gpexbe_clock_get_boot_freq(void)
 {
 	return pm_info.boot_clock;
