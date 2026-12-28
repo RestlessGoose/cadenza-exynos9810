@@ -547,7 +547,7 @@ ENTRY_SET_CACHE_T *get_dentry_set_in_dir(struct super_block *sb,
 	ENTRY_SET_CACHE_T *es = NULL;
 	DENTRY_T *ep, *pos;
 	u8 *buf;
-	u8 num_entries;
+	u32 num_entries;
 	s32 mode = ES_MODE_STARTED;
 
 	/* FIXME : is available in error case? */
@@ -587,14 +587,21 @@ ENTRY_SET_CACHE_T *get_dentry_set_in_dir(struct super_block *sb,
 		&& (entry_type != TYPE_DIR))
 		goto err_out;
 
-	if (type == ES_ALL_ENTRIES)
-		num_entries = ((FILE_DENTRY_T *)ep)->num_ext+1;
-	else
-		num_entries = type;
+	if (type == ES_ALL_ENTRIES) {
+		u8 num_ext = ((FILE_DENTRY_T *)ep)->num_ext;
 
-	MMSG("trying to malloc %lx bytes for %d entries\n",
+		if (num_ext < 2)
+			goto err_out;
+		num_entries = (u32)num_ext + 1;
+	} else if (type < ES_2_ENTRIES) {
+		goto err_out;
+	} else {
+		num_entries = type;
+	}
+
+	MMSG("trying to malloc %lx bytes for %u entries\n",
 		(unsigned long)(offsetof(ENTRY_SET_CACHE_T, __buf) + (num_entries)  * sizeof(DENTRY_T)), num_entries);
-	es = kmalloc((offsetof(ENTRY_SET_CACHE_T, __buf) + (num_entries)  * sizeof(DENTRY_T)), GFP_KERNEL);
+	es = kmalloc((offsetof(ENTRY_SET_CACHE_T, __buf) + (num_entries)  * sizeof(DENTRY_T)), GFP_NOFS);
 	if (!es) {
 		EMSG("%s: failed to alloc entryset\n", __func__);
 		goto err_out;
