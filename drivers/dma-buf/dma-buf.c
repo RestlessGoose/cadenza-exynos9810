@@ -206,6 +206,10 @@ static int dma_buf_mmap_internal(struct file *file, struct vm_area_struct *vma)
 
 	dmabuf = file->private_data;
 
+	/* check for offset overflow */
+	if (vma->vm_pgoff + vma_pages(vma) < vma->vm_pgoff)
+		return -EOVERFLOW;
+
 	/* check for overflowing the buffer's size */
 	if (vma->vm_pgoff + vma_pages(vma) >
 	    dmabuf->size >> PAGE_SHIFT)
