@@ -600,8 +600,12 @@ static void argos_drain(struct argos *cnode)
 	cnode->applying = true;
 	while (cnode->reset || cnode->pending) {
 		if (cnode->reset) {
+			bool notify = cnode->prev_level >= 0;
+
 			cnode->reset = false;
 			mutex_unlock(&cnode->level_mutex);
+			if (notify)
+				blocking_notifier_call_chain(&cnode->argos_notifier, 0, NULL);
 			argos_reset_level(cnode);
 			mutex_lock(&cnode->level_mutex);
 			continue;
@@ -665,7 +669,26 @@ static int argos_pm_qos_notify(struct notifier_block *nfb,
 		container_of(nfb, struct argos_platform_data, pm_qos_nfb);
 	struct argos *cnode;
 	unsigned long live;
-	int type = (speedtype & TYPE_MASK_BIT) - 1;
+	int i, type;
+
+	if (speedtype == 0) {
+		if (pm_qos_request(PM_QOS_NETWORK_THROUGHPUT) != 0)
+			return NOTIFY_OK;
+		for (i = 0; i < pdata->ndevice; i++) {
+			cnode = &pdata->devices[i];
+			mutex_lock(&cnode->level_mutex);
+			if (cnode->prev_level >= 0 || cnode->pending) {
+				cnode->pending = false;
+				cnode->reset = true;
+				argos_drain(cnode);
+			} else {
+				mutex_unlock(&cnode->level_mutex);
+			}
+		}
+		return NOTIFY_OK;
+	}
+
+	type = (speedtype & TYPE_MASK_BIT) - 1;
 
 	if (type < 0 || type >= pdata->ndevice)
 		return NOTIFY_BAD;
@@ -685,6 +708,12 @@ static int argos_pm_qos_notify(struct notifier_block *nfb,
 	 * overtake us. Only the same packed type can supersede this event.
 	 */
 	live = pm_qos_request(PM_QOS_NETWORK_THROUGHPUT);
+	if (live == 0) {
+		cnode->pending = false;
+		cnode->reset = true;
+		argos_drain(cnode);
+		return NOTIFY_OK;
+	}
 	if ((live & TYPE_MASK_BIT) == type + 1)
 		speedtype = live;
 	cnode->pending_speed = speedtype >> TYPE_SHIFT;
