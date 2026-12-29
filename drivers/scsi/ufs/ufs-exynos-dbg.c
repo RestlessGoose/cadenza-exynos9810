@@ -991,8 +991,8 @@ static void exynos_ufs_get_attr(struct ufs_hba *hba,
 		ufshcd_writel(hba, UIC_COMMAND_COMPL, REG_INTERRUPT_STATUS);
 
 		/* Fetch result and value */
-		cfg->res = ufshcd_readl(hba, REG_UIC_COMMAND_ARG_2 &
-				MASK_UIC_COMMAND_RESULT);
+		cfg->res = ufshcd_readl(hba, REG_UIC_COMMAND_ARG_2) &
+				MASK_UIC_COMMAND_RESULT;
 		cfg->val = ufshcd_readl(hba, REG_UIC_COMMAND_ARG_3);
 
 		/* Next attribute */
@@ -1102,6 +1102,9 @@ void exynos_ufs_dump_uic_info(struct ufs_hba *hba)
 
 void exynos_ufs_show_uic_info(struct ufs_hba *hba)
 {
+	if (!ufs_show_sfr[0].name && !ufs_show_attr[0].offset)
+		return;
+
 	exynos_ufs_get_sfr(hba, ufs_show_sfr);
 	exynos_ufs_get_attr(hba, ufs_show_attr);
 
@@ -1142,7 +1145,6 @@ int exynos_ufs_init_dbg(struct ufs_hba *hba)
 }
 
 static	struct ufs_cmd_info   ufs_cmd_queue;
-static	struct ufs_cmd_logging_category ufs_cmd_log;
 
 static void exynos_ufs_putItem_start(struct ufs_cmd_info *cmdQueue, struct ufs_cmd_logging_category *cmdData)
 {
@@ -1153,6 +1155,7 @@ static void exynos_ufs_putItem_start(struct ufs_cmd_info *cmdQueue, struct ufs_c
 	cmdQueue->data[cmdQueue->last].sct = cmdData->sct;
 	cmdQueue->data[cmdQueue->last].retries = cmdData->retries;
 	cmdQueue->data[cmdQueue->last].start_time = cmdData->start_time;
+	cmdQueue->data[cmdQueue->last].end_time = 0;
 	cmdQueue->data[cmdQueue->last].outstanding_reqs = cmdData->outstanding_reqs;
 	cmdQueue->last = (cmdQueue->last + 1) % MAX_CMD_LOGS;
 }
@@ -1162,32 +1165,42 @@ static void exynos_ufs_putItem_start(struct ufs_cmd_info *cmdQueue, struct ufs_c
 void exynos_ufs_cmd_log_start(struct ufs_hba *hba, struct scsi_cmnd *cmd)
 {
 	int cpu = raw_smp_processor_id();
+	struct ufs_cmd_logging_category log = { 0 };
+	int tag;
 
-	unsigned long lba = (cmd->cmnd[2] << 24) |
-					(cmd->cmnd[3] << 16) |
-					(cmd->cmnd[4] << 8) |
-					(cmd->cmnd[5] << 0);
-	unsigned int sct = (cmd->cmnd[7] << 8) |
-					(cmd->cmnd[8] << 0);
+	if (!cmd || !cmd->request || !cmd->cmd_len)
+		return;
 
-	ufs_cmd_log.start_time = cpu_clock(cpu);
-	ufs_cmd_log.cmd_opcode = cmd->cmnd[0];
-	ufs_cmd_log.tag = cmd->request->tag;
-	ufs_cmd_log.outstanding_reqs = hba->outstanding_reqs;
+	tag = cmd->request->tag;
+	if (tag < 0 || tag >= MAX_CMD_TAGS)
+		return;
 
-	if(cmd->cmnd[0] != UNMAP)
-		ufs_cmd_log.lba = lba;
+	log.start_time = cpu_clock(cpu);
+	log.cmd_opcode = cmd->cmnd[0];
+	log.tag = tag;
+	log.outstanding_reqs = hba->outstanding_reqs;
 
-	ufs_cmd_log.sct = sct;
-	ufs_cmd_log.retries = cmd->retries;
+	if (cmd->cmd_len >= 6 && cmd->cmnd[0] != UNMAP)
+		log.lba = ((unsigned long)cmd->cmnd[2] << 24) |
+			  ((unsigned long)cmd->cmnd[3] << 16) |
+			  ((unsigned long)cmd->cmnd[4] << 8) |
+			  ((unsigned long)cmd->cmnd[5] << 0);
 
-	exynos_ufs_putItem_start(&ufs_cmd_queue, &ufs_cmd_log);
+	if (cmd->cmd_len >= 9)
+		log.sct = (cmd->cmnd[7] << 8) | (cmd->cmnd[8] << 0);
+
+	log.retries = cmd->retries;
+
+	exynos_ufs_putItem_start(&ufs_cmd_queue, &log);
 }
 
 
 void exynos_ufs_cmd_log_end(struct ufs_hba *hba, int tag)
 {
 	int cpu = raw_smp_processor_id();
+
+	if (tag < 0 || tag >= MAX_CMD_TAGS || !ufs_cmd_queue.addr_per_tag[tag])
+		return;
 
 	ufs_cmd_queue.addr_per_tag[tag]->end_time = cpu_clock(cpu);
 }

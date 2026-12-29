@@ -633,6 +633,7 @@ static inline u32 phy_pma_readl(struct exynos_ufs *ufs, u32 reg)
 
 /* Structure for ufs cmd logging */
 #define MAX_CMD_LOGS    128
+#define MAX_CMD_TAGS    32
 
 struct ufs_cmd_logging_category {
 	unsigned char cmd_opcode;
@@ -649,7 +650,7 @@ struct ufs_cmd_logging_category {
 struct ufs_cmd_info {
 	int 	first;
 	int 	last;
-	struct ufs_cmd_logging_category *addr_per_tag[16];
+	struct ufs_cmd_logging_category *addr_per_tag[MAX_CMD_TAGS];
 	struct ufs_cmd_logging_category  data[MAX_CMD_LOGS];
 
 };
