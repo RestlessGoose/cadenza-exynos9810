@@ -6847,6 +6847,8 @@
 		use-fine-tuning;
 		card-init-hwacg-ctrl;
 		skip-init-mmc-scan;
+		no-sdio;
+		no-mmc;
 		fifo-depth = <0x40>;
 		qos-dvfs-level = <0x52080>;
 		desc-size = <0x4>;

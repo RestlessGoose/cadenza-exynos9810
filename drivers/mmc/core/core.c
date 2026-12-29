@@ -2883,6 +2883,8 @@ void mmc_rescan(struct work_struct *work)
 {
 	struct mmc_host *host =
 		container_of(work, struct mmc_host, detect.work);
+	bool had_card;
+	bool hold_wakelock = true;
 	int i;
 
 	if (host->rescan_disable)
@@ -2901,6 +2903,7 @@ void mmc_rescan(struct work_struct *work)
 	}
 
 	mmc_bus_get(host);
+	had_card = host->bus_ops != NULL;
 
 	/*
 	 * if there is a _removable_ card registered, check whether it is
@@ -2935,6 +2938,8 @@ void mmc_rescan(struct work_struct *work)
 			host->ops->get_cd(host) == 0) {
 		mmc_power_off(host);
 		mmc_release_host(host);
+		if (!had_card)
+			hold_wakelock = false;
 		goto out;
 	}
 
@@ -2948,7 +2953,7 @@ void mmc_rescan(struct work_struct *work)
 
  out:
 	host->pm_progress = 0;
-	if (!host->rescan_disable)
+	if (hold_wakelock && !host->rescan_disable)
 		wake_lock_timeout(&host->detect_wake_lock, HZ / 2);
 	if (host->caps & MMC_CAP_NEEDS_POLL)
 		mmc_schedule_delayed_work(&host->detect, HZ);
@@ -3153,6 +3158,10 @@ static int mmc_pm_notify(struct notifier_block *notify_block,
 		/* SD sync mode will be enabled during pm_progress is set */
 		if (host->card && mmc_card_sd(host->card))
 			host->pm_progress = 1;
+		if (!host->card && !host->bus_ops &&
+		    !(host->caps & MMC_CAP_NEEDS_POLL) &&
+		    host->ops->get_cd && host->ops->get_cd(host) == 0)
+			break;
 		_mmc_detect_change(host, 0, false);
 
 	}
