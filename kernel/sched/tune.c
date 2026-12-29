@@ -326,13 +326,14 @@ schedtune_cpu_update(int cpu)
 	 * are neagtive. Avoids under-accounting of cpu capacity which may cause
 	 * task stacking and frequency spikes.*/
 	boost_max = max(boost_max, 0);
-	bg->boost_max = boost_max;
+	WRITE_ONCE(bg->boost_max, boost_max);
 }
 
 static int
 schedtune_boostgroup_update(int idx, int boost)
 {
 	struct boost_groups *bg;
+	unsigned long flags;
 	int cur_boost_max;
 	int old_boost;
 	int cpu;
@@ -340,6 +341,7 @@ schedtune_boostgroup_update(int idx, int boost)
 	/* Update per CPU boost groups */
 	for_each_possible_cpu(cpu) {
 		bg = &per_cpu(cpu_boost_groups, cpu);
+		raw_spin_lock_irqsave(&bg->lock, flags);
 
 		/*
 		 * Keep track of current boost values to compute the per CPU
@@ -354,19 +356,17 @@ schedtune_boostgroup_update(int idx, int boost)
 
 		/* Check if this update increase current max */
 		if (boost > cur_boost_max && bg->group[idx].tasks) {
-			bg->boost_max = boost;
+			WRITE_ONCE(bg->boost_max, boost);
 			trace_sched_tune_boostgroup_update(cpu, 1, bg->boost_max);
-			continue;
-		}
-
-		/* Check if this update has decreased current max */
-		if (cur_boost_max == old_boost && old_boost > boost) {
+		} else if (cur_boost_max == old_boost && old_boost > boost) {
+			/* Check if this update has decreased current max */
 			schedtune_cpu_update(cpu);
 			trace_sched_tune_boostgroup_update(cpu, -1, bg->boost_max);
-			continue;
+		} else {
+			trace_sched_tune_boostgroup_update(cpu, 0, bg->boost_max);
 		}
 
-		trace_sched_tune_boostgroup_update(cpu, 0, bg->boost_max);
+		raw_spin_unlock_irqrestore(&bg->lock, flags);
 	}
 
 	return 0;
@@ -491,12 +491,12 @@ int schedtune_can_attach(struct cgroup_taskset *tset)
 		bg->group[src_bg].tasks = max(0, tasks);
 		bg->group[dst_bg].tasks += 1;
 
-		raw_spin_unlock(&bg->lock);
-		unlock_rq_of(rq, task, &irq_flags);
-
 		/* Update CPU boost group */
 		if (bg->group[src_bg].tasks == 0 || bg->group[dst_bg].tasks == 1)
-			schedtune_cpu_update(task_cpu(task));
+			schedtune_cpu_update(cpu);
+
+		raw_spin_unlock(&bg->lock);
+		unlock_rq_of(rq, task, &irq_flags);
 
 	}
 
@@ -553,6 +553,7 @@ void schedtune_dequeue_task(struct task_struct *p, int cpu)
 
 void schedtune_exit_task(struct task_struct *tsk)
 {
+	struct boost_groups *bg;
 	struct schedtune *st;
 	struct rq_flags irq_flags;
 	unsigned int cpu;
@@ -563,14 +564,17 @@ void schedtune_exit_task(struct task_struct *tsk)
 		return;
 
 	rq = lock_rq_of(tsk, &irq_flags);
+	cpu = cpu_of(rq);
+	bg = &per_cpu(cpu_boost_groups, cpu);
+	raw_spin_lock(&bg->lock);
 	rcu_read_lock();
 
-	cpu = cpu_of(rq);
 	st = task_schedtune(tsk);
 	idx = st->idx;
 	schedtune_tasks_update(tsk, cpu, idx, DEQUEUE_TASK);
 
 	rcu_read_unlock();
+	raw_spin_unlock(&bg->lock);
 	unlock_rq_of(rq, tsk, &irq_flags);
 }
 
@@ -579,7 +583,7 @@ int schedtune_cpu_boost(int cpu)
 	struct boost_groups *bg;
 
 	bg = &per_cpu(cpu_boost_groups, cpu);
-	return bg->boost_max;
+	return READ_ONCE(bg->boost_max);
 }
 
 int schedtune_task_boost(struct task_struct *p)
