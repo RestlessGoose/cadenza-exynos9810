@@ -376,8 +376,9 @@ static int argos_task_affinity_apply(struct argos *cnode, bool enable)
 			mask = this->affinity_cpu_mask;
 		} else {
 			if (*hotplug_disable) {
-				REMOVE_PM_QOS(hotplug_min_qos_req);
 				*hotplug_disable = false;
+				if (!cnode->irq_hotplug_disable)
+					REMOVE_PM_QOS(hotplug_min_qos_req);
 			}
 			mask = this->default_cpu_mask;
 		}
@@ -421,8 +422,9 @@ static int argos_irq_affinity_apply(struct argos *cnode, bool enable)
 			mask = this->affinity_cpu_mask;
 		} else {
 			if (*hotplug_disable) {
-				REMOVE_PM_QOS(hotplug_min_qos_req);
 				*hotplug_disable = false;
+				if (!cnode->task_hotplug_disable)
+					REMOVE_PM_QOS(hotplug_min_qos_req);
 			}
 			mask = this->default_cpu_mask;
 		}

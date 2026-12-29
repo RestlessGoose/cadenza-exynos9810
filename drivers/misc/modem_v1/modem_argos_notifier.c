@@ -88,51 +88,53 @@ static int mif_store_rps_map(struct netdev_rx_queue *queue, char *buf, size_t le
 		return err;
 	}
 
-	map = kzalloc(max_t(unsigned long,
-		RPS_MAP_SIZE(cpumask_weight(mask)), L1_CACHE_BYTES),
-		GFP_KERNEL);
-	if (!map) {
-		free_cpumask_var(mask);
-		mif_err("failed to alloc kmem\n");
-		return -ENOMEM;
+	map = NULL;
+	if (!cpumask_empty(mask)) {
+		map = kzalloc(max_t(unsigned long,
+			RPS_MAP_SIZE(cpumask_weight(mask)), L1_CACHE_BYTES),
+			GFP_KERNEL);
+		if (!map) {
+			free_cpumask_var(mask);
+			mif_err("failed to alloc kmem\n");
+			return -ENOMEM;
+		}
+
+		i = 0;
+		for_each_cpu_and(cpu, mask, cpu_online_mask) {
+			map->cpus[i++] = cpu;
+		}
+
+		if (i) {
+			map->len = i;
+		} else {
+			kfree(map);
+			map = NULL;
+
+			free_cpumask_var(mask);
+			mif_err("failed to map rps_cpu\n");
+			return -EINVAL;
+		}
 	}
 
-	i = 0;
-	for_each_cpu_and(cpu, mask, cpu_online_mask) {
-		map->cpus[i++] = cpu;
-	}
-
-	if (i) {
-		map->len = i;
-	} else {
-		kfree(map);
-		map = NULL;
-
-		free_cpumask_var(mask);
-		mif_err("failed to map rps_cpu\n");
-		return -EINVAL;
-	}
+	if (map)
+		static_key_slow_inc(&rps_needed);
 
 	spin_lock(&rps_map_lock);
 	old_map = rcu_dereference_protected(queue->rps_map,
 		lockdep_is_held(&rps_map_lock));
 	rcu_assign_pointer(queue->rps_map, map);
-
-	if (map)
-		static_key_slow_inc(&rps_needed);
-	if (old_map)
-		static_key_slow_dec(&rps_needed);
-
 	spin_unlock(&rps_map_lock);
 
-	if (old_map)
+	if (old_map) {
+		static_key_slow_dec(&rps_needed);
 		kfree_rcu(old_map, rcu);
+	}
 
 	free_cpumask_var(mask);
 #ifdef MIF_ARGOS_DEBUG
-	mif_info("map:%d\n", map->len);
+	mif_info("map:%d\n", map ? map->len : 0);
 #endif
-	return map->len;
+	return map ? map->len : 0;
 }
 
 static void mif_update_ndevs_rps(const char *ndev_prefix, unsigned int rps_value)
@@ -142,9 +144,6 @@ static void mif_update_ndevs_rps(const char *ndev_prefix, unsigned int rps_value
 	char value[MIF_MAX_RPS_STR];
 	int ret;
 	int i;
-
-	if (!rps_value)
-		return;
 
 	snprintf(value, MIF_MAX_RPS_STR, "%x", rps_value);
 
