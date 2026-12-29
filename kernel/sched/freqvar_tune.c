@@ -255,12 +255,17 @@ unsigned long freqvar_boost_vector(int cpu, unsigned long util, struct cfs_rq *c
 static void freqvar_boost_update(int cpu, int new_freq)
 {
 	struct freqvar_boost *boost;
+	int ratio;
 
 	boost = per_cpu(freqvar_boost, cpu);
 	if (!boost)
 		return;
 
-	boost->ratio = freqvar_get_value(new_freq, boost->table);
+	ratio = freqvar_get_value(new_freq, boost->table);
+	if (ratio < 0)
+		return;
+
+	WRITE_ONCE(boost->ratio, ratio);
 }
 
 static void freqvar_boost_free(struct freqvar_boost *boost)
@@ -320,7 +325,8 @@ static int freqvar_boost_init(struct device_node *dn, const struct cpumask *mask
 	if (ret)
 		goto fail_init;
 
-	boost->ratio = freqvar_get_value(policy->cur, boost->table);
+	ret = freqvar_get_value(policy->cur, boost->table);
+	boost->ratio = ret < 0 ? 0 : ret;
 	for_each_cpu(cpu, mask)
 		per_cpu(freqvar_boost, cpu) = boost;
 	cpufreq_cpu_put(policy);
@@ -470,28 +476,77 @@ struct freqvar_upscale_ratio {
 };
 DEFINE_PER_CPU(struct freqvar_upscale_ratio *, freqvar_upscale_ratio);
 
-attr_freqvar(upscale_ratio, upscale_ratio, table);
+static ssize_t freqvar_upscale_ratio_show(struct gov_attr_set *attr_set, char *buf)
+{
+	struct cpufreq_policy *policy = sugov_get_attr_policy(attr_set);
+	struct freqvar_upscale_ratio *data = per_cpu(freqvar_upscale_ratio, policy->cpu);
+	struct freqvar_table *pos = data->table;
+	int ret = 0;
+
+	for (; pos->frequency != CPUFREQ_TABLE_END; pos++)
+		ret += sprintf(buf + ret, "%8d ratio:%3d \n",
+					pos->frequency, pos->value);
+
+	return ret;
+}
+
+static ssize_t freqvar_upscale_ratio_store(struct gov_attr_set *attr_set,
+					   const char *buf, size_t count)
+{
+	struct cpufreq_policy *policy = sugov_get_attr_policy(attr_set);
+	struct freqvar_upscale_ratio *data = per_cpu(freqvar_upscale_ratio, policy->cpu);
+	struct freqvar_table *old_table = data->table;
+	unsigned int *new_table;
+	int ntokens, i;
+
+	new_table = get_tokenized_data(buf, &ntokens);
+	if (IS_ERR(new_table))
+		return PTR_ERR(new_table);
+
+	for (i = 0; i < ntokens; i++) {
+		if (!new_table[i] || new_table[i] > INT_MAX) {
+			kfree(new_table);
+			return -EINVAL;
+		}
+	}
+
+	freqvar_update_table(new_table, ntokens, old_table);
+	kfree(new_table);
+
+	return count;
+}
+
 static struct governor_attr freqvar_upscale_ratio_attr = __ATTR_RW(freqvar_upscale_ratio);
 
 unsigned int freqvar_tipping_point(int cpu, unsigned int freq)
 {
 	struct freqvar_upscale_ratio *upscale = per_cpu(freqvar_upscale_ratio, cpu);
+	int ratio;
 
 	if (!upscale)
 		return freq + (freq >> 2);
 
-	return freq * 100 / upscale->ratio;
+	ratio = READ_ONCE(upscale->ratio);
+	if (ratio <= 0)
+		return freq + (freq >> 2);
+
+	return freq * 100 / ratio;
 }
 
 static void freqvar_upscale_ratio_update(int cpu, int new_freq)
 {
 	struct freqvar_upscale_ratio *upscale;
+	int ratio;
 
 	upscale = per_cpu(freqvar_upscale_ratio, cpu);
 	if (!upscale)
 		return;
 
-	upscale->ratio = freqvar_get_value(new_freq, upscale->table);
+	ratio = freqvar_get_value(new_freq, upscale->table);
+	if (ratio <= 0)
+		return;
+
+	WRITE_ONCE(upscale->ratio, ratio);
 }
 
 static void freqvar_upscale_ratio_free(struct freqvar_upscale_ratio *upscale)
@@ -551,7 +606,8 @@ static int freqvar_upscale_ratio_init(struct device_node *dn, const struct cpuma
 	if (ret)
 		goto fail_init;
 
-	upscale->ratio = freqvar_get_value(policy->cur, upscale->table);
+	ret = freqvar_get_value(policy->cur, upscale->table);
+	upscale->ratio = ret > 0 ? ret : 0;
 	for_each_cpu(cpu, mask)
 		per_cpu(freqvar_upscale_ratio, cpu) = upscale;
 	cpufreq_cpu_put(policy);
