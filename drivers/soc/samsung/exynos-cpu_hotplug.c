@@ -72,9 +72,6 @@ static struct {
 	/* Control cpu hotplug operation */
 	bool			enabled;
 
-	/* ACME must be operational before processing Exynos9810 requests. */
-	bool			boot_ready;
-
 	/* flag for suspend */
 	bool			suspended;
 
@@ -105,7 +102,6 @@ static struct {
 	struct kobject		*kobj;
 } cpu_hotplug = {
 	.lock = __MUTEX_INITIALIZER(cpu_hotplug.lock),
-	.boot_ready = !IS_ENABLED(CONFIG_CADENZA_POWER_ENVELOPE),
 };
 
 static inline void cpu_hotplug_suspend(bool enable)
@@ -247,10 +243,7 @@ static int do_cpu_hotplug(bool fast_hp)
 	char cpus_buf[10];
 
 	mutex_lock(&cpu_hotplug.lock);
-	/*
-	 * Keep QoS requests pending until ACME can enforce the envelope.
-	 */
-	if (!cpu_hotplug.boot_ready || cpu_hotplug.suspended) {
+	if (cpu_hotplug.suspended) {
 		mutex_unlock(&cpu_hotplug.lock);
 		return 0;
 	}
@@ -641,15 +634,6 @@ static int exynos_cpu_hotplug_pm_notifier(struct notifier_block *notifier,
 static struct notifier_block exynos_cpu_hotplug_nb = {
 	.notifier_call = exynos_cpu_hotplug_pm_notifier,
 };
-
-/* ACME calls this after its CPUFreq driver and domains are operational. */
-void __init exynos_cpu_hotplug_cpufreq_ready(void)
-{
-	mutex_lock(&cpu_hotplug.lock);
-	cpu_hotplug.boot_ready = true;
-	mutex_unlock(&cpu_hotplug.lock);
-	do_cpu_hotplug(false);
-}
 
 static struct pm_qos_request boot_min_cpu_hotplug_request;
 

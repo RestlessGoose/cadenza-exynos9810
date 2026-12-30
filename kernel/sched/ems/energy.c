@@ -51,8 +51,7 @@ enum ems_limit_issue ems_group_range(const struct ems_group *group,
 		return EMS_LIMIT_QOS_MAX;
 
 	min_freq = max_t(unsigned int, limits->policy_min, limits->qos_min);
-	max_freq = min3(limits->policy_max, (unsigned int)limits->qos_max,
-			limits->electrical_max);
+	max_freq = min(limits->policy_max, (unsigned int)limits->qos_max);
 	if (max_freq > group->ref_freq)
 		return EMS_LIMIT_ABOVE_REFERENCE;
 

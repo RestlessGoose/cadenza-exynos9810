@@ -5,7 +5,6 @@
 #include "energy.h"
 #include <linux/pm_qos.h>
 #include <linux/exynos_sched_boost.h>
-#include <soc/samsung/cadenza-power-envelope.h>
 #include "native-policy.h"
 #include "../tune.h"
 #include "../util_est.h"
@@ -81,7 +80,6 @@ static inline void ems_sample_limits(const struct ems_group *group, int cpu,
 		.policy_max = policy >> 32,
 		.qos_min = pm_qos_request(group->qos_min_class),
 		.qos_max = pm_qos_request(group->qos_max_class),
-		.electrical_max = cadenza_pe_ceiling(cpu),
 	};
 }
 
@@ -90,8 +88,7 @@ static inline bool ems_limit_sample_valid(const struct ems_group *group, int cpu
 {
 	return cpu_online(cpu) && ems_limit_policy(sample) == ems_policy_range(cpu) &&
 	       sample->qos_min == pm_qos_request(group->qos_min_class) &&
-	       sample->qos_max == pm_qos_request(group->qos_max_class) &&
-	       sample->electrical_max == cadenza_pe_ceiling(cpu);
+	       sample->qos_max == pm_qos_request(group->qos_max_class);
 }
 
 static inline bool ems_cpu_limits_valid(const struct ems_group *group, int cpu,

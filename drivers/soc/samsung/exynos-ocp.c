@@ -27,7 +27,6 @@
 #include <linux/exynos-ss.h>
 #include <linux/exynos-cpufreq.h>
 #include <asm/cputype.h>
-#include <soc/samsung/cadenza-power-envelope.h>
 #include "exynos-ocp-status.h"
 
 #include "../../../kernel/sched/sched.h"
@@ -284,10 +283,8 @@ static void ocp_ack_event(void *arg)
 
 	control_ocp_interrupt(0);
 	*pending = check_ocp_interrupt();
-	if (*pending) {
-		cadenza_pe_ocp(CADENZA_PE_CPU_WARN);
+	if (*pending)
 		clear_ocp_interrupt();
-	}
 	exynos_ss_ocp_mark(ESS_OCP_ACK, *pending ? ESS_OCP_PENDING : ESS_OCP_DONE);
 }
 

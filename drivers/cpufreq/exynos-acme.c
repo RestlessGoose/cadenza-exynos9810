@@ -26,8 +26,6 @@
 
 #include <soc/samsung/cal-if.h>
 #include <soc/samsung/ect_parser.h>
-#include <soc/samsung/cadenza-power-envelope.h>
-#include <soc/samsung/exynos-cpu_hotplug.h>
 
 #include "exynos-acme.h"
 
@@ -366,7 +364,6 @@ unsigned int exynos_cpufreq_effective_max(struct exynos_cpufreq_domain *domain)
 
 	max_freq = exynos_cpufreq_qos_max(domain->max_freq, qos_max);
 	if (cpu < nr_cpu_ids) {
-		max_freq = min(max_freq, cadenza_pe_ceiling(cpu));
 		policy_max = cpufreq_quick_get_max(cpu);
 		if (policy_max)
 			max_freq = min(max_freq, policy_max);
@@ -382,10 +379,8 @@ static int exynos_cpufreq_verify(struct cpufreq_policy *policy)
 	if (!domain)
 		return -EINVAL;
 
-	if (domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX) {
+	if (domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX)
 		ceiling = min(ceiling, domain->policy_max_freq);
-		ceiling = min(ceiling, cadenza_pe_ceiling(policy->cpu));
-	}
 
 	/* The generic verifier can round an empty interval above its cap. */
 	max_opp = exynos_cpufreq_opp_floor(domain->freq_table, ceiling);
@@ -436,8 +431,7 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 
 	/* The selected row must also obey limits published during resolution. */
 	target_freq = exynos_cpufreq_limit_target(domain->freq_table, target_freq,
-			min(exynos_cpufreq_ap_max(domain, policy),
-			    cadenza_pe_ceiling(policy->cpu)),
+			exynos_cpufreq_ap_max(domain, policy),
 			pm_qos_request(domain->pm_qos_max_class));
 	if (!target_freq) {
 		ret = -ERANGE;
@@ -449,14 +443,6 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 		ret = -EAGAIN;
 		goto out;
 	}
-
-	/*
-	 * Check the final table entry under the domain mutex, including a
-	 * pending CPU-up reservation. A stale DM or QoS target can race it.
-	 */
-	ret = cadenza_pe_validate_scale(policy->cpu, target_freq);
-	if (ret)
-		goto out;
 
 	/* Target is same as current, skip scaling */
 	if (domain->old == target_freq)
@@ -497,8 +483,7 @@ static int exynos_cpufreq_target(struct cpufreq_policy *policy,
 	if (pm_qos_min >= 0)
 		policy_min = max(policy_min, (unsigned int)pm_qos_min);
 
-	policy_max = min(exynos_cpufreq_ap_max(domain, policy),
-			 cadenza_pe_ceiling(policy->cpu));
+	policy_max = exynos_cpufreq_ap_max(domain, policy);
 	pm_qos_max = pm_qos_request(domain->pm_qos_max_class);
 	policy_max = exynos_cpufreq_qos_max(policy_max, pm_qos_max);
 	/* Send DM and ACPM an admitted rate when the ceiling is binding. */
@@ -617,7 +602,6 @@ static void exynos_cpufreq_get_freq_limits(struct cpufreq_policy *policy,
 	qos_max = pm_qos_request(domain->pm_qos_max_class);
 	if (qos_min >= 0)
 		*min_freq = max(*min_freq, (unsigned int)qos_min);
-	*max_freq = min(*max_freq, cadenza_pe_ceiling(policy->cpu));
 	*max_freq = exynos_cpufreq_qos_max(*max_freq, qos_max);
 }
 
@@ -729,24 +713,6 @@ static int need_update_freq(struct exynos_cpufreq_domain *domain,
 
 	return -EINVAL;
 }
-
-#ifdef CONFIG_CADENZA_POWER_ENVELOPE
-/* Drain an old target, then use the mandatory QoS path even for a busy governor. */
-int exynos_cpufreq_enforce_envelope(unsigned int cpu)
-{
-	struct exynos_cpufreq_domain *domain = find_domain(cpu);
-	unsigned int limit;
-
-	if (!domain)
-		return -ENODEV;
-	limit = exynos_cpufreq_effective_max(domain);
-	if (!limit)
-		return -ERANGE;
-	if (need_update_freq(domain, domain->pm_qos_max_class, limit))
-		return update_freq(domain, limit, true);
-	return 0;
-}
-#endif
 
 static int exynos_cpufreq_pm_qos_callback(struct notifier_block *nb,
 					unsigned long val, void *v)
@@ -1264,10 +1230,6 @@ static __init int init_pm_qos(struct exynos_cpufreq_domain *domain,
 	domain->pm_qos_min_notifier.priority = INT_MAX;
 	domain->pm_qos_max_notifier.notifier_call = exynos_cpufreq_pm_qos_callback;
 	domain->pm_qos_max_notifier.priority = INT_MAX;
-	/* Let the CL1 policy refresh queue before a transition can stop the chain. */
-	if (IS_ENABLED(CONFIG_SCHED_EMS_CL1_BUDGET) &&
-	    domain->pm_qos_max_class == PM_QOS_CLUSTER1_FREQ_MAX)
-		domain->pm_qos_max_notifier.priority--;
 
 	pm_qos_add_notifier(domain->pm_qos_min_class,
 				&domain->pm_qos_min_notifier);
@@ -1650,30 +1612,6 @@ free:
 	return NULL;
 }
 
-#ifdef CONFIG_CADENZA_POWER_ENVELOPE
-static int __init exynos_cpufreq_init_envelope(void)
-{
-	struct exynos_cpufreq_domain *domain;
-	struct cpumask cluster, online;
-	const char *siblings;
-
-	list_for_each_entry(domain, &domains, list) {
-		if (domain->pm_qos_max_class != PM_QOS_CLUSTER1_FREQ_MAX)
-			continue;
-		/* ACME's domain mask is limited to CPUs present at init. */
-		if (of_property_read_string(domain->dn, "sibling-cpus", &siblings) ||
-		    cpulist_parse(siblings, &cluster))
-			return -EINVAL;
-		cpumask_and(&online, &cluster, cpu_online_mask);
-		if (!cpumask_equal(&online, &domain->cpus))
-			return -EINVAL;
-		return cadenza_pe_init(&cluster, domain->cal_id, domain->dn,
-				       domain->freq_table);
-	}
-	return -ENODEV;
-}
-#endif
-
 #ifdef CONFIG_DEBUG_FS
 static int exynos_cpufreq_readback_show(struct seq_file *s, void *unused)
 {
@@ -1743,14 +1681,6 @@ static int __init exynos_cpufreq_init(void)
 		return -ENODATA;
 	}
 
-#ifdef CONFIG_CADENZA_POWER_ENVELOPE
-	ret = exynos_cpufreq_init_envelope();
-	if (ret) {
-		pr_err("cadenza-pe: unable to initialize electrical protection: %d\n", ret);
-		return ret;
-	}
-#endif
-
 	ret = cpufreq_register_driver(&exynos_driver);
 	if (ret) {
 		pr_err("failed to register cpufreq driver\n");
@@ -1778,11 +1708,6 @@ static int __init exynos_cpufreq_init(void)
 
 		set_boot_qos(domain);
 	}
-
-#ifdef CONFIG_CADENZA_POWER_ENVELOPE
-	cadenza_pe_start();
-	exynos_cpu_hotplug_cpufreq_ready();
-#endif
 
 #ifdef CONFIG_DEBUG_FS
 	debugfs_create_file("exynos_cpufreq_readback", 0444, NULL, NULL,

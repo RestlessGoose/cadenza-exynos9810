@@ -134,26 +134,6 @@ config USI
 	bool "Enable Universal Serial Interface"
 	default y
 
-config CADENZA_POWER_ENVELOPE
-	bool "Cadenza Exynos9810 physical-core electrical envelope"
-	default y
-	depends on SOC_EXYNOS9810 && ARM_EXYNOS_ACME && HOTPLUG_CPU
-	help
-	  Enforce the Exynos9810 online-core electrical limits inside ACME
-	  and before secondary CPU startup. Disabling this removes the
-	  core-count guard. It leaves ACME OPP validation and Samsung
-	  thermal controls in place. All-online operation at the higher
-	  OPPs without this guard requires separate electrical qualification.
-
-config CADENZA_POWER_ENVELOPE_EXPERIMENTAL
-	bool "Experimental Exynos9810 electrical envelope"
-	depends on CADENZA_POWER_ENVELOPE
-	help
-	  On Crown, Star and Star2 revision 26, use the physical-core
-	  ceilings when they match the admitted M3 OPP table.
-	  Independent protections and the conservative fallback remain in effect.
-	  Keep disabled for production pending stock-voltage qualification.
-
 config EXYNOS_DVFS_MANAGER
 	bool "Exynos DVFS Manager"
 	default n

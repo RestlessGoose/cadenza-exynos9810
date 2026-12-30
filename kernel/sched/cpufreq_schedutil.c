@@ -831,7 +831,6 @@ static int sugov_start(struct cpufreq_policy *policy)
 #ifdef CONFIG_FREQVAR_TUNE
 	freqvar_tune_start(policy);
 #endif
-	ems_cl1_budget_governor_changed(policy->cpu);
 	return 0;
 }
 
@@ -850,7 +849,6 @@ static void sugov_stop(struct cpufreq_policy *policy)
 
 	irq_work_sync(&sg_policy->irq_work);
 	cancel_work_sync(&sg_policy->work);
-	ems_cl1_budget_governor_changed(policy->cpu);
 }
 
 static void sugov_limits(struct cpufreq_policy *policy)

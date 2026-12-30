@@ -98,7 +98,6 @@
 #include "walt.h"
 
 #include <soc/samsung/exynos-cpu_hotplug.h>
-#include <soc/samsung/cadenza-power-envelope.h>
 
 DEFINE_MUTEX(sched_domains_mutex);
 DEFINE_PER_CPU_SHARED_ALIGNED(struct rq, runqueues);
@@ -7798,7 +7797,6 @@ int sched_cpu_deactivate(unsigned int cpu)
 		return ret;
 	}
 	sched_domains_numa_masks_clear(cpu);
-	cadenza_pe_update_capacity(cpu);
 	return 0;
 }
 

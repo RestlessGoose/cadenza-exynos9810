@@ -6978,7 +6978,6 @@
 			max-freq = <2106000>;
 			policy-max = <2106000>;
 			cadenza,extra-low-opp-khz = <598000>;
-			cadenza,protected-m3-ceilings-khz = <2106000 2106000 2106000 2106000>;
 		};
 	};
 };

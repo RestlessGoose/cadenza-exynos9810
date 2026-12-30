@@ -25,7 +25,6 @@ struct ems_limit_sample {
 	u32 policy_max;
 	s32 qos_min;
 	s32 qos_max;
-	u32 electrical_max;
 	u32 ref_freq;
 };
 

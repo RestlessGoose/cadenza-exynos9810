@@ -14,8 +14,6 @@
 
 #define FAST_HP		0xFA57
 
-void exynos_cpu_hotplug_cpufreq_ready(void);
-
 #define UPDATE_ONLINE_CPU (1)
 static BLOCKING_NOTIFIER_HEAD(exynos_cpuhotplug_notifier_list);
 int exynos_cpuhotplug_register_notifier(struct notifier_block *nb, unsigned int list);

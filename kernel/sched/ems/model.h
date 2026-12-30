@@ -175,13 +175,6 @@ static inline const struct ems_model *ems_model_get(void)
 	return lockless_dereference(ems_model_ptr);
 }
 const struct ems_group *ems_group_for_cpu(const struct ems_model *model, int cpu);
-#ifdef CONFIG_SCHED_EMS_CL1_BUDGET
-void ems_cl1_budget_start(const struct ems_model *model);
-void ems_cl1_budget_governor_changed(unsigned int cpu);
-#else
-static inline void ems_cl1_budget_start(const struct ems_model *model) {}
-static inline void ems_cl1_budget_governor_changed(unsigned int cpu) {}
-#endif
 void ems_read_services(struct ems_model *model);
 void ems_read_lbt(struct ems_model *model);
 void ems_read_band_stages(struct ems_model *model);
