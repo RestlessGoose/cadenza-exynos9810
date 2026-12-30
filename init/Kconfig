@@ -1434,6 +1434,14 @@ config SCHED_EMS_USS_SSE
 	  Retain the legacy EMS model if the live topology or OPPs cannot
 	  be matched. Intended for development and device qualification.
 
+config POWER_ENVELOPE
+	bool "Exynos9810 CL1 active-core power envelope"
+	depends on SCHED_EMS && ARM_EXYNOS_ACME
+	default y
+	help
+	  Dynamically cap the Exynos 9810 M3 (CL1) cluster ceiling based on
+	  the number of active big cores via PM_QOS_CLUSTER1_FREQ_MAX.
+
 config SCHED_EMS_PART
 	bool "Exynos9810 EMS Periodic Active Ratio Tracking"
 	depends on SCHED_EMS && !SCHED_WALT

@@ -6951,8 +6951,8 @@
 		};
 
 		domain@1 {
-			max-freq = <2106000>;
-			policy-max = <2106000>;
+			max-freq = <2314000>;
+			policy-max = <2314000>;
 			cadenza,extra-low-opp-khz = <598000>;
 		};
 	};

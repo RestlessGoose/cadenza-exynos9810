@@ -3391,6 +3391,18 @@
 		};
 	};
 
+	cl1_envelope: exynos9810-cl1-envelope {
+		compatible = "samsung,exynos9810-cl1-envelope";
+		samsung,single-max-khz = <2314000>;
+		samsung,dual-max-khz = <2106000>;
+		samsung,triple-max-khz = <2106000>;
+		samsung,quad-max-khz = <2002000>;
+		samsung,busy-enter-pct = <25>;
+		samsung,busy-exit-pct = <15>;
+		samsung,electrical-budget-mw = <0>;
+		samsung,shared-power-pct = <20>;
+	};
+
 	exynos-pm {
 		compatible = "samsung,exynos-pm";
 		reg = <0x0 0x14050000 0x1000 0x0 0x10101200 0x100>;
