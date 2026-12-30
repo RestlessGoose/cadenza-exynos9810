@@ -93,7 +93,7 @@ modversions()
 # ${1} output file
 modpost_link()
 {
-	local objects initcalls
+	local objects initcalls lto_cache=""
 
 	if [ -n "${CONFIG_THIN_ARCHIVES}" ]; then
 		objects="--whole-archive				\
@@ -116,12 +116,13 @@ modpost_link()
 		python3 "${srctree}/scripts/generate-lto-initcalls.py" "${NM}" \
 			built-in.o ${KBUILD_VMLINUX_LIBS} > .tmp_initcalls.lds
 		initcalls="-T .tmp_initcalls.lds"
+		lto_cache="--thinlto-cache-dir=.thinlto-cache --thinlto-cache-policy=cache_size=2g:prune_interval=1h"
 		info LTO vmlinux.o
 	else
 		info LD vmlinux.o
 	fi
 
-	${LD} ${LDFLAGS} -r -o ${1} ${initcalls} $(modversions) ${objects}
+	${LD} ${LDFLAGS} ${lto_cache} -r -o ${1} ${initcalls} $(modversions) ${objects}
 }
 
 # If CONFIG_LTO_CLANG is selected, we postpone running recordmcount until

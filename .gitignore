@@ -6,6 +6,7 @@
 /out-clang23-llvm/
 /out-clang23-thinlto/
 /out-cadenza/
+.thinlto-cache
 *.ll
 
 # Cadenza firmware inputs
