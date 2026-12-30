@@ -25,6 +25,7 @@
 #define PE_LAST_CPU           7
 #define PE_CPUS               4
 #define PE_INTERVAL_MS        10
+#define PE_SINGLE_RESET_MS    500
 #define PE_DT_COMPAT          "samsung,exynos9810-cl1-envelope"
 
 struct pe_config {
@@ -55,7 +56,7 @@ module_param(single_decay_ms, uint, 0644);
 
 /*
  * pe_lock protects pe_suspended, pe_busy, pe_limit_khz, pe_single_active,
- * and pe_single_since only.
+ * pe_single_since, pe_single_reset_pending, and pe_single_reset_since only.
  */
 static DEFINE_MUTEX(pe_lock);
 static struct pm_qos_request pe_max_qos_req;
@@ -64,6 +65,8 @@ static bool pe_busy[PE_CPUS];
 static bool pe_suspended;
 static bool pe_single_active;
 static unsigned long pe_single_since;
+static bool pe_single_reset_pending;
+static unsigned long pe_single_reset_since;
 static u32 pe_limit_khz = 2314000;
 
 static void __init pe_read_dts(void)
@@ -180,7 +183,20 @@ static unsigned int pe_envelope(unsigned long *total_util,
 	}
 
 	if (busy_count != 1) {
-		pe_single_active = false;
+		if (pe_single_active) {
+			if (!READ_ONCE(single_decay_ms)) {
+				pe_single_active = false;
+				pe_single_reset_pending = false;
+			} else if (!pe_single_reset_pending) {
+				pe_single_reset_pending = true;
+				pe_single_reset_since = jiffies;
+			} else if (time_after_eq(jiffies,
+						 pe_single_reset_since +
+						 msecs_to_jiffies(PE_SINGLE_RESET_MS))) {
+				pe_single_active = false;
+				pe_single_reset_pending = false;
+			}
+		}
 		if (busy_count >= 4)
 			return pe_cfg.quad_khz;
 		if (busy_count == 3)
@@ -190,6 +206,7 @@ static unsigned int pe_envelope(unsigned long *total_util,
 		return pe_cfg.single_khz;
 	}
 
+	pe_single_reset_pending = false;
 	{
 		unsigned int decay_ms = READ_ONCE(single_decay_ms);
 
@@ -274,6 +291,7 @@ static int pe_pm_notifier(struct notifier_block *nb, unsigned long action,
 		mutex_lock(&pe_lock);
 		pe_suspended = true;
 		pe_single_active = false;
+		pe_single_reset_pending = false;
 		mutex_unlock(&pe_lock);
 		/* Drain outside pe_lock so in-flight pe_workfn cannot deadlock. */
 		cancel_delayed_work_sync(&pe_work);
@@ -283,6 +301,7 @@ static int pe_pm_notifier(struct notifier_block *nb, unsigned long action,
 		mutex_lock(&pe_lock);
 		pe_suspended = false;
 		pe_single_active = false;
+		pe_single_reset_pending = false;
 		memset(pe_busy, 0, sizeof(pe_busy));
 		queue_delayed_work(system_power_efficient_wq, &pe_work, msecs_to_jiffies(PE_INTERVAL_MS));
 		mutex_unlock(&pe_lock);
