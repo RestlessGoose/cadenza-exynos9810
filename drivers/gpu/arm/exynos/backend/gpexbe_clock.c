@@ -35,7 +35,7 @@
 #define GPEX_OC_VOLT_MIN_UV	450000U
 #define GPEX_OC_VOLT_MAX_UV	950000U
 
-static const unsigned int gpex_oc_whitelist[] = { 650000U, 611000U };
+static const unsigned int gpex_oc_whitelist[] = { 682500U, 650000U, 611000U };
 
 struct _clock_backend_info {
 	int boot_clock;
