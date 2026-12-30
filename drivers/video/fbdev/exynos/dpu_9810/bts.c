@@ -32,7 +32,7 @@ struct dpu_load {
 struct dpu_frame_bw {
 	struct dpu_load load;
 	u32 width, height, fps, clock, op_clock, overlap;
-	u32 windows, rotated, compressed, ppc, plane_sum;
+	u32 windows, rotated, scaled, compressed, ppc, plane_sum;
 	bool modern, video;
 };
 
@@ -172,6 +172,24 @@ static u32 dpu_active_windows(struct decon_reg_data *regs)
 	return mask;
 }
 
+static u32 dpu_active_disp_floor(const struct dpu_frame_bw *f)
+{
+	u32 layers = hweight32(f->windows);
+	u32 port_peak = max3(f->load.port[0], f->load.port[1], f->load.port[2]);
+	bool transform = f->scaled || f->rotated;
+
+	if ((layers >= 4 && transform &&
+	     (f->load.read >= 3500000 || port_peak >= 2400000)) ||
+	    port_peak >= 3600000 || f->load.read >= 5400000)
+		return 640 * KHZ;
+	if ((layers >= 3 && transform) || layers >= 5 ||
+	    port_peak >= 2800000 || f->load.read >= 4200000)
+		return 534 * KHZ;
+	if (layers >= 3 || transform || port_peak >= 2000000)
+		return 400 * KHZ;
+	return 0;
+}
+
 static void dpu_estimate(struct decon_device *decon,
 			 struct decon_reg_data *regs,
 			 struct dpu_frame_bw *f, bool modern)
@@ -219,6 +237,9 @@ static void dpu_estimate(struct decon_device *decon,
 		d->dst.y1 = c->dst.y;
 		d->dst.y2 = d->dst.y1 + c->dst.h;
 		d->rotation = c->dpp_parm.rot > DPP_ROT_180;
+		if ((d->rotation ? c->src.h : c->src.w) != c->dst.w ||
+		    (d->rotation ? c->src.w : c->src.h) != c->dst.h)
+			f->scaled++;
 		if (c->compression)
 			f->compressed++;
 		if (d->rotation)
@@ -247,6 +268,11 @@ static void dpu_estimate(struct decon_device *decon,
 	 */
 	f->plane_sum = sum;
 	f->load.read = max(sum, f->overlap);
+	if (f->modern && f->load.read && decon->state == DECON_STATE_ON) {
+		u32 boost = dpu_active_disp_floor(f);
+
+		f->load.op = max_t(u32, f->load.op, boost);
+	}
 	b->total_bw = f->load.read;
 }
 
@@ -488,10 +514,10 @@ static int dpu_bandwidth_show(struct seq_file *s, void *unused)
 
 		if (!b)
 			continue;
-		seq_printf(s, "decon=%d committed=%u pending=%u uncertain=%u video=%u res=%ux%u budget_fps=%u layers=%u rotated=%u compressed=%u\n",
+		seq_printf(s, "decon=%d committed=%u pending=%u uncertain=%u video=%u res=%ux%u budget_fps=%u layers=%u rotated=%u scaled=%u compressed=%u\n",
 			   i, f->modern, out->pending, out->uncertain, f->video,
 			   f->width, f->height, f->fps, hweight32(f->windows),
-			   f->rotated, f->compressed);
+			   f->rotated, f->scaled, f->compressed);
 		seq_printf(s, "clock_khz=%u op_clock_khz=%u op_khz=%u ppc=%u envelope_KBps=%u overlap_KBps=%u read_KBps=%u ports_KBps=%u,%u,%u\n",
 			   f->clock, f->op_clock, f->load.op, f->ppc,
 			   f->plane_sum, f->overlap,
