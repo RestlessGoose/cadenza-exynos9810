@@ -396,11 +396,10 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 		/* avoid missing disconnect interrupt */
 		ret = wait_for_completion_timeout(&dwc->disconnect,
 				msecs_to_jiffies(200));
-		if (!ret) {
-			dev_err(dwc->dev, "%s: disconnect completion timeout\n",
-					__func__);
-			return ret;
-		}
+		if (!ret)
+			dev_warn(dwc->dev,
+				 "%s: disconnect completion timeout, forcing teardown\n",
+				 __func__);
 		ret = usb_gadget_vbus_disconnect(otg->gadget);
 		if (ret)
 			dev_err(dwc->dev, "%s: vbus disconnect failed\n",

@@ -1864,6 +1864,12 @@ static int dwc3_gadget_vbus_session(struct usb_gadget *g, int is_active)
 			 * Both vbus was activated by otg and pullup was
 			 * signaled by the gadget driver.
 			 */
+			if (dwc->is_not_vbus_pad) {
+				phy_set(dwc->usb2_generic_phy,
+					SET_DPPULLUP_DISABLE, NULL);
+				phy_set(dwc->usb3_generic_phy,
+					SET_DPPULLUP_DISABLE, NULL);
+			}
 			ret = dwc3_gadget_run_stop(dwc, 1, false);
 #ifdef CONFIG_USB_NOTIFY_PROC_LOG
 			if (ret == 0)

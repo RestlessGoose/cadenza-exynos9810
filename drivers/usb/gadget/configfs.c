@@ -2178,7 +2178,6 @@ static ssize_t enable_store(struct device *pdev, struct device_attribute *attr,
 
 		if (!dev->composite.gadget_driver.udc_name) {
 			pr_info("usb: %s: UDC is NULL\n", __func__);
-			dev->enabled = true;
 			mutex_unlock(&dev->lock);
 			return -ENODEV;
 		}
