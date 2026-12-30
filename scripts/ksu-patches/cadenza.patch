@@ -1,8 +1,8 @@
 diff --git a/kernel/Kbuild b/kernel/Kbuild
-index a45c3159..2466d6f9 100644
+index bc4747e57419..b4a28e3fb107 100644
 --- a/kernel/Kbuild
 +++ b/kernel/Kbuild
-@@ -17,6 +17,9 @@ kernelsu-objs += infra/seccomp_cache.o
+@@ -18,6 +18,9 @@ kernelsu-objs += infra/seccomp_cache.o
  kernelsu-objs += infra/su_mount_ns.o
  kernelsu-objs += infra/symbol_resolver.o
  
@@ -12,7 +12,7 @@ index a45c3159..2466d6f9 100644
  ifneq ($(CONFIG_KSU_DISABLE_MANAGER),y)
  kernelsu-objs += manager/apk_sign.o
  kernelsu-objs += manager/throne_tracker.o
-@@ -42,7 +45,6 @@ kernelsu-objs += supercall/perm.o
+@@ -44,7 +47,6 @@ kernelsu-objs += supercall/perm.o
  kernelsu-objs += supercall/supercall.o
  
  kernelsu-objs += feature/adb_root.o
@@ -20,7 +20,7 @@ index a45c3159..2466d6f9 100644
  
  ifdef KBUILD_EXTMOD
  ifeq ($(CONFIG_KSU_DISABLE_MANAGER),y)
-@@ -73,74 +75,16 @@ ccflags-y += -DKSU_NO_PREINIT
+@@ -75,74 +77,16 @@ ccflags-y += -DKSU_NO_PREINIT
  
  obj-$(CONFIG_KSU) += kernelsu.o
  
@@ -64,7 +64,7 @@ index a45c3159..2466d6f9 100644
 -$(info -- KernelSU-Next version override: $(KSU_VERSION))
 -endif
 +# Fixed legacy revision, including shallow recursive clones.
-+override KSU_VERSION := 33327
++override KSU_VERSION := 33337
 +override KSU_VERSION_TAG := v3.4.0-legacy
  ccflags-y += -DKSU_VERSION=$(KSU_VERSION)
 -
@@ -100,7 +100,7 @@ index a45c3159..2466d6f9 100644
  
  $(info -- KernelSU-Next Manager signature size: $(KSU_NEXT_MANAGER_SIZE))
  $(info -- KernelSU-Next Manager signature hash: $(KSU_NEXT_MANAGER_HASH))
-@@ -176,108 +120,6 @@ ifneq ($(HAVE_KSU_HOOK),0)
+@@ -178,108 +122,6 @@ ifneq ($(HAVE_KSU_HOOK),0)
  $(error -- KernelSU-Next: No hooks were defined, please integrate manual hooks in your kernel!)
  endif
  
@@ -210,18 +210,18 @@ index a45c3159..2466d6f9 100644
  ifeq ($(shell grep -q "current_sid(void)" $(srctree)/security/selinux/include/objsec.h; echo $$?),0)
  ccflags-y += -DKSU_COMPAT_HAS_CURRENT_SID
 diff --git a/kernel/core/init.c b/kernel/core/init.c
-index 7bf07af4..5f8c0fc6 100644
+index 70a5d9255479..0de0f1d8025f 100644
 --- a/kernel/core/init.c
 +++ b/kernel/core/init.c
 @@ -24,7 +24,6 @@
- #include "feature/sulog.h"
  #include "infra/file_wrapper.h"
+ #include "infra/symbol_resolver.h"
  #include "selinux/selinux.h"
 -#include "feature/selinux_hide.h"
  #include "feature/shell_su_adb_only.h"
  #include "feature/adb_root.h"
- 
-@@ -172,7 +171,6 @@ int __init kernelsu_init(void)
+ #include "feature/module_blacklist.h"
+@@ -173,7 +172,6 @@ int __init kernelsu_init(void)
  
  	ksu_lsm_hook_init();
  
@@ -229,7 +229,7 @@ index 7bf07af4..5f8c0fc6 100644
  
  	ksu_supercalls_init();
  
-@@ -261,7 +259,6 @@ void __exit kernelsu_exit(void)
+@@ -265,7 +263,6 @@ void __exit kernelsu_exit(void)
  
  	ksu_allowlist_exit();
  
@@ -238,7 +238,7 @@ index 7bf07af4..5f8c0fc6 100644
  	ksu_sulog_exit();
  
 diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
-index f6bd4da9..34dd8c3f 100644
+index f6bd4da9207e..34dd8c3fdeb8 100644
 --- a/kernel/feature/sucompat.c
 +++ b/kernel/feature/sucompat.c
 @@ -240,6 +240,7 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
@@ -265,7 +265,7 @@ index f6bd4da9..34dd8c3f 100644
  	return 0;
  }
 diff --git a/kernel/hook/setuid_hook.c b/kernel/hook/setuid_hook.c
-index 56e2e8ec..bf50b526 100644
+index 56e2e8eca7b6..bf50b5268d0a 100644
 --- a/kernel/hook/setuid_hook.c
 +++ b/kernel/hook/setuid_hook.c
 @@ -34,14 +34,6 @@ int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
@@ -299,7 +299,7 @@ index 56e2e8ec..bf50b526 100644
  		ksu_set_task_tracepoint_flag(current);
  #endif
 diff --git a/kernel/infra/event_queue.h b/kernel/infra/event_queue.h
-index fa366eb9..9751cef2 100644
+index fa366eb9d738..9751cef2fa05 100644
 --- a/kernel/infra/event_queue.h
 +++ b/kernel/infra/event_queue.h
 @@ -10,7 +10,8 @@
@@ -313,7 +313,7 @@ index fa366eb9..9751cef2 100644
  #define KSU_EVENT_RECORD_FLAG_INTERNAL (1U << 0)
  #define KSU_EVENT_QUEUE_TYPE_DROPPED ((__u16)0xFFFF)
 diff --git a/kernel/policy/app_profile.c b/kernel/policy/app_profile.c
-index 8350b259..7777c15f 100644
+index dc6676594004..1546f7627a44 100644
 --- a/kernel/policy/app_profile.c
 +++ b/kernel/policy/app_profile.c
 @@ -83,65 +83,6 @@ void seccomp_filter_release(struct task_struct *tsk);
@@ -401,7 +401,7 @@ index 8350b259..7777c15f 100644
      if (profile->flags & FLAG_KSU_NO_NEW_PRIVS) {
          set_thread_flag(TIF_KSU_DISABLE_ESCAPE_WITH_ROOT);
 diff --git a/kernel/policy/app_profile.h b/kernel/policy/app_profile.h
-index d3e91964..15475fe8 100644
+index d3e9196474aa..15475fe814b4 100644
 --- a/kernel/policy/app_profile.h
 +++ b/kernel/policy/app_profile.h
 @@ -10,7 +10,6 @@
@@ -413,7 +413,7 @@ index d3e91964..15475fe8 100644
  void escape_to_root_for_init(void);
  
 diff --git a/kernel/runtime/boot_event.c b/kernel/runtime/boot_event.c
-index 73d9d3ff..3316d535 100644
+index 73d9d3ff8413..3316d535c67d 100644
 --- a/kernel/runtime/boot_event.c
 +++ b/kernel/runtime/boot_event.c
 @@ -4,7 +4,6 @@
@@ -433,7 +433,7 @@ index 73d9d3ff..3316d535 100644
  
  extern void ext4_unregister_sysfs(struct super_block *sb);
 diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
-index 443be5a9..3c7ef211 100644
+index 443be5a98267..3c7ef21180be 100644
 --- a/kernel/runtime/ksud_integration.c
 +++ b/kernel/runtime/ksud_integration.c
 @@ -41,7 +41,6 @@
@@ -453,7 +453,7 @@ index 443be5a9..3c7ef211 100644
  	ksu_feature_apply_forced();
  	cache_sid();
 diff --git a/kernel/selinux/rules.c b/kernel/selinux/rules.c
-index b52ba3ca..3d648433 100644
+index f7a125cbccb1..af9255afcb2b 100644
 --- a/kernel/selinux/rules.c
 +++ b/kernel/selinux/rules.c
 @@ -107,7 +107,6 @@ static int apply_kernelsu_rules_fn(void *ptr)
@@ -464,7 +464,7 @@ index b52ba3ca..3d648433 100644
      ksu_typeattribute(db, KERNEL_SU_DOMAIN, "mlstrustedsubject");
      ksu_typeattribute(db, KERNEL_SU_DOMAIN, "netdomain");
      ksu_typeattribute(db, KERNEL_SU_DOMAIN, "bluetoothdomain");
-@@ -425,7 +424,7 @@ static int apply_one_sepolicy_cmd(struct policydb *db,
+@@ -428,7 +427,7 @@ static int apply_one_sepolicy_cmd(struct policydb *db,
          }
  
          if (header->subcmd == KSU_SEPOLICY_SUBCMD_TYPE_STATE_PERMISSIVE) {

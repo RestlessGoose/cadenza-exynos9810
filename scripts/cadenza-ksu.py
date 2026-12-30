@@ -14,7 +14,6 @@ patches = root / 'scripts/ksu-patches'
 manifest = json.loads((patches / 'legacy-34-manifest.json').read_text())
 donor = patches / 'legacy-34-exynos9810.patch'
 local = patches / 'cadenza.patch'
-uapi5 = patches / 'uapi5-compat.patch'
 seccomp_compat = patches / 'legacy-seccomp-compat.patch'
 
 
@@ -39,7 +38,53 @@ def verify():
     check(not subprocess.check_output(['git', '-C', repo, 'status', '--porcelain']),
           'expected a clean submodule')
     check(digest(donor) == manifest['patch_sha256'], 'donor patch checksum mismatch')
-    check(digest(uapi5) == manifest['uapi5_patch_sha256'], 'UAPI 5 patch checksum mismatch')
+
+
+def patch_uid_policy_compat(kernel_dir: Path):
+    """Apply idempotent Linux < 4.16 compat shims to staged policy/uid_policy.c.
+
+    Keep compat/kernel_compat.h out of uid_policy.c so kvmalloc_array()/kvfree()
+    resolve to Cadenza's include/linux/mm.h backport.
+    """
+    uid_policy = kernel_dir / 'policy/uid_policy.c'
+    if not uid_policy.exists():
+        return
+
+    original = uid_policy.read_text()
+    text = original
+
+    missing_includes = []
+    if '#include <linux/kernel.h>' not in text:
+        missing_includes.append('#include <linux/kernel.h>')
+    if '#include <linux/version.h>' not in text:
+        missing_includes.append('#include <linux/version.h>')
+    if missing_includes:
+        anchor = '#include <linux/fs.h>\n'
+        check(anchor in text, 'missing fs.h anchor in policy/uid_policy.c')
+        text = text.replace(anchor, anchor + ''.join(inc + '\n' for inc in missing_includes), 1)
+
+    has_poll_t = 'typedef unsigned int __poll_t;' in text
+    has_epollin = '#define EPOLLIN POLLIN' in text
+    has_epollrdnorm = '#define EPOLLRDNORM POLLRDNORM' in text
+    if not (has_poll_t and has_epollin and has_epollrdnorm):
+        anchor = '#include <linux/uaccess.h>\n'
+        check(anchor in text, 'missing uaccess.h anchor in policy/uid_policy.c')
+        shim_lines = ['#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 16, 0)']
+        if not has_poll_t:
+            shim_lines.append('typedef unsigned int __poll_t;')
+        if not has_epollin:
+            shim_lines.append('#ifndef EPOLLIN')
+            shim_lines.append('#define EPOLLIN POLLIN')
+            shim_lines.append('#endif')
+        if not has_epollrdnorm:
+            shim_lines.append('#ifndef EPOLLRDNORM')
+            shim_lines.append('#define EPOLLRDNORM POLLRDNORM')
+            shim_lines.append('#endif')
+        shim_lines.append('#endif')
+        text = text.replace(anchor, anchor + '\n' + '\n'.join(shim_lines) + '\n', 1)
+
+    if text != original:
+        uid_policy.write_text(text)
 
 
 def contents(directory):
@@ -62,15 +107,10 @@ def stage(obj):
                 check(digest(tree / name) == hashes[state], state + ' mismatch for ' + name)
             subprocess.run(['patch', '--batch', '--fuzz=0', '-s', '-p1', '-i', patch],
                            cwd=tree, check=True, stdout=sys.stderr)
-        # Apply UAPI 5 compatibility patch after existing patches
-        subprocess.run(['patch', '--batch', '--fuzz=0', '-s', '-p1', '-i', uapi5],
-                       cwd=tree, check=True, stdout=sys.stderr)
-        # Verify the UAPI 5 patch was applied correctly
-        for name, hashes in manifest['uapi5_files'].items():
-            check(digest(tree / name) == hashes['patched'], 'UAPI 5 mismatch for ' + name)
         # Apply legacy seccomp compatibility patch
         subprocess.run(['patch', '--batch', '--fuzz=0', '-s', '-p1', '-i', seccomp_compat],
                        cwd=tree, check=True, stdout=sys.stderr)
+        patch_uid_policy_compat(tree / 'kernel')
         dest = obj / '.cadenza-src'
         check(not dest.is_symlink(), 'unexpected output symlink')
         if dest.exists() and contents(dest) == contents(tree / 'kernel'):
