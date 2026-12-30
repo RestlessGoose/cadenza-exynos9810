@@ -60,6 +60,11 @@ int gpexbe_clock_get_rate_asv_table(struct freq_volt *fv_array, int level_num);
  */
 int gpexbe_clock_set_opp_voltage(unsigned int rate, unsigned int volt);
 
+bool gpexbe_clock_is_oc_freq(unsigned int rate);
+int gpexbe_clock_get_oc_voltage(unsigned int rate, unsigned int *volt);
+int gpexbe_clock_get_oc_max_freq(void);
+int gpexbe_clock_exit_oc_locked(void);
+
 /**
  * gpexbe_clock_get_level_num() - get number of gpu clock levels
  *
