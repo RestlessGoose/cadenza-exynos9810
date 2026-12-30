@@ -92,7 +92,7 @@ extern void exynos_ss_acpm(unsigned long long timestamp, const char *log, unsign
 #ifdef CONFIG_EXYNOS_SNAPSHOT_REGULATOR
 extern void exynos_ss_regulator(unsigned long long timestamp, char* f_name, unsigned int addr, unsigned int volt, unsigned int rvolt, int en);
 #else
-#define exynos_ss_regulator(a, b, c, d, e)         do { } while (0)
+#define exynos_ss_regulator(a, b, c, d, e, f)         do { } while (0)
 #endif
 
 #ifdef CONFIG_EXYNOS_SNAPSHOT_THERMAL
@@ -220,7 +220,7 @@ extern void exynos_ss_get_softlockup_info(unsigned int cpu, void *info);
 #define exynos_ss_clockevent(a, b, c)	do { } while (0)
 #define exynos_ss_cpuidle(a, b, c, d)	do { } while (0)
 #define exynos_ss_suspend(a, b, c)	do { } while (0)
-#define exynos_ss_regulator(a, b, c, d)	do { } while (0)
+#define exynos_ss_regulator(a, b, c, d, e, f)	do { } while (0)
 #define exynos_ss_thermal(a, b, c, d)	do { } while (0)
 #define exynos_ss_irq(a, b, c, d)	do { } while (0)
 #define exynos_ss_irq_exit(a, b)	do { } while (0)
