@@ -304,6 +304,7 @@ static s32 __find_last_cluster(struct super_block *sb, CHAIN_T *p_chain, u32 *re
 {
 	u32 clu, next;
 	u32 count = 0;
+	FS_INFO_T *fsi = &(SDFAT_SB(sb)->fsi);
 
 	next = p_chain->dir;
 	if (p_chain->flags == 0x03) {
@@ -312,7 +313,11 @@ static s32 __find_last_cluster(struct super_block *sb, CHAIN_T *p_chain, u32 *re
 	}
 
 	do {
-		count++;
+		if (++count > fsi->num_clusters - CLUS_BASE) {
+			sdfat_fs_error(sb, "cyclic FAT chain in %s (start:%u)",
+				       __func__, p_chain->dir);
+			return -EIO;
+		}
 		clu = next;
 		if (fat_ent_get_safe(sb, clu, &next))
 			return -EIO;
@@ -543,7 +548,7 @@ error:
 static s32 load_upcase_table(struct super_block *sb)
 {
 	s32 i, ret;
-	u32 tbl_clu, type;
+	u32 tbl_clu, type, clu_count = 0;
 	u64 sector, tbl_size, num_sectors;
 	u8 blksize_bits = sb->s_blocksize_bits;
 	CHAIN_T clu;
@@ -557,6 +562,11 @@ static s32 load_upcase_table(struct super_block *sb)
 		goto load_default;
 
 	while (!IS_CLUS_EOF(clu.dir)) {
+		if (++clu_count > fsi->num_clusters - CLUS_BASE) {
+			sdfat_fs_error(sb, "cyclic root FAT chain in %s",
+				       __func__);
+			return -EIO;
+		}
 		for (i = 0; i < fsi->dentries_per_clu; i++) {
 			ep = (CASE_DENTRY_T *) get_dentry_in_dir(sb, &clu, i, NULL);
 			if (!ep)
@@ -572,7 +582,8 @@ static s32 load_upcase_table(struct super_block *sb)
 			tbl_clu  = le32_to_cpu(ep->start_clu);
 			tbl_size = le64_to_cpu(ep->size);
 
-			if (!tbl_size || tbl_size > (0x10000 * sizeof(u16)))
+			if (!tbl_size || tbl_size > (0x10000 * sizeof(u16)) ||
+			    tbl_clu < CLUS_BASE || tbl_clu >= fsi->num_clusters)
 				goto load_default;
 
 			sector = CLUS_TO_SECT(fsi, tbl_clu);
@@ -709,7 +720,7 @@ static s32 search_empty_slot(struct super_block *sb, HINT_FEMP_T *hint_femp, CHA
 {
 	s32 i, dentry, num_empty = 0;
 	s32 dentries_per_clu;
-	u32 type;
+	u32 type, clu_count = 0;
 	CHAIN_T clu;
 	DENTRY_T *ep;
 	FS_INFO_T *fsi = &(SDFAT_SB(sb)->fsi);
@@ -755,6 +766,12 @@ static s32 search_empty_slot(struct super_block *sb, HINT_FEMP_T *hint_femp, CHA
 	}
 
 	while (!IS_CLUS_EOF(clu.dir)) {
+		if (!IS_CLUS_FREE(p_dir->dir) &&
+		    ++clu_count > fsi->num_clusters - CLUS_BASE) {
+			sdfat_fs_error(sb, "cyclic FAT chain in %s (dir:%u)",
+				       __func__, p_dir->dir);
+			return -EIO;
+		}
 		/* FAT16 root_dir */
 		if (IS_CLUS_FREE(p_dir->dir))
 			i = dentry % dentries_per_clu;
@@ -975,7 +992,7 @@ static s32 __count_dos_name_entries(struct super_block *sb, CHAIN_T *p_dir, u32 
 {
 	s32 i, count = 0, check_dot = 0;
 	s32 dentries_per_clu;
-	u32 entry_type;
+	u32 entry_type, clu_count = 0;
 	CHAIN_T clu;
 	DENTRY_T *ep;
 	FS_INFO_T *fsi = &(SDFAT_SB(sb)->fsi);
@@ -996,6 +1013,12 @@ static s32 __count_dos_name_entries(struct super_block *sb, CHAIN_T *p_dir, u32 
 	}
 
 	while (!IS_CLUS_EOF(clu.dir)) {
+		if (!IS_CLUS_FREE(p_dir->dir) &&
+		    ++clu_count > fsi->num_clusters - CLUS_BASE) {
+			sdfat_fs_error(sb, "cyclic FAT chain in %s (dir:%u)",
+				       __func__, p_dir->dir);
+			return -EIO;
+		}
 		for (i = 0; i < dentries_per_clu; i++) {
 			ep = get_dentry_in_dir(sb, &clu, i, NULL);
 			if (!ep)
@@ -1044,7 +1067,7 @@ s32 check_dir_empty(struct super_block *sb, CHAIN_T *p_dir)
 {
 	s32 i, count = 0;
 	s32 dentries_per_clu;
-	u32 type;
+	u32 type, clu_count = 0;
 	CHAIN_T clu;
 	DENTRY_T *ep;
 	FS_INFO_T *fsi = &(SDFAT_SB(sb)->fsi);
@@ -1059,6 +1082,12 @@ s32 check_dir_empty(struct super_block *sb, CHAIN_T *p_dir)
 	clu.flags = p_dir->flags;
 
 	while (!IS_CLUS_EOF(clu.dir)) {
+		if (!IS_CLUS_FREE(p_dir->dir) &&
+		    ++clu_count > fsi->num_clusters - CLUS_BASE) {
+			sdfat_fs_error(sb, "cyclic FAT chain in %s (dir:%u)",
+				       __func__, p_dir->dir);
+			return -EIO;
+		}
 		for (i = 0; i < dentries_per_clu; i++) {
 			ep = get_dentry_in_dir(sb, &clu, i, NULL);
 			if (!ep)
@@ -1705,10 +1734,18 @@ inline pbr_t *read_pbr_with_logical_sector(struct super_block *sb, struct buffer
 	pbr_t *p_pbr = (pbr_t *) (*prev_bh)->b_data;
 	u16 logical_sect = 0;
 
-	if (is_exfat(p_pbr))
-		logical_sect = 1 << p_pbr->bsx.f64.sect_size_bits;
-	else
+	if (is_exfat(p_pbr)) {
+		if (p_pbr->bsx.f64.sect_size_bits < 9 ||
+		    p_pbr->bsx.f64.sect_size_bits > 12) {
+			sdfat_log_msg(sb, KERN_ERR,
+				"bogus exfat sector size bits %u",
+				p_pbr->bsx.f64.sect_size_bits);
+			return NULL;
+		}
+		logical_sect = 1U << p_pbr->bsx.f64.sect_size_bits;
+	} else {
 		logical_sect = get_unaligned_le16(&p_pbr->bpb.fat.sect_size);
+	}
 
 	/* is x a power of 2?
 	 * (x) != 0 && (((x) & ((x) - 1)) == 0)

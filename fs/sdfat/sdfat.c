@@ -2619,7 +2619,7 @@ static int sdfat_d_anon_disconn(struct dentry *dentry)
 static struct dentry *__sdfat_lookup(struct inode *dir, struct dentry *dentry)
 {
 	struct super_block *sb = dir->i_sb;
-	struct inode *inode;
+	struct inode *inode = NULL;
 	struct dentry *alias;
 	int err;
 	FILE_ID_T fid;
@@ -2642,24 +2642,35 @@ static struct dentry *__sdfat_lookup(struct inode *dir, struct dentry *dentry)
 	inode = sdfat_build_inode(sb, &fid, i_pos);
 	if (IS_ERR(inode)) {
 		err = PTR_ERR(inode);
+		inode = NULL;
 		goto error;
 	}
 
 	i_mode = inode->i_mode;
 	if (S_ISLNK(i_mode) && !SDFAT_I(inode)->target) {
-		u64 path_len = i_size_read(inode);
+		loff_t size = i_size_read(inode);
+		char *target;
 
-		if (path_len >= PATH_MAX)
-			path_len = PATH_MAX - 1;
-
-		SDFAT_I(inode)->target = kmalloc((path_len + 1), GFP_NOFS);
-		if (!SDFAT_I(inode)->target) {
-			err = -ENOMEM;
-			iput(inode);
+		if (size <= 0 || size >= PATH_MAX) {
+			err = -EIO;
 			goto error;
 		}
-		fsapi_read_link(dir, &fid, SDFAT_I(inode)->target, path_len, &ret);
-		*(SDFAT_I(inode)->target + path_len) = '\0';
+
+		target = kmalloc(size + 1, GFP_NOFS);
+		if (!target) {
+			err = -ENOMEM;
+			goto error;
+		}
+
+		ret = 0;
+		err = fsapi_read_link(dir, &fid, target, (u64)size, &ret);
+		if (err || ret != (u64)size) {
+			kfree(target);
+			err = err ? err : -EIO;
+			goto error;
+		}
+		target[size] = '\0';
+		SDFAT_I(inode)->target = target;
 	}
 
 	alias = d_find_alias(inode);
@@ -2710,6 +2721,8 @@ out:
 	return dentry;
 error:
 	__unlock_super(sb);
+	if (inode)
+		iput(inode);
 	TMSG("%s exited with err(%d)\n", __func__, err);
 	return ERR_PTR(err);
 }
@@ -2760,7 +2773,7 @@ static int __sdfat_symlink(struct inode *dir, struct dentry *dentry,
 			   const char *target)
 {
 	struct super_block *sb = dir->i_sb;
-	struct inode *inode;
+	struct inode *inode = NULL;
 	sdfat_timespec_t ts;
 	FILE_ID_T fid;
 	loff_t i_pos;
@@ -2771,6 +2784,9 @@ static int __sdfat_symlink(struct inode *dir, struct dentry *dentry,
 	/* symlink option check */
 	if (!SDFAT_SB(sb)->options.symlink)
 		return -ENOTSUPP;
+
+	if (len >= PATH_MAX)
+		return -ENAMETOOLONG;
 
 	__lock_super(sb);
 
@@ -2802,6 +2818,7 @@ static int __sdfat_symlink(struct inode *dir, struct dentry *dentry,
 	inode = sdfat_build_inode(sb, &fid, i_pos);
 	if (IS_ERR(inode)) {
 		err = PTR_ERR(inode);
+		inode = NULL;
 		goto out;
 	}
 	inode_inc_iversion(inode);
@@ -2816,9 +2833,12 @@ static int __sdfat_symlink(struct inode *dir, struct dentry *dentry,
 	memcpy(SDFAT_I(inode)->target, target, len+1);
 
 	d_instantiate(dentry, inode);
+	inode = NULL;
 out:
 	__unlock_d_revalidate(dentry);
 	__unlock_super(sb);
+	if (inode)
+		iput(inode);
 	TMSG("%s exited with err(%d)\n", __func__, err);
 	return err;
 }
@@ -5356,6 +5376,13 @@ static int sdfat_fill_super(struct super_block *sb, void *data, int silent)
 
 	err = -ENOMEM;
 	sb->s_root = __d_make_root(root_inode);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 4, 0)
+	/* d_make_root() consumes root_inode on both success and failure */
+	root_inode = NULL;
+#else
+	if (sb->s_root)
+		root_inode = NULL;
+#endif
 	if (!sb->s_root) {
 		sdfat_msg(sb, KERN_ERR, "failed to get the root dentry");
 		goto failed_mount3;
@@ -5382,15 +5409,19 @@ static int sdfat_fill_super(struct super_block *sb, void *data, int silent)
 	return 0;
 
 failed_mount3:
+	if (sb->s_root) {
+		dput(sb->s_root);
+		sb->s_root = NULL;
+	}
+	if (root_inode) {
+		iput(root_inode);
+		root_inode = NULL;
+	}
 	__free_dfr_mem_if_required(sb);
 failed_mount2:
 	fsapi_umount(sb);
 failed_mount:
 	sdfat_log_msg(sb, KERN_INFO, "failed to mount! (%d)", err);
-
-	if (root_inode)
-		iput(root_inode);
-	sb->s_root = NULL;
 
 	if (sbi->nls_io)
 		unload_nls(sbi->nls_io);

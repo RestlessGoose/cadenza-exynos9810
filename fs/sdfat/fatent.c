@@ -407,6 +407,12 @@ s32 fat_ent_get_safe(struct super_block *sb, u32 loc, u32 *content)
 		return -EIO;
 	}
 
+	if (*content == loc) {
+		sdfat_fs_error(sb, "invalid self-loop FAT cluster "
+				"(entry 0x%08x)", loc);
+		return -EIO;
+	}
+
 	return 0;
 }
 
