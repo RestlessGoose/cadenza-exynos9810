@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-readonly CADENZA_REVISION="00"
+readonly CADENZA_REVISION="01"
 readonly HOST_FLAGS="-Wall -Wmissing-prototypes -Wstrict-prototypes -O2 -fomit-frame-pointer -std=gnu89 -fcommon"
 readonly KOR_FRAGMENT=arch/arm64/configs/exynos9810-kor.config
 readonly DTB_HW_REV_START=26
