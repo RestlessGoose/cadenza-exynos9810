@@ -179,6 +179,7 @@ static struct device_attribute sec_battery_attrs[] = {
 	SEC_BATTERY_ATTR(cc_info),
 	SEC_BATTERY_ATTR(batt_jig_gpio),
 	SEC_BATTERY_ATTR(ext_event),
+	SEC_BATTERY_ATTR(pass_through),
 };
 
 
@@ -1166,6 +1167,10 @@ ssize_t sec_bat_show_attrs(struct device *dev,
 			value.intval);
 		break;
 	case EXT_EVENT:
+		break;
+	case PASS_THROUGH:
+		i += scnprintf(buf + i, PAGE_SIZE - i, "%d\n",
+			READ_ONCE(battery->pass_through));
 		break;
 	default:
 		i = -EINVAL;
@@ -2425,6 +2430,23 @@ ssize_t sec_bat_store_attrs(
 			queue_delayed_work(battery->monitor_wqueue, &battery->ext_event_work, 0);
 			ret = count;
 		}
+		break;
+	case PASS_THROUGH:
+		if (kstrtoint(buf, 10, &x) != 0)
+			return -EINVAL;
+		if (x != 0 && x != 1)
+			return -EINVAL;
+		WRITE_ONCE(battery->pass_through, x ? true : false);
+		if (!x) {
+			WRITE_ONCE(battery->pass_through_active, false);
+			battery->pass_through_hyst = false;
+		}
+		dev_info(battery->dev, "%s: pass_through: %d\n", __func__, x);
+		wake_lock(&battery->monitor_wake_lock);
+		cancel_delayed_work(&battery->monitor_work);
+		queue_delayed_work(battery->monitor_wqueue,
+			&battery->monitor_work, 0);
+		ret = count;
 		break;
 	default:
 		ret = -EINVAL;

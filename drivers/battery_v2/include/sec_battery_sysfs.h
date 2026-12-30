@@ -198,6 +198,7 @@ enum {
 	CC_INFO,	
 	BATT_JIG_GPIO,
 	EXT_EVENT,
+	PASS_THROUGH,
 };
 
 enum {
