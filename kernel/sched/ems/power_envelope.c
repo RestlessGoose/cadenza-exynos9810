@@ -6,8 +6,10 @@
 #include <linux/cpu.h>
 #include <linux/cpufreq.h>
 #include <linux/init.h>
+#include <linux/jiffies.h>
 #include <linux/kernel.h>
 #include <linux/math64.h>
+#include <linux/moduleparam.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/pm_qos.h>
@@ -48,12 +50,20 @@ static struct pe_config pe_cfg = {
 	.shared_pct = 20,
 };
 
-/* pe_lock protects pe_suspended, pe_busy, and pe_limit_khz only. */
+static unsigned int single_decay_ms = 10000;
+module_param(single_decay_ms, uint, 0644);
+
+/*
+ * pe_lock protects pe_suspended, pe_busy, pe_limit_khz, pe_single_active,
+ * and pe_single_since only.
+ */
 static DEFINE_MUTEX(pe_lock);
 static struct pm_qos_request pe_max_qos_req;
 static struct delayed_work pe_work;
 static bool pe_busy[PE_CPUS];
 static bool pe_suspended;
+static bool pe_single_active;
+static unsigned long pe_single_since;
 static u32 pe_limit_khz = 2314000;
 
 static void __init pe_read_dts(void)
@@ -169,12 +179,34 @@ static unsigned int pe_envelope(unsigned long *total_util,
 		busy_count += pe_busy[idx];
 	}
 
-	if (busy_count >= 4)
-		return pe_cfg.quad_khz;
-	if (busy_count == 3)
-		return pe_cfg.triple_khz;
-	if (busy_count == 2)
-		return pe_cfg.dual_khz;
+	if (busy_count != 1) {
+		pe_single_active = false;
+		if (busy_count >= 4)
+			return pe_cfg.quad_khz;
+		if (busy_count == 3)
+			return pe_cfg.triple_khz;
+		if (busy_count == 2)
+			return pe_cfg.dual_khz;
+		return pe_cfg.single_khz;
+	}
+
+	{
+		unsigned int decay_ms = READ_ONCE(single_decay_ms);
+
+		if (!decay_ms) {
+			pe_single_active = false;
+			return pe_cfg.single_khz;
+		}
+		if (!pe_single_active) {
+			pe_single_active = true;
+			pe_single_since = jiffies;
+		} else if (time_after_eq(jiffies,
+					 pe_single_since +
+					 msecs_to_jiffies(decay_ms))) {
+			return pe_cfg.dual_khz;
+		}
+	}
+
 	return pe_cfg.single_khz;
 }
 
@@ -241,6 +273,7 @@ static int pe_pm_notifier(struct notifier_block *nb, unsigned long action,
 	case PM_HIBERNATION_PREPARE:
 		mutex_lock(&pe_lock);
 		pe_suspended = true;
+		pe_single_active = false;
 		mutex_unlock(&pe_lock);
 		/* Drain outside pe_lock so in-flight pe_workfn cannot deadlock. */
 		cancel_delayed_work_sync(&pe_work);
@@ -249,6 +282,7 @@ static int pe_pm_notifier(struct notifier_block *nb, unsigned long action,
 	case PM_POST_HIBERNATION:
 		mutex_lock(&pe_lock);
 		pe_suspended = false;
+		pe_single_active = false;
 		memset(pe_busy, 0, sizeof(pe_busy));
 		schedule_delayed_work(&pe_work, msecs_to_jiffies(PE_INTERVAL_MS));
 		mutex_unlock(&pe_lock);
@@ -271,9 +305,9 @@ static int __init power_envelope_init(void)
 	INIT_DELAYED_WORK(&pe_work, pe_workfn);
 	register_pm_notifier(&pe_pm_nb);
 	schedule_delayed_work(&pe_work, msecs_to_jiffies(PE_INTERVAL_MS));
-	pr_info("CL1 envelope: 1c=%u 2c=%u 3c=%u 4c=%u kHz budget=%u mW\n",
+	pr_info("CL1 envelope: 1c=%u 2c=%u 3c=%u 4c=%u kHz budget=%u mW decay=%u ms\n",
 		pe_cfg.single_khz, pe_cfg.dual_khz, pe_cfg.triple_khz,
-		pe_cfg.quad_khz, pe_cfg.power_budget_mw);
+		pe_cfg.quad_khz, pe_cfg.power_budget_mw, single_decay_ms);
 	return 0;
 }
 late_initcall(power_envelope_init);
