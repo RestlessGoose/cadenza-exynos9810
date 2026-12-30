@@ -25,6 +25,8 @@
 #include <soc/samsung/cal-if.h>
 #include "../governor.h"
 
+#define DISP_OC_MAX_FREQ	640000U
+
 
 static int exynos9810_devfreq_disp_cmu_dump(struct exynos_devfreq_data *data)
 {
@@ -84,6 +86,17 @@ static int exynos9810_devfreq_disp_init_freq_table(struct exynos_devfreq_data *d
 	if (!max_freq) {
 		dev_err(data->dev, "failed to get max frequency\n");
 		return -EINVAL;
+	}
+
+	if (data->max_freq >= DISP_OC_MAX_FREQ && max_freq < DISP_OC_MAX_FREQ) {
+		unsigned int uv = 0;
+
+		if (!cal_dfs_get_opp_voltage(data->dfs_id, DISP_OC_MAX_FREQ, &uv) && uv) {
+			dev_info(data->dev,
+				 "unlocking %uKhz DISP OPP from SRAM FVMAP (%uuV)\n",
+				 DISP_OC_MAX_FREQ, uv);
+			max_freq = DISP_OC_MAX_FREQ;
+		}
 	}
 
 	dev_info(data->dev, "max_freq: %uKhz, get_max_freq: %uKhz\n",
