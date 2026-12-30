@@ -6138,7 +6138,7 @@
 		devfreq_type = "mif";
 		devfreq_domain_name = "dvfs_mif";
 		use_delay_time = "true";
-		delay_time_list = "20";
+		delay_time_list = "50 845000:70 1352000:90";
 		freq_info = <0x1fefc8 0x32c80 0xf78f0 0x32c80 0x1fefc8 0x1fefc8>;
 		boot_info = <0x28 0x1b5fd0>;
 		use_get_dev = "false";
@@ -6160,7 +6160,8 @@
 		reg = <0x0 0x17000020 0x0>;
 		devfreq_type = "int";
 		devfreq_domain_name = "dvfs_int";
-		use_delay_time = "false";
+		use_delay_time = "true";
+		delay_time_list = "40 267000:60 400000:80";
 		freq_info = <0xa2d78 0x2b750 0x1a1f8 0x1a1f8 0xa2d78 0xa2d78>;
 		boot_info = <0x28 0xa2d78>;
 		use_get_dev = "false";
@@ -6202,7 +6203,8 @@
 		reg = <0x0 0x17000040 0x0>;
 		devfreq_type = "disp";
 		devfreq_domain_name = "dvfs_disp";
-		use_delay_time = "false";
+		use_delay_time = "true";
+		delay_time_list = "60 400000:100";
 		freq_info = <0x9c400 0x30d40 0x9c400 0x30d40 0x9c400 0x9c400>;
 		boot_info = <0x28 0x9c400>;
 		use_get_dev = "false";
