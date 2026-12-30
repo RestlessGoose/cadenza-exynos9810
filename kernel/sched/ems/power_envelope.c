@@ -25,7 +25,6 @@
 #define PE_LAST_CPU           7
 #define PE_CPUS               4
 #define PE_INTERVAL_MS        10
-#define PE_SINGLE_RESET_MS    500
 #define PE_DT_COMPAT          "samsung,exynos9810-cl1-envelope"
 
 struct pe_config {
@@ -51,22 +50,28 @@ static struct pe_config pe_cfg = {
 	.shared_pct = 20,
 };
 
-static unsigned int single_decay_ms = 10000;
-module_param(single_decay_ms, uint, 0644);
+static unsigned int turbo_budget_ms = 3000;
+module_param(turbo_budget_ms, uint, 0644);
+
+static unsigned int turbo_refill_div = 4;
+module_param(turbo_refill_div, uint, 0644);
+
+static unsigned int turbo_resume_ms = 1000;
+module_param(turbo_resume_ms, uint, 0644);
 
 /*
- * pe_lock protects pe_suspended, pe_busy, pe_limit_khz, pe_single_active,
- * pe_single_since, pe_single_reset_pending, and pe_single_reset_since only.
+ * pe_lock protects pe_suspended, pe_busy, pe_limit_khz, pe_turbo_credits_ms,
+ * pe_turbo_last_jiffies, pe_turbo_exhausted, and pe_turbo_refill_rem only.
  */
 static DEFINE_MUTEX(pe_lock);
 static struct pm_qos_request pe_max_qos_req;
 static struct delayed_work pe_work;
 static bool pe_busy[PE_CPUS];
 static bool pe_suspended;
-static bool pe_single_active;
-static unsigned long pe_single_since;
-static bool pe_single_reset_pending;
-static unsigned long pe_single_reset_since;
+static unsigned int pe_turbo_credits_ms;
+static unsigned long pe_turbo_last_jiffies;
+static bool pe_turbo_exhausted;
+static unsigned int pe_turbo_refill_rem;
 static u32 pe_limit_khz = 2314000;
 
 static void __init pe_read_dts(void)
@@ -182,49 +187,57 @@ static unsigned int pe_envelope(unsigned long *total_util,
 		busy_count += pe_busy[idx];
 	}
 
-	if (busy_count != 1) {
-		if (pe_single_active) {
-			if (!READ_ONCE(single_decay_ms)) {
-				pe_single_active = false;
-				pe_single_reset_pending = false;
-			} else if (!pe_single_reset_pending) {
-				pe_single_reset_pending = true;
-				pe_single_reset_since = jiffies;
-			} else if (time_after_eq(jiffies,
-						 pe_single_reset_since +
-						 msecs_to_jiffies(PE_SINGLE_RESET_MS))) {
-				pe_single_active = false;
-				pe_single_reset_pending = false;
+	{
+		unsigned long now = jiffies;
+		unsigned int dt_ms = jiffies_to_msecs(min_t(unsigned long,
+							    now - pe_turbo_last_jiffies,
+							    msecs_to_jiffies(60000)));
+		unsigned int budget_ms = READ_ONCE(turbo_budget_ms);
+		unsigned int refill_div = max(1U, READ_ONCE(turbo_refill_div));
+		unsigned int resume_ms = min(READ_ONCE(turbo_resume_ms), budget_ms);
+
+		pe_turbo_last_jiffies = now;
+		if (!budget_ms) {
+			pe_turbo_credits_ms = 0;
+			pe_turbo_refill_rem = 0;
+			pe_turbo_exhausted = true;
+		} else {
+			if (pe_turbo_credits_ms > budget_ms)
+				pe_turbo_credits_ms = budget_ms;
+
+			if (busy_count == 1 && !pe_turbo_exhausted) {
+				if (dt_ms >= pe_turbo_credits_ms) {
+					pe_turbo_credits_ms = 0;
+					pe_turbo_refill_rem = 0;
+					pe_turbo_exhausted = true;
+				} else {
+					pe_turbo_credits_ms -= dt_ms;
+				}
+			} else {
+				u64 rem = (u64)pe_turbo_refill_rem + dt_ms;
+				u32 rem_mod;
+				u64 gain = div_u64_rem(rem, refill_div, &rem_mod);
+
+				pe_turbo_refill_rem = rem_mod;
+				if (gain >= budget_ms - pe_turbo_credits_ms) {
+					pe_turbo_credits_ms = budget_ms;
+					pe_turbo_refill_rem = 0;
+				} else {
+					pe_turbo_credits_ms += (unsigned int)gain;
+				}
+				if (pe_turbo_credits_ms >= max(1U, resume_ms))
+					pe_turbo_exhausted = false;
 			}
 		}
-		if (busy_count >= 4)
-			return pe_cfg.quad_khz;
-		if (busy_count == 3)
-			return pe_cfg.triple_khz;
-		if (busy_count == 2)
-			return pe_cfg.dual_khz;
-		return pe_cfg.single_khz;
 	}
 
-	pe_single_reset_pending = false;
-	{
-		unsigned int decay_ms = READ_ONCE(single_decay_ms);
-
-		if (!decay_ms) {
-			pe_single_active = false;
-			return pe_cfg.single_khz;
-		}
-		if (!pe_single_active) {
-			pe_single_active = true;
-			pe_single_since = jiffies;
-		} else if (time_after_eq(jiffies,
-					 pe_single_since +
-					 msecs_to_jiffies(decay_ms))) {
-			return pe_cfg.dual_khz;
-		}
-	}
-
-	return pe_cfg.single_khz;
+	if (busy_count >= 4)
+		return pe_cfg.quad_khz;
+	if (busy_count == 3)
+		return pe_cfg.triple_khz;
+	if (busy_count == 2)
+		return pe_cfg.dual_khz;
+	return pe_turbo_exhausted ? pe_cfg.dual_khz : pe_cfg.single_khz;
 }
 
 /* Optional model-based cap. Actual guard is the active-core table above. */
@@ -290,8 +303,7 @@ static int pe_pm_notifier(struct notifier_block *nb, unsigned long action,
 	case PM_HIBERNATION_PREPARE:
 		mutex_lock(&pe_lock);
 		pe_suspended = true;
-		pe_single_active = false;
-		pe_single_reset_pending = false;
+		pe_turbo_last_jiffies = jiffies;
 		mutex_unlock(&pe_lock);
 		/* Drain outside pe_lock so in-flight pe_workfn cannot deadlock. */
 		cancel_delayed_work_sync(&pe_work);
@@ -300,8 +312,7 @@ static int pe_pm_notifier(struct notifier_block *nb, unsigned long action,
 	case PM_POST_HIBERNATION:
 		mutex_lock(&pe_lock);
 		pe_suspended = false;
-		pe_single_active = false;
-		pe_single_reset_pending = false;
+		pe_turbo_last_jiffies = jiffies;
 		memset(pe_busy, 0, sizeof(pe_busy));
 		queue_delayed_work(system_power_efficient_wq, &pe_work, msecs_to_jiffies(PE_INTERVAL_MS));
 		mutex_unlock(&pe_lock);
@@ -317,16 +328,24 @@ static struct notifier_block pe_pm_nb = {
 
 static int __init power_envelope_init(void)
 {
+	unsigned int budget_ms = READ_ONCE(turbo_budget_ms);
+	unsigned int refill_div = max(1U, READ_ONCE(turbo_refill_div));
+	unsigned int resume_ms = min(READ_ONCE(turbo_resume_ms), budget_ms);
+
 	pe_read_dts();
-	pe_limit_khz = pe_cfg.single_khz;
+	pe_turbo_credits_ms = budget_ms;
+	pe_turbo_last_jiffies = jiffies;
+	pe_turbo_exhausted = !budget_ms;
+	pe_turbo_refill_rem = 0;
+	pe_limit_khz = pe_turbo_exhausted ? pe_cfg.dual_khz : pe_cfg.single_khz;
 	pm_qos_add_request(&pe_max_qos_req, PM_QOS_CLUSTER1_FREQ_MAX,
 			   pe_limit_khz);
 	INIT_DELAYED_WORK(&pe_work, pe_workfn);
 	register_pm_notifier(&pe_pm_nb);
 	queue_delayed_work(system_power_efficient_wq, &pe_work, msecs_to_jiffies(PE_INTERVAL_MS));
-	pr_info("CL1 envelope: 1c=%u 2c=%u 3c=%u 4c=%u kHz budget=%u mW decay=%u ms\n",
+	pr_info("CL1 envelope: 1c=%u 2c=%u 3c=%u 4c=%u kHz budget=%u ms refill=1/%u resume=%u ms\n",
 		pe_cfg.single_khz, pe_cfg.dual_khz, pe_cfg.triple_khz,
-		pe_cfg.quad_khz, pe_cfg.power_budget_mw, single_decay_ms);
+		pe_cfg.quad_khz, budget_ms, refill_div, resume_ms);
 	return 0;
 }
 late_initcall(power_envelope_init);
