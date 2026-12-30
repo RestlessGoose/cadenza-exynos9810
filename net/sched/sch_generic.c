@@ -31,7 +31,11 @@
 #include <net/dst.h>
 
 /* Qdisc to use by default */
+#if IS_BUILTIN(CONFIG_NET_SCH_FQ_CODEL)
+const struct Qdisc_ops *default_qdisc_ops = &fq_codel_qdisc_ops;
+#else
 const struct Qdisc_ops *default_qdisc_ops = &pfifo_fast_ops;
+#endif
 EXPORT_SYMBOL(default_qdisc_ops);
 
 /* Main transmission queue. */
