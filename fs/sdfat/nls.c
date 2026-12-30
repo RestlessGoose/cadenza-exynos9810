@@ -282,16 +282,9 @@ static s32 __nls_utf16s_to_vfsname(struct super_block *sb, UNI_NAME_T *p_uniname
 	s32 len;
 	const u16 *uniname = p_uniname->name;
 
-	if (buflen <= 0)
-		return 0;
-
 	/* always len >= 0 */
 	len = utf16s_to_utf8s(uniname, MAX_NAME_LENGTH, UTF16_HOST_ENDIAN,
-		p_cstring, buflen - 1);
-	if (len < 0)
-		len = 0;
-	else if (len >= buflen)
-		len = buflen - 1;
+		p_cstring, buflen);
 	p_cstring[len] = '\0';
 	return len;
 }

@@ -209,8 +209,15 @@ static u64 exfat_get_entry_size(DENTRY_T *p_entry)
 {
 	STRM_DENTRY_T *ep = (STRM_DENTRY_T *)p_entry;
 
-	return le64_to_cpu(ep->valid_size);
+	return le64_to_cpu(ep->size);
 } /* end of exfat_get_entry_size */
+
+static u64 exfat_get_entry_validsize(DENTRY_T *p_entry)
+{
+	STRM_DENTRY_T *ep = (STRM_DENTRY_T *)p_entry;
+
+	return le64_to_cpu(ep->valid_size);
+} /* end of exfat_get_entry_validsize */
 
 static void exfat_set_entry_size(DENTRY_T *p_entry, u64 size)
 {
@@ -220,20 +227,27 @@ static void exfat_set_entry_size(DENTRY_T *p_entry, u64 size)
 	ep->size = cpu_to_le64(size);
 } /* end of exfat_set_entry_size */
 
+
+#define TENS_MS_PER_SEC	(100)
+#define SEC_TO_TENS_MS(sec)	(((sec) & 0x01) ? TENS_MS_PER_SEC : 0)
+#define TENS_MS_TO_SEC(tens_ms)	(((tens_ms) / TENS_MS_PER_SEC) ? 1 : 0)
+
 static void exfat_get_entry_time(DENTRY_T *p_entry, TIMESTAMP_T *tp, u8 mode)
 {
-	u16 t = 0x00, d = 0x21, tz = 0x00;
+	u16 t = 0x00, d = 0x21, tz = 0x00, s = 0x00;
 	FILE_DENTRY_T *ep = (FILE_DENTRY_T *)p_entry;
 
 	switch (mode) {
 	case TM_CREATE:
 		t = le16_to_cpu(ep->create_time);
 		d = le16_to_cpu(ep->create_date);
+		s = TENS_MS_TO_SEC(ep->create_time_ms);
 		tz = ep->create_tz;
 		break;
 	case TM_MODIFY:
 		t = le16_to_cpu(ep->modify_time);
 		d = le16_to_cpu(ep->modify_date);
+		s = TENS_MS_TO_SEC(ep->modify_time_ms);
 		tz = ep->modify_tz;
 		break;
 	case TM_ACCESS:
@@ -244,7 +258,7 @@ static void exfat_get_entry_time(DENTRY_T *p_entry, TIMESTAMP_T *tp, u8 mode)
 	}
 
 	tp->tz.value = tz;
-	tp->sec  = (t & 0x001F) << 1;
+	tp->sec  = ((t & 0x001F) << 1) + s;
 	tp->min  = (t >> 5) & 0x003F;
 	tp->hour = (t >> 11);
 	tp->day  = (d & 0x001F);
@@ -263,18 +277,20 @@ static void exfat_set_entry_time(DENTRY_T *p_entry, TIMESTAMP_T *tp, u8 mode)
 	switch (mode) {
 	case TM_CREATE:
 		ep->create_time = cpu_to_le16(t);
+		ep->create_time_ms = SEC_TO_TENS_MS(tp->sec);
 		ep->create_date = cpu_to_le16(d);
 		ep->create_tz = tp->tz.value;
 		break;
 	case TM_MODIFY:
 		ep->modify_time = cpu_to_le16(t);
 		ep->modify_date = cpu_to_le16(d);
+		ep->modify_time_ms = (tp->sec & 0x1) ? TENS_MS_PER_SEC : 0;
 		ep->modify_tz = tp->tz.value;
 		break;
 	case TM_ACCESS:
 		ep->access_time = cpu_to_le16(t);
 		ep->access_date = cpu_to_le16(d);
-		ep->access_tz = tp->tz.value; 
+		ep->access_tz = tp->tz.value;
 		break;
 	}
 } /* end of exfat_set_entry_time */
@@ -286,12 +302,10 @@ static void __init_file_entry(struct super_block *sb, FILE_DENTRY_T *ep, u32 typ
 
 	exfat_set_entry_type((DENTRY_T *) ep, type);
 
-	tp = tm_now(SDFAT_SB(sb), &tm);
+	tp = tm_now_sb(sb, &tm);
 	exfat_set_entry_time((DENTRY_T *) ep, tp, TM_CREATE);
 	exfat_set_entry_time((DENTRY_T *) ep, tp, TM_MODIFY);
 	exfat_set_entry_time((DENTRY_T *) ep, tp, TM_ACCESS);
-	ep->create_time_ms = 0;
-	ep->modify_time_ms = 0;
 } /* end of __init_file_entry */
 
 static void __init_strm_entry(STRM_DENTRY_T *ep, u8 flags, u32 start_clu, u64 size)
@@ -547,7 +561,7 @@ ENTRY_SET_CACHE_T *get_dentry_set_in_dir(struct super_block *sb,
 	ENTRY_SET_CACHE_T *es = NULL;
 	DENTRY_T *ep, *pos;
 	u8 *buf;
-	u32 num_entries;
+	u8 num_entries;
 	s32 mode = ES_MODE_STARTED;
 
 	/* FIXME : is available in error case? */
@@ -587,19 +601,12 @@ ENTRY_SET_CACHE_T *get_dentry_set_in_dir(struct super_block *sb,
 		&& (entry_type != TYPE_DIR))
 		goto err_out;
 
-	if (type == ES_ALL_ENTRIES) {
-		u8 num_ext = ((FILE_DENTRY_T *)ep)->num_ext;
-
-		if (num_ext < 2)
-			goto err_out;
-		num_entries = (u32)num_ext + 1;
-	} else if (type < ES_2_ENTRIES) {
-		goto err_out;
-	} else {
+	if (type == ES_ALL_ENTRIES)
+		num_entries = ((FILE_DENTRY_T *)ep)->num_ext+1;
+	else
 		num_entries = type;
-	}
 
-	MMSG("trying to malloc %lx bytes for %u entries\n",
+	MMSG("trying to malloc %lx bytes for %d entries\n",
 		(unsigned long)(offsetof(ENTRY_SET_CACHE_T, __buf) + (num_entries)  * sizeof(DENTRY_T)), num_entries);
 	es = kmalloc((offsetof(ENTRY_SET_CACHE_T, __buf) + (num_entries)  * sizeof(DENTRY_T)), GFP_NOFS);
 	if (!es) {
@@ -749,7 +756,7 @@ static s32 exfat_find_dir_entry(struct super_block *sb, FILE_ID_T *fid,
 	s32 i, rewind = 0, dentry = 0, end_eidx = 0, num_ext = 0, len;
 	s32 order, step, name_len;
 	s32 dentries_per_clu, num_empty = 0;
-	u32 entry_type, clu_count;
+	u32 entry_type;
 	u16 entry_uniname[16], *uniname = NULL, unichar;
 	CHAIN_T clu;
 	DENTRY_T *ep;
@@ -784,13 +791,7 @@ static s32 exfat_find_dir_entry(struct super_block *sb, FILE_ID_T *fid,
 rewind:
 	order = 0;
 	step = DIRENT_STEP_FILE;
-	clu_count = 0;
 	while (!IS_CLUS_EOF(clu.dir)) {
-		if (++clu_count > fsi->num_clusters - CLUS_BASE) {
-			sdfat_fs_error(sb, "cyclic FAT chain in %s (dir:%u)",
-				       __func__, p_dir->dir);
-			return -EIO;
-		}
 		i = dentry & (dentries_per_clu - 1);
 		for (; i < dentries_per_clu; i++, dentry++) {
 			if (rewind && (dentry == end_eidx))
@@ -1049,8 +1050,7 @@ static s32 exfat_check_max_dentries(FILE_ID_T *fid)
 s32 load_alloc_bmp(struct super_block *sb)
 {
 	s32 ret;
-	u32 i, j, type, clu_count = 0;
-	u64 map_size, need_map_size, map_sectors;
+	u32 i, j, map_size, type, need_map_size;
 	u64 sector;
 	CHAIN_T clu;
 	BMAP_DENTRY_T *ep;
@@ -1060,11 +1060,6 @@ s32 load_alloc_bmp(struct super_block *sb)
 	clu.flags = 0x01;
 
 	while (!IS_CLUS_EOF(clu.dir)) {
-		if (++clu_count > fsi->num_clusters - CLUS_BASE) {
-			sdfat_fs_error(sb, "cyclic root FAT chain in %s",
-				       __func__);
-			return -EIO;
-		}
 		for (i = 0; i < fsi->dentries_per_clu; i++) {
 			ep = (BMAP_DENTRY_T *) get_dentry_in_dir(sb, &clu, i, NULL);
 			if (!ep)
@@ -1078,45 +1073,28 @@ s32 load_alloc_bmp(struct super_block *sb)
 				continue;
 
 			if (ep->flags == 0x0) {
-				fsi->map_clu = le32_to_cpu(ep->start_clu);
-				if (fsi->map_clu < CLUS_BASE ||
-				    fsi->map_clu >= fsi->num_clusters) {
-					sdfat_log_msg(sb, KERN_ERR,
-						"bogus allocation bitmap cluster (%u)",
-						fsi->map_clu);
-					return -EINVAL;
-				}
-				map_size = le64_to_cpu(ep->size);
+				fsi->map_clu  = le32_to_cpu(ep->start_clu);
+				map_size = (u32) le64_to_cpu(ep->size);
 
-				need_map_size = DIV_ROUND_UP(
-					(u64)(fsi->num_clusters - CLUS_BASE), 8);
+				need_map_size = (((fsi->num_clusters - CLUS_BASE) - 1) >> 3) + 1;
 				if (need_map_size != map_size) {
 					sdfat_log_msg(sb, KERN_ERR,
-						"bogus allocation bitmap size(need : %llu, cur : %llu)",
+						"bogus allocation bitmap size(need : %u, cur : %u)",
 						need_map_size, map_size);
 					/* Only allowed when bogus allocation bitmap size is large */
 					if (need_map_size > map_size)
 						return -EIO;
 				}
-				sector = CLUS_TO_SECT(fsi, fsi->map_clu);
-				map_sectors = DIV_ROUND_UP(need_map_size,
-							   sb->s_blocksize);
-				if (!map_sectors ||
-				    map_sectors > (KMALLOC_MAX_SIZE /
-						   sizeof(struct buffer_head *)) ||
-				    sector >= fsi->num_sectors ||
-				    map_sectors > fsi->num_sectors - sector) {
-					sdfat_log_msg(sb, KERN_ERR,
-						"bogus allocation bitmap sectors (%llu)",
-						map_sectors);
-					return -EINVAL;
-				}
-				fsi->map_sectors = (u32)map_sectors;
-				fsi->vol_amap = kcalloc(fsi->map_sectors,
-					sizeof(struct buffer_head *),
-					GFP_KERNEL);
+				fsi->map_sectors = ((need_map_size - 1) >> (sb->s_blocksize_bits)) + 1;
+				fsi->vol_amap =
+					kmalloc((sizeof(struct buffer_head *) * fsi->map_sectors), GFP_KERNEL);
 				if (!fsi->vol_amap)
 					return -ENOMEM;
+
+				sector = CLUS_TO_SECT(fsi, fsi->map_clu);
+
+				/* trigger read amap ahead */
+				bdev_readahead(sb, sector, fsi->map_sectors);
 
 				for (j = 0; j < fsi->map_sectors; j++) {
 					fsi->vol_amap[j] = NULL;
@@ -1153,10 +1131,8 @@ void free_alloc_bmp(struct super_block *sb)
 
 	brelse(fsi->pbr_bh);
 
-	if (fsi->vol_amap) {
-		for (i = 0; i < fsi->map_sectors; i++)
-			__brelse(fsi->vol_amap[i]);
-	}
+	for (i = 0; i < fsi->map_sectors; i++)
+		__brelse(fsi->vol_amap[i]);
 
 	/* kfree(NULL) is safe */
 	kfree(fsi->vol_amap);
@@ -1169,25 +1145,12 @@ void free_alloc_bmp(struct super_block *sb)
  */
 static s32 set_alloc_bitmap(struct super_block *sb, u32 clu)
 {
-	u32 i, b;
+	s32 i, b;
 	u64 sector;
 	FS_INFO_T *fsi = &(SDFAT_SB(sb)->fsi);
 
-	if (unlikely(fsi->num_clusters <= CLUS_BASE ||
-		     clu >= fsi->num_clusters - CLUS_BASE)) {
-		sdfat_fs_error(sb, "%s: invalid cluster (%u)", __func__, clu);
-		return -EIO;
-	}
-
 	i = clu >> (sb->s_blocksize_bits + 3);
 	b = clu & (u32)((sb->s_blocksize << 3) - 1);
-
-	if (unlikely(!fsi->vol_amap || i >= fsi->map_sectors ||
-		     !fsi->vol_amap[i])) {
-		sdfat_fs_error(sb, "%s: bitmap index out of range (%u/%u)",
-			       __func__, i, fsi->map_sectors);
-		return -EIO;
-	}
 
 	sector = CLUS_TO_SECT(fsi, fsi->map_clu) + i;
 	bitmap_set((unsigned long *)(fsi->vol_amap[i]->b_data), b, 1);
@@ -1202,27 +1165,14 @@ static s32 set_alloc_bitmap(struct super_block *sb, u32 clu)
 static s32 clr_alloc_bitmap(struct super_block *sb, u32 clu)
 {
 	s32 ret;
-	u32 i, b;
+	s32 i, b;
 	u64 sector;
 	struct sdfat_sb_info *sbi = SDFAT_SB(sb);
 	struct sdfat_mount_options *opts = &sbi->options;
 	FS_INFO_T *fsi = &(SDFAT_SB(sb)->fsi);
 
-	if (unlikely(fsi->num_clusters <= CLUS_BASE ||
-		     clu >= fsi->num_clusters - CLUS_BASE)) {
-		sdfat_fs_error(sb, "%s: invalid cluster (%u)", __func__, clu);
-		return -EIO;
-	}
-
 	i = clu >> (sb->s_blocksize_bits + 3);
 	b = clu & (u32)((sb->s_blocksize << 3) - 1);
-
-	if (unlikely(!fsi->vol_amap || i >= fsi->map_sectors ||
-		     !fsi->vol_amap[i])) {
-		sdfat_fs_error(sb, "%s: bitmap index out of range (%u/%u)",
-			       __func__, i, fsi->map_sectors);
-		return -EIO;
-	}
 
 	sector = CLUS_TO_SECT(fsi, fsi->map_clu) + i;
 
@@ -1258,23 +1208,13 @@ static u32 test_alloc_bitmap(struct super_block *sb, u32 clu)
 	u8 k, clu_mask;
 	FS_INFO_T *fsi = &(SDFAT_SB(sb)->fsi);
 
-	if (unlikely(!fsi->vol_amap || !fsi->map_sectors ||
-		     fsi->num_clusters <= CLUS_BASE ||
-		     clu >= fsi->num_clusters - CLUS_BASE))
-		return CLUS_EOF;
-
 	clu_base = (clu & ~(0x7)) + 2;
 	clu_mask = (1 << (clu - clu_base + 2)) - 1;
 
 	map_i = clu >> (sb->s_blocksize_bits + 3);
 	map_b = (clu >> 3) & (u32)(sb->s_blocksize - 1);
 
-	if (unlikely(map_i >= fsi->map_sectors))
-		return CLUS_EOF;
-
 	for (i = 2; i < fsi->num_clusters; i += 8) {
-		if (unlikely(!fsi->vol_amap[map_i]))
-			return CLUS_EOF;
 		k = *(((u8 *) fsi->vol_amap[map_i]->b_data) + map_b);
 		if (clu_mask > 0) {
 			k |= clu_mask;
@@ -1356,7 +1296,7 @@ static s32 exfat_free_cluster(struct super_block *sb, CHAIN_T *p_chain, s32 do_r
 	}
 
 	/* check cluster validation */
-	if ((p_chain->dir < CLUS_BASE) || (p_chain->dir >= fsi->num_clusters)) {
+	if (!is_valid_clus(fsi, p_chain->dir)) {
 		EMSG("%s: invalid start cluster (%u)\n", __func__, p_chain->dir);
 		sdfat_debug_bug_on(1);
 		return -EIO;
@@ -1398,12 +1338,6 @@ static s32 exfat_free_cluster(struct super_block *sb, CHAIN_T *p_chain, s32 do_r
 				goto out;
 
 			num_clusters++;
-			if (!IS_CLUS_EOF(clu) &&
-			    num_clusters >= fsi->num_clusters - CLUS_BASE) {
-				sdfat_fs_error(sb, "cyclic FAT chain in %s (start:%u)",
-					       __func__, p_chain->dir);
-				goto out;
-			}
 		} while (!IS_CLUS_EOF(clu));
 	}
 
@@ -1450,9 +1384,13 @@ static s32 exfat_alloc_cluster(struct super_block *sb, u32 num_alloc, CHAIN_T *p
 	}
 
 	/* check cluster validation */
-	if ((hint_clu < CLUS_BASE) || (hint_clu >= fsi->num_clusters)) {
-		EMSG("%s: hint_cluster is invalid (%u)\n", __func__, hint_clu);
-		ASSERT(0);
+	if (!is_valid_clus(fsi, hint_clu)) {
+		/* "last + 1" can be passed as hint_clu. Otherwise, bug_on */
+		if (hint_clu != fsi->num_clusters) {
+			EMSG("%s: hint_cluster is invalid (%u)\n",
+			     __func__, hint_clu);
+			sdfat_debug_bug_on(1);
+		}
 		hint_clu = CLUS_BASE;
 		if (p_chain->flags == 0x03) {
 			if (exfat_chain_cont_cluster(sb, p_chain->dir, num_clusters))
@@ -1581,6 +1519,7 @@ static FS_FUNC_T exfat_fs_func = {
 	.get_entry_clu0 = exfat_get_entry_clu0,
 	.set_entry_clu0 = exfat_set_entry_clu0,
 	.get_entry_size = exfat_get_entry_size,
+	.get_entry_validsize = exfat_get_entry_validsize,
 	.set_entry_size = exfat_set_entry_size,
 	.get_entry_time = exfat_get_entry_time,
 	.set_entry_time = exfat_set_entry_time,
@@ -1590,81 +1529,54 @@ s32 mount_exfat(struct super_block *sb, pbr_t *p_pbr)
 {
 	pbr64_t *p_bpb = (pbr64_t *)p_pbr;
 	FS_INFO_T *fsi = &(SDFAT_SB(sb)->fsi);
-	u32 clu_count;
 
-	if (!p_bpb->bsx.num_fats || p_bpb->bsx.num_fats > 2) {
-		sdfat_msg(sb, KERN_ERR, "bogus number of FAT structure (%u)",
-			  p_bpb->bsx.num_fats);
-		return -EINVAL;
-	}
-
-	if ((u32)p_bpb->bsx.sect_per_clus_bits + sb->s_blocksize_bits > 25) {
-		sdfat_msg(sb, KERN_ERR,
-			  "bogus sectors per cluster bits (%u, blksize_bits %u)",
-			  p_bpb->bsx.sect_per_clus_bits, sb->s_blocksize_bits);
-		return -EINVAL;
-	}
-
-	fsi->sect_per_clus = 1U << p_bpb->bsx.sect_per_clus_bits;
+	fsi->sect_per_clus = 1 << p_bpb->bsx.sect_per_clus_bits;
 	fsi->sect_per_clus_bits = p_bpb->bsx.sect_per_clus_bits;
 	fsi->cluster_size_bits = fsi->sect_per_clus_bits + sb->s_blocksize_bits;
-	fsi->cluster_size = 1U << fsi->cluster_size_bits;
+	fsi->cluster_size = 1 << fsi->cluster_size_bits;
+
+	if (!p_bpb->bsx.num_fats) {
+		sdfat_msg(sb, KERN_ERR, "bogus number of FAT structure");
+		return -EINVAL;
+	}
+
+	if (p_bpb->bsx.num_fats >= 2) {
+		sdfat_msg(sb, KERN_WARNING,
+			"unsupported number of FAT structure :%u, try with 1",
+			p_bpb->bsx.num_fats);
+	}
 
 	fsi->num_FAT_sectors = le32_to_cpu(p_bpb->bsx.fat_length);
 	if (!fsi->num_FAT_sectors) {
-		sdfat_msg(sb, KERN_ERR, "bogus FAT length (0)");
+		sdfat_msg(sb, KERN_ERR, "bogus fat size");
 		return -EINVAL;
 	}
 
 	fsi->FAT1_start_sector = le32_to_cpu(p_bpb->bsx.fat_offset);
-	if (p_bpb->bsx.num_fats == 1)
-		fsi->FAT2_start_sector = fsi->FAT1_start_sector;
-	else
-		fsi->FAT2_start_sector = fsi->FAT1_start_sector + fsi->num_FAT_sectors;
+	fsi->FAT2_start_sector = fsi->FAT1_start_sector;
 
 	fsi->root_start_sector = le32_to_cpu(p_bpb->bsx.clu_offset);
 	fsi->data_start_sector = fsi->root_start_sector;
 
 	fsi->num_sectors = le64_to_cpu(p_bpb->bsx.vol_length);
-	if (fsi->num_sectors <= fsi->data_start_sector) {
-		sdfat_msg(sb, KERN_ERR,
-			  "bogus volume length (%llu <= data start %llu)",
-			  fsi->num_sectors, fsi->data_start_sector);
+	if (!fsi->num_sectors) {
+		sdfat_msg(sb, KERN_ERR, "bogus number of total sector count");
 		return -EINVAL;
 	}
 
-	clu_count = le32_to_cpu(p_bpb->bsx.clu_count);
-	if (clu_count == 0 || clu_count > CLUS_BAD - CLUS_BASE) {
-		sdfat_msg(sb, KERN_ERR, "bogus cluster count (%u)", clu_count);
-		return -EINVAL;
-	}
-	if (((fsi->num_sectors - fsi->data_start_sector) >>
-	     fsi->sect_per_clus_bits) < clu_count) {
-		sdfat_msg(sb, KERN_ERR,
-			  "bogus cluster count (%u) exceeds volume sectors (%llu)",
-			  clu_count, fsi->num_sectors);
-		return -EINVAL;
-	}
-	fsi->num_clusters = clu_count + CLUS_BASE;
 	/* because the cluster index starts with 2 */
+	fsi->num_clusters = le32_to_cpu(p_bpb->bsx.clu_count) + CLUS_BASE;
 
-	fsi->vol_type = EXFAT;
 	fsi->vol_id = le32_to_cpu(p_bpb->bsx.vol_serial);
-
 	fsi->root_dir = le32_to_cpu(p_bpb->bsx.root_cluster);
-	if (fsi->root_dir < CLUS_BASE || fsi->root_dir >= fsi->num_clusters) {
-		sdfat_msg(sb, KERN_ERR, "bogus root cluster (%u, max %u)",
-			  fsi->root_dir, fsi->num_clusters);
-		return -EINVAL;
-	}
 	fsi->dentries_in_root = 0;
-	fsi->dentries_per_clu = 1U << (fsi->cluster_size_bits - DENTRY_SIZE_BITS);
-
+	fsi->dentries_per_clu = 1 << (fsi->cluster_size_bits - DENTRY_SIZE_BITS);
 	fsi->vol_flag = (u32) le16_to_cpu(p_bpb->bsx.vol_flags);
 	fsi->clu_srch_ptr = CLUS_BASE;
 	fsi->used_clusters = (u32) ~0;
 
 	fsi->fs_func = &exfat_fs_func;
+	fsi->vol_type = EXFAT;
 	fat_ent_ops_init(sb);
 
 	if (p_bpb->bsx.vol_flags & VOL_DIRTY) {
