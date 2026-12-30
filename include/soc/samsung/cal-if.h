@@ -57,6 +57,20 @@ extern int cal_dfs_get_opp_voltage(unsigned int id, unsigned int rate,
 int fvmap_patch(unsigned int id, unsigned int rate,
 		unsigned int volt);
 ssize_t fvmap_print(char *buf, unsigned int id);
+#ifdef CONFIG_SOC_EXYNOS9810
+extern int cal_g3d_set_pll_rate(unsigned long rate_khz);
+extern unsigned long cal_g3d_get_pll_rate(void);
+#else
+#include <linux/errno.h>
+static inline int cal_g3d_set_pll_rate(unsigned long rate_khz)
+{
+	return -EOPNOTSUPP;
+}
+static inline unsigned long cal_g3d_get_pll_rate(void)
+{
+	return 0;
+}
+#endif
 extern int cal_dfs_get_bigturbo_max_freq(unsigned int *table);
 extern unsigned int cal_dfs_get_boot_freq(unsigned int id);
 extern unsigned int cal_dfs_get_resume_freq(unsigned int id);

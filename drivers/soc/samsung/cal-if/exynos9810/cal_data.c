@@ -164,6 +164,160 @@ int cal_pll_mmc_set_ssc(unsigned int mfr, unsigned int mrr, unsigned int ssc_on)
 	return ret;
 }
 
+static int exynos9810_g3d_find_pll_table(struct cmucal_clk *pll_clk,
+					 unsigned long rate_khz,
+					 struct cmucal_pll_table *out)
+{
+	struct cmucal_pll *pll = to_pll_clk(pll_clk);
+	unsigned int fin;
+	int i, ret;
+
+	for (i = 0; i < pll->rate_count; i++) {
+		if (pll->rate_table[i].rate / 1000 == rate_khz) {
+			*out = pll->rate_table[i];
+			return out->pdiv > 0 ? 0 : -EINVAL;
+		}
+	}
+
+	if (IS_FIXED_RATE(pll_clk->pid))
+		fin = ra_get_value(pll_clk->pid);
+	else
+		fin = FIN_HZ_26M;
+
+	ret = pll_find_table(pll, out, fin, rate_khz);
+	if (ret)
+		return ret;
+
+	if (out->rate / 1000 != rate_khz || !out->pdiv)
+		return -EINVAL;
+
+	return 0;
+}
+
+int cal_g3d_set_pll_rate(unsigned long rate_khz)
+{
+	struct cmucal_clk *pll_clk;
+	struct cmucal_pll *pll;
+	struct cmucal_pll_table table;
+	unsigned int gate_was_on, sw_mux_was_on, orig_busd_div;
+	unsigned int orig_lock, orig_con0, reg, pms_mask;
+	int ret = 0;
+
+	pll_clk = cmucal_get_node(PLL_G3D);
+	if (!pll_clk || !pll_clk->pll_con0 || !pll_clk->lock)
+		return -ENODEV;
+
+	pll = to_pll_clk(pll_clk);
+	ret = exynos9810_g3d_find_pll_table(pll_clk, rate_khz, &table);
+	if (ret)
+		return ret;
+
+	if (ra_get_value(DIV_CLK_G3D_BUSP) < 3) {
+		ret = ra_set_value(DIV_CLK_G3D_BUSP, 3);
+		if (ret)
+			return ret;
+	}
+
+	gate_was_on = ra_get_value(GATE_CLKCMU_G3D_SWITCH);
+	sw_mux_was_on = ra_get_value(MUX_CLKCMU_G3D_SWITCH_USER);
+	orig_busd_div = ra_get_value(DIV_CLK_G3D_BUSD);
+
+	if (!gate_was_on) {
+		ret = ra_set_value(GATE_CLKCMU_G3D_SWITCH, 1);
+		if (ret)
+			return ret;
+	}
+
+	if (!sw_mux_was_on) {
+		ret = ra_set_value(MUX_CLKCMU_G3D_SWITCH_USER, 1);
+		if (ret)
+			goto out_restore_gate;
+	}
+
+	/* Keep GPU core <= 400 MHz when switching onto 800 MHz CLKCMU_G3D_SWITCH. */
+	if (orig_busd_div < 1) {
+		ret = ra_set_value(DIV_CLK_G3D_BUSD, 1);
+		if (ret)
+			goto out_restore_sw_mux;
+	}
+
+	ret = ra_set_value(MUX_CLK_G3D_BUSD, 1);
+	if (ret)
+		goto out_restore_busd_div;
+
+	orig_lock = readl(pll_clk->lock);
+	orig_con0 = readl(pll_clk->pll_con0);
+	pms_mask = get_mask(pll->m_width, pll->m_shift) |
+		   get_mask(pll->p_width, pll->p_shift) |
+		   get_mask(pll->s_width, pll->s_shift);
+
+	reg = orig_con0 & ~PLL_MUX_SEL;
+	writel(reg, pll_clk->pll_con0);
+	ret = cmu_stable_done(pll_clk->pll_con0, PLL_MUX_BUSY_SHIFT, 0, 100);
+	if (ret)
+		pr_err("%s: PLL_G3D mux bypass timeout\n", __func__);
+
+	reg &= ~(1U << pll_clk->e_shift);
+	writel(reg, pll_clk->pll_con0);
+
+	writel(table.pdiv * (pll->lock_time ? pll->lock_time : 150),
+	       pll_clk->lock);
+
+	reg = (reg & ~(pms_mask | PLL_MUX_SEL)) |
+	      (table.mdiv << pll->m_shift) |
+	      (table.pdiv << pll->p_shift) |
+	      (table.sdiv << pll->s_shift) |
+	      (1U << pll_clk->e_shift);
+	writel(reg, pll_clk->pll_con0);
+
+	ret = cmu_stable_done(pll_clk->pll_con0, pll_clk->s_shift, 1, 200);
+	if (ret) {
+		pr_err("%s: PLL_G3D lock timeout at %lu kHz, restoring\n",
+		       __func__, rate_khz);
+		reg &= ~(1U << pll_clk->e_shift);
+		writel(reg, pll_clk->pll_con0);
+		writel(orig_lock, pll_clk->lock);
+		writel((orig_con0 & ~PLL_MUX_SEL) | (1U << pll_clk->e_shift),
+		       pll_clk->pll_con0);
+		if (cmu_stable_done(pll_clk->pll_con0, pll_clk->s_shift, 1, 200))
+			pr_err("%s: PLL_G3D restore lock timeout\n", __func__);
+		writel(orig_con0, pll_clk->pll_con0);
+		cmu_stable_done(pll_clk->pll_con0, PLL_MUX_BUSY_SHIFT, 0, 100);
+		ret = -ETIMEDOUT;
+		goto out_restore_busd_mux;
+	}
+
+	reg |= PLL_MUX_SEL;
+	writel(reg, pll_clk->pll_con0);
+	ret = cmu_stable_done(pll_clk->pll_con0, PLL_MUX_BUSY_SHIFT, 0, 100);
+	if (ret)
+		pr_err("%s: PLL_G3D mux restore timeout\n", __func__);
+
+out_restore_busd_mux:
+	if (ra_set_value(MUX_CLK_G3D_BUSD, 0))
+		pr_err("%s: MUX_CLK_G3D_BUSD restore timeout\n", __func__);
+out_restore_busd_div:
+	if (orig_busd_div < 1)
+		ra_set_value(DIV_CLK_G3D_BUSD, orig_busd_div);
+out_restore_sw_mux:
+	if (!sw_mux_was_on)
+		ra_set_value(MUX_CLKCMU_G3D_SWITCH_USER, 0);
+out_restore_gate:
+	if (!gate_was_on)
+		ra_set_value(GATE_CLKCMU_G3D_SWITCH, 0);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(cal_g3d_set_pll_rate);
+
+unsigned long cal_g3d_get_pll_rate(void)
+{
+	unsigned int hz = ra_get_value(PLL_G3D);
+
+	return hz ? hz / 1000 : 0;
+}
+EXPORT_SYMBOL_GPL(cal_g3d_get_pll_rate);
+
 void exynos9810_cal_data_init(void)
 {
 	pr_info("%s: cal data init\n", __func__);
