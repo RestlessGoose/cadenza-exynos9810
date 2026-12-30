@@ -3179,6 +3179,7 @@ static struct pm_qos_request abox_pm_qos_int;
 static struct pm_qos_request abox_pm_qos_mif;
 static struct pm_qos_request abox_pm_qos_lit;
 static struct pm_qos_request abox_pm_qos_big;
+static struct pm_qos_request abox_pm_qos_dma_lat;
 
 unsigned int abox_get_requiring_int_freq_in_khz(void)
 {
@@ -5528,6 +5529,8 @@ static int abox_enable(struct device *dev)
 
 	dev_info(dev, "%s\n", __func__);
 
+	pm_qos_update_request(&abox_pm_qos_dma_lat, 150);
+
 	abox_gic_enable_irq(data->dev_gic);
 
 	abox_request_cpu_gear_sync(dev, data, DEFAULT_CPU_GEAR_ID,
@@ -5604,6 +5607,8 @@ static int abox_enable(struct device *dev)
 
 	pm_wakeup_event(dev, BOOT_DONE_TIMEOUT_MS);
 error:
+	if (ret < 0)
+		pm_qos_update_request(&abox_pm_qos_dma_lat, PM_QOS_DEFAULT_VALUE);
 	return ret;
 }
 
@@ -5633,6 +5638,7 @@ static int abox_disable(struct device *dev)
 	clk_disable(data->clk_cpu);
 	abox_gic_disable_irq(data->dev_gic);
 	abox_failsafe_report_reset(dev);
+	pm_qos_update_request(&abox_pm_qos_dma_lat, PM_QOS_DEFAULT_VALUE);
 	return 0;
 }
 
@@ -6180,6 +6186,8 @@ static int samsung_abox_probe(struct platform_device *pdev)
 	pm_qos_add_request(&abox_pm_qos_mif, PM_QOS_BUS_THROUGHPUT, 0);
 	pm_qos_add_request(&abox_pm_qos_lit, PM_QOS_CLUSTER0_FREQ_MIN, 0);
 	pm_qos_add_request(&abox_pm_qos_big, PM_QOS_CLUSTER1_FREQ_MIN, 0);
+	pm_qos_add_request(&abox_pm_qos_dma_lat, PM_QOS_CPU_DMA_LATENCY,
+			PM_QOS_DEFAULT_VALUE);
 
 	for (i = 0; i < ABOX_GIC_IRQ_COUNT; i++)
 		abox_gic_register_irq_handler(data->dev_gic, i,
@@ -6265,6 +6273,7 @@ static int samsung_abox_remove(struct platform_device *pdev)
 	pm_qos_remove_request(&abox_pm_qos_mif);
 	pm_qos_remove_request(&abox_pm_qos_lit);
 	pm_qos_remove_request(&abox_pm_qos_big);
+	pm_qos_remove_request(&abox_pm_qos_dma_lat);
 	snd_soc_unregister_component(dev);
 	iommu_unmap(data->iommu_domain, IOVA_DRAM_FIRMWARE, DRAM_FIRMWARE_SIZE);
 #ifdef EMULATOR

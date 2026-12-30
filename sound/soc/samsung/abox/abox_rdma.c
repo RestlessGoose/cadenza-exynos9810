@@ -1369,6 +1369,8 @@ static int abox_rdma_hw_params(struct snd_pcm_substream *substream,
 				abox_data->cpu_gear_min - 1);
 
 	lit = data->pm_qos_lit[abox_get_rate_type(params_rate(params))];
+	if (!lit)
+		lit = 832000;
 	big = data->pm_qos_big[abox_get_rate_type(params_rate(params))];
 	hmp = data->pm_qos_hmp[abox_get_rate_type(params_rate(params))];
 	abox_request_lit_freq_dai(dev, data->abox_data, rtd->cpu_dai, lit);
