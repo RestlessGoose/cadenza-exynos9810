@@ -261,7 +261,7 @@ static void pe_workfn(struct work_struct *work)
 	/* Re-arm after pm_qos_update_request() so updates remain strictly ordered. */
 	mutex_lock(&pe_lock);
 	if (!pe_suspended)
-		schedule_delayed_work(&pe_work, msecs_to_jiffies(PE_INTERVAL_MS));
+		queue_delayed_work(system_power_efficient_wq, &pe_work, msecs_to_jiffies(PE_INTERVAL_MS));
 	mutex_unlock(&pe_lock);
 }
 
@@ -284,7 +284,7 @@ static int pe_pm_notifier(struct notifier_block *nb, unsigned long action,
 		pe_suspended = false;
 		pe_single_active = false;
 		memset(pe_busy, 0, sizeof(pe_busy));
-		schedule_delayed_work(&pe_work, msecs_to_jiffies(PE_INTERVAL_MS));
+		queue_delayed_work(system_power_efficient_wq, &pe_work, msecs_to_jiffies(PE_INTERVAL_MS));
 		mutex_unlock(&pe_lock);
 		break;
 	}
@@ -304,7 +304,7 @@ static int __init power_envelope_init(void)
 			   pe_limit_khz);
 	INIT_DELAYED_WORK(&pe_work, pe_workfn);
 	register_pm_notifier(&pe_pm_nb);
-	schedule_delayed_work(&pe_work, msecs_to_jiffies(PE_INTERVAL_MS));
+	queue_delayed_work(system_power_efficient_wq, &pe_work, msecs_to_jiffies(PE_INTERVAL_MS));
 	pr_info("CL1 envelope: 1c=%u 2c=%u 3c=%u 4c=%u kHz budget=%u mW decay=%u ms\n",
 		pe_cfg.single_khz, pe_cfg.dual_khz, pe_cfg.triple_khz,
 		pe_cfg.quad_khz, pe_cfg.power_budget_mw, single_decay_ms);
