@@ -402,6 +402,7 @@ void gpex_pm_runtime_off_prepare(struct device *dev)
 	 * enable must not start a new sample across runtime suspend.
 	 */
 	gpex_clock_mutex_lock();
+	gpex_clock_exit_oc_locked();
 	WRITE_ONCE(pm.power_status, false);
 	gpex_clock_idle_locked();
 	gpex_clock_mutex_unlock();

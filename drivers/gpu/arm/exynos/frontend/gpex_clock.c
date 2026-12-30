@@ -89,6 +89,7 @@ static int gpex_clock_update_config_data_from_dt(void)
 {
 	int ret = 0;
 	struct freq_volt *fv_array;
+	dt_clock_item *dt_clock_table = gpexbe_devicetree_get_clock_table();
 	int asv_lv_num, cal_max;
 	int i, j;
 
@@ -98,7 +99,7 @@ static int gpex_clock_update_config_data_from_dt(void)
 	if (!clk_info.boot_clock)
 		clk_info.boot_clock = gpexbe_clock_get_boot_freq();
 	clk_info.gpu_max_clock_limit = gpexbe_devicetree_get_int(gpu_max_clock_limit);
-	cal_max = gpexbe_clock_get_max_freq();
+	cal_max = gpexbe_clock_get_oc_max_freq();
 	if (cal_max < clk_info.gpu_min_clock || clk_info.gpu_min_clock <= 0)
 		return -EINVAL;
 	if (!clk_info.gpu_max_clock_limit || clk_info.gpu_max_clock_limit > cal_max)
@@ -128,7 +129,6 @@ static int gpex_clock_update_config_data_from_dt(void)
 	for (i = 0; i < asv_lv_num; i++) {
 		int cal_freq = fv_array[i].freq;
 		int cal_vol = fv_array[i].volt;
-		dt_clock_item *dt_clock_table = gpexbe_devicetree_get_clock_table();
 
 		if (cal_freq <= clk_info.gpu_max_clock && cal_freq >= clk_info.gpu_min_clock) {
 			for (j = 0; j < clk_info.table_size; j++) {
@@ -141,6 +141,20 @@ static int gpex_clock_update_config_data_from_dt(void)
 	}
 
 	kfree(fv_array);
+
+	for (j = 0; j < clk_info.table_size; j++) {
+		unsigned int dt_clk = dt_clock_table[j].clock;
+		unsigned int oc_volt;
+
+		if (!clk_info.table[j].clock &&
+		    dt_clk <= (unsigned int)clk_info.gpu_max_clock &&
+		    dt_clk >= (unsigned int)clk_info.gpu_min_clock &&
+		    gpexbe_clock_is_oc_freq(dt_clk) &&
+		    !gpexbe_clock_get_oc_voltage(dt_clk, &oc_volt)) {
+			clk_info.table[j].clock = dt_clk;
+			clk_info.table[j].voltage = oc_volt;
+		}
+	}
 
 	for (j = 0; j < clk_info.table_size; j++)
 		if (!clk_info.table[j].clock || !clk_info.table[j].voltage ||
@@ -210,6 +224,16 @@ void gpex_clock_account_locked(int next)
 void gpex_clock_idle_locked(void)
 {
 	gpex_clock_account_locked(0);
+}
+
+void gpex_clock_exit_oc_locked(void)
+{
+	lockdep_assert_held(&clk_info.clock_lock);
+
+	gpex_pm_lock();
+	if (gpex_pm_get_status(false))
+		gpexbe_clock_exit_oc_locked();
+	gpex_pm_unlock();
 }
 
 u64 gpex_clock_get_time_in_state_last_update(void)

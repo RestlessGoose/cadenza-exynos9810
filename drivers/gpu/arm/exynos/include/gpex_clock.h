@@ -72,6 +72,7 @@ void gpex_clock_term(void);
 int gpex_clock_prepare_runtime_off(void);
 int gpex_clock_resume(bool cold_wake);
 void gpex_clock_idle_locked(void);
+void gpex_clock_exit_oc_locked(void);
 
 /*************************************
  * SETTERS
