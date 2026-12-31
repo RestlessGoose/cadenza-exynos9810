@@ -234,8 +234,7 @@ int print_mcu_debug(char *pchRcvDataFrame, int *pDataIdx,
 	}
 
 	if (iLength >= (int)(sizeof("SSP_batch_full") - 1) &&
-	    !strncmp(&pchRcvDataFrame[*pDataIdx], "SSP_batch_full",
-		     sizeof("SSP_batch_full") - 1))
+	    strnstr(&pchRcvDataFrame[*pDataIdx], "SSP_batch_full", iLength))
 		pr_debug("[SSP]: MSG From MCU - %s\n",
 			 &pchRcvDataFrame[*pDataIdx]);
 	else
