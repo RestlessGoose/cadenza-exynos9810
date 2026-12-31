@@ -4,6 +4,8 @@
 
 obj-$(CONFIG_SDFAT_FS) += sdfat_fs.o
 
+ccflags-y += $(call cc-disable-warning, default-const-init-field-unsafe)
+
 sdfat_fs-objs	:= sdfat.o core.o core_fat.o core_exfat.o api.o blkdev.o \
 		   fatent.o amap_smart.o cache.o dfr.o nls.o misc.o \
 		   mpage.o extent.o
