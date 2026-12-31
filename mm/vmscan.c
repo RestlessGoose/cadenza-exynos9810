@@ -1558,6 +1558,34 @@ static __always_inline void update_lru_sizes(struct lruvec *lruvec,
  *
  * returns how many pages were moved onto *@dst.
  */
+#ifdef CONFIG_RBIN
+#define RBIN_SKIP_MAX	(SWAP_CLUSTER_MAX * 8)
+/*
+ * MIGRATE_RBIN free pages are only reusable by __GFP_RBIN allocations and
+ * every other watermark check subtracts NR_FREE_RBIN_PAGES. Evicting RBIN
+ * page cache for a context that cannot use RBIN (kswapd, GFP_KERNEL direct
+ * reclaim, memcg) frees nothing it can use and only drops read-only page
+ * cache that will refault. Skip while RBIN already idles above high_wmark.
+ */
+static bool rbin_skip_page(struct page *page, struct scan_control *sc)
+{
+	struct zone *zone;
+
+	if ((sc->gfp_mask & __GFP_RBIN) == __GFP_RBIN)
+		return false;
+	if (!is_migrate_rbin_page(page))
+		return false;
+	zone = page_zone(page);
+	return zone_page_state(zone, NR_FREE_RBIN_PAGES) > high_wmark_pages(zone);
+}
+#else
+#define RBIN_SKIP_MAX	0
+static inline bool rbin_skip_page(struct page *page, struct scan_control *sc)
+{
+	return false;
+}
+#endif
+
 static unsigned long isolate_lru_pages(unsigned long nr_to_scan,
 		struct lruvec *lruvec, struct list_head *dst,
 		unsigned long *nr_scanned, struct scan_control *sc,
@@ -1567,7 +1595,7 @@ static unsigned long isolate_lru_pages(unsigned long nr_to_scan,
 	unsigned long nr_taken = 0;
 	unsigned long nr_zone_taken[MAX_NR_ZONES] = { 0 };
 	unsigned long nr_skipped[MAX_NR_ZONES] = { 0, };
-	unsigned long scan, nr_pages;
+	unsigned long scan, nr_pages, nr_rbin_skipped = 0;
 	LIST_HEAD(pages_skipped);
 
 	for (scan = 0; scan < nr_to_scan && nr_taken < nr_to_scan &&
@@ -1580,6 +1608,15 @@ static unsigned long isolate_lru_pages(unsigned long nr_to_scan,
 		VM_BUG_ON_PAGE(!PageLRU(page), page);
 
 		if (page_zonenum(page) > sc->reclaim_idx) {
+			list_move(&page->lru, &pages_skipped);
+			nr_skipped[page_zonenum(page)]++;
+			continue;
+		}
+
+		if (rbin_skip_page(page, sc)) {
+			/* bound irq-off lru_lock hold on RBIN-heavy LRUs */
+			if (nr_rbin_skipped++ >= RBIN_SKIP_MAX)
+				break;
 			list_move(&page->lru, &pages_skipped);
 			nr_skipped[page_zonenum(page)]++;
 			continue;
