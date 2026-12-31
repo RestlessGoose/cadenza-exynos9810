@@ -3287,7 +3287,7 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 			ret = decon_set_cursor_win_config(decon, user_window.x,
 					user_window.y);
 		} else {
-			decon_err("decon[%d] is not support CURSOR ioctl\n",
+			decon_dbg("decon[%d] is not support CURSOR ioctl\n",
 					decon->id);
 			ret = -EPERM;
 		}
