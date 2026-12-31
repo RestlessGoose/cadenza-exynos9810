@@ -233,7 +233,14 @@ int print_mcu_debug(char *pchRcvDataFrame, int *pDataIdx,
 		return iLength ? iLength : ERROR;
 	}
 
-	ssp_dbg("[SSP]: MSG From MCU - %s\n", &pchRcvDataFrame[*pDataIdx]);
+	if (iLength >= (int)(sizeof("SSP_batch_full") - 1) &&
+	    !strncmp(&pchRcvDataFrame[*pDataIdx], "SSP_batch_full",
+		     sizeof("SSP_batch_full") - 1))
+		pr_debug("[SSP]: MSG From MCU - %s\n",
+			 &pchRcvDataFrame[*pDataIdx]);
+	else
+		ssp_dbg("[SSP]: MSG From MCU - %s\n",
+			&pchRcvDataFrame[*pDataIdx]);
 	*pDataIdx += iLength;
 	return 0;
 }
