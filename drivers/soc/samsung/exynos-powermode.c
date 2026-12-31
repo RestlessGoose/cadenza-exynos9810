@@ -760,8 +760,6 @@ static int exynos_powermode_cpufreq_transition(struct notifier_block *nb,
 #ifdef CONFIG_ARM64_EXYNOS_CPUIDLE
 	struct cpufreq_freqs *freq = data;
 	int cpu = freq->cpu;
-	unsigned long flags;
-	bool need_wake;
 
 	/*
 	 * Boot cluster does not support cluster power down.
@@ -770,23 +768,17 @@ static int exynos_powermode_cpufreq_transition(struct notifier_block *nb,
 	if (is_cpu_boot_cluster(cpu))
 		return NOTIFY_OK;
 
+	if (!pm_info->cpd_enabled)
+		return NOTIFY_OK;;
+
 	switch (val) {
 	case CPUFREQ_PRECHANGE:
-		if (!pm_info->cpd_enabled)
-			return NOTIFY_OK;
-		spin_lock_irqsave(&c2_lock, flags);
 		WRITE_ONCE(pm_info->cpd_block_cpufreq, true);
-		need_wake = check_cluster_idle_state(cpu);
-		spin_unlock_irqrestore(&c2_lock, flags);
-		if (need_wake)
-			smp_call_function_single(cpu, nop_func, NULL, 1);
+		if (check_cluster_idle_state(cpu))
+			smp_call_function_single(cpu, nop_func, NULL, 0);
 		break;
 	case CPUFREQ_POSTCHANGE:
-		if (READ_ONCE(pm_info->cpd_block_cpufreq)) {
-			spin_lock_irqsave(&c2_lock, flags);
-			WRITE_ONCE(pm_info->cpd_block_cpufreq, false);
-			spin_unlock_irqrestore(&c2_lock, flags);
-		}
+		WRITE_ONCE(pm_info->cpd_block_cpufreq, false);
 		break;
 	}
 #endif
