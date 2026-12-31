@@ -41,6 +41,7 @@
 static DEFINE_MUTEX(ufc_max_lock);
 static int last_max_limit = -1;
 static int sse_mode;
+static bool unlock_freqs_switch;
 
 static ssize_t show_cpufreq_table(struct kobject *kobj,
 				struct kobj_attribute *attr, char *buf)
@@ -637,10 +638,17 @@ static ssize_t store_cpufreq_max_limit(struct kobject *kobj,
 {
 	int input;
 
+	if (READ_ONCE(unlock_freqs_switch))
+		return count;
+
 	if (sscanf(buf, "%8d", &input) != 1)
 		return -EINVAL;
 
 	mutex_lock(&ufc_max_lock);
+	if (unlock_freqs_switch) {
+		mutex_unlock(&ufc_max_lock);
+		return count;
+	}
 	last_max_limit = input;
 	cpufreq_max_limit_update(input);
 	mutex_unlock(&ufc_max_lock);
@@ -705,6 +713,30 @@ static ssize_t store_cstate_control(struct kobject *kobj,
 	return count;
 }
 
+static ssize_t show_unlock_freqs(struct kobject *kobj,
+				struct kobj_attribute *attr, char *buf)
+{
+	return snprintf(buf, 3, "%d\n", READ_ONCE(unlock_freqs_switch));
+}
+
+static ssize_t store_unlock_freqs(struct kobject *kobj,
+				struct kobj_attribute *attr, const char *buf,
+				size_t count)
+{
+	bool unlock;
+
+	if (kstrtobool(buf, &unlock))
+		return -EINVAL;
+
+	mutex_lock(&ufc_max_lock);
+	WRITE_ONCE(unlock_freqs_switch, unlock);
+	last_max_limit = -1;
+	cpufreq_max_limit_update(last_max_limit);
+	mutex_unlock(&ufc_max_lock);
+
+	return count;
+}
+
 static struct kobj_attribute cpufreq_table =
 __ATTR(cpufreq_table, 0444 , show_cpufreq_table, NULL);
 static struct kobj_attribute cpucl0volt_table =
@@ -725,6 +757,8 @@ __ATTR(execution_mode_change, 0644,
 		show_execution_mode_change, store_execution_mode_change);
 static struct kobj_attribute cstate_control =
 __ATTR(cstate_control, 0644, show_cstate_control, store_cstate_control);
+static struct kobj_attribute unlock_freqs =
+__ATTR(unlock_freqs, 0644, show_unlock_freqs, store_unlock_freqs);
 
 static __init void init_sysfs(bool enable_ucc)
 {
@@ -751,6 +785,9 @@ static __init void init_sysfs(bool enable_ucc)
 
 	if (enable_ucc && sysfs_create_file(power_kobj, &cstate_control.attr))
 		pr_err("failed to create cstate_control node\n");
+
+	if (sysfs_create_file(power_kobj, &unlock_freqs.attr))
+		pr_err("failed to create unlock_freqs node\n");
 }
 
 static int parse_ufc_ctrl_info(struct exynos_cpufreq_domain *domain,
